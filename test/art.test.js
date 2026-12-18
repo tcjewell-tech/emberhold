@@ -19,7 +19,7 @@ function fakeCanvas() {
 }
 
 test('every browser module but the client itself loads without a page', async () => {
-  for (const file of ['art', 'interp', 'touch', 'sound', 'net', 'bots', 'sim']) await import(`../public/${file}.js`);
+  for (const file of ['art', 'interp', 'touch', 'sound', 'net', 'bots', 'sim', 'achievements']) await import(`../public/${file}.js`);
 });
 
 test('the art module keeps its scale, and has a mood for every match', async () => {
@@ -60,6 +60,28 @@ test('high contrast swaps in the colourblind-safe team colours and marks what is
   setPalette(false);
   assert.deepEqual(TEAMS.map((T) => T.color), plain, 'the colours as they were');
   owned.forEach(([what, paint], k) => assert.equal(fills(paint), bare[k], `${what} is drawn as before`));
+});
+
+test('every trophy has an icon: 16 by 16, painted once, and the cup for an id nobody drew', async (t) => {
+  const made = [];
+  globalThis.document = { createElement: () => made[made.push(fakeCanvas()) - 1].canvas };
+  t.after(() => delete globalThis.document);
+  const { achievementIcon, ACHIEVEMENT_ICONS, setPalette } = await import('../public/art.js');
+  const { ACHIEVEMENTS } = await import('../public/achievements.js');
+  setPalette(false); // empties the sprite cache, so each icon below is painted here
+  assert.deepEqual(ACHIEVEMENT_ICONS, ['sword', 'wall', 'crown', 'coin', 'gem', 'target', 'skull', 'shield', 'heart', 'fort', 'core', 'moon', 'flag', 'fire', 'star', 'trophy', 'lock']);
+  for (const id of ACHIEVEMENT_ICONS) {
+    const icon = achievementIcon(id);
+    assert.deepEqual([icon.width, icon.height], [16, 16], id);
+    assert.equal(icon, made.at(-1).canvas, `${id} was painted on a canvas of its own`);
+    assert.ok(made.at(-1).made.fills > 2, `${id} drew nothing`);
+    assert.equal(achievementIcon(id), icon, `${id} is painted once`);
+  }
+  assert.equal(made.length, ACHIEVEMENT_ICONS.length);
+  for (const junk of ['nope', '', undefined, 'toString', '__proto__']) assert.equal(achievementIcon(junk), achievementIcon('trophy'), `${String(junk)} falls back to the cup`);
+  assert.equal(made.length, ACHIEVEMENT_ICONS.length, 'and the fallback paints nothing new');
+  for (const a of ACHIEVEMENTS) assert.ok(ACHIEVEMENT_ICONS.includes(a.icon), `${a.id} asks for the icon "${a.icon}", which nobody drew`);
+  for (const id of ACHIEVEMENT_ICONS) assert.ok(id === 'lock' || ACHIEVEMENTS.some((a) => a.icon === id), `no trophy uses the icon "${id}"`);
 });
 
 test('everything the game can hold has a painter, and each one draws without throwing', async (t) => {

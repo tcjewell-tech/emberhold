@@ -54,6 +54,7 @@ export function createSound() {
     'Night falls': () => { chord([110, 165], { type: 'sine', len: 1.6, vol: 0.2 }); seq([330, 311, 262, 247, 196], 0.2, { vol: 0.2 }); },
     Dawn: () => { chord([131, 196], { type: 'sine', len: 1.4, vol: 0.18 }); seq([262, 330, 392, 523, 659], 0.13, { vol: 0.2 }); },
     Victory: () => { seq([523, 659, 784, 1047, 784, 1047, 1319], 0.12, { vol: 0.2 }); chord([131, 196, 262], { type: 'sine', at: 0.72, len: 1.2, vol: 0.2 }); },
+    Achievement: () => { seq([523, 659, 784, 1047, 1319, 1568], 0.07, { type: 'square', vol: 0.09 }); chord([523, 784, 1047], { at: 0.45, len: 0.7, vol: 0.14 }); }, // a rising arpeggio, then the chord it spells
     'Ember lost': () => { seq([196, 185, 165, 147, 131, 98], 0.2, { vol: 0.25 }); note({ type: 'noise', f: 200, len: 1.4, vol: 0.3 }); },
   };
   return {

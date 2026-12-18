@@ -127,8 +127,10 @@
   #auto { display: none !important; }
   body.touch.autobuild #auto { display: block !important; font: 700 var(--s) var(--pix); color: var(--line); text-shadow: none; background: var(--gold); border: 2px solid var(--line); padding: 16px 14px; }
   body.touch.autobuild #build button[data-type], body.touch.autobuild #rm { display: none; }
-  #scores:not([hidden]) ~ #gear, #end:not([hidden]) ~ #gear { display: none; } /* their sheets reach the corner it sits in */
-  #gear { position: fixed; top: 74px; right: 10px; font: inherit; color: var(--text); text-shadow: var(--hard); background: var(--panel); border: 4px solid var(--line); box-shadow: inset 0 0 0 2px var(--edge), 4px 4px 0 var(--line); padding: 6px 10px; cursor: pointer; }
+  #scores:not([hidden]) ~ #corner, #end:not([hidden]) ~ #corner { display: none; } /* their sheets reach the corner it sits in */
+  #corner { position: fixed; top: 74px; right: 10px; display: flex; gap: 8px; }
+  #gear, #achBtn { font: inherit; color: var(--text); text-shadow: var(--hard); background: var(--panel); border: 4px solid var(--line); box-shadow: inset 0 0 0 2px var(--edge), 4px 4px 0 var(--line); padding: 6px 10px; cursor: pointer; }
+  #achBtn { color: var(--gold); }
   #settings .sheet { gap: 12px; }
   #settings button { font: inherit; color: var(--text); text-shadow: inherit; background: var(--well); border: 2px solid var(--edge); padding: 12px; cursor: pointer; text-align: left; }
   #settings button small { display: block; color: var(--dim); font: 400 var(--s) var(--plain); text-shadow: none; margin-top: 4px; }
@@ -144,6 +146,40 @@
   #help p b { color: var(--text); }
   #helpDone { font: 700 var(--s) var(--pix); border: 2px solid; padding: 12px; cursor: pointer; }
   #touchtip { color: var(--dim); }
+
+  /* ---- trophies: the Codex, the toast that slides in when one is unlocked, and the strip on the end screen */
+  #rank { color: var(--gold); }
+  .ach canvas, #achToast canvas, #endUnlocks canvas { image-rendering: pixelated; }
+  #achToast { position: fixed; top: 116px; right: 10px; width: min(330px, calc(100% - 20px)); display: grid; grid-template-columns: 48px 1fr; gap: 0 12px; align-items: center; pointer-events: none; box-shadow: inset 0 0 0 2px var(--gold), 4px 4px 0 var(--line); transform: translateX(calc(100% + 24px)); transition: transform 0.3s steps(6); }
+  #achToast.show { transform: none; }
+  #achToast canvas { width: 48px; height: 48px; }
+  #achToast em { display: block; font-style: normal; color: var(--gold); }
+  #achToast b { display: block; font-size: var(--m); }
+  #achToast small, .ach small { color: var(--dim); font: 400 var(--s)/1.35 var(--plain); text-shadow: none; }
+  @media (prefers-reduced-motion: reduce) { #achToast { transition: none; } }
+  #achievements .sheet { gap: 12px; max-height: 100%; overflow: auto; } /* 26 cards are taller than most screens: the sheet scrolls, so its top is never out of reach */
+  #achievements h3 { color: var(--gold); }
+  #achievements button { font: inherit; color: var(--text); text-shadow: inherit; background: var(--well); border: 2px solid var(--edge); padding: 6px 10px; cursor: pointer; }
+  #achievements button.on { border-color: var(--gold); background: #3a3210; }
+  #achievements button:disabled { color: #7d879e; border-color: var(--line); cursor: not-allowed; }
+  #achievements button.go { background: var(--gold); color: var(--line); text-shadow: none; font-weight: 700; border-color: var(--line); }
+  #achievements button.warn { border-color: var(--bad); color: var(--bad); }
+  #achievements .bar { --team: var(--gold); }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .row.ends { justify-content: space-between; }
+  .achs { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; }
+  .ach { display: grid; grid-template-columns: 32px 1fr; gap: 2px 10px; align-content: start; background: var(--well); border: 2px solid var(--edge); padding: 8px; }
+  .ach > * { grid-column: 2; }
+  .ach canvas { grid-column: 1; grid-row: 1 / span 3; width: 32px; height: 32px; filter: grayscale(1) brightness(0.75); }
+  .ach .bar { height: 6px; }
+  .ach em { font-style: normal; color: var(--dim); }
+  .ach.done { border-color: var(--gold); } .ach.done canvas { filter: none; } .ach.done em { color: var(--good); }
+  .ach.next { border-color: var(--text); } .ach.next canvas { filter: none; }
+  #endUnlocks { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  #endUnlocks:empty { display: none; }
+  #endUnlocks b { color: var(--gold); }
+  #endUnlocks span { display: flex; align-items: center; gap: 6px; background: var(--well); border: 2px solid var(--gold); padding: 4px 8px; }
+  #endUnlocks canvas { width: 32px; height: 32px; }
   .stick { position: fixed; width: 110px; height: 110px; margin: -55px 0 0 -55px; border: 4px solid #ffffff; outline: 3px solid var(--line); box-shadow: inset 0 0 0 3px var(--line); border-radius: 50%; pointer-events: none; opacity: 0.35; }
   .stick i { position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px; border-radius: 50%; background: #ffffff; border: 3px solid var(--line); }
   #rotate { display: none; }
@@ -200,6 +236,7 @@
   <div class="sheet">
     <h1>Emberhold</h1>
     <h2>Choose your team and hero</h2>
+    <p id="rank"></p>
     <p id="tip">Three teams each guard an Ember. AI enemies attack every night; rival heroes can attack any time. The last Ember standing wins. Bots play every hero nobody picks, and a bot teammate builds from your team's shared Scrap too.</p>
     <label id="endlessRow"><input type="checkbox" id="endless"> Endless mode: play on until every Ember has fallen. Each night is harder than the last.</label>
     <div id="teams"></div>
@@ -218,6 +255,7 @@
       <span><kbd>T</kbd> auto-fire on or off</span>
       <span><kbd>Z</kbd><kbd>X</kbd><kbd>C</kbd> call your bots: defend, Core, raid</span>
       <span><kbd>?</kbd> quick help</span>
+      <span><kbd>U</kbd> trophies</span>
     </div>
   </div>
 </section>
@@ -227,11 +265,15 @@
     <h1 id="result"></h1>
     <h2 id="resultSub"></h2>
     <div id="endScores"></div>
+    <div id="endUnlocks"></div>
     <button id="again">Play again</button>
   </div>
 </section>
 
-<button id="gear" aria-label="Settings">Settings</button>
+<div id="corner">
+  <button id="achBtn" aria-label="Trophies">Trophies 0/26</button>
+  <button id="gear" aria-label="Settings">Settings</button>
+</div>
 <section id="settings" class="overlay" hidden>
   <div class="sheet panel" style="width:min(460px,100%)">
     <h2>Settings</h2>
@@ -251,6 +293,8 @@
   </div>
 </section>
 <section id="help" class="overlay" hidden><div class="sheet panel" style="width:min(820px,100%)"></div></section>
+<section id="achievements" class="overlay" hidden><div class="sheet panel" style="width:min(960px,100%)"></div></section>
+<div id="achToast" class="panel" role="status" aria-live="polite"></div>
 <div id="offline" hidden>Connection lost. Reconnecting…</div>
 <script>
   // Say so on screen when the game breaks: on a phone there is no console to look at.

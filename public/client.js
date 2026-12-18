@@ -4,10 +4,11 @@
 import { WORLD, CELL, TEAMS, HEROES, HERO_IDS, STRUCTS, ENEMIES, EMBER_R, HERO_R, BUILD_RANGE, NO_BUILD_NEAR_RIVAL, SCAV_RANGE, SCAV_TIME, canBuild, buildCost, structAt, TIER2, ECLIPSES, CORE_DEF, coreContestants, ashShield, moveHero, dash, shotHit, heroFireMult, heroSpeed, canCast, inArena, ARENA, POWERUPS, TEAM_SIZE, teamOf } from './sim.js';
 import { interpolate } from './interp.js';
 import { createTimeline, createPredictor, createGunPredictor, createBuildPredictor, createFxPredictor, createUnpacker } from './net.js';
-import { PX, TILE, MOODS, GOLD, ALARM, PIPS, setPalette, ground, heroSprite, createArt } from './art.js';
+import { PX, TILE, MOODS, GOLD, ALARM, PIPS, setPalette, ground, heroSprite, achievementIcon, createArt } from './art.js';
 import { createSound } from './sound.js';
 import { createTouch } from './touch.js';
 import { botInput, nextPiece } from './bots.js';
+import { ACHIEVEMENT_CATEGORIES, CATEGORY_LABELS, createAchievementStore, selectedTitle } from './achievements.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls = '', text = '') => Object.assign(document.createElement(tag), { className: cls, textContent: text });
@@ -15,6 +16,7 @@ const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const canvas = $('game'), ctx = canvas.getContext('2d'), art = createArt(ctx), sound = createSound();
 const shadeCanvas = document.createElement('canvas'), shade = shadeCanvas.getContext('2d');
 const mini = $('minimap').getContext('2d');
+const trophies = createAchievementStore(); // this player's achievements, kept in this browser (see the trophies section)
 
 const VIEW = { w: 704, h: 440 }; // the most art pixels any screen shows, so a big monitor is no advantage
 const FX_SOUND = { ring: 'Shockwave', dash: 'Dash', heal: 'Mend', down: 'Hero down', scrap: 'Scavenge', ult: 'Ultimate', pop: 'Hit', blast: 'Hit', power: 'Power-up', capture: 'Power-up', fix: 'Build' };
@@ -85,6 +87,10 @@ function connect() {
       if (m.acks[slot] >= qSeq) qAt = -1e9; // its word on our Q is in this snapshot, spent or refused: stop standing in for it
       if (m.acks[slot] >= rSeq) rAt = -1e9;
       spells.heard(m.s.fx, heard.id, performance.now());
+      if (slot >= 0) { // what we did since the last snapshot, for the trophies; before onState, so a win's are on the end screen it puts up
+        award(trophies.observe(trophySnap, m.s, slot, { orders: builder.list() }));
+        trophySnap = m.s;
+      }
       hear(m.s);
       onState(m.s);
     } else if (m.t === 'lobby') {
@@ -93,6 +99,7 @@ function connect() {
       humans = m.humans;
       if (!m.running) {
         latest = null;
+        trophySnap = null;
         snaps.length = 0;
       }
       if (slot >= 0 && !seated) {
@@ -103,6 +110,7 @@ function connect() {
     } else if (m.t === 'joined') {
       seated = true;
       slot = m.slot;
+      trophySnap = null; // the trophies count from here: not what a bot did in this seat before us
       me.known = false;
       $('select').hidden = true;
       $('hud').hidden = false;
@@ -177,7 +185,7 @@ function setupHud() {
     }),
   );
   $('me').style.setProperty('--team', TEAMS[team].color);
-  $('meName').textContent = `${d.name} · ${d.role}`;
+  $('meName').textContent = heroLine(d);
   $('q').children[1].textContent = d.q.name;
   $('r').children[1].textContent = d.r.name;
 }
@@ -305,6 +313,10 @@ function onState(s) {
   const left = s.teams.filter((T) => T.alive).length;
   if (s.endless && left === 1 && seen.left > 1 && s.teams[team].alive) say('Yours is the last Ember. Hold out as long as you can.');
   seen.left = left;
+  if (s.phase !== 'over' && seen.phase === 'over') { // played again: a new run, with nothing unlocked in it yet
+    runUnlocks.length = 0;
+    showRun();
+  }
   if (s.phase === 'over' && seen.phase !== 'over') {
     $('result').textContent = s.winner < 0 ? 'No Ember survives' : `Team ${TEAMS[s.winner].name} ${s.endless ? 'held out longest' : 'wins'}`;
     $('resultSub').textContent = s.endless ? `Endless mode: the last Ember fell after ${s.wave} ${s.wave === 1 ? 'night' : 'nights'}` : s.winner === team ? 'Your Ember holds' : 'Your Ember is lost';
@@ -496,6 +508,11 @@ function order() {
   lastOrder = key;
 }
 
+addEventListener('keydown', (e) => { // the Codex opens from the hero select screen too, where the keys below do nothing yet
+  if (e.repeat) return;
+  if (e.code === 'KeyU') showCodex($('achievements').hidden);
+  else if (e.code === 'Escape') showCodex(false);
+});
 addEventListener('keydown', (e) => {
   if (slot < 0) return;
   if (e.code === 'Tab') {
@@ -677,7 +694,7 @@ function showHelp(open) {
     el('h3', '', 'Eclipses, every third night'),
     ...Object.values(ECLIPSES).map((E) => line(`${E.name}.`, `${E.text}.`)),
     el('h3', '', 'Keys'),
-    line('T', 'auto-fire on or off.'), line('Z, X, C', 'call your bots home to defend, to the Core, or to raid, for a few seconds.'), line('M', 'sound on or off.'), line('?', 'this sheet.'),
+    line('T', 'auto-fire on or off.'), line('Z, X, C', 'call your bots home to defend, to the Core, or to raid, for a few seconds.'), line('M', 'sound on or off.'), line('U', 'your trophies.'), line('?', 'this sheet.'),
     done,
   );
 }
@@ -687,6 +704,121 @@ for (const b of $('settings').querySelectorAll('[data-build]')) b.onclick = () =
   keep();
 };
 showSettings();
+
+// ---------------------------------------------------------------- trophies
+// The rules are in achievements.js, which is shown every snapshot (see connect). Here: the Codex sheet, the button
+// that opens it, the toast for a trophy just unlocked, and the strip of this run's on the end screen.
+
+const runUnlocks = [], toasts = []; // unlocked in this match; and those still waiting for their turn as a toast
+let trophySnap = null, codexTab = 'all', toasting = false, eraseUntil = 0; // trophySnap: the last snapshot the store was shown
+
+/** A trophy's icon on a canvas of its own: the painted one is kept by art.js, and a page shows the same icon in several places. */
+function trophyIcon(id) {
+  const c = Object.assign(document.createElement('canvas'), { width: 16, height: 16 });
+  c.getContext('2d').drawImage(achievementIcon(id), 0, 0);
+  return c;
+}
+/** Our hero as the HUD names it, with the title the player wears. */
+function heroLine(d) {
+  return `${d.name} the ${selectedTitle(trophies).name} · ${d.role}`;
+}
+
+/** Everything outside the Codex that shows a count or the title. */
+function showTrophies() {
+  const t = trophies.snapshot();
+  $('achBtn').textContent = `Trophies ${t.unlockedCount}/${t.total}`;
+  $('rank').textContent = `Your title: ${t.titleName}`;
+  if (slot >= 0) $('meName').textContent = heroLine(HEROES[HERO_IDS[slot % TEAM_SIZE]]);
+  if (!$('achievements').hidden) showCodex(true);
+}
+function showRun() {
+  const chip = (a) => {
+    const box = el('span');
+    box.title = a.desc;
+    box.append(trophyIcon(a.icon), a.name);
+    return box;
+  };
+  $('endUnlocks').replaceChildren(...(runUnlocks.length ? [el('b', '', 'Unlocked this run'), ...runUnlocks.map(chip)] : []));
+}
+
+/** list: what observe says this snapshot unlocked, nearly always nothing. */
+function award(list) {
+  if (!list.length) return;
+  runUnlocks.push(...list);
+  toasts.push(...list);
+  showTrophies();
+  showRun();
+  if (!toasting) toast();
+}
+/** One toast at a time: several trophies unlocked together take their turns. It takes no clicks, so nothing under it is blocked. */
+function toast() {
+  const a = toasts.shift(), box = $('achToast'), text = el('div');
+  toasting = a !== undefined;
+  if (!a) return;
+  text.append(el('em', '', 'Trophy unlocked'), el('b', '', a.name), el('small', '', a.desc));
+  box.replaceChildren(trophyIcon(a.icon), text);
+  box.classList.add('show');
+  setTimeout(() => {
+    box.classList.remove('show');
+    setTimeout(toast, 400); // once it has slid away
+  }, 3600);
+  sound.play('Achievement'); // last: a browser with no sound to play must still take the toast away
+}
+
+/** The Codex: how far along, the title worn, the nearest goals, and every trophy by category. Written afresh from the store each time. */
+function showCodex(open) {
+  $('achievements').hidden = !open;
+  if (!open) return;
+  const t = trophies.snapshot();
+  const bar = (frac) => {
+    const b = el('div', 'bar');
+    b.append(el('i'));
+    b.firstChild.style.width = `${clamp(frac, 0, 1) * 100}%`;
+    return b;
+  };
+  const button = (text, cls, click) => Object.assign(el('button', cls, text), { onclick: click });
+  const row = (cls, ...parts) => {
+    const r = el('div', cls);
+    r.append(...parts);
+    return r;
+  };
+  const card = (c, cls = '') => {
+    const box = el('div', `ach ${c.unlockedAt ? 'done' : cls}`);
+    box.append(trophyIcon(c.icon), el('b', '', c.name), el('small', '', c.desc));
+    if (c.unlockedAt) box.append(el('em', '', `Unlocked ${new Date(c.unlockedAt).toLocaleDateString()}`));
+    else if (c.hidden) box.append(el('em', '', 'Secret'));
+    else box.append(bar(c.progress / c.target), el('em', 'num', `${c.progress} / ${c.target}`));
+    return box;
+  };
+  const tab = (id, label, cards) => button(`${label} ${cards.filter((c) => c.unlockedAt).length}/${cards.length}`, codexTab === id ? 'on' : '', () => {
+    codexTab = id;
+    showCodex(true);
+  });
+  // Erasing takes two clicks within four seconds: the first only arms the button, which then says what the second will do.
+  const armed = performance.now() < eraseUntil;
+  const erase = button(armed ? 'Click again to erase every trophy' : 'Reset progress', armed ? 'warn' : '', () => {
+    if (armed && performance.now() < eraseUntil) {
+      trophies.reset();
+      runUnlocks.length = 0;
+      showRun();
+    }
+    eraseUntil = armed ? 0 : performance.now() + 4000;
+    showTrophies();
+    if (!armed) setTimeout(() => $('achievements').hidden || showCodex(true), 4100); // not clicked again: the button goes back to what it said
+  });
+  $('achievements').firstElementChild.replaceChildren(
+    row('row ends', el('h2', '', 'Trophy Codex'), el('b', 'num', `${t.unlockedCount} / ${t.total} Unlocked · ${Math.round((t.unlockedCount / t.total) * 100)}%`), button('Close', 'go', () => showCodex(false))), // Close up here: on a phone the foot of the sheet is a long scroll away
+    bar(t.unlockedCount / t.total),
+    row('row', el('h3', '', 'Title'), ...t.titles.map((T) => Object.assign(button(T.unlocked ? T.name : `${T.name} (${T.at})`, T.id === t.titleId ? 'on' : '', () => trophies.selectTitle(T.id) && showTrophies()), { disabled: !T.unlocked, title: T.unlocked ? 'Wear this title' : `Opens at ${T.at} trophies` }))),
+    ...(t.nextUp.length ? [el('h3', '', 'Next up'), row('achs', ...t.nextUp.map((c) => card(c, 'next')))] : []),
+    row('row', tab('all', 'All', t.cards), ...ACHIEVEMENT_CATEGORIES.map((id) => tab(id, CATEGORY_LABELS[id], t.cards.filter((c) => c.category === id)))),
+    row('achs', ...t.cards.filter((c) => codexTab === 'all' || c.category === codexTab).map((c) => card(c))),
+    row('row', erase),
+  );
+}
+$('achBtn').onclick = () => showCodex($('achievements').hidden);
+showTrophies();
+
 $('again').onclick = () => send({ t: 'restart' });
 setInterval(sendInput, 33);
 

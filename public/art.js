@@ -124,6 +124,79 @@ const wreckSprite = () => sprite('wreck', 48, 26, (s) => {
   for (let i = 6; i < 40; i += 2) if (hash(i, 7) < 0.6) s.R(i, 8 + Math.abs(22 - i) / 4 - (i > 22 && i < 38 ? 3 : 0), 2, 2, '#f4f8fb');
 });
 
+// The trophies' icons: each painted inside a 16 x 16 square with a pixel left free all round for the outline.
+const rows = (s, y, col, spans) => spans.forEach(([x, w], j) => s.R(x, y + j, w, 1, col)); // one [x, width] for each row down from y
+const ICONS = {
+  sword(s) {
+    for (let k = 0; k < 8; k++) { s.R(6 + k, 8 - k, 2, 2, '#dfe6f0'); s.R(6 + k, 8 - k, 1, 1, '#ffffff'); }
+    for (let k = 0; k < 4; k++) s.R(4 + k, 7 + k, 2, 2, GOLD);
+    s.R(3, 11, 2, 2, '#8a5a34'); s.R(2, 12, 2, 2, GOLD);
+  },
+  wall(s) {
+    const B = '#b0603c', M = lit(B, -0.5);
+    s.R(2, 4, 12, 9, B); s.R(2, 4, 12, 1, lit(B, 0.35)); s.R(2, 6, 12, 1, M); s.R(2, 9, 12, 1, M);
+    for (const [x, y] of [[6, 4], [10, 4], [4, 7], [8, 7], [12, 7], [6, 10], [10, 10]]) s.R(x, y, 1, 2, M);
+  },
+  crown(s) {
+    s.R(3, 8, 10, 5, GOLD); s.R(3, 5, 2, 3, GOLD); s.R(7, 4, 2, 4, GOLD); s.R(11, 5, 2, 3, GOLD);
+    s.R(3, 12, 10, 1, lit(GOLD, -0.35)); s.R(3, 5, 1, 7, lit(GOLD, 0.5)); s.R(7, 10, 2, 1, '#ff5a4f'); s.R(4, 10, 1, 1, '#5ad1ff'); s.R(11, 10, 1, 1, '#5ad1ff');
+  },
+  coin(s) { s.ball(7.5, 7.5, 6, 6, GOLD); s.R(7, 5, 2, 6, lit(GOLD, -0.4)); s.R(6, 5, 1, 6, lit(GOLD, 0.5)); },
+  gem(s) {
+    const C = '#5ad1ff';
+    rows(s, 3, C, [[6, 4], [4, 8], [3, 10], [3, 10], [4, 8], [5, 6], [6, 4], [7, 2]]);
+    s.R(5, 4, 3, 1, lit(C, 0.6)); s.R(4, 5, 2, 1, lit(C, 0.6)); rows(s, 6, lit(C, -0.3), [[9, 4], [9, 3], [9, 2], [8, 2]]);
+  },
+  target(s) { s.E(7.5, 7.5, 6, 6, '#ffffff'); s.E(7.5, 7.5, 4.2, 4.2, '#ff5a4f'); s.E(7.5, 7.5, 2.4, 2.4, '#ffffff'); s.R(7, 7, 2, 2, '#ff5a4f'); },
+  skull(s) {
+    const W = '#e8e2d0';
+    s.E(7.5, 6.5, 5.5, 4.5, W); s.R(5, 10, 6, 3, W); s.R(4, 6, 3, 3, INK); s.R(9, 6, 3, 3, INK); s.R(7, 9, 2, 1, INK); s.R(6, 12, 1, 1, INK); s.R(9, 12, 1, 1, INK);
+  },
+  shield(s) {
+    const C = '#56b4e9';
+    rows(s, 2, C, [[3, 10], [3, 10], [3, 10], [3, 10], [3, 10], [3, 10], [4, 8], [4, 8], [5, 6], [5, 6], [6, 4], [7, 2]]);
+    s.R(3, 2, 10, 1, lit(C, 0.5)); s.R(7, 3, 2, 10, '#ffffff'); s.R(4, 6, 8, 2, '#ffffff');
+  },
+  heart(s) {
+    const C = '#ff5d6c';
+    rows(s, 3, C, [[3, 3], [2, 5], [2, 12], [2, 12], [2, 12], [3, 10], [4, 8], [5, 6], [6, 4], [7, 2]]); rows(s, 3, C, [[10, 3], [9, 5]]);
+    s.R(4, 5, 2, 1, '#ffc2c8'); s.R(3, 6, 1, 1, '#ffc2c8');
+  },
+  fort(s) {
+    for (const x of [2, 10]) { s.R(x, 4, 4, 10, STEEL); s.R(x, 2, 1, 2, STEEL); s.R(x + 3, 2, 1, 2, STEEL); s.R(x, 4, 1, 10, lit(STEEL, 0.4)); s.R(x + 1, 7, 2, 2, INK); }
+    s.R(6, 7, 4, 7, lit(STEEL, -0.25)); s.R(6, 7, 4, 1, GOLD); s.R(7, 10, 2, 4, INK);
+  },
+  core(s) { s.E(7.5, 12, 5.5, 2, STEEL); s.R(6, 8, 4, 4, lit(STEEL, 0.25)); s.ball(7.5, 5.5, 4, 4, GOLD); },
+  moon(s) { // a disc with a smaller one bitten out of its right side
+    for (let y = 2; y <= 13; y++) {
+      const a = Math.sqrt(36 - (y - 7.5) ** 2), b = Math.abs(y - 6) < 5 ? Math.sqrt(25 - (y - 6) ** 2) : 0;
+      const x0 = Math.round(7.5 - a), x1 = Math.round(b ? 10.5 - b : 7.5 + a);
+      if (x1 > x0) s.R(x0, y, x1 - x0, 1, y < 6 ? '#fff6cf' : '#f0dc8c');
+    }
+  },
+  flag(s) { s.R(3, 2, 2, 12, '#8a5a34'); s.R(5, 2, 8, 2, '#ff5a4f'); s.R(5, 4, 6, 2, '#ff5a4f'); s.R(5, 6, 8, 2, lit('#ff5a4f', -0.25)); s.R(5, 2, 8, 1, '#ff9a8f'); },
+  fire(s) {
+    rows(s, 2, '#ff7a2f', [[7, 2], [7, 3], [6, 4], [5, 6], [4, 8], [4, 8], [3, 10], [3, 10], [3, 10], [3, 10], [4, 8], [5, 6]]);
+    rows(s, 7, GOLD, [[7, 2], [6, 4], [6, 4], [5, 6], [5, 6], [6, 4]]); s.R(7, 10, 2, 3, '#fffaf0');
+  },
+  star(s) {
+    rows(s, 2, GOLD, [[7, 2], [7, 2], [6, 4], [2, 12], [3, 10], [4, 8], [5, 6], [4, 8], [4, 3], [3, 3], [3, 2]]); rows(s, 10, GOLD, [[9, 3], [10, 3], [11, 2]]);
+    s.R(7, 3, 1, 4, lit(GOLD, 0.6)); s.R(4, 5, 4, 1, lit(GOLD, 0.6));
+  },
+  trophy(s) {
+    s.R(4, 2, 8, 6, GOLD); s.R(5, 8, 6, 1, GOLD); s.R(6, 9, 4, 1, GOLD); s.R(7, 10, 2, 2, lit(GOLD, -0.3)); s.R(5, 12, 6, 2, GOLD);
+    for (const x of [2, 12]) { s.R(x, 3, 2, 1, GOLD); s.R(x, 6, 2, 1, GOLD); } // the handles: the outline fills their middles
+    s.R(2, 4, 1, 2, GOLD); s.R(13, 4, 1, 2, GOLD); s.R(5, 3, 1, 4, lit(GOLD, 0.6)); s.R(5, 12, 6, 1, lit(GOLD, 0.4));
+  },
+  lock(s) {
+    s.R(5, 2, 6, 2, '#c3ccdb'); s.R(5, 4, 2, 3, '#c3ccdb'); s.R(9, 4, 2, 3, STEEL);
+    s.R(3, 7, 10, 7, STEEL); s.R(3, 7, 10, 1, lit(STEEL, 0.45)); s.R(3, 13, 10, 1, lit(STEEL, -0.35)); s.R(7, 9, 2, 3, INK);
+  },
+};
+export const ACHIEVEMENT_ICONS = Object.keys(ICONS);
+/** A trophy's icon, 16 x 16 and outlined, painted once. An id nobody has drawn gets the trophy cup. */
+export const achievementIcon = (id) => sprite(`ach-${Object.hasOwn(ICONS, id) ? id : 'trophy'}`, 16, 16, ICONS[Object.hasOwn(ICONS, id) ? id : 'trophy']);
+
 /**
  * The ground for the whole map in one mood: soft drifts from smooth noise, trodden warm
  * ground round each Ember, then sparse tufts and stones. Built once per mood, about 3 million pixels.
