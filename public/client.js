@@ -66,8 +66,11 @@ function connect() {
   ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`);
   timeline = createTimeline(); // a new connection may be a new server, with its clock back at zero
   snaps.length = 0;
-  let seated = false;
+  let seated = false, confirmed = false;
   ws.onclose = (ev) => {
+    confirmed = false;
+    trophySnap = null;
+    localPinged = false;
     $('offline').textContent = ev.code === 1013 ? 'The server is full. Trying again…' : 'Connection lost. Reconnecting…';
     $('offline').hidden = false;
     setTimeout(connect, 1500);
@@ -87,8 +90,10 @@ function connect() {
       if (m.acks[slot] >= qSeq) qAt = -1e9; // its word on our Q is in this snapshot, spent or refused: stop standing in for it
       if (m.acks[slot] >= rSeq) rAt = -1e9;
       spells.heard(m.s.fx, heard.id, performance.now());
-      if (slot >= 0) { // what we did since the last snapshot, for the trophies; before onState, so a win's are on the end screen it puts up
-        award(trophies.observe(trophySnap, m.s, slot, { orders: builder.list() }));
+      if (slot >= 0 && confirmed) { // what we did since the last snapshot, for the trophies; before onState, so a win's are on the end screen it puts up
+        if (trophySnap && m.s.t < trophySnap.t) localPinged = false;
+        award(trophies.observe(trophySnap, m.s, slot, { orders: builder.list(), pinged: localPinged }));
+        localPinged = false;
         trophySnap = m.s;
       }
       hear(m.s);
@@ -100,6 +105,8 @@ function connect() {
       if (!m.running) {
         latest = null;
         trophySnap = null;
+        localPinged = false;
+        trophies.resetRun();
         snaps.length = 0;
       }
       if (slot >= 0 && !seated) {
@@ -109,13 +116,18 @@ function connect() {
       renderSelect();
     } else if (m.t === 'joined') {
       seated = true;
+      confirmed = true;
       slot = m.slot;
       trophySnap = null; // the trophies count from here: not what a bot did in this seat before us
+      localPinged = false;
       me.known = false;
       $('select').hidden = true;
       $('hud').hidden = false;
       setupHud();
     } else if (m.t === 'denied') {
+      confirmed = false;
+      trophySnap = null;
+      localPinged = false;
       if (slot >= 0) { // our hero was not there to take back: choose again
         slot = -1;
         $('select').hidden = false;
@@ -511,7 +523,10 @@ function order() {
 addEventListener('keydown', (e) => { // the Codex opens from the hero select screen too, where the keys below do nothing yet
   if (e.repeat) return;
   if (e.code === 'KeyU') showCodex($('achievements').hidden);
-  else if (e.code === 'Escape') showCodex(false);
+  else if (e.code === 'Escape' && !$('achievements').hidden) {
+    showCodex(false);
+    e.stopImmediatePropagation();
+  }
 });
 addEventListener('keydown', (e) => {
   if (slot < 0) return;
@@ -533,6 +548,7 @@ addEventListener('keydown', (e) => {
     if (type) setBuild(buildType === type ? null : type);
   }
   const ping = CALL_KEYS[e.code]; // the badge for it comes back with the snapshot, as it does for a teammate's
+  if (ping) localPinged = true;
   sendInput({ q: e.code === 'KeyQ', r: e.code === 'KeyR', ...(ping && { ping }) }); // changes go out at once, not on the next 33 ms beat
 });
 addEventListener('keyup', (e) => {
@@ -710,7 +726,7 @@ showSettings();
 // that opens it, the toast for a trophy just unlocked, and the strip of this run's on the end screen.
 
 const runUnlocks = [], toasts = []; // unlocked in this match; and those still waiting for their turn as a toast
-let trophySnap = null, codexTab = 'all', toasting = false, eraseUntil = 0; // trophySnap: the last snapshot the store was shown
+let trophySnap = null, codexTab = 'all', toasting = false, eraseUntil = 0, localPinged = false, toastHideTimer = 0, toastNextTimer = 0; // trophySnap: the last snapshot the store was shown
 
 /** A trophy's icon on a canvas of its own: the painted one is kept by art.js, and a page shows the same icon in several places. */
 function trophyIcon(id) {
@@ -752,15 +768,17 @@ function award(list) {
 }
 /** One toast at a time: several trophies unlocked together take their turns. It takes no clicks, so nothing under it is blocked. */
 function toast() {
+  clearTimeout(toastHideTimer);
+  clearTimeout(toastNextTimer);
   const a = toasts.shift(), box = $('achToast'), text = el('div');
   toasting = a !== undefined;
   if (!a) return;
   text.append(el('em', '', 'Trophy unlocked'), el('b', '', a.name), el('small', '', a.desc));
   box.replaceChildren(trophyIcon(a.icon), text);
   box.classList.add('show');
-  setTimeout(() => {
+  toastHideTimer = setTimeout(() => {
     box.classList.remove('show');
-    setTimeout(toast, 400); // once it has slid away
+    toastNextTimer = setTimeout(toast, 400); // once it has slid away
   }, 3600);
   sound.play('Achievement'); // last: a browser with no sound to play must still take the toast away
 }
@@ -768,7 +786,10 @@ function toast() {
 /** The Codex: how far along, the title worn, the nearest goals, and every trophy by category. Written afresh from the store each time. */
 function showCodex(open) {
   $('achievements').hidden = !open;
-  if (!open) return;
+  if (!open) {
+    eraseUntil = 0;
+    return;
+  }
   const t = trophies.snapshot();
   const bar = (frac) => {
     const b = el('div', 'bar');
@@ -800,6 +821,11 @@ function showCodex(open) {
     if (armed && performance.now() < eraseUntil) {
       trophies.reset();
       runUnlocks.length = 0;
+      toasts.length = 0;
+      clearTimeout(toastHideTimer);
+      clearTimeout(toastNextTimer);
+      toasting = false;
+      $('achToast').classList.remove('show');
       showRun();
     }
     eraseUntil = armed ? 0 : performance.now() + 4000;

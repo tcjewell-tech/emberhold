@@ -58,7 +58,7 @@
   #hp { min-width: 250px; white-space: nowrap; }
   #hp .bar { height: 12px; --team: var(--good); }
   #hp span { display: flex; justify-content: space-between; gap: 14px; margin-bottom: 4px; }
-  #meName { color: var(--team); }
+  #meName { color: var(--team); max-width: 240px; overflow: hidden; text-overflow: ellipsis; }
   .key { min-width: 134px; display: grid; grid-template-columns: auto 1fr; gap: 0 8px; align-items: center; }
   .key span { grid-column: 2; color: var(--dim); white-space: nowrap; }
   .key.ready span { color: var(--good); }
@@ -189,9 +189,10 @@
   body.touch #top { left: 10px; transform: none; }
   body.touch #squad { display: none; }
   body.touch #minimap { display: block; bottom: 12px; pointer-events: none; } /* touches pass through to the move stick */
+  body.touch #achToast { top: 64px; right: 10px; }
   body.touch #hint { bottom: 96px; }
   /* a phone on its side is short: shrink the HUD and the screens to fit */
-  @media (max-height: 520px) { #hud, .overlay .sheet { zoom: 0.6; } .overlay { place-items: start center; } }
+  @media (max-height: 520px) { #hud, #corner, #achToast, .overlay .sheet { zoom: 0.6; } .overlay { place-items: start center; } }
 
   /* narrower windows: lift the build bar, then the minimap, above the centre panel instead of overlapping it */
   @media (max-width: 1340px) { #build { bottom: 100px; } #hint { bottom: 174px; } }

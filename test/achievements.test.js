@@ -446,15 +446,19 @@ test('titles open with the count; the grandest is worn until another open one is
   assert.equal(createAchievementStore(storage).snapshot().titleName, 'Kindled', 'kept');
 });
 
-test('reset forgets trophies, progress, counts, the title and this match\'s tally, and empties the storage', () => {
+test('reset forgets trophies, progress, counts, the title and this match\'s tally, and writes a reset marker', () => {
   const p = play();
   p.step((s, h) => Object.assign(h.stats, { kills: 40, scrap: 20 }));
   p.step((s, h, T) => (T.ping = { kind: 'core', ttl: 8 }));
   p.step((s, h, T) => delete T.ping);
   p.store.selectTitle('kindled');
   assert.ok(p.storage.has(KEY) && p.has('first_blood'));
-  p.store.reset();
-  assert.ok(!p.storage.has(KEY));
+  p.store.reset(999999);
+  const kept = JSON.parse(p.storage.getItem(KEY));
+  assert.deepEqual(kept.unlocked, {});
+  assert.deepEqual(kept.progress, {});
+  assert.equal(kept.title, null);
+  assert.ok(kept.resetAt >= 999999);
   assert.deepEqual(p.store.snapshot(), createAchievementStore(memory()).snapshot());
   assert.deepEqual(p.store.state.stats, createAchievementStore(memory()).state.stats);
   assert.deepEqual(p.step((s, h) => (h.stats.kills = 49)), ['first_blood'], 'the next kills count from nothing');
@@ -469,4 +473,63 @@ test('relics and synergies, should a match ever carry them, are read without bei
   p.step((s, h) => (h.relics = ['cinder']));
   assert.equal(p.store.state.stats.relics, 2, 'the most held at once');
   assert.equal(createAchievementStore(p.storage).state.stats.relics, 2);
+});
+
+test('review regressions: reconnect newer-clock reset, corrupted target progress, multi-tab sync/reset, night/core edge cases, and Tactician ping', () => {
+  // 1. Reconnecting to a newer-clock match (higher t, different mood or lower kills) resets per-match tallies.
+  const store1 = createAchievementStore(memory()), m1 = createGame(1), m1Next = structuredClone(m1);
+  store1.observe(null, m1, 0, { now: 100 });
+  m1Next.t = 60;
+  m1Next.heroes[0].stats.kills = 49;
+  store1.observe(m1, m1Next, 0, { now: 200 });
+  const m2 = createGame(2), m2Next = structuredClone(m2);
+  m2.t = 120; m2.heroes[0].stats.kills = 5;
+  m2Next.t = 121; m2Next.heroes[0].stats.kills = 6;
+  store1.observe(null, m2, 0, { now: 300 });
+  store1.observe(m2, m2Next, 0, { now: 400 });
+  assert.equal(store1.snapshot().unlocked.sharpshooter, undefined, '49 kills in match 1 + 1 kill in match 2 is not 50');
+
+  // 2. Corrupted progress at target without unlocked timestamp does not block unlocking.
+  const corrupt = memory({ progress: { sharpshooter: 50, emberlord: 25 } });
+  const pCorrupt = play({ storage: corrupt });
+  assert.deepEqual(pCorrupt.step((s, h) => (h.stats.kills = 50)).includes('sharpshooter'), true);
+  assert.ok(pCorrupt.has('sharpshooter'));
+
+  // 3. Multi-tab sync merges unlocks and respects newer resetAt across tabs.
+  const shared = memory();
+  const tabA = createAchievementStore(shared), tabB = createAchievementStore(shared);
+  const gA = createGame(1), gA2 = structuredClone(gA); gA2.t = 1; gA2.heroes[0].stats.kills = 1;
+  tabA.observe(null, gA, 0, { now: 1000 });
+  tabA.observe(gA, gA2, 0, { now: 1100 });
+  const gB = createGame(1), gB2 = structuredClone(gB); gB2.t = 1; gB2.heroes[0].stats.scrap = 50;
+  tabB.observe(null, gB, 0, { now: 1200 });
+  tabB.observe(gB, gB2, 0, { now: 1300 });
+  const check = createAchievementStore(shared).snapshot();
+  assert.ok(check.unlocked.first_blood && check.unlocked.scrapper, 'both tabs\' unlocks survive merge');
+  tabA.reset(5000);
+  const gB3 = structuredClone(gB2); gB3.t = 5; gB3.heroes[0].stats.kills = 2;
+  tabB.observe(gB2, gB3, 0, { now: 5100 });
+  const afterReset = createAchievementStore(shared).snapshot();
+  assert.equal(afterReset.unlocked.scrapper, undefined, 'pre-reset unlocks are not resurrected by another tab');
+
+  // 4. First-tick night death disqualifies untouchable, and match ending mid-night is not surviving dawn.
+  const pDeath = play();
+  pDeath.step((s) => Object.assign(s, { phase: 'night', wave: 2 }, s.heroes[0].stats.deaths++ ? {} : {}));
+  assert.deepEqual(pDeath.dawn(), [], 'dying on the first tick of night disqualifies untouchable');
+  const pEndedMidNight = play();
+  pEndedMidNight.night(3, 'blood_moon');
+  assert.deepEqual(pEndedMidNight.win(), ['win_anvil', 'unscathed_ember'], 'match ending mid-night does not grant eclipse_survivor or untouchable');
+
+  // 5. Half-paid Core at dusk does not unlock core_claimer.
+  const pHalfCore = play();
+  pHalfCore.step((s) => { s.phase = 'night'; fx(s, 'capture', s.teams[0].ember, pHalfCore.team, 135); });
+  assert.equal(pHalfCore.has('core_claimer'), false, 'partial dusk Core payout is not a capture');
+
+  // 6. meta.pinged: false prevents teammate ping from granting squad_commander.
+  const pTeammatePing = play();
+  pTeammatePing.step((s, h, T) => (T.ping = { kind: 'raid', ttl: 8 }), { pinged: false });
+  assert.deepEqual(pTeammatePing.step((s) => Object.assign(s, { phase: 'over', winner: pTeammatePing.team }), { pinged: false }), ['win_anvil', 'unscathed_ember']);
+  pTeammatePing.match();
+  pTeammatePing.step((s, h, T) => (T.ping = { kind: 'raid', ttl: 8 }), { pinged: true });
+  assert.deepEqual(pTeammatePing.step((s) => Object.assign(s, { phase: 'over', winner: pTeammatePing.team }), { pinged: false }), ['squad_commander']);
 });

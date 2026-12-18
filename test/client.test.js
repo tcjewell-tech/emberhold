@@ -48,7 +48,7 @@ test('the trophies have their button, Codex, toast and end-screen strip on the p
   assert.ok(page.indexOf('id="achBtn"') < page.indexOf('id="gear"') && page.indexOf('id="gear"') < page.indexOf('</div>', page.indexOf('id="achBtn"')), 'the button sits in the corner beside Settings');
   assert.ok(page.indexOf('id="endUnlocks"') > page.indexOf('<section id="end"') && page.indexOf('id="endUnlocks"') < page.indexOf('id="again"'), 'the strip is on the end screen');
   assert.ok(page.includes('<kbd>U</kbd>') && client.includes("e.code === 'KeyU'"), 'U opens the Codex, and the page says so');
-  assert.match(client, /e\.code === 'Escape'\) showCodex\(false\)/, 'Escape closes it');
+  assert.match(client, /e\.code === 'Escape'[^}]*showCodex\(false\)/s, 'Escape closes it');
   assert.ok(createSound().names.includes('Achievement') && client.includes("sound.play('Achievement')"), 'an unlock is heard');
   assert.ok(client.includes("'Unlocked this run'") && client.includes("'Next up'") && client.includes("'Reset progress'"), 'the run\'s strip, the spotlight and the reset are written');
   for (const c of ACHIEVEMENT_CATEGORIES) assert.ok(CATEGORY_LABELS[c], `no tab label for the category "${c}"`);

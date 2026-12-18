@@ -95,7 +95,7 @@ export function selectedTitle(store) {
 
 const KEY = 'emberhold-achievements-v1';
 const SAVE_EVERY = 2000; // ms between writes while only counts are moving: a medic's healing changes with every snapshot
-const blank = () => ({ unlocked: {}, progress: {}, stats: { kills: 0, scrap: 0, built: 0, upgraded: 0, powerups: 0, relics: 0, synergies: 0, eclipsesSeen: [] }, title: null });
+const blank = () => ({ unlocked: {}, progress: {}, stats: { kills: 0, scrap: 0, built: 0, upgraded: 0, powerups: 0, relics: 0, synergies: 0, eclipsesSeen: [] }, title: null, resetAt: 0 });
 const count = (v) => (Number.isFinite(v) && v > 0 ? v : 0);
 const size = (held) => (Array.isArray(held) ? held.length : held && typeof held === 'object' ? Object.keys(held).length : 0);
 
@@ -112,6 +112,7 @@ function restore(text) {
   for (const k of Object.keys(d.stats)) if (k !== 'eclipsesSeen') d.stats[k] = count(kept.stats?.[k]);
   if (Array.isArray(kept.stats?.eclipsesSeen)) d.stats.eclipsesSeen = ECLIPSE_IDS.filter((id) => kept.stats.eclipsesSeen.includes(id));
   if (TITLES.some((t) => t.id === kept.title)) d.title = kept.title;
+  d.resetAt = count(kept.resetAt);
   return d;
 }
 
@@ -123,12 +124,48 @@ export function createAchievementStore(storage) {
   if (storage === undefined) try { storage = globalThis.localStorage; } catch { /* not allowed to look: do without */ }
   const read = () => { try { return storage.getItem(KEY); } catch { return null; } };
   let unsaved = false, savedAt = -Infinity;
+  function mergeFromDisk(disk) {
+    if (disk.resetAt > data.resetAt) {
+      // Another tab reset more recently: drop pre-reset progress/stats, keeping only unlocks earned strictly after that reset.
+      const kept = {};
+      for (const a of ACHIEVEMENTS) {
+        const ts = data.unlocked[a.id];
+        if (ts > disk.resetAt) kept[a.id] = ts;
+      }
+      data = disk;
+      for (const a of ACHIEVEMENTS) {
+        if (kept[a.id] && (!data.unlocked[a.id] || kept[a.id] < data.unlocked[a.id])) {
+          data.unlocked[a.id] = kept[a.id];
+          data.progress[a.id] = a.target;
+        }
+      }
+      return;
+    }
+    for (const a of ACHIEVEMENTS) {
+      if (disk.unlocked[a.id]) {
+        data.unlocked[a.id] = data.unlocked[a.id] ? Math.min(data.unlocked[a.id], disk.unlocked[a.id]) : disk.unlocked[a.id];
+      }
+      const dp = disk.progress[a.id] ?? 0;
+      if (dp > (data.progress[a.id] ?? 0)) data.progress[a.id] = Math.min(a.target, dp);
+    }
+    for (const k of Object.keys(data.stats)) {
+      if (k !== 'eclipsesSeen') data.stats[k] = Math.max(data.stats[k], disk.stats[k]);
+    }
+    data.stats.eclipsesSeen = ECLIPSE_IDS.filter((id) => data.stats.eclipsesSeen.includes(id) || disk.stats.eclipsesSeen.includes(id));
+    if (!data.title && disk.title) data.title = disk.title;
+    if (data.title && !unlockedTitles(countOf(data.unlocked)).some((t) => t.id === data.title)) data.title = null;
+  }
   function save(now = savedAt) {
+    const raw = read();
+    if (raw) {
+      const disk = restore(raw);
+      mergeFromDisk(disk);
+    }
     try { storage.setItem(KEY, JSON.stringify(data)); } catch { /* not remembered */ }
     unsaved = false;
     savedAt = now;
   }
-  const newRun = (slot = -1) => ({ slot, t: 0, kills: 0, pvp: 0, heal: 0, pinged: false, emberLow: false, colossus: false, night: null });
+  const newRun = (slot = -1) => ({ slot, t: 0, mood: null, wave: null, lastKills: 0, lastPvp: 0, lastHeal: 0, lastDeaths: 0, kills: 0, pvp: 0, heal: 0, pinged: false, emberLow: false, colossus: false, night: null });
   let data = restore(read()), run = newRun();
 
   /** One trophy as the Codex shows it. A secret one not yet unlocked gives away only its hint. */
@@ -153,18 +190,26 @@ export function createAchievementStore(storage) {
         titles: TITLES.map((t) => ({ ...t, unlocked: t.at <= unlockedCount })), titleId: title.id, titleName: title.name, nextUp: nextUp(), cards,
       };
     },
+    resetRun() {
+      run = newRun();
+    },
     /** Wear a title that is open. Returns whether it was. */
     selectTitle(id) {
+      const raw = read();
+      if (raw) mergeFromDisk(restore(raw));
       if (!unlockedTitles(countOf(data.unlocked)).some((t) => t.id === id)) return false;
       data.title = id;
       save();
       return true;
     },
-    reset() {
-      data = blank();
+    reset(now = Date.now()) {
+      const raw = read();
+      const diskReset = raw ? restore(raw).resetAt : 0;
+      const at = Math.max(count(now), data.resetAt + 1, diskReset + 1);
+      data = { ...blank(), resetAt: at };
       run = newRun();
       unsaved = false;
-      try { storage.removeItem(KEY); } catch { /* nothing was kept */ }
+      try { storage.setItem(KEY, JSON.stringify(data)); } catch { /* nothing was kept */ }
     },
     /**
      * prev, next: two snapshots of the match in the order they came (prev null for the first one seen); slot: this player's hero.
@@ -176,8 +221,11 @@ export function createAchievementStore(storage) {
       const me = next?.heroes?.[slot], T = next?.teams?.[me?.team];
       if (!me || !T) return [];
       const now = meta.now ?? Date.now();
-      if (slot !== run.slot || next.t < run.t) run = newRun(slot); // another seat, or the clock went back: a new match
-      run.t = next.t;
+      const st = me.stats;
+      if (slot !== run.slot || next.t < run.t || (run.mood !== null && next.mood !== run.mood) || (run.wave !== null && next.wave < run.wave) || st.kills < run.lastKills || st.pvp < run.lastPvp || st.heal < run.lastHeal || st.deaths < run.lastDeaths) {
+        run = newRun(slot); // another seat, or a different match
+      }
+      Object.assign(run, { t: next.t, mood: next.mood ?? run.mood, wave: next.wave ?? run.wave, lastKills: st.kills, lastPvp: st.pvp, lastHeal: st.heal, lastDeaths: st.deaths });
       // Deltas count only between two snapshots of one match. Without the one before (just joined, reconnected), this
       // one is where counting starts: what the bot in our seat did before us is not ours.
       const was = prev?.heroes?.[slot], cont = !!was && prev.t <= next.t, stats = data.stats;
@@ -195,11 +243,13 @@ export function createAchievementStore(storage) {
       if (cont) for (const o of meta.orders ?? []) if (built(next.structs, o) && !built(prev.structs, o)) add(stats, o.tier === 2 ? 'upgraded' : 'built', 1);
       // A power-up's burst names the team that took it, not the hero: it is ours when it went off where we stand.
       add(stats, 'powerups', fresh.filter((f) => f.kind === 'power' && f.team === me.team && me.alive && Math.hypot(f.x - me.x, f.y - me.y) < PICKUP_R + 40).length);
-      if (T.ping) run.pinged = true; // bots never call, so a call on our team is a player's
+      if (meta.pinged !== undefined) {
+        if (meta.pinged) run.pinged = true;
+      } else if (T.ping) run.pinged = true; // bots never call, so a call on our team is a player's
       if (T.alive && T.ember.hp < T.ember.max * 0.25) run.emberLow = true;
-      if (cont && prev.phase !== 'night' && next.phase === 'night') Object.assign(run, { night: { deaths: me.stats.deaths }, colossus: false }); // dusk: a whole night starts here
+      if (cont && prev.phase !== 'night' && next.phase === 'night') Object.assign(run, { night: { deaths: was.stats.deaths }, colossus: false }); // dusk: record deaths before night's first tick
       if (fresh.some((f) => f.kind === 'pop' && f.r >= ENEMIES.colossus.r * 2)) run.colossus = true; // only a Colossus bursts that wide
-      const dawn = cont && prev.phase === 'night' && next.phase !== 'night' && T.alive; // the night is over (or the match is) and our Ember saw it through
+      const dawn = cont && prev.phase === 'night' && next.phase === 'day' && T.alive; // whole night completed to dawn with our Ember alive
       if (dawn && prev.eclipse && !stats.eclipsesSeen.includes(prev.eclipse)) {
         stats.eclipsesSeen.push(prev.eclipse);
         dirty = true;
@@ -211,7 +261,7 @@ export function createAchievementStore(storage) {
         stats, run, dawn, kind: me.kind, endless: next.endless === true, standing: T.alive, ember: T.ember.hp / T.ember.max,
         won: cont && prev.phase !== 'over' && next.phase === 'over' && next.winner === me.team,
         deathless: dawn && run.night !== null && next.wave >= 2 && me.stats.deaths === run.night.deaths,
-        captured: fresh.some((f) => f.kind === 'capture' && f.team === me.team),
+        captured: next.phase === 'day' && fresh.some((f) => f.kind === 'capture' && f.team === me.team),
         tier2: next.structs.filter((st) => st.team === me.team && st.tier === 2).length,
         endlessNight: next.endless && T.alive ? next.wave : 0,
         others: () => countOf(data.unlocked) - (data.unlocked.emberlord ? 1 : 0),
@@ -221,11 +271,15 @@ export function createAchievementStore(storage) {
       for (const a of ACHIEVEMENTS) {
         if (data.unlocked[a.id]) continue;
         const v = Math.min(a.target, count(VALUE[a.id](c)));
-        if (v <= (data.progress[a.id] ?? 0)) continue;
-        data.progress[a.id] = v;
-        dirty = true;
+        const prevProg = data.progress[a.id] ?? 0;
+        if (v > prevProg) {
+          data.progress[a.id] = v;
+          dirty = true;
+        }
         if (v < a.target) continue;
+        data.progress[a.id] = a.target;
         data.unlocked[a.id] = now;
+        dirty = true;
         won.push({ id: a.id, name: a.name, desc: a.desc, category: a.category, icon: a.icon, secret: a.secret === true });
       }
       if (dawn) Object.assign(run, { night: null, colossus: false }); // after the trophies have read them
