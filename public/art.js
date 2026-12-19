@@ -10,7 +10,8 @@ const INK = '#1b1e30', STEEL = '#8794ab', SKIN = '#eec39a', PURPLE = '#8a63e6';
 // The status colours are the HUD's own tokens in index.html, so a thing means the same on the map as in the panels:
 // GOLD is --gold (Scrap, enemy eyes, upgrades), ALARM is --bad (Fury, a hero going down, danger), GOOD is --good (Mend).
 export const GOLD = '#ffd84d', ALARM = '#ff5d5d';
-const GOOD = '#5fe07f', ICE = '#7ee8ff', HOT = '#ff9a4d', VIOLET = '#c47dff', WHITE = '#ffffff';
+const GOOD = '#5fe07f', ICE = '#7ee8ff', HOT = '#ff9a4d', VIOLET = '#c47dff', WHITE = '#ffffff', EMERALD = '#7dffa8', MAGENTA = '#ff7ad9';
+const PRISM = [GOLD, ICE, EMERALD, VIOLET]; // Unity's colours, in the order they go round
 
 /** Each match wears one of these, chosen from its seed. */
 export const MOODS = [
@@ -50,9 +51,9 @@ const wrap = (v, m) => ((v % m) + m) % m;
 // Where the k-th of a scatter of things goes, as two fractions: evenly over a square, never bunched and never in rows.
 // (Two hashes of the same k are not independent enough for that: they put flecks along diagonals.)
 const scatterX = (k) => (0.5 + k * 0.7548776662466927) % 1, scatterY = (k) => (0.5 + k * 0.5698402909980532) % 1;
-const POWER_COL = { rush: '#5ad1ff', fury: ALARM, mend: GOOD, surge: VIOLET }; // Fury is --bad and Mend is --good, as in the HUD
+const POWER_COL = { rush: '#5ad1ff', fury: ALARM, mend: GOOD, surge: VIOLET, goldrush: GOLD, unity: '#ffe9a8' }; // Fury is --bad and Mend is --good, as in the HUD
 // A burst's colour when it is not its team's. Heal stays a lighter tint of --good; down is --bad; scrap is --gold.
-const FX_COL = { heal: '#7dffa8', down: ALARM, blast: HOT, scrap: GOLD, ult: WHITE, arc: ICE, relic: GOLD, streak: GOLD, brood: '#b9f27c', blink: VIOLET, sprint: ICE, scrapdrop: GOLD };
+const FX_COL = { heal: '#7dffa8', down: ALARM, blast: HOT, scrap: GOLD, ult: WHITE, arc: ICE, relic: GOLD, streak: GOLD, brood: '#b9f27c', blink: VIOLET, sprint: ICE, scrapdrop: GOLD, goldrush: GOLD, unity: GOLD };
 // popText's letters, 3 x 5: one digit a row, top to bottom, its bits the three pixels (4 left, 2 middle, 1 right).
 const FONT = {
   0: '75557', 1: '26227', 2: '71747', 3: '71717', 4: '55711', 5: '74717', 6: '74757', 7: '71111', 8: '75757', 9: '75717',
@@ -555,9 +556,10 @@ export function createArt(g) {
     /**
      * x, y: where the hero's feet are. h is the hero from the snapshot. flash: it was hit this frame. sprint: it is
      * sprinting (h.sprint says so too). dir: the way it runs, for the streaks it leaves; the way it aims, if not given.
-     * coreBuff: it carries the Core Blessing.
+     * coreBuff: it carries the Core Blessing. unity, goldrush: it carries those power-ups. tempo, haste: so do
+     * h.tempo and h.haste, for a caller that knows sooner.
      */
-    hero(h, x, y, aim, { walking, mine, t = 0, aegis, flash, sprint, coreBuff, dir = aim } = {}) {
+    hero(h, x, y, aim, { walking, mine, t = 0, aegis, flash, sprint, coreBuff, dir = aim, unity, goldrush, tempo, haste } = {}) {
       const T = TEAMS[h.team].color;
       shadow(x, y, 9);
       if (aegis) ring(x, y - 10, 23, '#bfe9ff', { gap: 2, a0: t / 250, thick: 2 });
@@ -581,6 +583,23 @@ export function createArt(g) {
         }
       }
       if (coreBuff) { g.globalAlpha = 0.9; ring(x, y - 25, 10, GOLD, { gap: 6, a0: t / 500 }); g.globalAlpha = 1; } // the Core Blessing: motes of gold going round the head
+      if (unity) { // Unity: a wide halo of gold turning slowly, and four sparkles in the prism's colours going the other way
+        ring(x, y - 12, 26, GOLD, { gap: 3, a0: t / 450, thick: 2 });
+        for (let k = 0; k < 4; k++) { const a = -t / 300 + k * 1.5708, px = x + Math.cos(a) * 26, py = y - 12 + Math.sin(a) * 26; S.R(px - 2, py - 1, 5, 3, INK); S.R(px - 1, py - 2, 3, 5, INK); S.R(px - 1, py, 3, 1, PRISM[k]); S.R(px, py - 1, 1, 3, PRISM[k]); S.R(px, py, 1, 1, WHITE); }
+      }
+      if (goldrush) for (let k = 0; k < 3; k++) { // Gold Rush: motes of gold that rise past it and start again, one glinting white
+        const rise = (t / 45 + k * 11) % 32, px = x + (k - 1) * 9 + Math.round(Math.sin(t / 300 + k * 2)), py = y - 4 - rise;
+        S.R(px - 1, py - 1, 4, 4, INK); S.R(px, py, 2, 2, GOLD); S.R(px, py, 1, 1, rise < 16 ? WHITE : '#fff4b8');
+      }
+      if (h.tempo > 0 || tempo) for (const side of [-1, 1]) { // Tempo: a pair of strike slashes either side of it, magenta with white heads, that flicker
+        const on = (Math.floor(t / 90) + (side > 0 ? 1 : 0)) % 2, bx = x + side * (11 + on), by = y - 18;
+        for (let d = 0; d < 5; d++) { S.R(bx + side * d - 1, by + d * 2 - 1, 3, 3, INK); }
+        for (let d = 0; d < 5; d++) S.R(bx + side * d, by + d * 2, 1, 2, d < 2 ? WHITE : MAGENTA);
+      }
+      if (h.haste > 0 || haste) for (let k = 0; k < 3; k++) { // Haste: green speed lines at the feet, streaming back on both sides
+        const run = (t / 40 + k * 3) % 6, len = k === 1 ? 6 : 4;
+        for (const side of [-1, 1]) { const lx = x + side * (9 + run) - (side < 0 ? len : 0), ly = y - 4 + k * 2; S.R(lx - 1, ly - 1, len + 2, 3, INK); S.R(lx, ly, len, 1, EMERALD); S.R(side < 0 ? lx + len - 1 : lx, ly, 1, 1, WHITE); }
+      }
       const up = Math.sin(aim) < 0;
       if (up) gun(h.kind, x, y, aim);
       // The sprite goes down in two pieces, so that a hero standing still can breathe: every 0.9 s the body sinks one
@@ -659,6 +678,15 @@ export function createArt(g) {
           if (pass && (Math.floor(t / 90) + k * 2) % 8 < 2) star(bx + ca * len * scale, by + sa * len * scale);
         }
       }
+      // Shred (its armour broken): three claw slashes across its body, orange with red ends, outlined, drawn over frost and
+      // Brittle so that it reads with them; a boss's are twice the size, as it is.
+      if (e.shred > 0) for (let pass = 0; pass < 2; pass++) for (let k = 0; k < 3; k++) {
+        const len = 6, bx = x - R * 0.35 + (k - 1) * 3 * scale, by = mid - 3 * scale;
+        for (let d = 0; d < len; d++) {
+          const px = bx + d * scale, py = by + d * scale + (k === 1 ? -scale : 0);
+          if (pass) S.R(px, py, scale, scale, d === 0 || d === len - 1 ? ALARM : HOT); else S.R(px - 1, py - 1, scale + 2, scale + 2, INK);
+        }
+      }
       if (e.elite === 'plated' || e.elite === 'frenzied' || e.elite === 'frost') put(crownSprite(e.elite, e.elite === 'frenzied' ? Math.floor(t / 120) % 2 : 0), x, y - H - (big ? 8 : 6), scale);
       if (e.hp < e.max) meter(x - 9 * scale, y - H - 3, 18 * scale, e.hp / e.max, '#e58cff', big ? 3 : 2);
       if (e.shield) meter(x - 9 * scale, y - H - (big ? 7 : 6), 18 * scale, e.shield / shieldMax, '#bfe9ff', 2); // an Ash Storm's shield, over the health it guards
@@ -701,6 +729,20 @@ export function createArt(g) {
       brackets(x, y, ALARM);
       const step = Math.floor(t / 150) % 12;
       if (step < 4) { const [i, j] = CORNERS[[0, 1, 3, 2][step]], cx = x + i * (TILE - 1), cy = y + j * (TILE - 1); S.R(cx - 1, cy, 3, 1, WHITE); S.R(cx, cy - 1, 1, 3, WHITE); }
+    },
+    /**
+     * The mark of a tempered structure (st.temper > 0), on any type, over Tier 2 or Tier 3 or none: a cyan rim along the
+     * four sides of its tile between the corners the tier brackets use, a gold stud in the middle of each side, and a
+     * white glint that runs once round the rim every 2.4 s.
+     */
+    tempered(x, y, t = 0) {
+      const a = 5, b = TILE - 6, n = b - a; // the rim stops short of the corners
+      S.R(x + a, y, n, 1, ICE); S.R(x + a, y + TILE - 1, n, 1, ICE); S.R(x, y + a, 1, n, ICE); S.R(x + TILE - 1, y + a, 1, n, ICE);
+      const m = Math.floor(TILE / 2);
+      for (const [cx, cy] of [[x + m, y], [x + m, y + TILE - 1], [x, y + m], [x + TILE - 1, y + m]]) { S.R(cx - 1, cy - 1, 3, 3, INK); S.R(cx, cy, 1, 1, GOLD); }
+      const u = Math.floor(t / 40) % (n * 4), side = Math.floor(u / n), d = u % n; // the glint: along the top, down the right, back along the bottom, up the left
+      const [gx, gy] = [[x + a + d, y], [x + TILE - 1, y + a + d], [x + b - d, y + TILE - 1], [x, y + b - d]][side];
+      S.R(gx - 1, gy, 3, 1, WHITE); S.R(gx, gy - 1, 1, 3, WHITE);
     },
     /** A Sentry (st.ttl > 0) is the same gun on a light tripod. */
     turret(st, x, y) {
@@ -864,6 +906,13 @@ export function createArt(g) {
       if (p.kind === 'mend') { S.R(x - 1, gy - 3, 2, 6, W); S.R(x - 3, gy - 1, 6, 2, W); }
       else if (p.kind === 'rush') { S.R(x - 3, gy - 2, 1, 1, W); S.R(x - 2, gy - 1, 1, 1, W); S.R(x - 3, gy, 1, 1, W); S.R(x, gy - 2, 1, 1, W); S.R(x + 1, gy - 1, 1, 1, W); S.R(x, gy, 1, 1, W); }
       else if (p.kind === 'fury') { S.R(x - 1, gy - 3, 2, 2, W); S.R(x - 2, gy - 1, 4, 2, W); S.R(x - 1, gy + 1, 2, 2, W); }
+      else if (p.kind === 'goldrush') { // a coin: an outlined pale disc with a shine dot and a gold bar down it
+        S.E(x, gy, 4, 4, INK); S.E(x, gy, 3, 3, '#fff4b8'); S.R(x, gy - 2, 1, 5, lit(GOLD, -0.35)); S.R(x - 2, gy - 2, 1, 1, W);
+      } else if (p.kind === 'unity') { // a white four-point star tipped in the prism's colours, inside a ring of sparkles that turns
+        for (let k = 0; k < 6; k++) { const a = t / 350 + k * 1.0472, px = x + Math.cos(a) * 10, py = gy + Math.sin(a) * 10; S.R(px - 1, py - 1, 3, 3, INK); S.R(px, py, 1, 1, PRISM[k % 3]); }
+        S.R(x, gy - 4, 1, 9, W); S.R(x - 4, gy, 9, 1, W); S.R(x - 1, gy - 1, 3, 3, W);
+        S.R(x, gy - 4, 1, 1, GOLD); S.R(x + 4, gy, 1, 1, ICE); S.R(x, gy + 4, 1, 1, EMERALD); S.R(x - 4, gy, 1, 1, GOLD);
+      }
       else if (p.kind === 'surge') { S.R(x - 5, gy + 2, 2, 1, GOLD); S.R(x + 3, gy - 4, 2, 1, GOLD); bolt(S, x - 2, gy - 3, GOLD); } // violet, with a gold bolt and two gold facets
       else S.R(x - 1, gy - 1, 2, 2, W);
     },
@@ -947,6 +996,20 @@ export function createArt(g) {
         for (let k = 0; k < 6; k++) {
           const a = (k * Math.PI) / 3 + id, ca = Math.cos(a), sa = Math.sin(a) * 0.5, from = rad * (0.7 + 0.5 * p);
           for (let d = 0; d < 7; d++) S.R(x + ca * (from + d) - 1, y + sa * (from + d), d > 4 ? 2 : 1, 1, d > 4 ? WHITE : col);
+        }
+      } else if (kind === 'goldrush') { // coins thrown up out of the gold ring, each with a white glint, and a white ring inside
+        g.globalAlpha = 1 - p;
+        ring(x, y, rad * 0.55, WHITE, { gap: 3 });
+        for (let k = 0; k < 7; k++) {
+          const px = x + (scatterX(k + id) - 0.5) * rad * 1.6, py = y - p * 22 - scatterY(k + id) * rad * 0.7;
+          S.R(px - 1, py - 1, 4, 4, INK); S.R(px, py, 2, 2, GOLD); S.R(px, py, 1, 1, WHITE);
+        }
+      } else if (kind === 'unity') { // the ring broken into four arcs, one of each of the prism's colours, turning, and sparks of all four thrown out
+        g.globalAlpha = 1 - p;
+        PRISM.forEach((c, k) => ring(x, y, rad * 0.8, c, { turn: 0.2, a0: k * 1.5708 + p * 3, thick: 2 }));
+        for (let k = 0; k < 8; k++) {
+          const a = (k * Math.PI) / 4 + id, far = rad * (0.6 + 0.7 * p), px = x + Math.cos(a) * far, py = y + Math.sin(a) * far;
+          S.R(px - 1, py - 1, 2, 2, PRISM[k % 4]); if (k % 2) S.R(px - 1, py - 1, 1, 1, WHITE);
         }
       } else if (kind === 'scrapdrop') { // a Scrap drop landing: a flash that goes at once, a white ring inside the gold one, and chips of gold thrown up
         if (p < 0.35) { g.globalAlpha = 0.8 * (1 - p / 0.35); S.E(x, y, rad * 0.5, rad * 0.3, '#fff4b8'); S.R(x - 1, y - 7, 2, 14, WHITE); S.R(x - 7, y - 1, 14, 2, WHITE); }

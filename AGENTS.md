@@ -17,8 +17,8 @@ Delegate when work spans independent modules or benefits from model specializati
 | Agent / Model | Provider / Target | Primary Ownership |
 | --- | --- | --- |
 | **GPT-6.3-Astra** | `codex` / `gpt-6.3-astra` (reasoning: medium to xhigh, scaled to task complexity) | Core simulation (`public/sim.js`), stateless bot AI & balance (`public/bots.js`, `test/balance.test.js`), authoritative server (`server.js`), pure headless modules (`public/net.js`, `public/interp.js`, `public/gamepad.js`, `public/telemetry.js`), and synthesized Web Audio (`public/sound.js`). |
-| **Claude Fable 5.2** | `claudeAgent` / `claude-fable-5-2` (effort: medium to xhigh, scaled to task complexity) | 16-bit procedural pixel art (`public/art.js`), browser client/HUD/CSS/UX (`public/client.js`, `public/index.html`, `public/touch.js`), trophy/progression UX (`public/achievements.js`), and docs (`README.md`, `CLAUDE.md`). |
-| **Claude Opus 5.5** | `claudeAgent` / `claude-opus-5-5` (medium effort) | Required read-only reviewer for the work of any subagent that spawns child agents, plus cross-cutting reviews. |
+| **Claude Opus 5.5** | `claudeAgent` / `claude-opus-5-5` (effort: medium to xhigh, scaled to task complexity) | Standard Claude agent for 16-bit procedural pixel art (`public/art.js`), browser client/HUD/CSS/UX (`public/client.js`, `public/index.html`, `public/touch.js`), trophy/progression UX (`public/achievements.js`), docs (`README.md`, `CLAUDE.md`), and required `medium`-effort read-only review for any subagent that spawns child agents. |
+| **Claude Fable 5.2** | `claudeAgent` / `claude-fable-5-2` (effort: medium to xhigh, scaled to task complexity) | Reserved **only** for the hardest, most challenging tasks requiring deep thought and analysis (to conserve Fable usage). |
 | **Gemini 4 Neon** | `antigravity` / `gemini-4-neon` (high thought) | Read-only cross-model code reviews, bug/desync/security audits, and post-wave invariant checks. |
 
 Rules for subagents:

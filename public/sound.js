@@ -162,6 +162,11 @@ export function createSound() {
       seq([1319, 988, 659], 0.065, { attack: 0.002, len: 0.32, vol: 0.14 });
       seq([3050, 2285, 1525], 0.065, { type: 'sine', attack: 0.002, len: 0.12, vol: 0.075 });
     },
+    Goldrush: () => {
+      // Two quick rising pairs, each struck with a high square overtone.
+      seq([1047, 1319, 0, 1568, 2093], 0.045, { attack: 0.002, len: 0.24, vol: 0.14 });
+      seq([2390, 0, 0, 3190], 0.045, { type: 'square', attack: 0.001, len: 0.055, vol: 0.045 });
+    },
     'Power-up': () => seq([659, 784, 988, 1319], 0.045, { type: 'square', vol: 0.08 }),
     'Hero down': () => seq([392, 330, 262, 196], 0.11, { vol: 0.22 }),
     'Ember hit': () => { note({ type: 'sine', f: 96, to: 60, len: 0.3, vol: 0.5 }); note({ type: 'noise', f: 400, len: 0.2, vol: 0.25 }); },
@@ -209,6 +214,11 @@ export function createSound() {
     Achievement: () => {
       seq([523, 659, 784, 1047, 1319, 1568], 0.07, { type: 'square', vol: 0.09 });
       chord([523, 784, 1047], { at: 0.45, len: 0.7, vol: 0.14 });
+    },
+    Unity: () => {
+      // Hold the open fifth under the octave and major third.
+      seq([196, 294, 392, 494], 0.115, { hold: 0.42, len: 0.95, vol: 0.115 });
+      seq([392, 588, 784, 988], 0.115, { type: 'square', hold: 0.075, len: 0.32, vol: 0.045 });
     },
     Shrine: () => {
       seq([294, 440, 554, 659, 880], 0.08, { attack: 0.045, hold: 0.16, len: 1.1, vol: 0.095 });

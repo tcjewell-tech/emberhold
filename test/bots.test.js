@@ -59,6 +59,49 @@ test('bot draft preferences vary by role, favour a completed duo and leave the s
   assert.equal(botInput(g, DART).pick, 2);
 });
 
+test('bots resolve Mastery day or night, mending first below 75%, then empowering or salvaging', () => {
+  const g = quiet(), h = g.heroes[ANVIL], em = g.teams[0].ember;
+  h.draft = { choices: ['scrap', 'mend_ember', 'empower'], mastery: true, rerolls: 0 };
+  for (const phase of ['day', 'night']) {
+    g.phase = phase;
+    em.hp = em.max * 0.75;
+    assert.equal(botInput(g, h.i).pick, 2);
+    em.hp--;
+    assert.equal(botInput(g, h.i).pick, 1);
+  }
+  em.hp = em.max;
+  h.draft.choices.pop();
+  assert.equal(botInput(g, h.i).pick, 0);
+});
+
+test('Anvil meets Breakers and elites and peels a lone Skitter off a teammate', () => {
+  const g = quiet(), em = g.teams[0].ember, h = place(g.heroes[ANVIL], em.x, em.y);
+  g.phase = 'night';
+  const e = S.spawnEnemy(g, 'breaker', 0, h.x + 230, h.y);
+  for (const type of ['breaker', 'skitter']) {
+    e.type = type;
+    if (type === 'skitter') e.elite = 'plated';
+    const action = botInput(g, h.i);
+    assert.ok(action.q && heading(action, h, e) > 0.99);
+  }
+  delete e.elite;
+  place(g.heroes[PATCH], e.x + 20, e.y);
+  assert.ok(botInput(g, h.i).q);
+});
+
+test('Forge saves Reforge for damaged defenses ahead of nearby Spikes', () => {
+  const g = quiet(), em = g.teams[0].ember, h = place(g.heroes[FORGE], em.x - 100, em.y);
+  g.phase = 'night';
+  const spikes = S.addStruct(g, 'spikes', 0, em.x / S.CELL - 4, em.y / S.CELL);
+  const wall = S.addStruct(g, 'wall', 0, em.x / S.CELL + 4, em.y / S.CELL);
+  spikes.hp = 1;
+  wall.hp /= 2;
+  const repair = botInput(g, h.i);
+  assert.ok(!repair.q && heading(repair, h, wall) > 0.99);
+  wall.hp = wall.max;
+  assert.ok(botInput(g, h.i).q);
+});
+
 test('bots dodge an imminent slam even when a closer enemy is in the way, except a Fortified Anvil', () => {
   const g = S.createGame(17);
   const h = place(g.heroes[ANVIL], MID.x, MID.y);
@@ -628,10 +671,11 @@ test('how near death an AI enemy must be before a bot clears out grows with the 
     S.spawnEnemy(g, type, 0, MID.x + 60, MID.y).hp = hp;
     return heading(botInput(g, dart.i), dart, g.enemies[0]) < -0.95;
   };
-  // A Breaker has 260 health on night 1 and reaches the retreat cap on night 9. A Skitter stays below the floor of 30 here.
+  // A Breaker has 260 health on night 1 and reaches the retreat cap on night 9. A Skitter crosses the 30 HP retreat floor between nights 8 and 9.
   assert.deepEqual([flees(1, 'breaker', 45), flees(1, 'breaker', 40)], [false, true]);
   assert.deepEqual([flees(9, 'breaker', 130), flees(9, 'breaker', 120)], [false, true], 'on night 9 it leaves a Breaker with 120 left, four times what it used to wait for');
-  assert.deepEqual([flees(9, 'skitter', 31), flees(9, 'skitter', 30)], [false, true], 'the floor still holds for small ones');
+  assert.deepEqual([flees(8, 'skitter', 31), flees(8, 'skitter', 30)], [false, true], 'the floor still holds for small ones');
+  assert.deepEqual([flees(9, 'skitter', 34), flees(9, 'skitter', 33)], [false, true], '16% of 210 is 33.6');
   assert.deepEqual([flees(9, 'breaker', 100, true), flees(9, 'breaker', 80, true)], [false, true], 'endless night 9 is as hard as night 5: 16% of 520 is 83.2');
 });
 
@@ -749,7 +793,7 @@ test('bots dodge an imminent Sovereign blink from landing reach and Forge Aegis 
     g2.wave = 10;
     const boss = S.spawnEnemy(g2, type, 0, MID.x + inDist, MID.y);
     boss[field] = 3;
-    // With only Forge alive (hpSum=150), threshold is 0.35*150/6=8.75 DPS. Wave 10 Sovereign (15.3) & Matriarch (10.6) exceed it.
+    // With only Forge alive (hpSum=150), threshold is 0.35*150/6=8.75 DPS. Wave 10 Sovereign and Matriarch both exceed it.
     assert.equal(botInput(g2, forge.i).r, true, `${type} burst counts toward Aegis`);
     boss.x = MID.x + outDist;
     assert.equal(botInput(g2, forge.i).r, false, `${type} outside burst reach does not trigger Aegis`);

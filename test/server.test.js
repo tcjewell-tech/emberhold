@@ -155,6 +155,20 @@ test('draft inputs are strictly typed, survive held updates, and apply for one t
   hero.draft = { choices, rerolls: 1 };
   assert.deepEqual((await input(9, {})).draft, hero.draft);
   assert.deepEqual((await input(10, { pick: 0 })).relics, [...picked.relics, 'thorns']);
+
+  hero.relics = ['thorns', 'capacitor', 'pierce', 'overcharge', 'swiftstep'];
+  hero.draft = { choices: ['rapidbolt'], rerolls: 0 };
+  hero.pendingDrafts = 1;
+  const queued = await input(11, { pendingDrafts: 100, relics: [], mastery: true });
+  assert.equal(queued.pendingDrafts, 1);
+  const mastery = await input(12, { pick: 0 });
+  assert.equal(mastery.relics.length, 6);
+  assert.ok(!('pendingDrafts' in mastery));
+  assert.deepEqual(mastery.draft, { choices: ['empower', 'scrap', 'mend_ember'], rerolls: 0, mastery: true });
+  assert.deepEqual((await input(13, { reroll: true })).draft, mastery.draft);
+  const cache = await input(14, { pick: 1 });
+  assert.equal(cache.stats.scrap, mastery.stats.scrap + 45);
+  assert.equal(cache.draft, null);
   await a.close();
 });
 

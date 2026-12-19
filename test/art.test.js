@@ -456,3 +456,82 @@ test('Tier 3, Deep Brittle, Sprint, the Core Blessing and a Scrap drop each draw
     assert.ok(of('scrapdrop', team).has(GOLD) && of('scrapdrop', team).has(WHITE) && !of('scrapdrop', team).has(TEAMS[1].color), 'a Scrap drop lands in gold and white');
   }
 });
+
+test('Gold Rush, Unity, Tempo, Haste, Shred and a tempered structure each draw, and leave what was there as it was', async (t) => {
+  const { ctx, made } = fakeCanvas();
+  globalThis.document = { createElement: () => fakeCanvas().canvas };
+  t.after(() => delete globalThis.document);
+  const { createArt, setPalette, GOLD, ALARM } = await import('../public/art.js');
+  setPalette(false);
+  const art = createArt(ctx), g = createGame(1), INK = '#1b1e30', ICE = '#7ee8ff', WHITE = '#ffffff', EMERALD = '#7dffa8', VIOLET = '#c47dff', MAGENTA = '#ff7ad9', HOT = '#ff9a4d';
+  const fills = (paint) => { const before = made.fills; paint(); return made.fills - before; };
+  const rects = (paint) => {
+    const seen = [], real = ctx.fillRect;
+    ctx.fillRect = (...a) => seen.push([ctx.fillStyle, ...a]);
+    paint();
+    ctx.fillRect = real;
+    return seen;
+  };
+  const colours = (paint) => new Set(rects(paint).map(([col]) => col));
+  const hasAll = (set, list) => list.every((c) => set.has(c));
+
+  // A tempered structure's rim.
+  for (const time of [0, 400, 98765]) {
+    const rim = colours(() => art.tempered(10, 10, time));
+    assert.ok(hasAll(rim, [ICE, GOLD, WHITE, INK]), `a tempered rim in cyan and gold, with a white glint, outlined, at ${time} ms`);
+    assert.equal(rects(() => art.tempered(10, 10, time)).length, rects(() => art.tempered(10, 10)).length, 'as much whenever');
+    for (const tier of ['tier2', 'tier3']) assert.ok(fills(() => { art[tier](10, 10, time); art.tempered(10, 10, time); }) > fills(() => art[tier](10, 10, time)), `and it shows over ${tier}`);
+  }
+  assert.deepEqual(rects(() => art.tempered(10, 10)), rects(() => art.tempered(10, 10, 0)), 'the time is optional');
+  assert.notDeepEqual(rects(() => art.tempered(10, 10, 0)), rects(() => art.tempered(10, 10, 400)), 'and the glint moves');
+
+  // The two new gems.
+  const unknown = fills(() => art.pickup({ kind: 'not a power-up', ttl: 9, id: 1 }, 50, 50, 400));
+  for (const time of [0, 400, 1234]) {
+    assert.ok(fills(() => art.pickup({ kind: 'goldrush', ttl: 9, id: 1 }, 50, 50, time)) > unknown, `Gold Rush has its coin at ${time} ms`);
+    assert.ok(hasAll(colours(() => art.pickup({ kind: 'goldrush', ttl: 9, id: 1 }, 50, 50, time)), [GOLD, WHITE, INK]), 'in gold, with a shine');
+    assert.ok(fills(() => art.pickup({ kind: 'unity', ttl: 9, id: 1 }, 50, 50, time)) > unknown, `Unity has its star and sparkles at ${time} ms`);
+    assert.ok(hasAll(colours(() => art.pickup({ kind: 'unity', ttl: 9, id: 1 }, 50, 50, time)), [WHITE, GOLD, ICE, EMERALD]), 'a white star in the prism\'s colours');
+  }
+  assert.notDeepEqual(rects(() => art.pickup({ kind: 'unity', ttl: 9, id: 1 }, 50, 50, 0)), rects(() => art.pickup({ kind: 'unity', ttl: 9, id: 1 }, 50, 50, 300)), 'its sparkles turn');
+
+  // Their bursts.
+  const burst = (kind, ttl = 0.2, team = 0) => fills(() => art.fx({ kind, team, ttl, r: 40, id: 3 }, 50, 50, 20));
+  const of = (kind, team, ttl = 0.2) => colours(() => art.fx({ kind, team, ttl, r: 40, id: 3 }, 50, 50, 20));
+  for (const kind of ['goldrush', 'unity']) {
+    assert.ok(burst(kind) > burst('ring'), `the ${kind} burst is more than a ring`);
+    for (const ttl of [0.45, 0.3, 0.01]) for (const team of [-1, 0, 2]) assert.ok(burst(kind, ttl, team) > 0, `${kind} at ${ttl}`);
+  }
+  for (const team of [-1, 1]) {
+    assert.ok(hasAll(of('goldrush', team), [GOLD, WHITE]) && !of('goldrush', team).has(TEAMS[1].color), 'Gold Rush bursts in gold and white, whoever\'s it is');
+    assert.ok(hasAll(of('unity', team), [GOLD, ICE, EMERALD, VIOLET]) && !of('unity', team).has(TEAMS[1].color), 'Unity bursts in all four of the prism\'s colours');
+  }
+
+  // A hero under Unity, Gold Rush, Tempo and Haste.
+  const h = g.heroes[3], still = { walking: false, mine: false, t: 250, aegis: false }, bare = fills(() => art.hero(h, 50, 50, 1, still));
+  for (const time of [0, 250, 4321]) {
+    const at = { ...still, t: time };
+    const looks = { unity: [GOLD, ICE, EMERALD, VIOLET], goldrush: [GOLD, WHITE], tempo: [MAGENTA, WHITE], haste: [EMERALD, WHITE] };
+    for (const [opt, cols] of Object.entries(looks)) {
+      const on = fills(() => art.hero(h, 50, 50, 1, { ...at, [opt]: true }));
+      assert.ok(on > bare, `a hero with ${opt} shows it at ${time} ms`);
+      assert.ok(hasAll(colours(() => art.hero(h, 50, 50, 1, { ...at, [opt]: true })), cols), `${opt} in its colours`);
+      assert.equal(fills(() => art.hero(h, 50, 50, 1, { ...at, [opt]: false })), fills(() => art.hero(h, 50, 50, 1, at)), `and no ${opt}, nothing`);
+    }
+    for (const field of ['tempo', 'haste']) assert.equal(fills(() => art.hero({ ...h, [field]: 2 }, 50, 50, 1, at)), fills(() => art.hero(h, 50, 50, 1, { ...at, [field]: true })), `h.${field} draws as the option does`);
+    assert.ok(fills(() => art.hero(h, 50, 50, 1, { ...at, unity: true, goldrush: true, tempo: true, haste: true })) > fills(() => art.hero(h, 50, 50, 1, { ...at, unity: true })), 'all at once are all drawn');
+  }
+  assert.equal(fills(() => art.hero({ ...h, tempo: 0, haste: 0 }, 50, 50, 1, still)), bare, 'run out, they show nothing');
+
+  // Shred.
+  for (const type of [...Object.keys(ENEMIES), 'matriarch', 'sovereign']) {
+    const e = { id: 4, type, hp: 50, max: 50 };
+    for (const time of [0, 100, 990]) {
+      const plain = fills(() => art.enemy(e, 50, 50, time)), shred = fills(() => art.enemy({ ...e, shred: 1 }, 50, 50, time));
+      assert.ok(shred > plain, `a Shredded ${type} shows it at ${time} ms`);
+      assert.ok(hasAll(colours(() => art.enemy({ ...e, shred: 1 }, 50, 50, time)), [HOT, ALARM, INK]) && !colours(() => art.enemy(e, 50, 50, time)).has(HOT), 'in orange and red, outlined');
+      for (const other of ['frost', 'brittle', 'deepBrittle']) assert.ok(fills(() => art.enemy({ ...e, [other]: 0.5, shred: 1 }, 50, 50, time)) > fills(() => art.enemy({ ...e, [other]: 0.5 }, 50, 50, time)), `and it shows with ${other}`);
+      assert.equal(fills(() => art.enemy({ ...e, shred: 0 }, 50, 50, time)), plain, 'and nothing once it has run out');
+    }
+  }
+});

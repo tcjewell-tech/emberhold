@@ -2,7 +2,7 @@
 // a player's progress. Nothing here touches the page or the match. The client shows the store each snapshot it draws
 // (observe) and the store works out, from what changed between two of them, what this player did. It lives in the
 // browser's localStorage and nowhere else: the server never hears of it.
-import { ENEMIES, ECLIPSE_IDS, heroSynergies } from './sim.js';
+import { ENEMIES, ECLIPSE_IDS, SCAV_RANGE, heroSynergies } from './sim.js';
 
 const PICKUP_R = 26; // sim.js keeps its own to itself
 const BOSS_IDS = ['colossus', 'matriarch', 'sovereign'];
@@ -20,7 +20,7 @@ export const TITLES = [
   { id: 'siegebreaker', name: 'Siegebreaker', at: 10 },
   { id: 'eclipse_walker', name: 'Eclipse Walker', at: 15 },
   { id: 'warden_of_ash', name: 'Warden of Ash', at: 20 },
-  { id: 'grand_emberlord', name: 'Grand Emberlord', at: 32 },
+  { id: 'grand_emberlord', name: 'Grand Emberlord', at: 40 },
 ];
 
 /** The trophies that open each Ember Stake, by its number (0 is the standard game, I is open from the start). */
@@ -33,9 +33,11 @@ export const ACHIEVEMENTS = [
   A('first_blood', 'First Blood', 'Kill an AI enemy.', 'first_steps', 'sword', 1),
   A('builders_apprentice', 'Brick by Brick', 'Build 5 structures.', 'first_steps', 'wall', 5),
   A('master_tinkerer', 'Golden Corners', 'Upgrade a structure to Tier 2 or higher.', 'first_steps', 'star', 1),
+  A('tier3_master', 'Crimson Bastion', 'Upgrade a structure to Tier 3.', 'first_steps', 'fort', 1),
   A('scrapper', 'Junkyard Scavenger', 'Scavenge 50 Scrap from wrecks.', 'first_steps', 'coin', 50),
   A('spark_of_power', 'Gem Hunter', 'Collect 3 power-ups.', 'first_steps', 'gem', 3),
   A('relic_collector', 'Relic Collector', 'Collect 3 Relics in a single match.', 'first_steps', 'relic', 3),
+  A('crate_chaser', 'Sky Salvager', 'Scavenge 3 falling Scrap drops.', 'first_steps', 'coin', 3),
 
   A('sharpshooter', 'Sharpshooter', 'Kill 50 AI enemies in a single match.', 'combat', 'target', 50),
   A('colossus_bane', 'Colossus Bane', 'Survive a Boss night on which the Boss falls.', 'combat', 'skull', 1),
@@ -45,14 +47,18 @@ export const ACHIEVEMENTS = [
   A('veteran_slayer', 'Century Slayer', 'Kill 250 AI enemies across all your matches.', 'combat', 'skull', 250),
   A('synergy_awakened', 'Synergy Awakened', 'Activate a Duo Synergy.', 'combat', 'star', 1),
   A('streak_master', 'Streak Master', 'Reach a 10x Kill Streak.', 'combat', 'fire', 10),
+  A('sprint_runner', 'Flash Step', 'Use Sprint 5 times in a single match.', 'combat', 'fire', 5),
 
   A('fortress_architect', 'Fortress Architect', 'Have 10 structures of your team at Tier 2 or higher standing at once.', 'world', 'fort', 10),
-  A('core_claimer', 'Heart of the Arena', 'Be on the team that takes the Core.', 'world', 'core', 1),
+  A('core_claimer', 'Heart of the Arena', 'Be on the team that takes the Core (grants Core Blessing until dawn).', 'world', 'core', 1),
   A('eclipse_survivor', 'Under Dark Skies', 'Survive an Eclipse night.', 'world', 'moon', 1),
   A('eclipse_master', 'Eclipse Master', 'Survive all four Eclipses: Blood Moon, Iron Tide, Ash Storm and Volatile.', 'world', 'moon', 4),
   A('squad_commander', 'Tactician', 'Call your bots (Z, X or C) and win the match.', 'world', 'flag', 1),
   A('shrine_seeker', 'Shrine Seeker', 'Be on the team that activates a Blood Altar or a Cursed Forge.', 'world', 'shrine', 1),
   A('boss_trinity', 'Boss Trinity', 'Survive Boss nights against all three Bosses: the Colossus, the Hive Matriarch and the Ash Sovereign.', 'world', 'boss', 3),
+  A('goldrush_tycoon', 'Goldrush', 'Activate a Goldrush power-up for your team.', 'world', 'coin', 1),
+  A('ember_unity', 'One Flame', 'Activate Ember Unity for your team.', 'world', 'star', 1),
+  A('fortress_titan', 'Red Citadel', 'Have 5 structures of your team at Tier 3 standing at once.', 'world', 'wall', 5),
 
   A('win_anvil', 'Iron Bulwark', 'Win a match as Anvil.', 'heroes', 'crown', 1),
   A('win_dart', 'Lightning Strike', 'Win a match as Dart.', 'heroes', 'crown', 1),
@@ -62,10 +68,12 @@ export const ACHIEVEMENTS = [
 
   A('night_owl', 'Night Owl', 'Reach Night 10 in Endless mode with your Ember standing.', 'endless_secret', 'star', 10),
   A('eternal_flame', 'Eternal Flame', 'Reach Night 15 in Endless mode with your Ember standing.', 'endless_secret', 'fire', 15),
+  A('citadel_defender', 'Citadel Bastion', 'Reach Night 10 in Citadel mode with your Ember standing.', 'endless_secret', 'shield', 10),
   A('stake_climber', 'Stake Climber', 'On Ember Stake I or higher, win a normal match or reach Night 10 in Endless or Citadel.', 'endless_secret', 'fire', 1),
   A('unscathed_ember', 'Unscathed Hearth', 'Win a normal match with your Ember at three quarters of its health or more.', 'endless_secret', 'shield', 1, 'Win a normal match without letting your Ember lose a quarter of its flame.'),
   A('against_all_odds', 'From Dying Coals', 'Win a match after your Ember fell below a quarter of its health.', 'endless_secret', 'fire', 1, 'Win a match after your Ember burned below a quarter health.'),
-  A('emberlord', 'Emberlord', 'Unlock every other trophy.', 'endless_secret', 'trophy', 31, 'Master every trial in the Codex.'),
+  A('over_empowered', 'Masterwork', 'Empower a Relic during a match.', 'endless_secret', 'relic', 1, 'Empower a Relic during a match.'),
+  A('emberlord', 'Emberlord', 'Unlock every other trophy.', 'endless_secret', 'trophy', 39, 'Master every trial in the Codex.'),
 ];
 const BY_ID = new Map(ACHIEVEMENTS.map((a) => [a.id, a]));
 
@@ -78,6 +86,14 @@ const VALUE = {
   first_blood: (c) => c.stats.kills,
   builders_apprentice: (c) => c.stats.built,
   master_tinkerer: (c) => c.stats.upgraded,
+  tier3_master: (c) => c.stats.tier3Built,
+  crate_chaser: (c) => c.stats.dropsScavenged,
+  sprint_runner: (c) => c.run.sprints,
+  goldrush_tycoon: (c) => +c.goldrush,
+  ember_unity: (c) => +c.unity,
+  fortress_titan: (c) => c.tier3,
+  citadel_defender: (c) => c.citadelNight,
+  over_empowered: (c) => +c.empowered,
   scrapper: (c) => c.stats.scrap,
   spark_of_power: (c) => c.stats.powerups,
   relic_collector: (c) => c.run.relics,
@@ -116,7 +132,7 @@ export function selectedTitle(store) {
 
 const KEY = 'emberhold-achievements-v1';
 const SAVE_EVERY = 2000; // ms between writes while only counts are moving: a medic's healing changes with every snapshot
-const blank = () => ({ unlocked: {}, progress: {}, stats: { kills: 0, scrap: 0, built: 0, upgraded: 0, powerups: 0, relics: 0, synergies: 0, maxStakeCleared: 0, eclipsesSeen: [], bossesSeen: [] }, title: null, resetAt: 0 });
+const blank = () => ({ unlocked: {}, progress: {}, stats: { kills: 0, scrap: 0, built: 0, upgraded: 0, tier3Built: 0, dropsScavenged: 0, powerups: 0, relics: 0, synergies: 0, maxStakeCleared: 0, eclipsesSeen: [], bossesSeen: [] }, title: null, resetAt: 0 });
 const LISTS = { eclipsesSeen: ECLIPSE_IDS, bossesSeen: BOSS_IDS }; // the stats that are lists, and what each may hold
 const count = (v) => (Number.isFinite(v) && v > 0 ? v : 0);
 const size = (held) => (Array.isArray(held) ? held.length : 0);
@@ -201,7 +217,7 @@ export function createAchievementStore(storage) {
     unsaved = false;
     savedAt = now;
   }
-  const newRun = (slot = -1) => ({ slot, t: 0, mood: null, wave: null, lastKills: 0, lastPvp: 0, lastHeal: 0, lastDeaths: 0, kills: 0, pvp: 0, heal: 0, relics: 0, streak: 0, streakBase: 0, pinged: false, emberLow: false, bossFell: false, bosses: [], night: null });
+  const newRun = (slot = -1) => ({ slot, t: 0, mood: null, wave: null, lastKills: 0, lastPvp: 0, lastHeal: 0, lastDeaths: 0, kills: 0, pvp: 0, heal: 0, relics: 0, sprints: 0, streak: 0, streakBase: 0, pinged: false, emberLow: false, bossFell: false, bosses: [], night: null });
   let data = restore(read()), run = newRun();
 
   /** One trophy as the Codex shows it. A secret one not yet unlocked gives away only its hint. */
@@ -283,14 +299,24 @@ export function createAchievementStore(storage) {
       add(run, 'pvp', gain('pvp'));
       add(run, 'heal', gain('heal'));
       if (cont) {
-        for (const o of meta.orders ?? []) if (built(next.structs, o) && !built(prev.structs, o)) add(stats, (o.tier ?? 1) >= 2 ? 'upgraded' : 'built', 1);
+        for (const o of meta.orders ?? []) {
+          if (!built(next.structs, o) || built(prev.structs, o)) continue;
+          add(stats, (o.tier ?? 1) >= 2 ? 'upgraded' : 'built', 1);
+          if (o.tier === 3) add(stats, 'tier3Built', 1);
+        }
+        // A Scrap drop is ours when it vanished within reach while our Scrap went up.
+        if (me.alive && me.stats.scrap > was.stats.scrap) {
+          const near = (w) => Math.hypot(w.x - me.x, w.y - me.y) < SCAV_RANGE + 30;
+          add(stats, 'dropsScavenged', (prev.wrecks ?? []).filter((w) => w.drop && near(w) && !(next.wrecks ?? []).some((n) => n.id === w.id)).length);
+        }
         add(run, 'relics', size(me.relics) - size(was.relics)); // the ones a bot in this seat already held are not ours
         const curStreak = count(me.streak), prevStreak = count(was.streak);
         if (curStreak < run.streakBase || curStreak < prevStreak) run.streakBase = 0;
         if (curStreak > prevStreak) run.streak = Math.max(run.streak, curStreak - run.streakBase);
       }
       // A power-up's burst names the team that took it, not the hero: it is ours when it went off where we stand.
-      add(stats, 'powerups', fresh.filter((f) => f.kind === 'power' && f.team === me.team && me.alive && Math.hypot(f.x - me.x, f.y - me.y) < PICKUP_R + 40).length);
+      add(run, 'sprints', fresh.filter((f) => f.kind === 'sprint' && f.owner === slot).length);
+      add(stats, 'powerups', fresh.filter((f) => ['power', 'goldrush', 'unity'].includes(f.kind) && f.team === me.team && me.alive && Math.hypot(f.x - me.x, f.y - me.y) < PICKUP_R + 40).length);
       if (meta.pinged !== undefined) {
         if (meta.pinged) run.pinged = true;
       } else if (T.ping) run.pinged = true; // bots never call, so a call on our team is a player's
@@ -323,6 +349,11 @@ export function createAchievementStore(storage) {
         awakened: cont && duos > heroSynergies(was).length, // one a bot in this seat already had is not ours
         tier2: next.structs.filter((st) => st.team === me.team && (st.tier ?? 1) >= 2).length,
         endlessNight: next.endless && T.alive ? next.wave : 0,
+        citadelNight: next.citadel && T.alive ? next.wave : 0,
+        tier3: next.structs.filter((st) => st.team === me.team && st.tier === 3).length,
+        goldrush: fresh.some((f) => f.kind === 'goldrush' && f.team === me.team) || (cont && (T.goldrush ?? 0) > 0 && !((prev?.teams?.[me.team]?.goldrush ?? 0) > 0)),
+        unity: fresh.some((f) => f.kind === 'unity' && f.team === me.team) || (cont && (T.unity ?? 0) > 0 && !((prev?.teams?.[me.team]?.unity ?? 0) > 0)),
+        empowered: cont && size(me.empowered) > size(was.empowered),
         others: () => countOf(data.unlocked) - (data.unlocked.emberlord ? 1 : 0),
       };
 

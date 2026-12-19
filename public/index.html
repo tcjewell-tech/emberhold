@@ -148,6 +148,7 @@
   #relicBar:empty { display: none; }
   #relicBar canvas { width: 16px; height: 16px; image-rendering: pixelated; }
   #relicBar em { color: var(--dim); white-space: nowrap; }
+  #relicBar em.gold { color: var(--gold); } /* what lies on the whole team for a while: Goldrush, Ember Unity */
   #relicBar .buff { color: var(--gold); background: var(--well); box-shadow: inset 0 0 0 var(--in) var(--gold); padding: 0 var(--s4); white-space: nowrap; text-shadow: none; } /* the Core Blessing: one short word in an inlaid gold rim, so the line is no taller for it and seldom wraps */
   .syn { color: var(--gold); }
   #relicBar .syn { min-width: 16px; height: 16px; padding: 0 var(--s2); display: grid; place-items: center; line-height: 1; text-shadow: none; background: var(--well); border: var(--in) solid var(--gold); animation: glint 1.2s steps(1) infinite; }
@@ -336,7 +337,7 @@
     <div id="badges" role="status" aria-live="polite"></div>
     <div class="low">
       <div id="draft" class="panel" hidden>
-        <header><b>Dawn Relic Draft</b><button id="rerollBtn" class="btn">Reroll (1)</button><button id="draftHide" class="btn">Hide (B)</button></header>
+        <header><b id="draftTitle">Dawn Relic Draft</b><button id="rerollBtn" class="btn">Reroll (1)</button><button id="draftHide" class="btn">Hide (B)</button></header>
         <div id="draftCards"></div>
       </div>
       <button id="draftToggle" class="btn" hidden>Relic draft (B)</button>
@@ -368,7 +369,7 @@
 <section id="select" class="overlay" aria-labelledby="selectTitle">
   <main class="sheet">
     <header><h1>Emberhold</h1><h2 id="selectTitle">Choose your hero and team</h2></header>
-    <p id="tip">Three teams each guard an Ember. AI enemies attack every night; rival heroes can attack any time. The last Ember standing wins. Bots play every hero nobody picks. Each dawn you draft a Relic: two that match make a Duo Synergy.</p>
+    <p id="tip">Three teams each guard an Ember. AI enemies attack every night; rival heroes can attack any time. The last Ember standing wins. Bots play every hero nobody picks. From the second dawn you draft a Relic (Day 1 has none: the first comes after Night 1), and a draft you miss waits for you rather than being lost. Two that match make a Duo Synergy.</p>
     <div id="modes">
       <label title="Play on until every Ember has fallen. Each night is harder than the last."><input type="checkbox" id="endless"> Endless mode</label>
       <label title="Co-op against the AI alone: every player defends Team Amber's Ember, for as many nights as it lasts."><input type="checkbox" id="citadel"> Citadel</label>
@@ -426,7 +427,7 @@
   </div>
 </section>
 <div id="corner">
-  <button id="achBtn" class="panel" title="Your trophies (U)">Trophies 0/32</button>
+  <button id="achBtn" class="panel" title="Your trophies (U)">Trophies 0/40</button>
   <button id="pauseBtn" class="panel" title="Pause the match (P). Only while you are the one player in it." hidden>Pause</button>
   <button id="gear" class="panel">Settings</button>
 </div>

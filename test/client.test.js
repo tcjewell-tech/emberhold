@@ -228,3 +228,39 @@ test('the Core Blessing is fired with, shown and announced; a Scrap drop falls i
   assert.match(client, /scrapdrop: \{ n: \d+, [^}]*jolt: 0,/, 'its sparks do not jolt the camera');
   assert.ok(client.includes("f.kind === 'scrapdrop') later(() => boom('scrapdrop', f))"), 'thrown when it lands');
 });
+
+test('a missed draft waits, and past the Relic cap a draft offers Mastery cards the sim knows', async () => {
+  const { MASTERY_CHOICES } = await import('../public/sim.js'), { createSound } = await import('../public/sound.js');
+  const look = client.match(/const MASTERY_LOOK = \{([^}]+)\}/)[1];
+  for (const id of Object.keys(MASTERY_CHOICES)) assert.ok(look.includes(`${id}: [`), `no card look for the Mastery choice ${id}`);
+  for (const [, icon, name] of look.matchAll(/\['(\w+)', '(\w+)'\]/g)) {
+    assert.ok(createSound().names.includes(name), `sound.js has no sound called ${name}`);
+    assert.ok(read('public/art.js').includes(`  ${icon}(s) {`), `art.js has no trophy icon called ${icon}`);
+  }
+  assert.ok(client.includes('MASTERY_CHOICES[id]') && page.includes('id="draftTitle"'), 'the cards and the tray title');
+  assert.ok(client.includes("'Mastery Draft' : 'Dawn Relic Draft'") && client.includes('h?.pendingDrafts > 0'), 'the title names the kind and the queue');
+  assert.ok(client.includes("`${kind} draft (B)${queued ? ` (+${queued})` : ''}`"), 'the pill names them too');
+  assert.ok(client.includes('$(\'rerollBtn\').hidden = Boolean(d.mastery)'), 'a Mastery draft has no reroll');
+  assert.ok(client.includes('`${kind}:${d.choices}:${queued}`'), 'the next of two alike drafts still opens deaf to clicks');
+  assert.ok(page.includes('Day 1 has none: the first comes after Night 1'), 'hero select says when the first draft comes');
+});
+
+test('an Anvil\'s lunge and a Cog\'s quicker build are predicted as the sim has them', () => {
+  const anvil = client.slice(client.indexOf("if (h.kind === 'anvil') {"), client.indexOf("} else spells.cast({ kind, r: d.q.r ?? 22, ...at }, now);"));
+  assert.ok(anvil.indexOf('vanguardLunge(latest, me, mx, my)') < anvil.indexOf("spells.cast({ kind: 'ring', r: d.q.r, x: me.x, y: me.y"), 'the Shockwave goes out from where the lunge ends');
+  assert.ok(client.includes("(STRUCTS[type].buildTime ?? 0) * (h.kind === 'cog' ? 0.7 : 1)"), 'a Cog builds in 30% less time');
+});
+
+test('Goldrush, Ember Unity, a hero\'s tempo and haste, and a tempered structure are shown and heard', async () => {
+  const { createSound } = await import('../public/sound.js'), art = read('public/art.js'), names = createSound().names;
+  assert.match(client.match(/const FX_SOUND = \{([^}]+)\}/)[1], /goldrush: 'Goldrush', unity: 'Unity'/, 'both are heard');
+  for (const name of ['Goldrush', 'Unity']) assert.ok(names.includes(name), `sound.js has no sound called ${name}`);
+  assert.match(client, /goldrush: \{ n: \d+, [^}]*jolt: 0,/, 'a Goldrush does not jolt the camera');
+  assert.match(client, /unity: \{ n: \d+, [^}]*jolt: 0,/, 'nor does an Ember Unity');
+  assert.ok(client.includes("f.kind === 'goldrush' || f.kind === 'unity') later(() => boom(f.kind, f))"), 'their sparks are thrown');
+  assert.ok(client.includes("f.kind === 'goldrush' && f.team === team) badge(") && client.includes("f.kind === 'unity' && f.team === team) badge('Ember Unity active!'"), 'and our own team is told');
+  assert.ok(client.includes('T.goldrush > 0 && `Goldrush ${Math.ceil(T.goldrush)}s`') && client.includes('T.unity > 0 && `Unity ${Math.ceil(T.unity)}s`'), 'their timers in the player panel');
+  assert.ok(page.includes('#relicBar em.gold { color: var(--gold); }'), 'in gold');
+  assert.ok(client.includes('unity: s.teams[h.team].unity > 0, goldrush: s.teams[h.team].goldrush > 0, tempo: h.tempo > 0, haste: h.haste > 0'), 'the hero is drawn with all four');
+  assert.ok(client.includes('if (st.temper > 0)') && client.includes('art.tempered(x, y, now)') && art.includes('tempered(x, y, t = 0)'), 'a tempered structure wears its rim');
+});
