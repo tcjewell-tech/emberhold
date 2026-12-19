@@ -81,7 +81,7 @@ test('new effects synthesize audio and all noise shares the percussion buffer', 
   for (const name of [
     'Telegraph', 'Relic', 'Synergy', 'Upgrade', 'Arc', 'Streak', 'Elite', 'Crit', 'Click',
     'Achievement', 'Shrine', 'Frost', 'BossSpawn', 'Blink', 'Pause',
-    'Sprint', 'ScrapDrop', 'Tier3',
+    'Sprint', 'ScrapDrop', 'Tier3', 'Goldrush', 'Unity',
   ]) {
     assert.ok(sound.names.includes(name), name);
     const before = sources.length;
@@ -126,10 +126,32 @@ test('ScrapDrop chimes descend and Tier3 rings out an ascending three-note chord
   }
 });
 
-test('Sprint, ScrapDrop and Tier3 respect mute, gain scaling and per-effect rate limits', t => {
+test('Goldrush strikes two rising coin pairs with square accents', t => {
+  const { sources } = mockAudio(t);
+  createSound().play('Goldrush');
+  const tones = sources.filter(s => s.type === 'triangle');
+  const strikes = sources.filter(s => s.type === 'square');
+  assert.deepEqual(tones.map(s => s.frequency.value), [1047, 1319, 1568, 2093]);
+  assert.deepEqual(tones.map(s => s.time), [0, 0.045, 3 * 0.045, 0.18]);
+  assert.deepEqual(strikes.map(s => s.time), [tones[0].time, tones[2].time]);
+  assert.ok(strikes.every((s, i) => s.frequency.value > tones[i * 2].frequency.value));
+});
+
+test('Unity layers four ascending notes with octave accents', t => {
+  const { sources } = mockAudio(t);
+  createSound().play('Unity');
+  const chord = sources.filter(s => s.type === 'triangle');
+  const accents = sources.filter(s => s.type === 'square');
+  assert.deepEqual(chord.map(s => s.frequency.value), [196, 294, 392, 494]);
+  assert.ok(chord.every((s, i) => s.time === i * 0.115));
+  assert.deepEqual(accents.map(s => [s.time, s.frequency.value]),
+    chord.map(s => [s.time, s.frequency.value * 2]));
+});
+
+test('Sprint, ScrapDrop, Tier3, Goldrush and Unity respect mute, gain scaling and per-effect rate limits', t => {
   const { sources, advance } = mockAudio(t);
   const sound = createSound();
-  const names = ['Sprint', 'ScrapDrop', 'Tier3'];
+  const names = ['Sprint', 'ScrapDrop', 'Tier3', 'Goldrush', 'Unity'];
   sound.toggle();
   for (const name of names) sound.play(name);
   sound.toggle();

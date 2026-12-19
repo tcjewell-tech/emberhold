@@ -11,7 +11,11 @@ const PRIORITY = {
   forge: ['overcharge', 'swiftstep', 'capacitor', 'pierce', 'rapidbolt', 'hollowpoint', 'executioner', 'arc_coil', 'salvager', 'fortifier', 'thorns', 'vampiric'],
 };
 
-function draftPick(h) {
+function draftPick(s, h) {
+  if (h.draft.mastery) {
+    const { choices } = h.draft, em = s.teams[h.team].ember;
+    return choices.indexOf(em.hp < em.max * 0.75 ? 'mend_ember' : choices.includes('empower') ? 'empower' : 'scrap');
+  }
   let best = 0, score = Infinity;
   h.draft.choices.forEach((id, i) => {
     const duo = Object.values(SYNERGIES).some(({ req }) => req.includes(id) && req.every((r) => r === id || hasRelic(h, r)));
@@ -195,7 +199,7 @@ function incoming(s, team) {
 export function botInput(s, i, spend = true, reserve = 0) {
   const h = s.heroes[i];
   const out = { mx: 0, my: 0, aim: h.aim, fire: false, use: false, q: false, r: false, build: null, remove: null };
-  if (h.draft) out.pick = draftPick(h);
+  if (h.draft) out.pick = draftPick(s, h);
   if (!h.alive) return out;
   const def = HEROES[h.kind], gun = def.gun, em = s.teams[h.team].ember;
   const night = s.phase === 'night';
@@ -235,15 +239,22 @@ export function botInput(s, i, spend = true, reserve = 0) {
   const ready = !exposed && h.hp >= h.max * (raider ? 0.5 : 0.35);
   const roam = !defend && (screening || ready) && s.timer > gap(h, em) / def.speed + 3;
 
+  // Meet heavy attackers just outside the wall ring, or peel a closer threat off the Ember or a teammate.
+  const intercept = h.kind === 'anvil' && defend && !hurt && gap(h, em) < LEASH
+    ? nearest(s.enemies, em.x, em.y, LEASH + 80, (e) => !e.dead && (
+      e.type === 'breaker' || e.elite || gap(e, em) < 110 ||
+      s.heroes.some((o) => o !== h && o.team === h.team && o.alive && dist2(e.x, e.y, o.x, o.y) < 75 ** 2)))
+    : null;
+
   // A Forge defending home goes to the most broken Wall, Turret, Shield Generator or Frost Pylon near its Ember to Reforge it,
   // stepping back into its firing band briefly (when Reforge has > 5.5 s left) before walking to the next damaged piece.
   let broken = null;
   if (h.kind === 'forge' && !hurt && h.qCd <= 5.5 && defend) {
     let brokenFrac = Infinity;
     for (const st of s.structs) {
-      if (st.team !== h.team || st.type === 'spikes' || st.hp >= st.max * 0.7 || dist2(st.x, st.y, em.x, em.y) >= LEASH2) continue;
-      const f = st.hp / st.max;
-      if (f < brokenFrac) {
+      if (st.team !== h.team || st.hp >= st.max * 0.7 || dist2(st.x, st.y, em.x, em.y) >= LEASH2) continue;
+      const f = st.hp / st.max + (st.type === 'spikes' ? 1 : 0);
+      if (f < brokenFrac || (f === brokenFrac && gap(h, st) < gap(h, broken))) {
         brokenFrac = f;
         broken = st;
       }
@@ -275,7 +286,11 @@ export function botInput(s, i, spend = true, reserve = 0) {
     for (const o of s.heroes) if (o.team === h.team && o.alive && o !== h && dist2(o.x, o.y, s.core.x, s.core.y) < r2) return true;
     return false;
   };
-  if (tip) {
+  if (intercept) {
+    goal = intercept;
+    stopAt = 105;
+    transit = true;
+  } else if (tip) {
     goal = s.core;
     stopAt = CORE_DEF.radius * 0.85;
     hold = true; // backing off to its gun's range would take it out of the ring and give the lead away
@@ -412,7 +427,7 @@ export function botInput(s, i, spend = true, reserve = 0) {
   // Abilities. The sim ignores q on cooldown and r without a full charge.
   if (h.kind === 'anvil') {
     const close = foeD < def.q.r * 0.8 ? crowd(s, h, def.q.r) : 0;
-    out.q = close >= 2 || (close === 1 && foe.i !== undefined);
+    out.q = (intercept && !out.sprint && gap(h, intercept) < def.q.r + def.q.lunge - 10) || close >= 2 || (close === 1 && foe.i !== undefined);
     // Fortify answers being hurt by anything that can reach it, guns at range included, not only a crowd at arm's length.
     out.r = (h.hp < h.max * 0.6 && foeD < SIGHT) || (foeD < 250 && crowd(s, h, 250) >= 4);
   } else if (h.kind === 'dart') {
@@ -431,7 +446,7 @@ export function botInput(s, i, spend = true, reserve = 0) {
   } else if (h.kind === 'forge') {
     const qr2 = def.q.r * def.q.r;
     for (const st of s.structs) {
-      if (st.team === h.team && st.type !== 'spikes' && st.hp < st.max * 0.7 && dist2(h.x, h.y, st.x, st.y) <= qr2) {
+      if (st.team === h.team && (st.type !== 'spikes' || !broken || broken.type === 'spikes') && st.hp < st.max * 0.7 && dist2(h.x, h.y, st.x, st.y) <= qr2) {
         out.q = true;
         break;
       }

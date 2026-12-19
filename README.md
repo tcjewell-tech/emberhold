@@ -5,6 +5,18 @@ night; rival heroes can attack at any time. The last Ember standing wins. Bots p
 hero nobody picks, and bot teammates build a base with your team's Scrap, as you can too.
 Each dawn your hero drafts a Relic, so no two matches play the same.
 
+## Heroes
+
+Every team has the same five, one of each role.
+
+| Hero | Role | Passive | Q | R |
+|---|---|---|---|---|
+| Anvil | Vanguard | A 100-point shield that refills after 4 s unhurt | **Shockwave**: lunges 95 units, then knocks back and stuns hostiles round it, and slows and taunts AI enemies | **Fortify**: 6 s of 75% less damage, drawing and slowing nearby AI enemies |
+| Dart | Striker | Scavenges 2x faster; 15% more damage to Spitters, elites, bosses and rivals | **Dash**, then **Tempo**: 25% more gun damage and 15% more speed for 2.5 s | **Overdrive**: 6 s of double fire rate |
+| Patch | Medic | **Triage**: 20% faster towards an injured teammate | **Mend**: heals 75 round it, clears stun and chill, and gives **Haste**, 20% more speed for 2.5 s | **Second Wind**: revives downed teammates and fully heals the team |
+| Cog | Engineer | **Tinker Aura**: nearby Turrets, Pylons and Generators run 15% faster; builds for 25% less, in 30% less time | **Sentry**: a free Turret for 20 s | **Overclock**: repairs your structures and runs them at 2x for 8 s |
+| Forge | Support | A 50-point shield field for itself and teammates beside it | **Reforge**: repairs structures by 110, **tempers** them (20% less damage for 5 s, a cyan rim) and gives allies 25 shield | **Aegis**: 6 s of half damage for your team and 35% less for your structures |
+
 ## Run
 
 ```bash
@@ -92,11 +104,17 @@ Stake, Citadel and Daily Run show as a short tag beside the clock (S3, CIT, DAIL
 
 ## Dawn Relic Draft and Duo Synergies
 
-From the second day on, every dawn offers your hero three Relics in a tray above your health:
-click one to keep it for the rest of the match, up to six. **Reroll** deals three new ones, once
-a dawn. **B** (or Hide) puts the tray away and brings it back, so you can choose at any time of
-day; at dusk a choice you have not made is made for you. The tray ignores clicks for the first
-third of a second after it opens, so a shot you were firing does not pick a card. Bots draft too.
+Day 1 has no draft. From the second day on, every dawn offers your hero three Relics in a tray
+above your health: click one to keep it for the rest of the match, up to six. **Reroll** deals
+three new ones, once a dawn. **B** (or Hide) puts the tray away and brings it back, by day or by
+night. A draft you have not chosen from is never lost: it stays open, and one that comes while
+another is open waits behind it (up to four; the tray and its pill show **+1 queued**). The tray
+ignores clicks for the first third of a second after it opens, so a shot you were firing does
+not pick a card. Bots draft too.
+
+Once your hero carries six Relics, a draft is a **Mastery Draft** instead, with no reroll:
+**Empower Relic** (a random Relic of yours grows by a quarter), **Salvage Cache** (45 Scrap for
+your team and 30% Ultimate) or **Ember Kindling** (150 health back on your Ember and 25% Ultimate).
 
 | Relic | What it does |
 |---|---|
@@ -150,9 +168,13 @@ when it closes.
 AI enemies sometimes drop a glowing gem that lasts 45 seconds. Any hero can grab one, rivals
 included, and a gem slides to a hero who comes within 95 units of it: **Rush** (blue, 30 s of
 40% more speed), **Fury** (red, 30 s of 50% more gun damage), **Mend** (green, heals half your
-health) or **Surge** (violet, 35% Ultimate charge and half of what is left on your Q's cooldown).
-A second Rush or Fury adds its 30 s to what is left of the first, up to 45 s. Bigger enemies
-drop them more often; a boss always does.
+health), **Surge** (violet, 35% Ultimate charge and half of what is left on your Q's cooldown)
+or **Goldrush** (gold, 30 s of 50% more Scrap from kills and wrecks for the whole team, up to
+45 s). A second Rush or Fury adds its 30 s to what is left of the first, up to 45 s. Bigger
+enemies drop them more often; a boss always does. A gem is now and then the rare **Ember Unity**
+(one in twelve, one in five from an elite, half of a boss's): for 15 s your whole team takes 20% less damage, carries 40 more shield, moves and fires 20% faster, mends
+8 health a second and shakes off chill, while your structures work 30% faster and mend 12 a
+second. Goldrush and Unity timers show in gold under your health.
 
 The arena is round, ringed by water.
 
@@ -196,7 +218,8 @@ it to get clear of a boss's blow and to get away when hurt.
 
 Besides the wrecks each dawn brings, a gold crate comes down under a beacon somewhere on the
 map every 10 seconds by day and every 18 by night, never within 340 units of a living Ember and
-never more than 6 lying at once. Scavenge it as you would a wreck. It holds 14 to 32 Scrap: the
+never more than 6 lying at once: a seventh replaces the oldest one nobody is scavenging.
+Scavenge it as you would a wreck. It holds 14 to 32 Scrap: the
 further from the nearest Ember, the more, so the richest land mid-map where rivals can reach
 them too. Drops are the larger gold dots on the minimap.
 
@@ -257,14 +280,14 @@ leave over.
 
 ## Trophies, titles and the Codex
 
-There are 32 trophies, kept on that computer: first steps, combat, the world and its sieges, a
+There are 40 trophies, kept on that computer: first steps, combat, the world and its sieges, a
 win with each hero, and Endless mode and three secrets that show only a hint until they are
 unlocked. One unlocked slides in at the side of the screen, and the end screen lists the ones
 that match unlocked. **Trophies** (top right, or U, on hero select too) opens the Codex: how far
 along you are, the three trophies nearest to done, every trophy by category with its progress,
 and the Ember Stakes you have opened.
 
-Trophies open titles, at 0, 1, 5, 10, 15, 20 and all 32: Spark, Kindled, Ember Guard,
+Trophies open titles, at 0, 1, 5, 10, 15, 20 and all 40: Spark, Kindled, Ember Guard,
 Siegebreaker, Eclipse Walker, Warden of Ash, Grand Emberlord. Pick any that is open in the
 Codex; it shows on hero select and beside your hero's name in a match (in full in its tooltip).
 **Reset progress** erases every trophy, on a second click within four seconds.
@@ -338,6 +361,14 @@ and on a team with a human they leave 35 Scrap in the pool for the humans to spe
 Recycling (right-clicking your own structure in build mode) refunds 100% of what you paid
 within 3 seconds, then 75% tapering to 60% over 60 seconds, scaled by remaining health.
 
+## Spikes
+
+**Spikes** (15 Scrap) lie flat, so heroes and AI enemies walk over them. An AI enemy on rival
+Spikes loses 30 health a second plus 2% of its full health (a boss at most 0.5%), and is
+**Shredded**: everything hurts it 15% more for a moment after. Spikes wear down by only 0.4 of
+the harm they do, and are re-armed at dawn (half mended, as other structures are fully) and by a
+Forge's Reforge. Rival heroes on them are hurt too.
+
 ## Frost Pylon
 
 A **Frost Pylon** (30 Scrap, key 5) starts working 1.5 seconds after you place it. AI enemies
@@ -356,8 +387,8 @@ refills after 4 seconds without being hit and lingers for 4 seconds after walkin
 **Patch**, the medic, has **Triage**: it walks 20% faster towards an injured teammate.
 
 **Forge** is the fifth hero on each team, a slow support. It carries the same
-shield field for itself and teammates beside it. **Reforge** (Q) repairs your Walls, Turrets,
-Shield Generators and Frost Pylons around it; **Aegis** (R) halves the damage your whole team
+shield field for itself and teammates beside it. **Reforge** (Q) repairs your structures around
+it by 110 and tempers them (20% less damage for 5 seconds), and gives teammates there 25 shield; **Aegis** (R) halves the damage your whole team
 takes and cuts damage to your structures by 35% for 6 seconds. **Cog**'s **Overclock** (R) repairs your structures and
 runs Turrets, Frost Pylons, Spikes and Shield Generators at 2x speed for 8 seconds.
 
