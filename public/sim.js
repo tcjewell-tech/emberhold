@@ -3,7 +3,7 @@
 
 export const CELL = 40;
 export const COLS = 90;
-export const ROWS = 85;
+const ROWS = 85;
 export const WORLD = { w: COLS * CELL, h: ROWS * CELL };
 
 // Embers sit on grid corners so each covers a symmetric 2x2 block of cells.
@@ -25,23 +25,85 @@ function keepIn(o, pad) {
   }
 }
 
+export const SPRINT = { mult: 1.55, dur: 1.4, cd: 6 };
+export const CORE_BUFF = { dmg: 1.15, speed: 1.12, rate: 1.15 };
+export const SCRAP_DROP = { dayEvery: 10, nightEvery: 18, maxActive: 6, maxWrecks: 28, minEmberDist: 340, minScrap: 14, maxScrap: 32 };
+
 /** Temporary power-ups AI enemies sometimes drop. Any hero can grab one, rivals included. */
 export const POWERUPS = {
-  rush: { name: 'Rush', time: 10, speed: 1.4, text: '10 s: 40% faster' },
-  fury: { name: 'Fury', time: 10, mult: 1.5, text: '10 s: 50% more gun damage' },
+  rush: { name: 'Rush', time: 30, speed: 1.4, text: '30 s: 40% faster' },
+  fury: { name: 'Fury', time: 30, mult: 1.5, text: '30 s: 50% more gun damage' },
   mend: { name: 'Mend', heal: 0.5, text: 'Heal half your health' },
+  surge: { name: 'Surge', ult: 35, qCut: 0.5, text: '+35% Ultimate & halve Q cooldown' },
 };
-export const PICKUP_TTL = 20; // seconds a dropped power-up lies before it fades
-export const PICKUP_R = 26; // how close a hero must walk to grab one
-const DROP = { skitter: 0.03, spitter: 0.06, breaker: 0.25, colossus: 1 };
+export const POWERUP_IDS = Object.keys(POWERUPS);
+export const PICKUP_TTL = 45; // seconds a dropped power-up lies before it fades
+const PICKUP_R = 26; // how close a hero must walk to grab one
+const PICKUP_R2 = PICKUP_R * PICKUP_R;
+const PICKUP_MAGNET_R = 95;
+const DROP = { skitter: 0.03, spitter: 0.06, breaker: 0.25, colossus: 1, matriarch: 1, sovereign: 1 };
+
+export const RELICS = {
+  hollowpoint: { name: 'Hollow Point', text: '+16% gun damage' },
+  rapidbolt: { name: 'Rapid Bolt', text: '+15% fire rate and +12% shot speed' },
+  pierce: { name: 'Pierce', text: 'Shots hit a second hostile for 65% damage' },
+  vampiric: { name: 'Vampiric', text: 'Heal 4 HP per enemy kill or 24 per rival hero' },
+  overcharge: { name: 'Overcharge', text: '18% shorter Q cooldown and +20% Ultimate from damage and healing' },
+  thorns: { name: 'Thorns', text: '+35 max HP and reflect 12 melee damage' },
+  swiftstep: { name: 'Swiftstep', text: '+14% move speed and +50% pickup reach' },
+  salvager: { name: 'Salvager', text: '+40% scavenge speed and +25% Scrap from wrecks and kills' },
+  fortifier: { name: 'Fortifier', text: 'Build and upgrade for 15% less Scrap with +20% structure HP' },
+  executioner: { name: 'Executioner', text: '+28% damage to Elites, bosses and foes below 35% HP' },
+  capacitor: { name: 'Capacitor', text: '+35 regenerating shield' },
+  arc_coil: { name: 'Arc Coil', text: 'Every fourth volley arcs to a nearby foe for 55% gun damage' },
+};
+export const RELIC_IDS = Object.keys(RELICS);
+export const SYNERGIES = {
+  stormfire: { name: 'Stormfire', req: ['hollowpoint', 'arc_coil'], text: 'Arcs hit two foes for +25% arc damage' },
+  bloodforged: { name: 'Bloodforged', req: ['vampiric', 'thorns'], text: 'Heal for all damage reflected by Thorns' },
+  gatling: { name: 'Gatling', req: ['rapidbolt', 'pierce'], text: '+10% fire rate and pierced shots deal 80% damage' },
+  architect: { name: 'Architect', req: ['fortifier', 'salvager'], text: 'Friendly Turrets within 220 units fire 15% faster' },
+};
+export const hasRelic = (h, id) => Boolean(Array.isArray(h?.relics) && h.relics.includes(id));
+export const isEmpowered = (h, id) => Boolean(Array.isArray(h?.empowered) && h.empowered.includes(id));
+const relicFlat = (h, id, amount) => isEmpowered(h, id) ? amount * 1.25 : amount;
+const relicBonus = (h, id, base) => hasRelic(h, id) ? 1 + relicFlat(h, id, base - 1) : 1;
+const capacitor = (h) => hasRelic(h, 'capacitor') ? Math.round(relicFlat(h, 'capacitor', 35)) : 0;
+const hasDuo = (h, id) => SYNERGIES[id].req.every((r) => hasRelic(h, r));
+export const heroSynergies = (h) => Object.keys(SYNERGIES).filter((id) => hasDuo(h, id));
+
+export const ELITES = {
+  plated: { name: 'Plated', hpMult: 1.75, speedMult: 1, dmgMult: 1, scrapBonus: 6, dropChance: 1 },
+  frenzied: { name: 'Frenzied', hpMult: 1, speedMult: 1.25, dmgMult: 1.2, scrapBonus: 5, dropChance: 0.5 },
+  frost: { name: 'Frost', hpMult: 1.2, speedMult: 1, dmgMult: 1, chill: 1.5, scrapBonus: 5, dropChance: 0.5 },
+};
+export const ELITE_IDS = Object.keys(ELITES);
 
 export const DAY_LENGTH = 50;
+const dayLength = (stake) => stake >= 2 ? 40 : DAY_LENGTH;
+export const STAKES = [
+  { id: 0, name: 'Standard', text: 'Default Emberhold rules', unlockAt: 0 },
+  { id: 1, name: 'Stake I · Kindled', text: 'Elites arrive on Night 2, +1 Elite per night', unlockAt: 0 },
+  { id: 2, name: 'Stake II · Cinder Tide', text: '40 s days; dawn heals structures 50%', unlockAt: 2 },
+  { id: 3, name: 'Stake III · Eclipse Rising', text: 'Eclipses begin Night 2, every 2nd night', unlockAt: 5 },
+  { id: 4, name: 'Stake IV · Iron Tyrants', text: 'Bosses +35% HP & armor shield; +10% enemy damage', unlockAt: 10 },
+  { id: 5, name: "Stake V · Ember's Edge", text: '+10% enemy speed; start with 45 Scrap', unlockAt: 15 },
+];
+
+export const SHRINES = {
+  blood_altar: { name: 'Blood Altar', text: 'Pay 10% Ember HP + face 4 Skitters & 1 Elite: +35 Scrap, +25% Ult, bonus Relic Draft (cap 8)' },
+  relic_forge: { name: 'Cursed Forge', text: 'Face 2 Breakers & 1 Elite: Empower 1 Relic (+25%) & upgrade 2 structures by one tier' },
+};
+export const SHRINE_IDS = Object.keys(SHRINES);
+export const SHRINE_DEF = { spawnDelay: 12, radius: 75, channelTime: 3, scrapReward: 35, ultGrant: 25, emberDrain: 0.1 };
 export const RESPAWN = 8;
 export const START_SCRAP = 60;
-export const EMBER_HP = 1500;
+const EMBER_HP = 1500;
 export const EMBER_R = 44;
-export const EMBER_ARMOR = 0.3; // share of hero and Turret shot damage an Ember takes; AI enemies hit it in full
+const EMBER_R2 = EMBER_R * EMBER_R;
+const EMBER_ARMOR = 0.3; // share of hero and Turret shot damage an Ember takes; AI enemies hit it in full
 export const HERO_R = 14;
+const HERO_HIT_R2 = (HERO_R + 3) ** 2;
 export const BUILD_RANGE = 360;
 export const NO_BUILD_NEAR_RIVAL = 400;
 export const SCAV_RANGE = 50;
@@ -49,7 +111,6 @@ export const SCAV_TIME = 1.5;
 export const HERO_BOUNTY = 20;
 export const EMBER_BOUNTY = 150;
 export const AGGRO = 170;
-const SPAWN_RING = 650;
 const WRECKS_PER_TEAM = 6; // per day, plus three shared ones mid-map
 const WALL_COST = 30; // flow-field price of chewing through a blocking structure, in cells of detour
 const ULT_PER_DMG = 0.25;
@@ -85,37 +146,53 @@ export const HEROES = {
     name: 'Cog', role: 'Engineer', hp: 160, speed: 175, passive: 'Structures cost 25% less',
     gun: { name: 'Nailgun', dmg: 16, pellets: 1, spread: 0.02, rate: 3.5, range: 420, speed: 850 },
     q: { name: 'Sentry', cd: 14, ttl: 20, hp: 100, text: 'Drop a free Turret for 20 s' },
-    r: { name: 'Overclock', time: 8, mult: 2, text: 'Repair your structures; Turrets fire 2x for 8 s' },
+    r: { name: 'Overclock', time: 8, mult: 2, text: 'Repair your structures; Turrets, Frost Pylons, Spikes and Shield Generators run 2x faster for 8 s' },
   },
   forge: {
     name: 'Forge', role: 'Support', hp: 150, speed: 150, passive: 'Shield field: Forge and teammates beside it carry a 50-point barrier',
     gun: { name: 'Rivet gun', dmg: 15, pellets: 1, spread: 0.02, rate: 4, range: 420, speed: 700 },
-    q: { name: 'Reforge', cd: 8, r: 170, repair: 100, text: 'Repair your Walls, Turrets and Shield Generators around you' },
-    r: { name: 'Aegis', time: 6, taken: 0.5, text: '6 s: your whole team takes half damage' },
+    q: { name: 'Reforge', cd: 8, r: 170, repair: 100, text: 'Repair your Walls, Turrets, Shield Generators and Frost Pylons around you' },
+    r: { name: 'Aegis', time: 6, taken: 0.5, structTaken: 0.65, text: '6 s: your whole team takes half damage and your structures take 35% less' },
   },
 };
 
 export const STRUCTS = {
-  wall: { name: 'Wall', cost: 10, hp: 300, blocks: true },
+  wall: { name: 'Wall', cost: 10, hp: 300, blocks: true, thorns: 8 },
   turret: { name: 'Turret', cost: 40, hp: 150, blocks: true, range: 280, dmg: 12, rate: 3 },
   spikes: { name: 'Spikes', cost: 15, hp: 400, blocks: false, dps: 30 }, // hp is wear: damage it can still deal
   // Friendly heroes within radius carry a barrier of absorb points, which refills after delay s unhurt.
   // buildTime: seconds after placing before it works. size: how wide it is drawn; it still fills its cell.
-  shield: { name: 'Shield Generator', cost: 35, hp: 120, blocks: true, buildTime: 2, size: 28, radius: 90, absorb: 50, delay: 4, rate: 25 },
+  shield: { name: 'Shield Generator', cost: 35, hp: 120, blocks: true, buildTime: 2, size: 28, radius: 90, absorb: 50, delay: 4, rate: 25, linger: 4 },
+  frost: { name: 'Frost Pylon', cost: 30, hp: 130, blocks: true, buildTime: 1.5, size: 28, radius: 150, slow: 0.45, dps: 8 },
 };
+const SHIELD_R2 = STRUCTS.shield.radius ** 2;
 
-// Ordering the same structure again on your own finished one upgrades it, once, for its cost again: half as much
-// more health, and half as much more of what it does (a Turret's damage, Spikes' damage, a Shield Generator's barrier).
-// An upgraded structure carries tier: 2; the rest carry no tier at all, which keeps them out of the snapshot.
+// Upgrades scale health and output. Base structures omit the tier field in snapshots.
 export const TIER2 = 1.5;
-const tier = (st) => (st.tier === 2 ? TIER2 : 1);
+export const TIER3 = 2.2;
+const tier = (st) => st.tier === 3 ? TIER3 : st.tier === 2 ? TIER2 : 1;
+export const REFUND_FULL_WINDOW = 3; // seconds after placement with a 100% Scrap refund
+export const REFUND_DECAY_END = 63; // 60 s after the full window, refund tapers from 75% to 60%
+
+/** How much Scrap recycling a structure returns: 100% within 3 s, then 75% tapering linearly to 60% over 60 s, scaled by HP. */
+export function refundAmount(st, now) {
+  const base = st.cost ?? STRUCTS[st.type].cost * (st.tier ?? 1);
+  const age = Math.max(0, now - (st.placedAt ?? 0));
+  const rate = age <= REFUND_FULL_WINDOW + 1e-9 ? 1 : 0.75 - 0.15 * clamp((age - REFUND_FULL_WINDOW) / (REFUND_DECAY_END - REFUND_FULL_WINDOW), 0, 1);
+  return Math.floor(base * rate * (st.hp / st.max) + 1e-9);
+}
 
 export const ENEMIES = {
   skitter: { name: 'Skitter', hp: 30, speed: 120, dmg: 8, rate: 1, r: 10, bounty: 1 },
   spitter: { name: 'Spitter', hp: 45, speed: 80, dmg: 10, rate: 0.8, r: 12, bounty: 1, range: 260 },
   breaker: { name: 'Breaker', hp: 260, speed: 60, dmg: 25, rate: 0.8, r: 20, bounty: 1, structMult: 3 },
-  colossus: { name: 'Colossus', hp: 2500, speed: 45, dmg: 40, rate: 0.5, r: 36, bounty: 1, structMult: 2, slam: { r: 130, every: 4 } },
+  colossus: { name: 'Colossus', hp: 2500, speed: 45, dmg: 40, rate: 0.5, r: 36, bounty: 1, structMult: 2, boss: true, slam: { r: 130, every: 4 } },
+  matriarch: { name: 'Hive Matriarch', hp: 2300, speed: 50, dmg: 26, rate: 0.65, r: 32, bounty: 1, structMult: 1.5, boss: true, brood: { every: 5.5, count: 3, range: 320, volley: 5 } },
+  sovereign: { name: 'Ash Sovereign', hp: 2400, speed: 62, dmg: 34, rate: 0.7, r: 30, bounty: 1, structMult: 1.8, boss: true, blink: { every: 5, r: 145, drain: 40 } },
 };
+export const BOSS_IDS = ['colossus', 'matriarch', 'sovereign'];
+export const bossForWave = (wave) => wave >= 5 ? BOSS_IDS[(Math.floor(wave / 5) - 1) % BOSS_IDS.length] : null;
+const ENEMY_HIT_R2 = Object.fromEntries(Object.entries(ENEMIES).map(([k, d]) => [k, (d.r + 3) ** 2]));
 
 /**
  * Eclipses. Every third night (and every second from night 12 in endless mode) falls under one, which bends a rule
@@ -164,7 +241,8 @@ const hook = (s, when, ...args) => ECLIPSE_HOOKS[s.eclipse]?.[when]?.(s, ...args
  * With rivals there too, the team with the most heroes in the ring still has it, but slower: it runs a rival's progress
  * down at contestedRundown and fills at contestedRate. A tie for the most holds it where it is, and an empty ring drains it at decayRate.
  * Taking it pays the team Scrap, mends its Ember, and gives each of its living heroes Ultimate charge and `rush` seconds of Rush.
- * At dusk, a team that leads the ring with its own progress at least `dusk` of the way there is paid `dusk` of that (and no Rush).
+ * The team also gets CORE_BUFF until dawn. A team leading with at least the dusk threshold when night falls
+ * gets only the partial Scrap, healing and charge, without Rush or the blessing.
  * The ring is wide enough for a hero with a gun to move about inside it.
  */
 export const CORE_DEF = { spawnDelay: 12, radius: 135, captureTime: 6, decayRate: 0.5, contestedRate: 0.45, contestedRundown: 0.75, dusk: 0.5, scrapReward: 45, emberHeal: 120, ultGrant: 35, rush: 6 };
@@ -175,14 +253,15 @@ export const PING_TTL = 8;
 
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 const IDLE = {};
-const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-const dist2 = (ax, ay, bx, by) => (ax - bx) * (ax - bx) + (ay - by) * (ay - by);
-const cellOf = (v) => Math.floor(v / CELL);
+export const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+export const dist2 = (ax, ay, bx, by) => (ax - bx) * (ax - bx) + (ay - by) * (ay - by);
+export const cellOf = (v) => Math.floor(v / CELL);
 const inGrid = (cx, cy) => cx >= 0 && cy >= 0 && cx < COLS && cy < ROWS;
 // Cells whose centre is on the ground: the only ones that can be built on or walked by pathing.
 const LAND = Uint8Array.from({ length: COLS * ROWS }, (_, i) => inArena((i % COLS) * CELL + CELL / 2, Math.floor(i / COLS) * CELL + CELL / 2, CELL / 2));
 const onLand = (cx, cy) => inGrid(cx, cy) && LAND[cy * COLS + cx] === 1;
-const num = (v) => (Number.isFinite(v) ? v : 0);
+export const num = (v) => (Number.isFinite(v) ? v : 0);
+const FACING = TEAMS.map((T) => Math.atan2(ARENA.y - T.y, ARENA.x - T.x)); // each Ember's bearing to mid-map
 
 /** Seeded RNG (mulberry32). Its state lives in the match so a replay is exact. */
 function rand(s) {
@@ -201,22 +280,36 @@ export function post(team, k) {
   return { x: TEAMS[team].x + Math.cos(a) * 110, y: TEAMS[team].y + Math.sin(a) * 110 };
 }
 
-export function createGame(seed = 1) {
+/** Only the caller choosing today's challenge needs the clock. Replays supply the UTC date. */
+export function dailySeed(dateStr = new Date().toISOString().slice(0, 10)) {
+  let hash = 2166136261;
+  for (const ch of dateStr) hash = Math.imul(hash ^ ch.charCodeAt(0), 16777619);
+  return (hash & 0x7fffffff) || 1;
+}
+
+export function createGame(seed = 1, opts = {}) {
+  const stake = clamp(Math.trunc(num(opts.stake)), 0, STAKES.length - 1), citadel = opts.citadel === true;
   const s = {
     // mood: which of the three colour moods the match wears. s.seed cannot say: it moves on with every random number.
-    t: 0, seed: seed | 0, mood: Math.abs(seed | 0) % 3, phase: 'day', wave: 0, timer: DAY_LENGTH, winner: null, nextId: 1, sv: 0,
-    endless: false, // endless mode: the match goes on until every Ember has fallen, and whoever fell last wins
+    t: 0, seed: seed | 0, mood: Math.abs(seed | 0) % 3, phase: 'day', wave: 0, timer: dayLength(stake), dropTimer: SCRAP_DROP.dayEvery, winner: null, nextId: 1, sv: 0,
+    endless: opts.endless === true, stake, citadel, daily: typeof opts.daily === 'string' ? opts.daily : '',
     eclipse: null, lastEclipse: null, // tonight's Eclipse (a key of ECLIPSES) or null; and the one before, so no two in a row are the same
     core: null, coreSpawned: false, // the Core while it stands: { x, y, team, prog } (team -1: nobody's yet); and whether today's has appeared
-    teams: TEAMS.map((T) => ({ scrap: START_SCRAP, alive: true, overclock: 0, aegis: 0, ember: { x: T.x, y: T.y, hp: EMBER_HP, max: EMBER_HP } })),
+    shrine: null, shrineSpawned: false,
+    teams: TEAMS.map((T, k) => ({
+      scrap: stake >= 5 ? 45 : START_SCRAP, alive: !citadel || k === 0, overclock: 0, aegis: 0, coreBuff: 0,
+      ember: { x: T.x, y: T.y, hp: citadel && k !== 0 ? 0 : EMBER_HP, max: EMBER_HP },
+    })),
     heroes: [], enemies: [], shots: [], structs: [], wrecks: [], pickups: [], fx: [], spawn: [],
   };
   for (let team = 0; team < TEAMS.length; team++) {
     HERO_IDS.forEach((kind, k) => {
       const hp = HEROES[kind].hp, shield = HEROES[kind].shield?.max ?? 0;
+      const alive = s.teams[team].alive;
       s.heroes.push({
-        i: team * TEAM_SIZE + k, team, kind, ...post(team, k), aim: 0, hp, max: hp, alive: true, out: false, respawn: 0,
-        shield, shieldMax: shield, shieldCd: 0, fireCd: 0, qCd: 0, ult: 0, fortify: 0, overdrive: 0, rush: 0, fury: 0, stun: 0, scav: 0, scavId: 0,
+        i: team * TEAM_SIZE + k, team, kind, ...post(team, k), aim: 0, hp: alive ? hp : 0, max: hp, alive, out: !alive, respawn: 0,
+        shield, shieldMax: shield, shieldCd: 0, fieldShield: 0, fieldTtl: 0, fireCd: 0, qCd: 0, ult: 0, fortify: 0, overdrive: 0, rush: 0, fury: 0, sprint: 0, sprintCd: 0, stun: 0, scav: 0, scavId: 0,
+        relics: [], empowered: [], draft: null, chill: 0, streak: 0, streakTtl: 0, shotsFired: 0,
         stats: { dmg: 0, heal: 0, scrap: 0, kills: 0, pvp: 0, deaths: 0 },
       });
     });
@@ -225,10 +318,54 @@ export function createGame(seed = 1) {
   return s;
 }
 
+const r2 = (v) => Math.round(v * 100) / 100;
+
 /** What the server sends each client: the state minus the spawn queue, numbers rounded. */
 export function snapshot(s) {
-  // shortcut: whole state as JSON every time, which leans on the socket's stream compression (see server.js); send deltas if that stops being enough
-  return JSON.stringify({ ...s, spawn: undefined, onlyEclipse: undefined, pending: s.spawn.length }, (k, v) => (typeof v === 'number' ? Math.round(v * 100) / 100 : v));
+  // shortcut: whole state as JSON every time, which leans on the socket's stream compression (see server.js); send deltas if that stops being enough.
+  // Rounding into a plain monomorphic object lets JSON.stringify take V8's fast C++ path instead of invoking a JS replacer per field.
+  return JSON.stringify({
+    t: r2(s.t), seed: s.seed, mood: s.mood, phase: s.phase, wave: s.wave, timer: r2(s.timer), dropTimer: r2(s.dropTimer),
+    winner: s.winner, nextId: s.nextId, sv: s.sv, endless: s.endless, stake: s.stake, citadel: s.citadel, daily: s.daily,
+    eclipse: s.eclipse, lastEclipse: s.lastEclipse,
+    core: s.core ? { x: r2(s.core.x), y: r2(s.core.y), team: s.core.team, prog: r2(s.core.prog) } : null,
+    coreSpawned: s.coreSpawned,
+    shrine: s.shrine ? { kind: s.shrine.kind, x: r2(s.shrine.x), y: r2(s.shrine.y), team: s.shrine.team, prog: r2(s.shrine.prog) } : null,
+    shrineSpawned: s.shrineSpawned,
+    teams: s.teams.map((T) => ({
+      scrap: T.scrap, alive: T.alive, overclock: r2(T.overclock), aegis: r2(T.aegis), coreBuff: T.coreBuff,
+      ember: { x: T.ember.x, y: T.ember.y, hp: r2(T.ember.hp), max: T.ember.max },
+      ping: T.ping ? { kind: T.ping.kind, ttl: r2(T.ping.ttl) } : undefined,
+    })),
+    heroes: s.heroes.map((h) => ({
+      i: h.i, team: h.team, kind: h.kind, x: r2(h.x), y: r2(h.y), aim: r2(h.aim), hp: r2(h.hp), max: h.max,
+      alive: h.alive, out: h.out, respawn: r2(h.respawn), shield: r2(h.shield), shieldMax: h.shieldMax,
+      shieldCd: r2(h.shieldCd), fieldShield: h.fieldShield, fieldTtl: r2(h.fieldTtl), fireCd: r2(h.fireCd), qCd: r2(h.qCd), ult: r2(h.ult), fortify: r2(h.fortify),
+      overdrive: r2(h.overdrive), rush: r2(h.rush), fury: r2(h.fury), sprint: r2(h.sprint), sprintCd: r2(h.sprintCd), stun: r2(h.stun), scav: r2(h.scav), scavId: h.scavId,
+      relics: h.relics, empowered: h.empowered, draft: h.draft, chill: r2(h.chill), streak: h.streak, streakTtl: r2(h.streakTtl), shotsFired: h.shotsFired,
+      stats: { dmg: r2(h.stats.dmg), heal: r2(h.stats.heal), scrap: h.stats.scrap, kills: h.stats.kills, pvp: h.stats.pvp, deaths: h.stats.deaths },
+    })),
+    enemies: s.enemies.map((e) => ({
+      id: e.id, type: e.type, team: e.team, x: r2(e.x), y: r2(e.y), hp: r2(e.hp), max: r2(e.max), cd: r2(e.cd), stun: r2(e.stun),
+      slam: e.slam !== undefined ? r2(e.slam) : undefined,
+      brood: e.brood !== undefined ? r2(e.brood) : undefined,
+      blink: e.blink !== undefined ? r2(e.blink) : undefined,
+      shield: e.shield !== undefined ? r2(e.shield) : undefined,
+      elite: e.elite,
+      frost: e.frost !== undefined ? r2(e.frost) : undefined,
+      brittle: e.brittle !== undefined ? r2(e.brittle) : undefined,
+      deepBrittle: e.deepBrittle !== undefined ? r2(e.deepBrittle) : undefined,
+    })),
+    shots: s.shots.map((sh) => ({ ...sh, x: r2(sh.x), y: r2(sh.y), vx: r2(sh.vx), vy: r2(sh.vy), ttl: r2(sh.ttl), dmg: r2(sh.dmg), pierce: sh.pierce === undefined ? undefined : r2(sh.pierce) })),
+    structs: s.structs.map((st) => ({
+      id: st.id, type: st.type, team: st.team, cx: st.cx, cy: st.cy, x: st.x, y: st.y, hp: r2(st.hp), max: r2(st.max),
+      cd: r2(st.cd), aim: r2(st.aim), ttl: r2(st.ttl), wait: r2(st.wait), cost: st.cost, placedAt: r2(st.placedAt), tier: st.tier,
+    })),
+    wrecks: s.wrecks.map((w) => ({ id: w.id, x: r2(w.x), y: r2(w.y), scrap: w.scrap, ...(w.drop && { drop: true }) })),
+    pickups: s.pickups.map((p) => ({ id: p.id, kind: p.kind, x: r2(p.x), y: r2(p.y), ttl: r2(p.ttl) })),
+    fx: s.fx.map((f) => ({ id: f.id, kind: f.kind, x: r2(f.x), y: r2(f.y), r: r2(f.r), team: f.team, ttl: r2(f.ttl), owner: f.owner })),
+    pending: s.spawn.length,
+  });
 }
 
 // ---------------------------------------------------------------- grid, structures, pathing
@@ -236,17 +373,26 @@ export function snapshot(s) {
 // Derived data (cell lookup, wall grid, flow fields) is kept out of the state and rebuilt
 // whenever s.sv changes, so the state itself stays plain JSON.
 const caches = new WeakMap();
+function sameBytes(a, b) {
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
 function cache(s) {
   let c = caches.get(s);
   if (!c || c.sv !== s.sv) {
     const old = c;
-    c = { sv: s.sv, cells: new Map(), wall: new Uint8Array(COLS * ROWS), flows: [null, null, null], shields: s.structs.filter((st) => st.type === 'shield') };
+    const shields = [];
+    c = { sv: s.sv, cells: new Map(), wall: new Uint8Array(COLS * ROWS), flows: [null, null, null], shields, frosts: [] };
     for (const st of s.structs) {
-      c.cells.set(st.cy * COLS + st.cx, st);
-      if (STRUCTS[st.type].blocks) c.wall[st.cy * COLS + st.cx] = 1;
+      const idx = st.cy * COLS + st.cx;
+      c.cells.set(idx, st);
+      if (STRUCTS[st.type].blocks) c.wall[idx] = 1;
+      if (st.type === 'shield') shields.push(st);
+      if (st.type === 'frost') c.frosts.push(st);
     }
     // A flow field reads nothing but the wall grid: Spikes laid or worn out leave it as it was, and the fields with it.
-    if (old && old.wall.every((v, i) => v === c.wall[i])) c.flows = old.flows;
+    if (old && sameBytes(old.wall, c.wall)) c.flows = old.flows;
     caches.set(s, c);
   }
   return c;
@@ -257,7 +403,7 @@ const blocks = (st) => st !== undefined && STRUCTS[st.type].blocks;
 
 export function addStruct(s, type, team, cx, cy, ttl = 0) {
   const hp = STRUCTS[type].hp;
-  const st = { id: s.nextId++, type, team, cx, cy, x: cx * CELL + CELL / 2, y: cy * CELL + CELL / 2, hp, max: hp, cd: 0, aim: 0, ttl, wait: STRUCTS[type].buildTime ?? 0 };
+  const st = { id: s.nextId++, type, team, cx, cy, x: cx * CELL + CELL / 2, y: cy * CELL + CELL / 2, hp, max: hp, cd: 0, aim: 0, ttl, wait: STRUCTS[type].buildTime ?? 0, cost: STRUCTS[type].cost, placedAt: s.t };
   s.structs.push(st);
   s.sv++;
   return st;
@@ -321,15 +467,15 @@ function flowTarget(s, team, x, y) {
 }
 
 /** Shove a unit, unless that would put it inside a blocking structure. */
-function nudge(s, o, dx, dy) {
+function nudge(s, o, dx, dy, wall = cache(s).wall) {
   const x = clamp(o.x + dx, HERO_R, WORLD.w - HERO_R), y = clamp(o.y + dy, HERO_R, WORLD.h - HERO_R);
-  if (inArena(x, y, HERO_R) && !cache(s).wall[cellOf(y) * COLS + cellOf(x)]) {
+  if (inArena(x, y, HERO_R) && !wall[cellOf(y) * COLS + cellOf(x)]) {
     o.x = x;
     o.y = y;
   }
 }
 
-function nearest(list, x, y, range, ok) {
+export function nearest(list, x, y, range, ok) {
   let best = null, bd = range * range;
   for (const o of list) {
     if (!ok(o)) continue;
@@ -343,11 +489,25 @@ function nearest(list, x, y, range, ok) {
 }
 
 /** Nearest AI enemy or rival hero within range of (x, y). Used by Turrets and bots. */
-export function nearestHostile(s, team, x, y, range) {
-  const e = nearest(s.enemies, x, y, range, (o) => !o.dead);
-  const h = nearest(s.heroes, x, y, range, (o) => o.alive && o.team !== team);
-  if (!e || !h) return e || h;
-  return dist2(x, y, e.x, e.y) <= dist2(x, y, h.x, h.y) ? e : h;
+export function nearestHostile(s, team, x, y, range, skip = null, skip2 = null) {
+  let best = null, bd = range * range;
+  for (const o of s.enemies) {
+    if (o.dead || o === skip || o === skip2) continue;
+    const d = dist2(x, y, o.x, o.y);
+    if (d < bd) {
+      bd = d;
+      best = o;
+    }
+  }
+  for (const o of s.heroes) {
+    if (!o.alive || o.team === team || o === skip || o === skip2) continue;
+    const d = dist2(x, y, o.x, o.y);
+    if (d < bd) {
+      bd = d;
+      best = o;
+    }
+  }
+  return best;
 }
 
 function nearestEmber(s, x, y) {
@@ -364,36 +524,72 @@ function nearestEmber(s, x, y) {
 
 // ---------------------------------------------------------------- damage and rewards
 
-/** owner: the hero slot whose Q or R this is, so its client can tell its own burst from a teammate's. Left off every other effect. */
+/** Hero slot for personal Q, R and relic effects, so a client can identify its own. */
 function addFx(s, kind, x, y, r, team, owner) {
   const f = { id: s.nextId++, kind, x, y, r, team, ttl: 0.45 };
   if (owner !== undefined) f.owner = owner;
   s.fx.push(f);
 }
 
+function charge(h, amount) {
+  h.ult = Math.min(100, h.ult + amount * relicBonus(h, 'overcharge', 1.2));
+}
+
 function credit(s, owner, dmg) {
   if (owner < 0) return;
   const h = s.heroes[owner];
   h.stats.dmg += dmg;
-  h.ult = Math.min(100, h.ult + dmg * ULT_PER_DMG);
+  charge(h, dmg * ULT_PER_DMG);
+}
+
+function damageTo(h, target, dmg) {
+  return target.elite || ENEMIES[target.type]?.boss || target.hp < target.max * 0.35 ? dmg * relicBonus(h, 'executioner', 1.28) : dmg;
+}
+
+function rewardKill(s, team, owner, bounty, rival) {
+  if (team < 0) return;
+  const h = s.heroes[owner];
+  if (h) {
+    h.stats[rival ? 'pvp' : 'kills']++;
+    if (hasRelic(h, 'salvager')) {
+      // Pay fractional bonuses on single-Scrap kills whenever the cumulative bonus crosses an integer.
+      const rate = relicFlat(h, 'salvager', 0.25);
+      bounty += bounty === 1 ? Math.floor(h.stats.kills * rate) - Math.floor((h.stats.kills - 1) * rate) : Math.round(bounty * rate);
+    }
+    if (h.alive) {
+      if (hasRelic(h, 'vampiric')) heal(h, h, relicFlat(h, 'vampiric', rival ? 24 : 4), false);
+      h.streak++;
+      h.streakTtl = 5.5;
+      if (h.streak % (h.streak <= 20 ? 5 : 10) === 0) {
+        h.ult = Math.min(100, h.ult + 6);
+        addFx(s, 'streak', h.x, h.y, 40, h.team);
+      }
+    }
+  }
+  s.teams[team].scrap += bounty;
 }
 
 function hurtEnemy(s, e, dmg, team, owner) {
   if (e.dead) return;
+  dmg = damageTo(s.heroes[owner], e, dmg);
+  if (e.deepBrittle > 0) dmg *= 1.25;
+  else if (e.brittle > 0) dmg *= 1.15;
   const soaked = Math.min(e.shield ?? 0, dmg); // an Ash Storm's shield goes first
-  credit(s, owner, Math.min(dmg, e.hp + soaked));
+  const dealt = Math.min(dmg, e.hp + soaked);
+  credit(s, owner, dealt);
   if (soaked && !(e.shield -= soaked)) delete e.shield;
   e.hp -= dmg - soaked;
-  if (e.hp > 0) return;
+  if (e.hp > 0) return dealt;
   e.dead = true;
-  if (team >= 0) s.teams[team].scrap += ENEMIES[e.type].bounty + (chain.length ? 0 : eclipsed(s, 'scrap', 0)); // a death inside a burst's chain pays no extra
-  if (owner >= 0) s.heroes[owner].stats.kills++;
+  const elite = ELITES[e.elite];
+  const bounty = ENEMIES[e.type].bounty + (elite?.scrapBonus ?? 0) + (chain.length ? 0 : eclipsed(s, 'scrap', 0));
+  rewardKill(s, team, owner, bounty, false);
   addFx(s, 'pop', e.x, e.y, ENEMIES[e.type].r * 2, -1);
   hook(s, 'death', e, team);
-  if (rand(s) < DROP[e.type]) {
-    const kinds = Object.keys(POWERUPS);
-    s.pickups.push({ id: s.nextId++, kind: kinds[Math.floor(rand(s) * kinds.length)], x: e.x, y: e.y, ttl: PICKUP_TTL });
+  if (rand(s) < (elite?.dropChance ?? DROP[e.type])) {
+    s.pickups.push({ id: s.nextId++, kind: POWERUP_IDS[Math.floor(rand(s) * POWERUP_IDS.length)], x: e.x, y: e.y, ttl: PICKUP_TTL });
   }
+  return dealt;
 }
 
 /**
@@ -419,8 +615,10 @@ function burst(s, e, team) {
   }
 }
 
-function hurtHero(s, h, dmg, team, owner) {
+function hurtHero(s, h, dmg, team, owner, chill = 0) {
   if (!h.alive) return;
+  if (chill) h.chill = chill;
+  dmg = damageTo(s.heroes[owner], h, dmg);
   if (h.fortify > 0) dmg *= HEROES.anvil.r.taken;
   if (s.teams[h.team].aegis > 0) dmg *= HEROES.forge.r.taken;
   credit(s, owner, Math.min(dmg, h.hp + h.shield));
@@ -429,15 +627,15 @@ function hurtHero(s, h, dmg, team, owner) {
   h.shield -= soaked;
   h.hp -= dmg - soaked;
   if (h.hp > 0) return;
-  Object.assign(h, { hp: 0, alive: false, respawn: RESPAWN, fortify: 0, overdrive: 0, rush: 0, fury: 0, stun: 0, scav: 0, scavId: 0 });
+  Object.assign(h, { hp: 0, alive: false, respawn: RESPAWN, fieldShield: 0, fieldTtl: 0, fortify: 0, overdrive: 0, rush: 0, fury: 0, sprint: 0, sprintCd: 0, stun: 0, scav: 0, scavId: 0, chill: 0, streak: 0, streakTtl: 0 });
   h.stats.deaths++;
-  if (team >= 0) s.teams[team].scrap += HERO_BOUNTY;
-  if (owner >= 0) s.heroes[owner].stats.pvp++;
+  rewardKill(s, team, owner, HERO_BOUNTY, true);
   addFx(s, 'down', h.x, h.y, 40, h.team);
 }
 
 function hurtStruct(s, st, dmg, owner) {
   if (st.dead) return;
+  if (st.type !== 'spikes' && s.teams[st.team].aegis > 0) dmg *= HEROES.forge.r.structTaken;
   credit(s, owner, Math.min(dmg, st.hp));
   st.hp -= dmg;
   if (st.hp <= 0) removeStruct(s, st);
@@ -458,9 +656,19 @@ const shieldOf = (h) => HEROES[h.kind].shield ?? STRUCTS.shield;
 
 /** The barrier the shield field a hero stands in lends it: that of the best working Shield Generator of its team in reach, or of a living Forge teammate (itself included). */
 function fieldOf(s, h) {
-  const r2 = STRUCTS.shield.radius ** 2, near = (o) => o.team === h.team && dist2(h.x, h.y, o.x, o.y) <= r2;
-  let best = s.heroes.some((o) => o.kind === 'forge' && o.alive && near(o)) ? 1 : 0;
-  for (const st of cache(s).shields) if (st.wait <= 0 && near(st)) best = Math.max(best, tier(st));
+  let best = 0;
+  for (const o of s.heroes) {
+    if (o.kind === 'forge' && o.alive && o.team === h.team && dist2(h.x, h.y, o.x, o.y) <= SHIELD_R2) {
+      best = 1;
+      break;
+    }
+  }
+  for (const st of cache(s).shields) {
+    if (st.wait <= 0 && st.team === h.team && dist2(h.x, h.y, st.x, st.y) <= SHIELD_R2) {
+      const t = tier(st);
+      if (t > best) best = t;
+    }
+  }
   return STRUCTS.shield.absorb * best;
 }
 
@@ -468,26 +676,29 @@ function heal(src, o, amount, charges) {
   const a = Math.min(amount, o.max - o.hp);
   o.hp += a;
   src.stats.heal += a;
-  if (charges) src.ult = Math.min(100, src.ult + a * ULT_PER_HEAL);
+  if (charges) charge(src, a * ULT_PER_HEAL);
 }
 
-function revive(h, atEmber) {
+function revive(s, h, atEmber) {
   if (atEmber) Object.assign(h, post(h.team, HERO_IDS.indexOf(h.kind)));
-  Object.assign(h, { alive: true, hp: h.max, shield: h.shieldMax, shieldCd: 0, respawn: 0 });
+  const shieldMax = (HEROES[h.kind].shield?.max ?? 0) + capacitor(h) + fieldOf(s, h);
+  Object.assign(h, { alive: true, hp: h.max, shieldMax, shield: shieldMax, shieldCd: 0, fieldShield: 0, fieldTtl: 0, sprint: 0, sprintCd: 0, respawn: 0 });
 }
 
 function eliminate(s, k) {
   const T = s.teams[k];
   T.alive = false;
   T.ember.hp = 0;
-  for (const h of s.heroes) if (h.team === k) Object.assign(h, { alive: false, out: true, hp: 0 });
+  for (const h of s.heroes) if (h.team === k) Object.assign(h, { alive: false, out: true, hp: 0, fieldShield: 0, fieldTtl: 0, sprint: 0, sprintCd: 0, draft: null, streak: 0, streakTtl: 0 });
   s.structs = s.structs.filter((st) => st.team !== k);
   s.sv++;
   addFx(s, 'fall', T.ember.x, T.ember.y, 240, k);
 }
 
 function shoot(s, x, y, angle, speed, range, dmg, team, owner) {
-  s.shots.push({ id: s.nextId++, x, y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, ttl: range / speed, dmg, team, owner });
+  const sh = { id: s.nextId++, x, y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, ttl: range / speed, dmg, team, owner };
+  s.shots.push(sh);
+  return sh;
 }
 
 // ---------------------------------------------------------------- heroes
@@ -507,8 +718,12 @@ export function moveHero(s, h, dx, dy) {
   keepIn(h, HERO_R);
 }
 
-export function buildCost(kind, type) {
-  return Math.round(STRUCTS[type].cost * (kind === 'cog' ? 0.75 : 1));
+export function buildCost(kind, type, h = null) {
+  return Math.round(STRUCTS[type].cost * (kind === 'cog' ? 0.75 : 1) * relicBonus(h, 'fortifier', 0.85));
+}
+
+export function upgradeCost(kind, type, nextTier, h = null) {
+  return Math.round(buildCost(kind, type, h) * (nextTier === 3 ? 1.5 : 1));
 }
 
 const nearLivingEmber = (s, x, y, r, skipTeam) =>
@@ -528,28 +743,41 @@ export function canBuild(s, i, type, cx, cy) {
   if (dist2(h.x, h.y, x, y) > BUILD_RANGE * BUILD_RANGE) return 'range';
   const st = structAt(s, cx, cy);
   if (st) { // the same again on our own finished structure is an upgrade: it stands already, so only the Scrap can stop it
-    if (st.team !== h.team || st.type !== type || st.tier === 2 || st.ttl > 0 || st.wait > 0) return 'occupied';
-    return s.teams[h.team].scrap < buildCost(h.kind, type) ? 'scrap' : null;
+    if (st.team !== h.team || st.type !== type || st.tier >= 3 || st.ttl > 0 || st.wait > 0) return 'occupied';
+    return s.teams[h.team].scrap < upgradeCost(h.kind, type, (st.tier ?? 1) + 1, h) ? 'scrap' : null;
   }
   if (nearLivingEmber(s, x, y, 60, -1)) return 'ember';
   if (nearLivingEmber(s, x, y, NO_BUILD_NEAR_RIVAL, h.team)) return 'rival';
   if (STRUCTS[type].blocks && hostileInCell(s, h.team, cx, cy)) return 'unit';
-  if (s.teams[h.team].scrap < buildCost(h.kind, type)) return 'scrap';
+  if (s.teams[h.team].scrap < buildCost(h.kind, type, h)) return 'scrap';
   return null;
 }
 
 function tryBuild(s, h, b) {
   if (canBuild(s, h.i, b.type, b.cx, b.cy) !== null) return;
-  s.teams[h.team].scrap -= buildCost(h.kind, b.type);
-  const st = structAt(s, b.cx, b.cy);
-  if (st) Object.assign(st, { tier: 2, max: st.max * TIER2, hp: st.max * TIER2 }); // no s.sv bump: nothing was added or removed
-  else addStruct(s, b.type, h.team, b.cx, b.cy);
+  let st = structAt(s, b.cx, b.cy);
+  const base = STRUCTS[b.type].hp;
+  const baseHp = st ? st.max / tier(st) : base;
+  const nextTier = st ? (st.tier ?? 1) + 1 : 1;
+  const paid = st ? upgradeCost(h.kind, b.type, nextTier, h) : buildCost(h.kind, b.type, h);
+  s.teams[h.team].scrap -= paid;
+  if (st) {
+    const whole = st.hp >= st.max;
+    st.tier = nextTier;
+    st.cost = (st.cost ?? STRUCTS[b.type].cost) + paid;
+    if (whole) st.placedAt = s.t; // accidental upgrade on a whole structure gets the 3 s window; damaged ones do not (prevents mend-and-recycle exploit)
+  } else {
+    st = addStruct(s, b.type, h.team, b.cx, b.cy);
+    st.cost = paid;
+  }
+  // A fortified build retains its bonus through an upgrade, but cannot earn it twice.
+  st.hp = st.max = Math.max(baseHp, base * relicBonus(h, 'fortifier', 1.2)) * tier(st);
 }
 
 function tryRemove(s, h, r) {
   const st = structAt(s, r.cx, r.cy);
   if (!st || st.team !== h.team || st.ttl > 0 || dist2(h.x, h.y, st.x, st.y) > BUILD_RANGE * BUILD_RANGE) return;
-  s.teams[h.team].scrap += Math.floor((STRUCTS[st.type].cost / 2) * (st.tier ?? 1) * (st.hp / st.max)); // half of what it cost, upgrade included
+  s.teams[h.team].scrap += refundAmount(st, s.t);
   removeStruct(s, st);
 }
 
@@ -562,7 +790,9 @@ export function dash(s, h, mx, my) {
 
 // The client reads the next three too, to predict its own hero by the same rules.
 /** How many times its gun's usual rate a hero fires at. */
-export const heroFireMult = (h) => (h.overdrive > 0 ? HEROES.dart.r.mult : 1);
+export const heroFireMult = (h, s) => (h.overdrive > 0 ? HEROES.dart.r.mult : 1)
+  * (s && s.teams[h.team]?.coreBuff > 0 ? CORE_BUFF.rate : 1)
+  * relicBonus(h, 'rapidbolt', 1.15) * (hasDuo(h, 'gatling') ? 1.1 : 1);
 /**
  * Patch's passive, Triage: is this hero a Patch walking (mx, my) towards a teammate who is injured? The client asks the
  * same of its own predicted steps, so this may read nothing but the state and the move.
@@ -578,9 +808,11 @@ export function triage(s, h, mx, my) {
     return mx * dx + my * dy > T.cone * len * Math.hypot(dx, dy);
   });
 }
-/** World units a second. With the match and the way the hero is walking it counts Triage too; heroSpeed(h) alone leaves it out. */
+/** World units a second. Pass the match for the Core blessing and movement direction for Triage. */
 export const heroSpeed = (h, s, mx = 0, my = 0) =>
-  HEROES[h.kind].speed * (h.rush > 0 ? POWERUPS.rush.speed : 1) * (s && triage(s, h, mx, my) ? HEROES.patch.triage.speed : 1);
+  HEROES[h.kind].speed * (h.rush > 0 ? POWERUPS.rush.speed : 1) * (s && triage(s, h, mx, my) ? HEROES.patch.triage.speed : 1)
+  * (h.sprint > 0 ? SPRINT.mult : 1) * (s && s.teams[h.team]?.coreBuff > 0 ? CORE_BUFF.speed : 1)
+  * (h.chill > 0 ? 0.8 : 1) * relicBonus(h, 'swiftstep', 1.14);
 
 /**
  * May this hero use its Q or R (key 'q' or 'r') now? Forge's Reforge needs something of its team's in reach to mend.
@@ -626,7 +858,7 @@ function ability(s, h, mx, my) {
       st.hp += a;
       fixed += a;
     }
-    h.ult = Math.min(100, h.ult + fixed * ULT_PER_HEAL);
+    charge(h, fixed * ULT_PER_HEAL);
     h.stats.heal += fixed; // repairs count beside healing on the scoreboard
     addFx(s, 'fix', h.x, h.y, q.r, h.team, h.i);
   } else {
@@ -637,7 +869,7 @@ function ability(s, h, mx, my) {
     });
     if (!spot) return false;
     const st = addStruct(s, 'turret', h.team, cx + spot[0], cy + spot[1], q.ttl);
-    st.hp = st.max = q.hp;
+    st.hp = st.max = q.hp * relicBonus(h, 'fortifier', 1.2);
   }
   return true;
 }
@@ -657,7 +889,7 @@ function ultimate(s, h) {
   else if (h.kind === 'patch') {
     for (const o of s.heroes) {
       if (o.team !== h.team || o.out) continue;
-      if (!o.alive) revive(o, false);
+      if (!o.alive) revive(s, o, false);
       heal(h, o, o.max, false); // no charge from its own healing, or it would refill itself
     }
   } else if (h.kind === 'forge') s.teams[h.team].aegis = r.time;
@@ -667,13 +899,46 @@ function ultimate(s, h) {
   }
 }
 
+function rollRelics(s, h, previous = []) {
+  const unowned = RELIC_IDS.filter((id) => !hasRelic(h, id));
+  const fresh = unowned.filter((id) => !previous.includes(id));
+  const pool = fresh.length >= 3 ? fresh : unowned;
+  const choices = [];
+  while (choices.length < 3 && pool.length) choices.push(pool.splice(Math.floor(rand(s) * pool.length), 1)[0]);
+  return choices;
+}
+
+function pickRelic(s, h, index) {
+  const id = h.draft.choices[index];
+  if (!id || hasRelic(h, id) || h.relics.length >= 8) return;
+  h.relics.push(id);
+  h.draft = null;
+  if (id === 'thorns') {
+    h.max += 35;
+    if (h.alive) h.hp += 35;
+  } else if (id === 'capacitor') {
+    h.shieldMax += 35;
+    h.shield += 35;
+  }
+  addFx(s, 'relic', h.x, h.y, 44, h.team, h.i);
+}
+
 function updateHero(s, h, raw, dt) {
   if (h.out) return;
   const inp = raw && typeof raw === 'object' ? raw : IDLE;
+  if (h.draft) {
+    if (inp.reroll === true && h.draft.rerolls > 0) {
+      h.draft.choices = rollRelics(s, h, h.draft.choices);
+      h.draft.rerolls--;
+    } else if (Number.isInteger(inp.pick) && inp.pick >= 0 && inp.pick < h.draft.choices.length) pickRelic(s, h, inp.pick);
+  }
+  h.streakTtl = Math.max(0, h.streakTtl - dt);
+  if (!h.streakTtl) h.streak = 0;
+  h.chill = Math.max(0, h.chill - dt);
   if (PINGS.includes(inp.ping)) s.teams[h.team].ping = { kind: inp.ping, ttl: PING_TTL }; // a hero that is down can still call
   if (!h.alive) {
     h.respawn -= dt;
-    if (h.respawn <= 0) revive(h, true);
+    if (h.respawn <= 0) revive(s, h, true);
     return;
   }
   const def = HEROES[h.kind];
@@ -683,15 +948,44 @@ function updateHero(s, h, raw, dt) {
   h.overdrive = Math.max(0, h.overdrive - dt);
   h.rush = Math.max(0, h.rush - dt);
   h.fury = Math.max(0, h.fury - dt);
+  h.sprint = Math.max(0, h.sprint - dt);
+  h.sprintCd = Math.max(0, h.sprintCd - dt);
   h.shieldCd = Math.max(0, h.shieldCd - dt);
-  h.shieldMax = (def.shield?.max ?? 0) + fieldOf(s, h); // the barrier is lost on leaving the field
-  h.shield = Math.min(h.shieldMax, h.shield + (h.shieldCd === 0 ? shieldOf(h).rate * dt : 0));
+  const baseMax = (def.shield?.max ?? 0) + capacitor(h);
+  const field = fieldOf(s, h);
+  if (field > 0) {
+    if (field >= h.fieldShield || (h.fieldTtl = Math.max(0, h.fieldTtl - dt)) <= 0) {
+      h.fieldShield = field;
+      h.fieldTtl = STRUCTS.shield.linger + (field >= STRUCTS.shield.absorb * TIER3 ? 2 : 0);
+    }
+  } else if (h.fieldTtl > 0) {
+    h.fieldTtl = Math.max(0, h.fieldTtl - dt);
+    if (h.fieldTtl <= 0 || h.shield <= baseMax) {
+      h.fieldTtl = 0;
+      h.fieldShield = 0;
+    }
+  } else {
+    h.fieldShield = 0;
+  }
+  const retained = h.fieldTtl > 0 ? h.fieldShield : 0;
+  h.shieldMax = baseMax + Math.max(field, retained);
+  const refillCap = baseMax + field;
+  if (h.shieldCd === 0 && h.shield < refillCap) {
+    const rate = shieldOf(h).rate * (field > 0 && s.teams[h.team].overclock > 0 ? HEROES.cog.r.mult : 1);
+    h.shield = Math.min(refillCap, h.shield + rate * dt);
+  }
+  h.shield = Math.min(h.shieldMax, h.shield);
   if (h.stun > 0) {
     h.stun = Math.max(0, h.stun - dt);
     h.scav = 0;
     return;
   }
 
+  if (inp.sprint === true && h.sprintCd <= 0) {
+    h.sprint = SPRINT.dur;
+    h.sprintCd = SPRINT.cd;
+    addFx(s, 'sprint', h.x, h.y, 26, h.team, h.i);
+  }
   if (Number.isFinite(inp.aim)) h.aim = inp.aim;
   let mx = num(inp.mx), my = num(inp.my);
   const len = Math.hypot(mx, my);
@@ -704,7 +998,7 @@ function updateHero(s, h, raw, dt) {
 
   const under = structAt(s, cellOf(h.x), cellOf(h.y));
   if (under && under.type === 'spikes' && under.team !== h.team) {
-    const d = Math.min(STRUCTS.spikes.dps * tier(under) * dt, under.hp);
+    const d = Math.min(STRUCTS.spikes.dps * tier(under) * (s.teams[under.team].overclock > 0 ? HEROES.cog.r.mult : 1) * dt, under.hp);
     hurtHero(s, h, d, under.team, -1);
     hurtStruct(s, under, d, -1);
     if (!h.alive) return;
@@ -712,10 +1006,24 @@ function updateHero(s, h, raw, dt) {
 
   if (inp.fire && h.fireCd <= 0) {
     const g = def.gun;
-    h.fireCd += 1 / (g.rate * heroFireMult(h));
-    for (let p = 0; p < g.pellets; p++) shoot(s, h.x, h.y, h.aim + (rand(s) - 0.5) * g.spread, g.speed, g.range, g.dmg * (h.fury > 0 ? POWERUPS.fury.mult : 1), h.team, h.i);
+    h.fireCd += 1 / (g.rate * heroFireMult(h, s));
+    h.shotsFired++;
+    const speed = g.speed * relicBonus(h, 'rapidbolt', 1.12);
+    const dmg = g.dmg * (s.teams[h.team].coreBuff > 0 ? CORE_BUFF.dmg : 1) * (h.fury > 0 ? POWERUPS.fury.mult : 1) * relicBonus(h, 'hollowpoint', 1.16);
+    const arcVolley = h.shotsFired % 4 === 0 && hasRelic(h, 'arc_coil');
+    let centre = null, closest = Infinity;
+    for (let p = 0; p < g.pellets; p++) {
+      const offset = (rand(s) - 0.5) * g.spread;
+      const sh = shoot(s, h.x, h.y, h.aim + offset, speed, g.range, dmg, h.team, h.i);
+      if (hasRelic(h, 'pierce')) sh.pierce = relicFlat(h, 'pierce', hasDuo(h, 'gatling') ? 0.8 : 0.65);
+      if (arcVolley && Math.abs(offset) < closest) {
+        centre = sh;
+        closest = Math.abs(offset);
+      }
+    }
+    if (centre) centre.arc = true; // one arc per volley, even with the scattergun
   }
-  if (inp.q && canCast(s, h, 'q') && ability(s, h, mx, my)) h.qCd = def.q.cd;
+  if (inp.q && canCast(s, h, 'q') && ability(s, h, mx, my)) h.qCd = def.q.cd * relicBonus(h, 'overcharge', 0.82);
   if (inp.r && canCast(s, h, 'r')) ultimate(s, h);
 
   const wreck = inp.use ? nearest(s.wrecks, h.x, h.y, SCAV_RANGE, (w) => !w.dead) : null;
@@ -723,11 +1031,12 @@ function updateHero(s, h, raw, dt) {
   else {
     if (h.scavId !== wreck.id) h.scav = 0;
     h.scavId = wreck.id;
-    h.scav += dt * (h.kind === 'dart' ? 2 : 1);
+    h.scav += dt * (h.kind === 'dart' ? 2 : 1) * relicBonus(h, 'salvager', 1.4);
     if (h.scav >= SCAV_TIME) {
       wreck.dead = true;
-      s.teams[h.team].scrap += wreck.scrap;
-      h.stats.scrap += wreck.scrap;
+      const scrap = Math.round(wreck.scrap * relicBonus(h, 'salvager', 1.25));
+      s.teams[h.team].scrap += scrap;
+      h.stats.scrap += scrap;
       h.scav = h.scavId = 0;
       addFx(s, 'scrap', wreck.x, wreck.y, 30, h.team);
     }
@@ -745,42 +1054,93 @@ function updateStructs(s, dt) {
     T.aegis = Math.max(0, T.aegis - dt);
     if (T.ping && (T.ping.ttl -= dt) <= 0) delete T.ping; // gone, not null: a team nobody has called to carries no ping in the snapshot
   }
-  for (const st of [...s.structs]) {
-    if (st.dead) continue;
+  for (let k = 0; k < s.structs.length; ) {
+    const st = s.structs[k];
+    if (st.dead) {
+      k++;
+      continue;
+    }
     if (st.ttl > 0 && (st.ttl -= dt) <= 0) {
       removeStruct(s, st);
       continue;
     }
+    k++;
     if (st.wait > 0) st.wait = Math.max(0, st.wait - dt); // still being built: does nothing yet
     if (st.type !== 'turret' || st.wait > 0) continue;
     const def = STRUCTS.turret;
-    st.cd -= dt * (s.teams[st.team].overclock > 0 ? HEROES.cog.r.mult : 1);
+    const boosted = s.heroes.some((h) => h.alive && h.team === st.team && dist2(h.x, h.y, st.x, st.y) <= 220 ** 2 && hasDuo(h, 'architect'));
+    st.cd -= dt * (s.teams[st.team].overclock > 0 ? HEROES.cog.r.mult : 1) * (boosted ? 1.15 : 1);
     if (st.cd > 0) continue;
-    const target = nearestHostile(s, st.team, st.x, st.y, def.range * eclipsed(s, 'turretRange'));
+    const range = def.range + (st.tier === 3 ? 40 : 0);
+    const target = nearestHostile(s, st.team, st.x, st.y, range * eclipsed(s, 'turretRange'));
     if (!target) {
       st.cd = 0.1; // look again shortly rather than every tick
       continue;
     }
     st.aim = Math.atan2(target.y - st.y, target.x - st.x);
     st.cd = 1 / def.rate;
-    shoot(s, st.x, st.y, st.aim, 700, def.range + 40, def.dmg * tier(st), st.team, -1);
+    shoot(s, st.x, st.y, st.aim, 700, range + 40, def.dmg * tier(st), st.team, -1);
+  }
+  const { radius, dps } = STRUCTS.frost;
+  for (const st of cache(s).frosts) {
+    if (st.dead || st.wait > 0) continue;
+    const dmg = dps * tier(st) * (s.teams[st.team].overclock > 0 ? HEROES.cog.r.mult : 1) * dt;
+    for (const e of s.enemies) {
+      if (e.dead || dist2(st.x, st.y, e.x, e.y) > radius ** 2) continue;
+      e.frost = Math.max(e.frost ?? 0, 0.25);
+      if (st.tier >= 2) e.brittle = 0.25;
+      if (st.tier === 3) e.deepBrittle = 0.25;
+      hurtEnemy(s, e, dmg, st.team, -1);
+      if (st.dead) break; // a Volatile chain can destroy the pylon
+    }
+    if (st.dead) continue;
+    for (const h of s.heroes) {
+      if (h.alive && h.team !== st.team && dist2(st.x, st.y, h.x, h.y) <= radius ** 2) {
+        hurtHero(s, h, dmg, st.team, -1, Math.max(h.chill, 0.3));
+      }
+    }
   }
 }
 
 // ---------------------------------------------------------------- AI enemies
 
 /** How hard tonight is: the night's number, or in endless mode ENDLESS_PACE of the way from night to night, so it climbs slowly. */
-const level = (s) => (s.endless ? 1 + (s.wave - 1) * ENDLESS_PACE : s.wave);
+const level = (s) => (s.endless || s.citadel ? 1 + (s.wave - 1) * ENDLESS_PACE : s.wave);
 
-/** What one hit from an AI enemy of this type does tonight: a tenth more each level after the first. */
-export const enemyDmg = (s, type) => ENEMIES[type].dmg * (1 + 0.1 * Math.max(0, level(s) - 1));
+// Past level five, raise the pressure per enemy instead of growing the spawn queue faster.
+const enemyScale = (s, growth, late) => 1 + growth * Math.max(0, level(s) - 1) + late * Math.max(0, level(s) - 5) * (s.endless || s.citadel ? 1.8 : 1);
+/** Damage per hit before elite or target modifiers. */
+export const enemyDmg = (s, type) => ENEMIES[type].dmg * enemyScale(s, 0.1, 0.07) * (s.stake >= 4 ? 1.1 : 1);
 
-export function spawnEnemy(s, type, team, x, y) {
-  const def = ENEMIES[type], hp = def.hp * (1 + 0.25 * Math.max(0, level(s) - 1));
+/** A random on-land point around a team's Ember (outside the base ring, avoiding blocking structures). */
+function spawnPoint(s, team, type, fixedAngle = null) {
+  const T = TEAMS[team], pad = ENEMIES[type].r + 8, R = ARENA.r - pad;
+  const ox = T.x - ARENA.x, oy = T.y - ARENA.y, c = ox * ox + oy * oy - R * R;
+  let fallback = { x: T.x, y: T.y };
+  for (let tries = 0; tries < 8; tries++) {
+    const a = fixedAngle !== null && tries === 0 ? fixedAngle : rand(s) * Math.PI * 2;
+    const ux = Math.cos(a), uy = Math.sin(a), b = ox * ux + oy * uy;
+    const maxD = -b + Math.sqrt(Math.max(0, b * b - c));
+    const hi = Math.min(760, maxD), lo = Math.min(430, hi);
+    const d = lo + rand(s) * (hi - lo);
+    const x = T.x + ux * d, y = T.y + uy * d;
+    fallback = { x, y };
+    if (!blocks(structAt(s, cellOf(x), cellOf(y)))) return fallback;
+  }
+  return fallback;
+}
+
+export function spawnEnemy(s, type, team, x, y, elite = null) {
+  const def = ENEMIES[type], armored = def.boss && s.stake >= 4;
+  const hp = def.hp * enemyScale(s, 0.25, 0.32) * (ELITES[elite]?.hpMult ?? 1) * (armored ? 1.35 : 1);
   const e = { id: s.nextId++, type, team, x, y, hp, max: hp, cd: 0, stun: 0 };
   keepIn(e, ENEMIES[type].r + 4); // a spawn point out over the water comes ashore at the edge
   if (def.slam) e.slam = def.slam.every;
+  if (def.brood) e.brood = def.brood.every;
+  if (def.blink) e.blink = def.blink.every;
   hook(s, 'spawn', e);
+  if (armored) e.shield = (e.shield ?? 0) + Math.round(hp * 0.25);
+  if (elite !== null) e.elite = elite;
   s.enemies.push(e);
   return e;
 }
@@ -800,11 +1160,66 @@ function pickPrey(s, e) {
   return prey;
 }
 
+function spawnRing(s, center, team, type, count, radius, eliteLast = false, avoidWalls = true) {
+  const pad = ENEMIES[type].r + 4;
+  for (let i = 0; i < count; i++) {
+    const a = i * 2 * Math.PI / count;
+    let x = center.x + radius * Math.cos(a), y = center.y + radius * Math.sin(a);
+    if (avoidWalls) {
+      let lx = center.x, ly = center.y;
+      for (let k = 1; k <= 6; k++) {
+        const nx = center.x + (radius * k / 6) * Math.cos(a), ny = center.y + (radius * k / 6) * Math.sin(a);
+        if (!inArena(nx, ny, pad) || blocks(structAt(s, cellOf(nx), cellOf(ny)))) break;
+        lx = nx;
+        ly = ny;
+      }
+      x = lx;
+      y = ly;
+    }
+    const elite = eliteLast && i === count - 1 ? ELITE_IDS[Math.floor(rand(s) * ELITE_IDS.length)] : null;
+    spawnEnemy(s, type, team, x, y, elite);
+  }
+}
+
+/** Where an Ash Sovereign will land if it blinks now (stopped by walls and the arena edge). */
+export function sovereignStep(s, e) {
+  const def = ENEMIES.sovereign, em = s.teams[e.team]?.ember ?? ARENA;
+  const target = nearest(s.heroes, e.x, e.y, Infinity, (h) => h.alive) ?? em;
+  const dx = target.x - e.x, dy = target.y - e.y, length = Math.hypot(dx, dy);
+  const stride = Math.min(160, length) / (length || 1) / 16;
+  let x = e.x, y = e.y;
+  for (let i = 0; i < 16; i++) {
+    const nx = x + dx * stride, ny = y + dy * stride;
+    if (!inArena(nx, ny, def.r) || blocks(structAt(s, cellOf(nx), cellOf(ny)))) break;
+    x = nx;
+    y = ny;
+  }
+  return { x, y };
+}
+
+function bossBurst(s, e, dmg, power) {
+  const r2 = power.r ** 2, sdmg = dmg * ENEMIES[e.type].structMult * eclipsed(s, 'structDmg');
+  for (const h of s.heroes) {
+    if (!h.alive || dist2(e.x, e.y, h.x, h.y) >= r2) continue;
+    if (power.drain) h.shield = Math.max(0, h.shield - power.drain);
+    hurtHero(s, h, dmg, -1, -1);
+  }
+  for (let k = s.structs.length - 1; k >= 0; k--) {
+    const st = s.structs[k];
+    if (dist2(e.x, e.y, st.x, st.y) < r2) hurtStruct(s, st, sdmg, -1);
+  }
+  addFx(s, power.drain ? 'blink' : 'ring', e.x, e.y, power.r, -1);
+}
+
 function updateEnemy(s, e, dt) {
   const def = ENEMIES[e.type];
+  if (e.frost !== undefined && (e.frost -= dt) <= 0) delete e.frost;
+  if (e.brittle !== undefined && (e.brittle -= dt) <= 0) delete e.brittle;
+  if (e.deepBrittle !== undefined && (e.deepBrittle -= dt) <= 0) delete e.deepBrittle;
   const under = structAt(s, cellOf(e.x), cellOf(e.y));
   if (under && under.type === 'spikes') {
-    const d = Math.min(STRUCTS.spikes.dps * tier(under) * dt, under.hp);
+    const d = Math.min(STRUCTS.spikes.dps * tier(under) * (s.teams[under.team].overclock > 0 ? HEROES.cog.r.mult : 1) * dt, under.hp);
+    if (under.tier === 3) e.frost = Math.max(e.frost ?? 0, 0.25);
     hurtEnemy(s, e, d, under.team, -1);
     hurtStruct(s, under, d, -1);
     if (e.dead) return;
@@ -820,7 +1235,7 @@ function updateEnemy(s, e, dt) {
     e.team = k;
   }
   const em = s.teams[e.team].ember;
-  const dmg = enemyDmg(s, e.type);
+  const elite = ELITES[e.elite], dmg = enemyDmg(s, e.type) * (elite?.dmgMult ?? 1);
   const emberD = Math.hypot(em.x - e.x, em.y - e.y);
   const strike = (hit) => {
     if (e.cd > 0) return;
@@ -830,10 +1245,27 @@ function updateEnemy(s, e, dt) {
 
   if (def.slam && (e.slam -= dt) <= 0) {
     e.slam = def.slam.every;
-    const r2 = def.slam.r * def.slam.r;
-    for (const h of s.heroes) if (dist2(e.x, e.y, h.x, h.y) < r2) hurtHero(s, h, dmg, -1, -1);
-    for (const st of [...s.structs]) if (dist2(e.x, e.y, st.x, st.y) < r2) hurtStruct(s, st, dmg * def.structMult * eclipsed(s, 'structDmg'), -1);
-    addFx(s, 'ring', e.x, e.y, def.slam.r, -1);
+    bossBurst(s, e, dmg, def.slam);
+  }
+  if (def.brood && (e.brood -= dt) <= 0) {
+    const { every, count, range, volley } = def.brood;
+    e.brood = every;
+    const skitters = s.enemies.reduce((n, o) => n + (!o.dead && o.type === 'skitter' && o.team === e.team ? 1 : 0), 0);
+    const room = Math.min(count, Math.max(0, 18 - skitters), Math.max(0, 120 - s.enemies.length));
+    if (room > 0) spawnRing(s, e, e.team, 'skitter', room, 55);
+    const target = nearest(s.heroes, e.x, e.y, Infinity, (h) => h.alive) ?? em;
+    const aim = Math.atan2(target.y - e.y, target.x - e.x);
+    for (let i = 0; i < volley; i++) {
+      shoot(s, e.x, e.y, aim + (i - (volley - 1) / 2) * 0.22, 420, range, dmg, -1, -1);
+    }
+    addFx(s, 'brood', e.x, e.y, 90, -1);
+    return;
+  }
+  if (def.blink && (e.blink -= dt) <= 0) {
+    e.blink = def.blink.every;
+    Object.assign(e, sovereignStep(s, e));
+    bossBurst(s, e, dmg, def.blink);
+    return;
   }
 
   const prey = pickPrey(s, e);
@@ -843,11 +1275,20 @@ function updateEnemy(s, e, dt) {
       nearest(s.structs, e.x, e.y, def.range, (st) => st.type === 'turret') ||
       (emberD < def.range + EMBER_R ? em : null);
     if (target) {
-      strike(() => shoot(s, e.x, e.y, Math.atan2(target.y - e.y, target.x - e.x), 420, def.range + 80, dmg, -1, -1));
+      strike(() => {
+        const sh = shoot(s, e.x, e.y, Math.atan2(target.y - e.y, target.x - e.x), 420, def.range + 80, dmg, -1, -1);
+        if (elite?.chill) sh.chill = elite.chill;
+      });
       return;
     }
   } else if (prey && dist2(e.x, e.y, prey.x, prey.y) < (def.r + HERO_R + 8) ** 2) {
-    strike(() => hurtHero(s, prey, dmg, -1, -1));
+    strike(() => {
+      hurtHero(s, prey, dmg, -1, -1, elite?.chill);
+      if (hasRelic(prey, 'thorns')) {
+        const reflected = hurtEnemy(s, e, relicFlat(prey, 'thorns', 12), prey.team, prey.i);
+        if (prey.alive && hasDuo(prey, 'bloodforged')) heal(prey, prey, reflected, false);
+      }
+    });
     return;
   } else if (emberD < def.r + EMBER_R + 8) {
     strike(() => hurtEmber(s, e.team, dmg, -1, -1));
@@ -859,10 +1300,14 @@ function updateEnemy(s, e, dt) {
   const ux = gx / gl, uy = gy / gl;
   const ahead = structAt(s, cellOf(e.x + ux * (def.r + 4)), cellOf(e.y + uy * (def.r + 4)));
   if (blocks(ahead)) {
-    strike(() => hurtStruct(s, ahead, dmg * (def.structMult || 1) * eclipsed(s, 'structDmg'), -1));
+    strike(() => {
+      hurtStruct(s, ahead, dmg * (def.structMult || 1) * eclipsed(s, 'structDmg'), -1);
+      if (ahead.type === 'wall' && ahead.tier === 3) hurtEnemy(s, e, STRUCTS.wall.thorns, ahead.team, -1);
+    });
     return;
   }
-  const speed = def.speed * eclipsed(s, 'speed');
+  const slow = e.deepBrittle > 0 ? 0.35 : e.brittle > 0 ? 0.4 : e.frost > 0 ? 1 - STRUCTS.frost.slow : 1;
+  const speed = def.speed * eclipsed(s, 'speed') * (elite?.speedMult ?? 1) * (s.stake >= 5 ? 1.1 : 1) * slow;
   e.x += ux * speed * dt;
   e.y += uy * speed * dt;
   keepIn(e, def.r);
@@ -870,20 +1315,22 @@ function updateEnemy(s, e, dt) {
 
 /** Keep AI enemies from stacking on one spot. */
 function separate(s) {
-  const E = s.enemies;
+  const E = s.enemies, wall = cache(s).wall;
   for (let a = 0; a < E.length; a++) {
     const p = E[a];
     if (p.dead) continue;
     const pr = ENEMIES[p.type].r;
     for (let b = a + 1; b < E.length; b++) {
       const q = E[b];
+      if (q.dead) continue;
       const dx = q.x - p.x, dy = q.y - p.y, rr = pr + ENEMIES[q.type].r;
-      if (q.dead || Math.abs(dx) >= rr || Math.abs(dy) >= rr) continue;
-      const d = Math.hypot(dx, dy);
-      if (d >= rr || d < 0.01) continue;
+      if (dx >= rr || dx <= -rr || dy >= rr || dy <= -rr) continue;
+      const d2 = dx * dx + dy * dy;
+      if (d2 >= rr * rr || d2 < 1e-4) continue;
+      const d = Math.sqrt(d2);
       const k = ((rr - d) / d) * 0.25;
-      nudge(s, p, -dx * k, -dy * k);
-      nudge(s, q, dx * k, dy * k);
+      nudge(s, p, -dx * k, -dy * k, wall);
+      nudge(s, q, dx * k, dy * k, wall);
     }
   }
 }
@@ -899,12 +1346,32 @@ function separate(s) {
 export function shotHit(s, sh) {
   const st = structAt(s, cellOf(sh.x), cellOf(sh.y));
   if (blocks(st) && st.team !== sh.team) return { st };
-  const ember = s.teams.findIndex((T, i) => T.alive && i !== sh.team && dist2(sh.x, sh.y, T.ember.x, T.ember.y) < EMBER_R * EMBER_R);
-  if (ember >= 0) return { ember };
-  const e = sh.team >= 0 && s.enemies.find((o) => !o.dead && dist2(sh.x, sh.y, o.x, o.y) < (ENEMIES[o.type].r + 3) ** 2);
-  if (e) return { e };
-  const h = s.heroes.find((o) => o.alive && o.team !== sh.team && dist2(sh.x, sh.y, o.x, o.y) < (HERO_R + 3) ** 2);
-  return h ? { h } : null;
+  for (let i = 0; i < s.teams.length; i++) {
+    const T = s.teams[i];
+    if (T.alive && i !== sh.team && dist2(sh.x, sh.y, T.ember.x, T.ember.y) < EMBER_R2) return { ember: i };
+  }
+  if (sh.team >= 0) {
+    for (const o of s.enemies) {
+      if (!o.dead && sh.hitId !== o.id && dist2(sh.x, sh.y, o.x, o.y) < ENEMY_HIT_R2[o.type]) return { e: o };
+    }
+  }
+  for (const o of s.heroes) {
+    if (o.alive && o.team !== sh.team && sh.hitId !== -1 - o.i && dist2(sh.x, sh.y, o.x, o.y) < HERO_HIT_R2) return { h: o };
+  }
+  return null;
+}
+
+function arc(s, sh, struck) {
+  const h = s.heroes[sh.owner], storm = hasDuo(h, 'stormfire');
+  const dmg = sh.dmg * relicFlat(h, 'arc_coil', 0.55) * (storm ? 1.25 : 1);
+  let target = null;
+  for (let n = 0; n < (storm ? 2 : 1); n++) {
+    target = nearestHostile(s, sh.team, struck.x, struck.y, 110, struck, target);
+    if (!target) break;
+    if (target.i === undefined) hurtEnemy(s, target, dmg, sh.team, sh.owner);
+    else hurtHero(s, target, dmg, sh.team, sh.owner);
+    addFx(s, 'arc', target.x, target.y, 55, h.team);
+  }
 }
 
 function updateShots(s, dt) {
@@ -920,16 +1387,31 @@ function updateShots(s, dt) {
     if (!hit) continue;
     if (hit.st) hurtStruct(s, hit.st, sh.dmg * (sh.team < 0 ? eclipsed(s, 'structDmg') : 1), sh.owner); // team -1: a Spitter's shot
     else if (hit.e) hurtEnemy(s, hit.e, sh.dmg, sh.team, sh.owner);
-    else if (hit.h) hurtHero(s, hit.h, sh.dmg, sh.team, sh.owner);
+    else if (hit.h) hurtHero(s, hit.h, sh.dmg, sh.team, sh.owner, sh.chill);
     else hurtEmber(s, hit.ember, sh.dmg * (sh.team >= 0 ? EMBER_ARMOR : 1), sh.team, sh.owner);
+    if (hit.e || hit.h) {
+      if (sh.arc) {
+        arc(s, sh, hit.e || hit.h);
+        delete sh.arc;
+      }
+      if (sh.pierce) {
+        sh.hitId = hit.e ? hit.e.id : -1 - hit.h.i; // negative slots cannot collide with enemy IDs
+        sh.dmg *= sh.pierce;
+        delete sh.pierce;
+        continue;
+      }
+    }
     sh.dead = true;
   }
 }
 
 // ---------------------------------------------------------------- day, night, outcome
 
-const CENTRE = { x: (TEAMS[0].x + TEAMS[1].x + TEAMS[2].x) / 3, y: (TEAMS[0].y + TEAMS[1].y + TEAMS[2].y) / 3 };
-const FACING = TEAMS.map((T) => Math.atan2(CENTRE.y - T.y, CENTRE.x - T.x)); // each Ember's bearing to mid-map
+function objective(s) {
+  if (!s.citadel) return { x: ARENA.x, y: ARENA.y };
+  const em = s.teams[0].ember;
+  return { x: em.x + Math.cos(FACING[0]) * 440, y: em.y + Math.sin(FACING[0]) * 440 };
+}
 
 /**
  * Fair pickings: every wreck is laid out three times, once per Ember, at the same distance
@@ -939,28 +1421,41 @@ const FACING = TEAMS.map((T) => Math.atan2(CENTRE.y - T.y, CENTRE.x - T.x)); // 
 function spawnWrecks(s) {
   s.wrecks = [];
   const inWorld = (p) => inArena(p.x, p.y, 100);
+  if (s.citadel) {
+    const em = s.teams[0].ember, mid = objective(s);
+    for (let i = 0; i < WRECKS_PER_TEAM; i++) {
+      const a = (i + 0.2 + rand(s) * 0.6) * Math.PI / WRECKS_PER_TEAM;
+      const r = 220 + rand(s) * (Math.cos(a) < 0 ? 150 : 580);
+      for (const side of [-1, 1]) {
+        s.wrecks.push({ id: s.nextId++, x: em.x + side * Math.sin(a) * r, y: em.y + Math.cos(a) * r, scrap: Math.round(8 + r / 60) });
+      }
+    }
+    for (const side of [-1, 1]) s.wrecks.push({ id: s.nextId++, x: mid.x + side * 120, y: mid.y, scrap: 40 });
+    return;
+  }
   for (let tries = 0; s.wrecks.length < WRECKS_PER_TEAM * 3 && tries < 500; tries++) {
     const r = Math.sqrt(220 ** 2 + rand(s) * (900 ** 2 - 220 ** 2)), a = rand(s) * Math.PI * 2;
     const trio = TEAMS.map((T, k) => ({ x: T.x + Math.cos(FACING[k] + a) * r, y: T.y + Math.sin(FACING[k] + a) * r }));
     if (!trio.every(inWorld)) continue;
     for (const p of trio) s.wrecks.push({ id: s.nextId++, ...p, scrap: Math.round(8 + r / 60) });
   }
-  FACING.forEach((f) => s.wrecks.push({ id: s.nextId++, x: CENTRE.x - Math.cos(f) * 120, y: CENTRE.y - Math.sin(f) * 120, scrap: 40 }));
+  FACING.forEach((f) => s.wrecks.push({ id: s.nextId++, x: ARENA.x - Math.cos(f) * 120, y: ARENA.y - Math.sin(f) * 120, scrap: 40 }));
 }
 
-function pack(wave, boss, breakers = 1) {
+function pack(wave, boss, breakers = 1, size = 1) {
   const list = [];
   const add = (type, n) => {
-    for (let k = 0; k < n; k++) list.push(type);
+    for (let k = 0; k < Math.round(n * size); k++) list.push(type);
   };
   add('skitter', Math.round(6 + 4 * wave)); // wave may be a fraction in endless mode
   add('spitter', Math.round(Math.max(0, 3 * (wave - 1))));
   add('breaker', Math.round(Math.max(0, 2 * (wave - 2))) * breakers);
-  add('colossus', boss ? 1 : 0);
+  if (boss) list.push(boss);
   return list;
 }
 
 export function startNight(s) {
+  for (const h of s.heroes) if (h.draft) pickRelic(s, h, 0);
   s.phase = 'night';
   s.wave++;
   s.timer = 0;
@@ -969,23 +1464,44 @@ export function startNight(s) {
     if (lead >= 0 && lead === c.team && c.prog >= D.captureTime * D.dusk) payCore(s, lead, D.dusk);
   }
   s.core = null; // nobody took it in time
-  if (s.wave % 3 === 0 || (s.endless && s.wave >= 12 && s.wave % 2 === 0)) {
+  s.shrine = null;
+  const eclipseNight = s.stake >= 3 ? s.wave % 2 === 0 : s.wave % 3 === 0 || (s.endless && s.wave >= 12 && s.wave % 2 === 0);
+  if (eclipseNight) {
     // s.onlyEclipse is not in a match unless something puts it there: the balance harness does, to play one Eclipse on every Eclipse night.
     const ids = s.onlyEclipse ? [s.onlyEclipse] : ECLIPSE_IDS.filter((id) => id !== s.lastEclipse);
     s.eclipse = s.lastEclipse = ids[Math.floor(rand(s) * ids.length)];
   }
-  const list = pack(level(s), s.wave % 5 === 0, eclipsed(s, 'breakers')), gap = Math.min(0.45, 16 / list.length);
+  const boss = s.wave % 5 === 0 ? bossForWave(s.wave) : null;
+  const list = pack(level(s), boss, eclipsed(s, 'breakers'), s.citadel ? 1.3 : 1), gap = Math.min(0.45, 16 / list.length);
+  const extra = s.stake >= 1 && s.wave >= 2;
+  const count = (s.wave >= 10 ? 3 : s.wave >= 6 ? 2 : s.wave >= 3 || extra ? 1 : 0) + Number(extra);
+  // Space the elite slots through the pack so later waves include ranged and heavy elites.
+  const slots = new Set(Array.from({ length: count }, (_, i) => Math.floor((i + 0.5) * list.length / count)));
   list.forEach((type, k) => {
-    s.teams.forEach((T, team) => T.alive && s.spawn.push({ type, team, at: s.t + 1 + k * gap }));
+    s.teams.forEach((T, team) => {
+      if (!T.alive) return;
+      const sp = { type, team, at: s.t + 1 + k * gap };
+      // Spread spawns randomly within each 120° flank sector around the centre-facing bearing so all approaches stay on land.
+      if (s.citadel) sp.angle = FACING[0] + (k % 3) * (2 * Math.PI / 3) + (rand(s) - 0.5) * (2 * Math.PI / 3);
+      if (!ENEMIES[type].boss && slots.has(k)) sp.elite = ELITE_IDS[Math.floor(rand(s) * ELITE_IDS.length)];
+      s.spawn.push(sp);
+    });
   });
 }
 
 export function startDay(s) {
   s.phase = 'day';
-  s.timer = DAY_LENGTH;
+  for (const T of s.teams) T.coreBuff = 0;
+  s.timer = dayLength(s.stake);
   s.eclipse = null;
   s.coreSpawned = false;
-  for (const st of s.structs) if (st.type !== 'spikes') st.hp = st.max;
+  s.shrineSpawned = false;
+  if (s.wave >= 1) {
+    for (const h of s.heroes) {
+      if (s.teams[h.team].alive && h.relics.length < 6) h.draft = { choices: rollRelics(s, h), rerolls: 1 };
+    }
+  }
+  for (const st of s.structs) if (st.type !== 'spikes') st.hp = s.stake >= 2 ? Math.min(st.max, st.hp + st.max * 0.5) : st.max;
   spawnWrecks(s);
 }
 
@@ -995,15 +1511,31 @@ export function startDay(s) {
  * presence: updateCore decides by it and the client colours the ring by it.
  */
 export function coreContestants(s) {
-  const c = s.core, r2 = CORE_DEF.radius * CORE_DEF.radius;
-  const n = s.teams.map((T, k) => (T.alive ? s.heroes.filter((h) => h.alive && h.team === k && dist2(h.x, h.y, c.x, c.y) <= r2).length : 0));
-  const top = Math.max(...n);
-  return { n, teams: n.filter((v) => v > 0).length, lead: top > 0 && n.indexOf(top) === n.lastIndexOf(top) ? n.indexOf(top) : -1 };
+  return contestants(s, s.core, CORE_DEF.radius);
+}
+
+function contestants(s, c, radius) {
+  const r2 = radius * radius;
+  const n = [0, 0, 0];
+  for (const h of s.heroes) {
+    if (h.alive && s.teams[h.team].alive && dist2(h.x, h.y, c.x, c.y) <= r2) n[h.team]++;
+  }
+  let teams = 0, top = 0, lead = -1;
+  for (let k = 0; k < n.length; k++) {
+    const v = n[k];
+    if (v > 0) teams++;
+    if (v > top) {
+      top = v;
+      lead = k;
+    } else if (v === top) lead = -1;
+  }
+  return { n, teams, lead };
 }
 
 /** Pay team k for the Core and take it away: all of it for a capture, `share` of it (and no Rush) for one cut short by the dusk. */
 function payCore(s, k, share = 1) {
   const D = CORE_DEF, T = s.teams[k];
+  if (share === 1) T.coreBuff = 1;
   T.scrap += Math.round(D.scrapReward * share);
   T.ember.hp = Math.min(T.ember.max, T.ember.hp + Math.round(D.emberHeal * share));
   for (const h of s.heroes) if (h.alive && h.team === k) Object.assign(h, { ult: Math.min(100, h.ult + D.ultGrant * share), rush: share < 1 ? h.rush : Math.max(h.rush, D.rush) });
@@ -1011,8 +1543,8 @@ function payCore(s, k, share = 1) {
   s.core = null;
 }
 
-function updateCore(s, dt) {
-  const c = s.core, D = CORE_DEF, { teams, lead } = coreContestants(s);
+function channel(c, dt, { teams, lead }) {
+  const D = CORE_DEF;
   if (lead < 0) { // a tie holds what is in it where it is; with nobody there it drains away
     if (teams) return;
     c.prog = Math.max(0, c.prog - D.decayRate * dt);
@@ -1024,10 +1556,93 @@ function updateCore(s, dt) {
   if (c.team !== k && c.prog > 0) return void (c.prog = Math.max(0, c.prog - (fought ? D.contestedRundown : 1) * dt)); // a rival's progress is run down first
   c.team = k;
   c.prog += (fought ? D.contestedRate : 1) * dt;
-  if (c.prog >= D.captureTime) payCore(s, k);
+  return k;
 }
 
+function updateCore(s, dt) {
+  const k = channel(s.core, dt, coreContestants(s));
+  if (k !== undefined && s.core.prog >= CORE_DEF.captureTime) payCore(s, k);
+}
+
+function bonusDraft(s, h) {
+  // Settle an outstanding dawn choice just as dusk would before offering a second draft.
+  if (h.draft) pickRelic(s, h, 0);
+  if (h.relics.length < 8) h.draft = { choices: rollRelics(s, h), rerolls: 1 };
+}
+
+function updateShrine(s, dt) {
+  const sh = s.shrine, D = SHRINE_DEF, ring = contestants(s, sh, D.radius);
+  if (ring.teams > 1) return; // only an uncontested team may channel a shrine
+  const k = channel(sh, dt, ring);
+  if (k === undefined || sh.prog + 1e-9 < D.channelTime) return;
+  const T = s.teams[k], h = nearest(s.heroes, sh.x, sh.y, Infinity, (o) => o.alive && o.team === k && dist2(sh.x, sh.y, o.x, o.y) <= D.radius ** 2);
+  if (sh.kind === 'blood_altar') {
+    spawnRing(s, sh, k, 'skitter', 5, 110, true);
+    T.ember.hp = Math.max(1, T.ember.hp - Math.round(T.ember.max * D.emberDrain));
+    T.scrap += D.scrapReward;
+    for (const o of s.heroes) if (o.alive && o.team === k) o.ult = Math.min(100, o.ult + D.ultGrant);
+    bonusDraft(s, h);
+  } else {
+    spawnRing(s, sh, k, 'breaker', 3, 140, true);
+    const pool = h.relics.filter((id) => !isEmpowered(h, id));
+    if (!pool.length) bonusDraft(s, h);
+    else {
+      const id = pool[Math.floor(rand(s) * pool.length)];
+      h.empowered.push(id);
+      if (id === 'thorns') {
+        h.max += 9;
+        h.hp += 9;
+      } else if (id === 'capacitor') {
+        h.shieldMax += 9;
+        h.shield += 9;
+      }
+    }
+    // Choose from the original tiers so the same structure cannot be promoted twice.
+    const finished = s.structs.filter((st) => st.team === k && !(st.ttl > 0) && !(st.wait > 0));
+    const basic = finished.filter((st) => (st.tier ?? 1) === 1);
+    const upgraded = finished.filter((st) => st.tier === 2);
+    for (let i = 0; i < 2 && (basic.length || upgraded.length); i++) {
+      const pool = basic.length ? basic : upgraded;
+      const [st] = pool.splice(Math.floor(rand(s) * pool.length), 1);
+      const baseHp = st.max / tier(st);
+      st.tier = (st.tier ?? 1) + 1;
+      st.hp = st.max = baseHp * tier(st);
+    }
+  }
+  addFx(s, 'shrine', sh.x, sh.y, D.radius, k);
+  s.shrine = null;
+}
+
+function dropScrap(s) {
+  const D = SCRAP_DROP;
+  if (s.wrecks.length >= D.maxWrecks || s.wrecks.filter((w) => w.drop).length >= D.maxActive) return;
+  for (let tries = 0; tries < 24; tries++) {
+    const a = rand(s) * 2 * Math.PI, r = Math.sqrt(rand(s)) * (ARENA.r - 120);
+    const x = ARENA.x + Math.cos(a) * r, y = ARENA.y + Math.sin(a) * r;
+    if (blocks(structAt(s, cellOf(x), cellOf(y)))) continue;
+    let nearest = Infinity;
+    for (const T of s.teams) if (T.alive) nearest = Math.min(nearest, dist2(x, y, T.ember.x, T.ember.y));
+    if (nearest < D.minEmberDist ** 2) continue;
+    const scale = clamp((Math.sqrt(nearest) - D.minEmberDist) / (ARENA.r - D.minEmberDist), 0, 1);
+    const scrap = Math.round(D.minScrap + scale * (D.maxScrap - D.minScrap));
+    s.wrecks.push({ id: s.nextId++, x, y, scrap, drop: true });
+    addFx(s, 'scrapdrop', x, y, 42, -1);
+    return;
+  }
+}
+
+function compact(list, keep) {
+  let w = 0;
+  for (let r = 0; r < list.length; r++) {
+    if (keep(list[r])) {
+      if (w !== r) list[w] = list[r];
+      w++;
+    }
+  }
+  list.length = w;
+}
 const alive = (o) => !o.dead;
+const hasTtl = (o) => o.ttl > 0;
 
 /** Advance the match by dt seconds. inputs[i] is hero i's input (see README); missing means idle. */
 export function step(s, inputs, dt = 1 / 60) {
@@ -1037,50 +1652,84 @@ export function step(s, inputs, dt = 1 / 60) {
   if (s.phase === 'day') {
     s.timer -= dt;
     if (s.timer <= 0) startNight(s);
-    else if (s.wave >= 1 && s.wave % 2 === 1 && !s.coreSpawned && DAY_LENGTH - s.timer >= CORE_DEF.spawnDelay) { // days 2, 4, 6...
-      s.core = { x: ARENA.x, y: ARENA.y, team: -1, prog: 0 };
+    else if (s.wave >= 1 && s.wave % 2 === 1 && !s.coreSpawned && dayLength(s.stake) - s.timer >= CORE_DEF.spawnDelay) {
+      s.core = { ...objective(s), team: -1, prog: 0 };
       s.coreSpawned = true;
+    } else if (s.wave >= 2 && s.wave % 2 === 0 && !s.shrineSpawned && dayLength(s.stake) - s.timer + 1e-9 >= SHRINE_DEF.spawnDelay) {
+      const kind = SHRINE_IDS[Math.floor(rand(s) * SHRINE_IDS.length)];
+      s.shrine = { kind, ...objective(s), team: -1, prog: 0 };
+      s.shrineSpawned = true;
     }
   } else {
     while (s.spawn.length && s.spawn[0].at <= s.t) {
-      const sp = s.spawn.shift(), a = rand(s) * Math.PI * 2;
-      spawnEnemy(s, sp.type, sp.team, TEAMS[sp.team].x + Math.cos(a) * SPAWN_RING, TEAMS[sp.team].y + Math.sin(a) * SPAWN_RING);
+      const sp = s.spawn.shift(), pt = spawnPoint(s, sp.team, sp.type, sp.angle ?? null);
+      spawnEnemy(s, sp.type, sp.team, pt.x, pt.y, sp.elite);
     }
   }
 
+  s.dropTimer -= dt;
+  if (s.dropTimer <= 0) {
+    s.dropTimer = s.phase === 'day' ? SCRAP_DROP.dayEvery : SCRAP_DROP.nightEvery;
+    dropScrap(s);
+  }
   for (const h of s.heroes) updateHero(s, h, inputs[h.i], dt);
   if (s.core) updateCore(s, dt);
+  if (s.shrine) updateShrine(s, dt);
   updateStructs(s, dt);
   for (const e of s.enemies) if (!e.dead) updateEnemy(s, e, dt);
   separate(s);
   updateShots(s, dt);
 
-  s.enemies = s.enemies.filter(alive);
-  s.shots = s.shots.filter(alive);
-  s.wrecks = s.wrecks.filter(alive);
+  compact(s.enemies, alive);
+  compact(s.shots, alive);
+  compact(s.wrecks, alive);
   for (const p of s.pickups) {
     p.ttl -= dt;
-    const h = s.heroes.find((o) => o.alive && dist2(o.x, o.y, p.x, p.y) < PICKUP_R * PICKUP_R);
-    if (p.ttl <= 0 || !h) continue;
+    if (p.ttl <= 0) continue;
+    let h = null, best = Infinity;
+    for (const o of s.heroes) {
+      if (!o.alive) continue;
+      const d = dist2(o.x, o.y, p.x, p.y);
+      if (d < best && d <= (PICKUP_MAGNET_R + (hasRelic(o, 'swiftstep') ? relicFlat(o, 'swiftstep', 50) : 0)) ** 2) {
+        h = o;
+        best = d;
+      }
+    }
+    if (!h) continue;
+    const pull = Math.min(1, 240 * dt / (Math.sqrt(best) || 1));
+    p.x += (h.x - p.x) * pull;
+    p.y += (h.y - p.y) * pull;
+    if (dist2(h.x, h.y, p.x, p.y) >= PICKUP_R2) continue;
     p.ttl = 0;
     if (p.kind === 'mend') h.hp = Math.min(h.max, h.hp + h.max * POWERUPS.mend.heal);
-    else h[p.kind] = POWERUPS[p.kind].time;
+    else if (p.kind === 'surge') {
+      h.ult = Math.min(100, h.ult + POWERUPS.surge.ult);
+      h.qCd *= POWERUPS.surge.qCut;
+    } else h[p.kind] = Math.min(45, h[p.kind] + POWERUPS[p.kind].time);
     addFx(s, 'power', p.x, p.y, 34, h.team);
   }
-  s.pickups = s.pickups.filter((p) => p.ttl > 0);
+  compact(s.pickups, hasTtl);
   for (const f of s.fx) f.ttl -= dt;
-  s.fx = s.fx.filter((f) => f.ttl > 0);
+  compact(s.fx, hasTtl);
 
   if (s.phase === 'night' && !s.spawn.length && !s.enemies.length) startDay(s);
 
   // Decided once per step, so two Embers falling in the same step is a draw, not a win.
-  const standing = () => s.teams.flatMap((T, k) => (T.alive ? [k] : []));
-  const before = standing();
-  s.teams.forEach((T, k) => T.alive && T.ember.hp <= 0 && eliminate(s, k));
-  const living = standing();
-  if (living.length <= (s.endless ? 0 : 1)) {
+  let beforeCount = 0, beforeLast = -1, livingCount = 0, livingLast = -1;
+  for (let k = 0; k < s.teams.length; k++) {
+    const T = s.teams[k];
+    if (!T.alive) continue;
+    beforeCount++;
+    beforeLast = k;
+    if (T.ember.hp <= 0) eliminate(s, k);
+    else {
+      livingCount++;
+      livingLast = k;
+    }
+  }
+  if (livingCount <= (s.endless || s.citadel ? 0 : 1)) {
     s.phase = 'over';
-    s.winner = living.length ? living[0] : s.endless && before.length === 1 ? before[0] : -1; // endless: the last to fall
+    s.winner = livingCount ? livingLast : s.endless && !s.citadel && beforeCount === 1 ? beforeLast : -1;
   }
   return s;
 }

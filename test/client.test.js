@@ -3,9 +3,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const client = read('public/client.js'), page = read('public/index.html');
+
+test('client.js parses', () => {
+  // The other tests here read the file as text, so a line that is not JavaScript would pass them all. It cannot be imported without a page; it can be parsed.
+  const run = spawnSync(process.execPath, ['--check', fileURLToPath(new URL('../public/client.js', import.meta.url))], { encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stderr);
+});
 
 test('client.js imports only names its modules export', async () => {
   const imports = [...client.matchAll(/import \{([^}]+)\} from '\.\/([\w-]+\.js)'/g)];
@@ -32,7 +40,7 @@ test('the client has a key for every call the sim knows, shows its new keys on t
   const keyed = client.match(/CALL_KEYS = \{([^}]+)\}/)[1], said = client.match(/CALLS = \{([^}]+)\}/)[1];
   assert.deepEqual([...keyed.matchAll(/Key\w: '(\w+)'/g)].map((m) => m[1]).sort(), [...PINGS].sort(), 'a key for each call, and no other');
   for (const kind of PINGS) assert.ok(said.includes(`${kind}:`), `nothing to say for the call "${kind}"`);
-  for (const k of ['T', 'Z', 'X', 'C', '?', 'M', 'F']) assert.ok(page.includes(`<kbd>${k}</kbd>`), `the page does not show the ${k} key`);
+  for (const k of ['T', 'Z', 'X', 'C', '?', 'M', 'F', 'U', 'P', 'N', '5', 'Shift']) assert.ok(page.includes(`<kbd>${k}</kbd>`), `the page does not show the ${k} key`);
   assert.ok(client.includes("use = keys.has('KeyF')") && client.includes("e.code === 'KeyT'"), 'F scavenges; auto-fire is on T');
   assert.match(client, /contrast: false, autofire: false, rings: true/, 'the three new settings and what they start as');
 });
@@ -53,4 +61,170 @@ test('every structure has a build button and every hero\'s gun has a sound', asy
   for (const type of Object.keys(STRUCTS)) assert.ok(page.includes(`data-type="${type}"`), `no build button for ${type}`);
   const names = createSound().names;
   for (const h of Object.values(HEROES)) assert.ok(names.includes(h.gun.name), `no sound called ${h.gun.name}`);
+});
+
+test('noise sound effects reuse one pre-built buffer instead of allocating per shot', async (t) => {
+  let buffers = 0;
+  const param = () => ({ value: 0, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} });
+  const node = () => ({ connect() {}, start() {}, stop() {}, gain: param(), frequency: param(), delayTime: param(), Q: param() });
+  globalThis.AudioContext = class {
+    constructor() { this.sampleRate = 48000; this.currentTime = 0; this.state = 'running'; this.destination = {}; }
+    createBiquadFilter() { return node(); }
+    createDelay() { return node(); }
+    createGain() { return node(); }
+    createOscillator() { return node(); }
+    createBufferSource() { return node(); }
+    createBuffer(_ch, len) { buffers++; return { getChannelData: () => new Float32Array(len) }; }
+  };
+  t.after(() => delete globalThis.AudioContext);
+  const { createSound } = await import('../public/sound.js');
+  const sound = createSound();
+  for (let k = 0; k < 5; k++) sound.play('Scattergun');
+  sound.play('Hit');
+  assert.equal(buffers, 1, 'one shared noise buffer for all noise effects');
+});
+
+test('the stylesheet uses its own tokens: no stray colours, spacing from one scale', () => {
+  const css = page.slice(page.indexOf('<style>'), page.indexOf('</style>')), rules = css.slice(css.indexOf('}') + 1); // everything after :root
+  assert.deepEqual(rules.match(/#[0-9a-f]{3,8}\b|rgba?\(/gi) ?? [], [], 'a colour written outside :root');
+  const steps = new Set(['0', '2px', '4px', '8px', '12px', '16px', '24px']);
+  for (const [, list] of rules.matchAll(/(?:padding|gap)[a-z-]*:\s*([^;]+);/g)) for (const v of list.match(/-?\d+px|\b0\b/g) ?? []) assert.ok(steps.has(v), `${v} is not a spacing step`);
+  assert.equal((rules.match(/!important/g) ?? []).length, 1, 'only [hidden] may use !important');
+});
+
+test('the HUD and the world share their status colours and the first mood', async () => {
+  const { MOODS } = await import('../public/art.js'), art = read('public/art.js');
+  const root = (name) => new RegExp(`--${name}: (#[0-9a-f]{6})`).exec(page)[1];
+  for (const k of ['panel', 'panel2', 'edge']) assert.equal(root(k), MOODS[0][k], `--${k} is not Frostfall's`);
+  for (const k of ['bad', 'good', 'gold']) assert.ok(art.includes(root(k)), `art.js does not use --${k}`);
+});
+
+test('the client prices a structure for the hero who builds it, and sends a Relic pick the server will read', async () => {
+  const { RELICS, SYNERGIES } = await import('../public/sim.js'), server = read('server.js');
+  const costs = [...client.matchAll(/buildCost\(([^)]*)\)/g)].map((m) => m[1]);
+  assert.ok(costs.length >= 3, 'found the calls');
+  for (const args of costs) assert.match(args, /, h$/, `buildCost(${args}) leaves out the hero, so a Fortifier's discount would not show`);
+  for (const order of ['pick', 'reroll']) assert.ok(client.includes(`sendInput({ ${order}:`) && server.includes(`m.${order}`), `the ${order} order is sent and read`);
+  assert.match(client, /draftOpenedAt < 350/, 'a click in the first 350 ms after the tray opens is not a pick');
+  for (const S of Object.values(SYNERGIES)) for (const id of S.req) assert.ok(id in RELICS, `the synergy ${S.name} needs a Relic the draft never offers: ${id}`);
+});
+
+test('the page has the trophy, pause, mode and end-screen pieces, and the client the modules and keys behind them', async () => {
+  const { ACHIEVEMENTS } = await import('../public/achievements.js'), server = read('server.js');
+  for (const id of ['corner', 'achBtn', 'pauseBtn', 'gear', 'achToast', 'achievements', 'pauseOverlay', 'resumeBtn', 'endUnlocks', 'endBreakdown', 'endChart', 'endSources', 'endless', 'citadel', 'daily', 'stake', 'rank']) {
+    assert.ok(page.includes(`id="${id}"`), `index.html has no element with id "${id}"`);
+  }
+  assert.match(page, /<canvas id="endChart" width="360" height="120"/, 'the chart is 360 by 120 art pixels');
+  assert.ok(page.includes(`Trophies 0/${ACHIEVEMENTS.length}`), 'the trophy button starts at none of them all');
+  assert.ok(page.indexOf('id="end"') < page.indexOf('id="corner"') && page.indexOf('id="scores"') < page.indexOf('id="corner"'), 'the corner comes after the sheets that hide it (a sibling rule)');
+  for (const file of ['achievements.js', 'gamepad.js', 'telemetry.js']) assert.ok(client.includes(`from './${file}'`), `client.js does not import ${file}`);
+  for (const made of ['const trophies = createAchievementStore()', 'const telemetry = createRunTelemetry()', 'const gamepad = createGamepad()']) assert.ok(client.includes(made), made);
+  assert.ok(client.includes("e.code === 'KeyU'") && client.includes("e.code === 'KeyP'"), 'U opens the Codex and P pauses');
+  assert.ok(client.includes("send({ t: 'pause' })") && server.includes("m.t === 'pause'"), 'the pause order is sent and read');
+  assert.ok(client.includes('sound.pauseMusic(') && client.includes('gamepad.poll(now)'), 'a pause stops the music, and the controller is read every frame');
+  // Trophies and the chart count only the snapshots of a seat the server has confirmed: both calls sit inside that test, and nowhere else.
+  const gated = client.slice(client.indexOf('if (slot >= 0 && confirmed)'), client.indexOf('hear(m.s);'));
+  for (const call of ['telemetry.observe(trophySnap, m.s, slot)', 'trophies.observe(trophySnap, m.s, slot, { orders: builder.list(), pinged: localPinged })']) {
+    assert.ok(gated.includes(call) && client.split(call).length === 2, `${call} is made once, for a confirmed seat`);
+  }
+  const join = client.match(/send\(\{ t: 'join', slot: i, key,([^}]+)\}\)/)[1];
+  for (const opt of ['endless', 'citadel', 'stake', 'daily']) assert.ok(join.includes(`${opt}:`) && server.includes(opt), `the join order carries ${opt}, and the server reads it`);
+});
+
+test('every sound the client plays is one sound.js makes', async () => {
+  const { createSound } = await import('../public/sound.js');
+  const names = createSound().names;
+  // The name is the first argument: every capitalised word in quotes there (a choice between two sounds has both).
+  const played = [...client.matchAll(/sound\.play\(([^,)]+)/g)].flatMap((m) => [...m[1].matchAll(/'([A-Z][^']*)'/g)].map((q) => q[1]));
+  const fx = [...client.match(/const FX_SOUND = \{([^}]+)\}/)[1].matchAll(/: '([^']+)'/g)].map((m) => m[1]);
+  assert.ok(played.length > 20 && fx.length > 10, 'found the sounds');
+  for (const name of [...played, ...fx]) assert.ok(names.includes(name), `sound.js has no sound called ${name}`);
+  for (const name of ['Achievement', 'Shrine', 'Frost', 'BossSpawn', 'Blink', 'Pause', 'Sprint', 'ScrapDrop', 'Tier3']) assert.ok([...played, ...fx].includes(name), `the client never plays ${name}`);
+});
+
+test('the client works out an empowered Relic exactly as the sim does, where it predicts', async () => {
+  const { heroFireMult, hasRelic, isEmpowered, BOSS_IDS } = await import('../public/sim.js');
+  const relicMult = new Function('hasRelic', 'isEmpowered', `return ${client.match(/const relicMult = ([^\n]+);/)[1]}`)(hasRelic, isEmpowered);
+  // heroFireMult is the sim's own relicBonus for Rapid Bolt, with no Overdrive and no Gatling: the two must agree to the last bit
+  for (const h of [{ relics: [], empowered: [] }, { relics: ['rapidbolt'], empowered: [] }, { relics: ['rapidbolt'], empowered: ['rapidbolt'] }, { relics: ['pierce'], empowered: ['rapidbolt'] }]) {
+    assert.equal(relicMult(h, 'rapidbolt', 1.15), heroFireMult({ ...h, overdrive: 0 }), JSON.stringify(h));
+  }
+  for (const [id, base] of [['rapidbolt', 1.12], ['overcharge', 0.82], ['fortifier', 1.2]]) assert.ok(client.includes(`relicMult(h, '${id}', ${base})`), `${id} is predicted with the sim's number`);
+  const wind = client.match(/const WINDUP = \{([^\n]+)\};/)[1];
+  for (const id of BOSS_IDS) assert.ok(wind.includes(`${id}: [`), `no warning ring for the ${id}`);
+  assert.ok(client.includes('BOSS_IDS.includes(e.type)'), 'any of the bosses brings the boss music');
+});
+
+test('review fixes wire boss shield bar, sovereignStep telegraph, and buildType-gated gamepad remove', () => {
+  assert.ok(page.includes('id="bossShield"') && page.includes('--shield:'), 'boss shield element and token');
+  assert.ok(client.includes('enemyShieldMax(s, boss)') && client.includes('enemyShieldMax(s, e)'), 'boss and enemy shield max');
+  assert.ok(client.includes('sovereignStep(s, e)'), 'Sovereign blink telegraph previews landing spot');
+  assert.ok(client.includes('if (gp.remove && buildType)'), 'gamepad remove is gated on build mode');
+  assert.ok(client.includes('if (draftOpen)') && client.includes('padReroll'), 'gamepad navigates, picks and rerolls Relic drafts');
+});
+
+test('skipDay, smart auto-fire, auto-scavenge and recycle refund tooltip are wired', () => {
+  assert.ok(page.includes('id="skipDay"') && client.includes("send({ t: 'skipDay' })") && client.includes("e.code === 'KeyN'"), 'skip day control');
+  assert.ok(client.includes('function targetInRange(') && client.includes('targetInRange(latest, latest.heroes[slot])'), 'auto-fire checks targets in range');
+  assert.ok(client.includes('nearWreck(latest, at) || nearWreck(latest, h)'), 'auto-scavenge runs on desktop and touch');
+  assert.ok(client.includes('refundAmount(over, s.t)'), 'recycle refund shown in hint');
+});
+
+test('Sprint is on Shift and a button of its own, sent as the order the server reads and run at once', () => {
+  const server = read('server.js');
+  assert.ok(page.includes('<kbd>Shift</kbd> sprint') && /<button id="sprint"[^>]*><kbd>Shift<\/kbd><span class="num">Ready<\/span><\/button>/.test(page), 'the key on the controls line, and a button whose last child is its state');
+  assert.ok(client.includes("e.code === 'ShiftLeft' || e.code === 'ShiftRight'") && client.includes("$('sprint').onpointerdown = sprint"), 'both Shift keys and the button ask for it');
+  assert.ok(client.includes('sendInput({ sprint: true })') && server.includes('m.sprint === true'), 'the sprint order is sent and read');
+  assert.ok(client.includes('h.sprintCd > 0 || fresh(sprintAt)') && client.includes('if (m.acks[slot] >= sprintSeq) sprintAt = -1e9;'), 'not while it cools or one is on its way; the stand-in ends with the server\'s word');
+  assert.ok(client.includes("spells.cast({ kind: 'sprint', r: 26, x: me.x, y: me.y, team: h.team, owner: slot }, now)"), 'its burst is drawn at once, with our slot so the server\'s copy is hidden');
+  assert.ok(client.includes('heroSpeed({ ...h, x: me.x, y: me.y, sprint }, latest, mx, my)'), 'the predicted steps are the sim\'s own, sprinting');
+  assert.ok(client.includes("'.key, #draft, #draftToggle, #sprint'"), 'the Sprint button plays its own sound, not the click');
+  assert.match(client.match(/const FX_SOUND = \{([^}]+)\}/)[1], /sprint: 'Sprint', scrapdrop: 'ScrapDrop'/, 'another hero\'s Sprint and a Scrap drop landing are heard');
+});
+
+test('a third tier is priced, predicted and drawn as the sim builds it', async () => {
+  const sim = await import('../public/sim.js'), art = read('public/art.js');
+  const { TIER2, TIER3, upgradeCost, hasRelic, isEmpowered } = sim;
+  assert.ok(TIER3 > TIER2 && upgradeCost('anvil', 'turret', 3) > upgradeCost('anvil', 'turret', 2), 'the third tier is more, and costs more');
+  assert.ok(client.split('upgradeCost(h.kind,').length - 1 >= 3, 'mayBuild, place and the hint all price an upgrade by its tier');
+  assert.ok(client.includes("sound.play(nextTier === 3 ? 'Tier3' : up ? 'Upgrade'") && client.includes("sound.play(st.tier === 3 ? 'Tier3' : 'Upgrade'"), 'our own and a teammate\'s third tier have its sound');
+  assert.ok(client.includes('if (st.tier === 3) stand(st.y + CELL / 2 + 0.1, () => art.tier3(x, y, now))') && client.includes('if (third) art.tier3(x, y, now)') && art.includes('tier3(x, y, t = 0)'), 'red brackets on the structure and on the ghost of the upgrade');
+  assert.ok(client.includes('const tiered = new Map()'), 'the highest tier seen of each structure');
+  // place's sum of the stand-in's health, run against the sim: a Turret built and upgraded twice, plain and by a Fortifier.
+  const relicMult = new Function('hasRelic', 'isEmpowered', `return ${client.match(/const relicMult = ([^\n]+);/)[1]}`)(hasRelic, isEmpowered);
+  const sum = client.match(/const prevMult = [^\n]+\n\s*const hp = [^\n]+/);
+  assert.ok(sum, 'found the sum in place');
+  const predict = new Function('up', 'base', 'h', 'TIER2', 'TIER3', 'relicMult', `${sum[0]}\nreturn { hp, nextTier };`);
+  for (const relics of [[], ['fortifier']]) {
+    const s = sim.createGame(7), h = s.heroes[0], near = [-3, -2, -1, 0, 1, 2, 3];
+    Object.assign(h, { relics, empowered: [] });
+    s.teams[0].scrap = 999;
+    const [cx, cy] = near.flatMap((j) => near.map((i) => [sim.cellOf(h.x) + i, sim.cellOf(h.y) + j])).find(([x, y]) => sim.canBuild(s, 0, 'turret', x, y) === null);
+    for (const tier of [1, 2, 3]) {
+      const up = sim.structAt(s, cx, cy), want = predict(up, sim.STRUCTS.turret.hp, h, TIER2, TIER3, relicMult), scrap = s.teams[0].scrap;
+      const inputs = [];
+      inputs[0] = { build: { type: 'turret', cx, cy } };
+      sim.step(s, inputs, 1 / 60);
+      const st = sim.structAt(s, cx, cy);
+      assert.equal(st.tier ?? 1, tier, 'the sim built this tier');
+      assert.deepEqual([want.nextTier, want.hp], [tier, st.max], `tier ${tier}${relics.length ? ' with Fortifier' : ''}: the stand-in has the health the sim gives`);
+      assert.equal(scrap - s.teams[0].scrap, up ? upgradeCost(h.kind, 'turret', tier, h) : sim.buildCost(h.kind, 'turret', h), 'and it costs what the client counts as spent');
+    }
+  }
+});
+
+test('the Core Blessing is fired with, shown and announced; a Scrap drop falls in and is gold on the map', async () => {
+  const { heroFireMult, CORE_BUFF, createGame } = await import('../public/sim.js');
+  assert.equal(client.split('heroFireMult(h, latest)').length - 1, 2, 'the crosshair and our own gun both fire at the blessed rate');
+  assert.ok(!client.includes('heroFireMult(h)'), 'and nowhere without the match');
+  const s = createGame(7), h = s.heroes[0];
+  s.teams[h.team].coreBuff = 1;
+  assert.equal(heroFireMult(h, s), CORE_BUFF.rate, 'which is the sim\'s, given the match');
+  assert.ok(client.includes('T.coreBuff > 0') && client.includes("el('b', 'buff',") && page.includes('#relicBar .buff {'), 'a gold badge in the player panel while our team is blessed');
+  assert.ok(client.includes('coreBuff: s.teams[h.team].coreBuff > 0') && client.includes('sprint: mine && fresh(sprintAt)'), 'the hero is drawn blessed, and sprinting from the press');
+  assert.match(client, /f\.kind === 'capture'\) say\([^\n]*coreBuff > 0 \? ': Core Blessing until dawn'/, 'the capture is announced with its Blessing');
+  assert.ok(client.includes('art.wreck(X(w.x), Y(w.y) - fall, Boolean(w.drop), now)') && client.includes('dropBorn.set(w.id,'), 'a new drop falls in');
+  assert.ok(client.includes("dot(w, w.drop ? 3 : 2, w.drop ? GOLD : '#a8744f')"), 'and is a larger gold dot on the map');
+  assert.match(client, /scrapdrop: \{ n: \d+, [^}]*jolt: 0,/, 'its sparks do not jolt the camera');
+  assert.ok(client.includes("f.kind === 'scrapdrop') later(() => boom('scrapdrop', f))"), 'thrown when it lands');
 });

@@ -41,6 +41,47 @@ function assertSane(g) {
   for (const st of g.structs) assert.ok(st.hp > 0 && st.hp <= st.max && g.teams[st.team].alive, `bad structure ${JSON.stringify(st)}${at}`);
 }
 
+test('bot draft preferences vary by role, favour a completed duo and leave the state untouched', () => {
+  const g = S.createGame(13);
+  for (const [i, first] of ['thorns', 'rapidbolt', 'overcharge', 'fortifier', 'overcharge'].entries()) {
+    const h = g.heroes[i];
+    h.draft = { choices: ['executioner', first, 'vampiric'], rerolls: 1 };
+    assert.equal(botInput(g, i).pick, 1);
+  }
+  const h = g.heroes[DART];
+  h.relics = ['hollowpoint'];
+  h.draft = { choices: ['salvager', 'thorns', 'arc_coil'], rerolls: 1 };
+  const before = JSON.stringify(g);
+  assert.equal(botInput(g, DART).pick, 2);
+  assert.deepEqual(botInput(g, DART), botInput(g, DART));
+  assert.equal(JSON.stringify(g), before);
+  h.alive = false;
+  assert.equal(botInput(g, DART).pick, 2);
+});
+
+test('bots dodge an imminent slam even when a closer enemy is in the way, except a Fortified Anvil', () => {
+  const g = S.createGame(17);
+  const h = place(g.heroes[ANVIL], MID.x, MID.y);
+  S.spawnEnemy(g, 'skitter', 0, h.x - 40, h.y);
+  const boss = S.spawnEnemy(g, 'colossus', 0, h.x + S.ENEMIES.colossus.slam.r + 20, h.y);
+  assert.ok(botInput(g, h.i).mx > 0);
+  boss.slam = 1;
+  const action = botInput(g, h.i);
+  assert.ok(action.mx < -0.99 && action.fire && action.sprint);
+  h.fortify = 2;
+  assert.ok(botInput(g, h.i).mx > 0);
+});
+
+test('bots focus an elite at comparable health and finish a nearly dead regular first', () => {
+  const g = S.createGame(1);
+  const h = place(g.heroes[DART], MID.x, MID.y);
+  const regular = S.spawnEnemy(g, 'skitter', 0, h.x + 50, h.y);
+  S.spawnEnemy(g, 'skitter', 0, h.x, h.y + 200, 'plated');
+  assert.equal(botInput(g, h.i).aim, Math.PI / 2);
+  regular.hp = 1;
+  assert.equal(botInput(g, h.i).aim, 0);
+});
+
 test('bots scavenge by day and are back at their Ember by nightfall', () => {
   const g = play(S.createGame(1), S.DAY_LENGTH + 1, { until: (g) => g.phase === 'night' });
   assert.equal(g.phase, 'night');
@@ -267,6 +308,21 @@ test('a raiding Anvil whose shield is broken pulls back to let it refill', () =>
   assert.ok(heading(botInput(g, anvil.i), anvil, em) > 0.9, 'shield down: backs off');
 });
 
+test('Anvil covers nearby allies against a rival, then sprints home when hurt', () => {
+  const g = quiet(), h = place(g.heroes[ANVIL], MID.x, MID.y);
+  g.wave = 1;
+  const rival = place(g.heroes[AZURE + DART], MID.x + 250, MID.y);
+  const mate = place(g.heroes[DART], MID.x - 100, MID.y);
+  Object.assign(h, { hp: h.max * 0.45, shield: 0 });
+  const input = () => botInput(g, h.i);
+  assert.ok(heading(input(), h, rival) > 0.95 && input().fire);
+  place(mate, MID.x - 400, MID.y);
+  assert.ok(heading(input(), h, S.post(0, ANVIL)) > 0.95, 'without support, withdraws');
+  place(mate, MID.x - 100, MID.y);
+  h.hp = h.max * 0.3;
+  assert.ok(input().sprint && heading(input(), h, S.post(0, ANVIL)) > 0.95);
+});
+
 test('the Anvil bot raids a step ahead of its Dart, never alone', () => {
   const g = quiet();
   g.wave = 1;
@@ -325,6 +381,12 @@ test('the Forge bot goes to a broken structure at its base and Reforges it', () 
   place(forge, wall.x + 60, wall.y);
   input = botInput(g, forge.i);
   assert.ok(input.q && !input.r);
+  // While Reforge was just spent (> 5.5 s left), Forge briefly holds off on running in to repair.
+  place(forge, em.x - 100, em.y - 200);
+  forge.qCd = 7;
+  assert.ok(heading(botInput(g, forge.i), forge, wall) < 0.9, 'waits while Reforge is on cooldown');
+  forge.qCd = 0;
+  assert.ok(heading(botInput(g, forge.i), forge, wall) > 0.9, 'walks in once Reforge is ready');
 });
 
 test('the Forge bot keeps Aegis for the moment a wave lands on its squad', () => {
@@ -566,7 +628,7 @@ test('how near death an AI enemy must be before a bot clears out grows with the 
     S.spawnEnemy(g, type, 0, MID.x + 60, MID.y).hp = hp;
     return heading(botInput(g, dart.i), dart, g.enemies[0]) < -0.95;
   };
-  // A Breaker has 260 health on night 1 and 780 on night 9: 16% of those is 41.6 and 124.8. A Skitter's 16% never passes the floor of 30 here.
+  // A Breaker has 260 health on night 1 and reaches the retreat cap on night 9. A Skitter stays below the floor of 30 here.
   assert.deepEqual([flees(1, 'breaker', 45), flees(1, 'breaker', 40)], [false, true]);
   assert.deepEqual([flees(9, 'breaker', 130), flees(9, 'breaker', 120)], [false, true], 'on night 9 it leaves a Breaker with 120 left, four times what it used to wait for');
   assert.deepEqual([flees(9, 'skitter', 31), flees(9, 'skitter', 30)], [false, true], 'the floor still holds for small ones');
@@ -622,4 +684,74 @@ test('of two hostiles with the same health a bot shoots the nearer, not the one 
   assert.ok(Math.abs(botInput(g, dart.i).aim) < 0.01, 'and Azure\'s when that is the nearer');
   jade.hp -= 1;
   assert.ok(Math.abs(Math.abs(botInput(g, dart.i).aim) - Math.PI) < 0.01, 'health still comes before distance');
+});
+
+test('bots dodge an imminent Sovereign blink even when a Skitter is closer', () => {
+  const g = quiet(), h = place(g.heroes[ANVIL], MID.x, MID.y);
+  S.spawnEnemy(g, 'skitter', 0, h.x - 40, h.y);
+  const boss = S.spawnEnemy(g, 'sovereign', 0, h.x + S.ENEMIES.sovereign.blink.r + 20, h.y);
+  boss.blink = 1.1;
+  assert.ok(botInput(g, h.i).mx > 0);
+  boss.blink = 1;
+  const action = botInput(g, h.i);
+  assert.ok(action.mx < -0.99 && action.fire && action.sprint);
+});
+
+test('a hurt Cog sprints back to its post and stops sprinting once there', () => {
+  const g = quiet(), h = place(g.heroes[COG], MID.x, MID.y), home = S.post(0, COG);
+  h.hp = h.max * 0.3;
+  const action = botInput(g, COG);
+  assert.ok(action.sprint && heading(action, h, home) > 0.99);
+  place(h, home.x, home.y);
+  assert.ok(!botInput(g, COG).sprint);
+});
+
+test('the Cog blueprint builds and upgrades two Frost Pylons per team', () => {
+  for (const k of [0, 1, 2]) {
+    const g = quiet(), h = g.heroes[k * S.TEAM_SIZE + COG];
+    place(h, S.TEAMS[k].x, S.TEAMS[k].y);
+    g.teams[k].scrap = 10000;
+    for (let i = 0; i < 300; i++) S.step(g, { [h.i]: botInput(g, h.i) });
+    const pylons = g.structs.filter((st) => st.type === 'frost');
+    assert.equal(pylons.length, 2);
+    assert.ok(pylons.every((st) => st.tier === 2));
+    assert.equal(nextPiece(g, h), null);
+  }
+});
+
+test('healthy raiders channel an uncontested shrine but skip it at half Ember health', () => {
+  const g = quiet(), em = g.teams[0].ember;
+  g.wave = 2;
+  g.shrine = { kind: 'blood_altar', x: MID.x, y: MID.y, team: -1, prog: 0 };
+  for (const i of [DART, ANVIL]) {
+    const h = place(g.heroes[i], MID.x - 200, MID.y);
+    assert.ok(heading(botInput(g, i), h, g.shrine) > 0.99);
+    em.hp = em.max / 2;
+    assert.ok(heading(botInput(g, i), h, g.shrine) < 0.99);
+    em.hp = em.max;
+  }
+  for (let i = 0; i < 300 && g.shrine; i++) S.step(g, { [DART]: botInput(g, DART), [ANVIL]: botInput(g, ANVIL) });
+  assert.equal(g.shrine, null);
+  assert.equal(g.teams[0].scrap, S.START_SCRAP + S.SHRINE_DEF.scrapReward);
+});
+
+test('bots dodge an imminent Sovereign blink from landing reach and Forge Aegis counts Sovereign and Matriarch bursts', () => {
+  const g1 = quiet(), h = place(g1.heroes[ANVIL], MID.x, MID.y);
+  const sov = S.spawnEnemy(g1, 'sovereign', 0, h.x + 200, h.y);
+  sov.blink = 1;
+  assert.ok(botInput(g1, h.i).mx < -0.99, 'dodges beyond origin radius when blink landing reaches it');
+
+  // Forge Aegis triggers when a Sovereign or Matriarch burst raises incoming DPS past AEGIS_WORTH.
+  for (const [type, inDist, outDist, field] of [['sovereign', 260, 310, 'blink'], ['matriarch', 290, 330, 'brood']]) {
+    const g2 = quiet(), forge = place(g2.heroes[AMBER + FORGE], MID.x, MID.y);
+    for (const o of g2.heroes) if (o.team === 0 && o.i !== forge.i) o.alive = false;
+    forge.ult = 100;
+    g2.wave = 10;
+    const boss = S.spawnEnemy(g2, type, 0, MID.x + inDist, MID.y);
+    boss[field] = 3;
+    // With only Forge alive (hpSum=150), threshold is 0.35*150/6=8.75 DPS. Wave 10 Sovereign (15.3) & Matriarch (10.6) exceed it.
+    assert.equal(botInput(g2, forge.i).r, true, `${type} burst counts toward Aegis`);
+    boss.x = MID.x + outDist;
+    assert.equal(botInput(g2, forge.i).r, false, `${type} outside burst reach does not trigger Aegis`);
+  }
 });

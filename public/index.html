@@ -8,11 +8,18 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap">
 <style>
   :root {
-    /* --panel, --panel2 and --edge follow the match's mood (see wear() in client.js) */
-    --bg: #10131f; --ink: #1b1e30; --panel: #1e2740; --panel2: #2a3554; --edge: #5b6b93; --text: #ffffff; --dim: #c6d0e4;
+    /* --panel, --panel2 and --edge follow the match's mood (see wear() in client.js). No colour is written below this block. */
+    --bg: #10131f; --panel: #1e2740; --panel2: #2a3554; --edge: #5b6b93; --text: #ffffff; --dim: #c6d0e4;
     --ember: #ffb347; --gold: #ffd84d; --good: #5fe07f; --bad: #ff5d5d; --team: var(--ember);
+    --fallen: #8a94ab; --chosen: #3a3210; --map: #151a2c; --alarm: #8a1626; --shield: #bfe9ff;
     --line: #0a0c18; /* the one outline colour: every border, hard shadow and text outline */
-    --well: #0a0c18; /* sunken parts: bar tracks, buttons inside panels */
+    --well: #0a0c18; /* sunken parts: bar tracks, quiet buttons */
+    --scrim: rgba(10, 12, 24, 0.92); --scrim-light: rgba(10, 12, 24, 0.7);
+    --shine: rgba(255, 255, 255, 0.45); --shade: rgba(0, 0, 0, 0.3);
+    /* the spacing scale: every padding and gap is one of these, or 0 */
+    --s2: 2px; --s4: 4px; --s8: 8px; --s12: 12px; --s16: 16px; --s24: 24px;
+    --out: 4px; --in: 2px; /* outline and inlay thickness */
+    --drop: 4px 4px 0 var(--line);
     /* three text sizes and two weights, nothing in between: small 12/400, medium 16/700, large 32/700 */
     --s: 12px; --m: 16px; --l: 32px;
     --pix: "Silkscreen", ui-monospace, Consolas, monospace; --plain: ui-monospace, Consolas, "Courier New", monospace;
@@ -24,143 +31,293 @@
   html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); user-select: none; }
   canvas#game { position: fixed; top: 0; left: 0; display: block; cursor: crosshair; image-rendering: pixelated; touch-action: none; }
   [hidden] { display: none !important; }
-  kbd { font: 700 var(--s) var(--pix); background: #ffffff; border: 2px solid var(--line); border-bottom-width: 4px; border-radius: 0; padding: 0 5px; color: var(--line); margin: 0 2px; text-shadow: none; }
+  kbd { font: 700 var(--s)/1.35 var(--pix); background: var(--text); border: var(--in) solid var(--line); border-bottom-width: var(--out); padding: 0 var(--s4); color: var(--line); margin: 0 var(--s2); text-shadow: none; }
   h1, h2, h3, p { margin: 0; }
-  b, th, h1, h3 { font-weight: 700; }
-  button { border-radius: 0; }
+  b, th, h1, h3, strong { font-weight: 700; }
+  em, i { font-style: normal; }
+  button { border-radius: 0; font: inherit; color: var(--text); }
+  button:disabled { filter: grayscale(1) brightness(0.6); cursor: not-allowed; }
   .num { font-variant-numeric: tabular-nums; }
 
-  /* ---- HUD */
-  #hud > * { position: fixed; }
-  .panel { background: var(--panel); border: 4px solid var(--line); box-shadow: inset 0 0 0 2px var(--edge), 4px 4px 0 var(--line); padding: 10px 12px; text-shadow: var(--hard); }
-  .bar { position: relative; height: 8px; background: var(--well); border: 2px solid var(--line); margin: 2px 0; overflow: hidden; box-sizing: content-box; }
-  .bar > i { position: absolute; inset: 0 auto 0 0; background: var(--team); width: 100%; transition: width 0.15s; box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.45), inset 0 -2px 0 rgba(0, 0, 0, 0.3); }
+  /* ---- recipes: one panel, one quiet button, one primary button. Focus is always drawn inside the element. */
+  .panel { background: var(--panel); border: var(--out) solid var(--line); box-shadow: inset 0 0 0 var(--in) var(--edge), var(--drop); padding: var(--s8) var(--s12); text-shadow: var(--hard); }
+  button.panel { text-align: left; cursor: pointer; }
+  button.panel:hover:not(:disabled) { box-shadow: inset 0 0 0 var(--in) var(--team), var(--drop); transform: translate(-2px, -2px); }
+  button.panel:focus-visible { outline: var(--in) solid var(--text); outline-offset: -6px; }
+  button.panel:active:not(:disabled) { transform: none; }
+  .btn { background: var(--well); border: var(--in) solid var(--edge); padding: var(--s4) var(--s8); text-shadow: var(--hard); text-align: left; cursor: pointer; }
+  .btn:hover:not(:disabled) { border-color: var(--dim); }
+  .btn:focus-visible { outline: var(--in) solid var(--text); outline-offset: -2px; }
+  .btn:active:not(:disabled) { background: var(--panel2); }
+  .btn.on { border-color: var(--gold); background: var(--chosen); }
+  .btn small { display: block; color: var(--dim); font: 400 var(--s)/1.35 var(--plain); text-shadow: none; margin-top: var(--s4); }
+  .btn.primary { font-weight: 700; color: var(--line); text-shadow: none; text-align: center; background: var(--gold); border: var(--out) solid var(--line); box-shadow: var(--drop); padding: var(--s8) var(--s24); }
+  .btn.primary:hover:not(:disabled) { border-color: var(--line); transform: translate(-2px, -2px); }
+  .btn.primary:focus-visible { outline-offset: -6px; }
+  .btn.primary:active:not(:disabled) { background: var(--gold); transform: translate(4px, 4px); box-shadow: none; }
+  .bar { position: relative; height: 8px; background: var(--well); border: var(--in) solid var(--line); margin: var(--s2) 0; overflow: hidden; box-sizing: content-box; }
+  .bar > i { position: absolute; inset: 0 auto 0 0; background: var(--team); width: 100%; transition: width 0.15s; box-shadow: inset 0 2px 0 var(--shine), inset 0 -2px 0 var(--shade); }
 
-  #top { top: 10px; left: 50%; transform: translateX(-50%); display: flex; gap: 14px; align-items: center; }
-  #phase { min-width: 190px; }
-  #phaseName { font-size: var(--m); color: var(--gold); }
+  /* ---- HUD: one grid, so no panel can sit on another. Only the panels take the mouse: a click on any empty cell,
+     or on the wrapper round the banner and the draft, lands on the game canvas beneath. */
+  #hud { position: fixed; inset: var(--s8); display: grid; gap: var(--s8); pointer-events: none;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-areas: "top top top" "squad mid ." ". me build"; }
+  #top, #squad, #me, #build, #draft, #draftToggle, #skipDay { pointer-events: auto; }
+  /* HUD panels are the compact panel: the whole HUD may cover at most 12% of a 1366 by 768 window */
+  #top, #squad, #me, #build, #bossBar, #draft { padding: var(--s4) var(--s8); }
+
+  #top { grid-area: top; justify-self: center; display: flex; gap: var(--s12); align-items: center; }
+  #phase { min-width: 148px; white-space: nowrap; }
+  #phaseName { display: block; font-size: var(--m); line-height: 1.2; color: var(--gold); }
   #phaseInfo { display: block; color: var(--dim); }
-  #embers { display: flex; gap: 12px; }
-  .ember { width: 150px; white-space: nowrap; }
-  .ember span { display: flex; justify-content: space-between; margin-bottom: 3px; }
-  .ember b { color: var(--team); }
-  .ember em { font-style: normal; color: var(--dim); }
-  .ember.fallen b { color: #7d879e; } .ember.fallen em { color: var(--bad); }
-  .ember.hit { outline: 2px solid var(--bad); outline-offset: 3px; } .ember.hit em { color: var(--bad); } /* our own Ember, hurt a moment ago */
+  #embers { display: flex; gap: var(--s8); }
+  .ember { width: 96px; white-space: nowrap; }
+  .ember span { display: flex; justify-content: space-between; gap: var(--s4); }
+  .ember b { color: var(--team); overflow: hidden; text-overflow: ellipsis; }
+  .ember.mine b { text-decoration: underline; text-underline-offset: 2px; } /* our own Ember */
+  .ember em { color: var(--dim); }
+  .ember small { float: left; width: 12px; margin: var(--s2) var(--s4) 0 0; font-size: var(--s); line-height: 12px; text-align: center; color: var(--team); } /* high contrast: the team's shape */
+  .ember.fallen b { color: var(--fallen); } .ember.fallen em { color: var(--bad); }
+  .ember.hit { outline: var(--in) solid var(--bad); outline-offset: 1px; } .ember.hit em { color: var(--bad); } /* our own Ember, hurt a moment ago */
 
-  #squad { top: 84px; left: 10px; width: 220px; display: grid; gap: 7px; }
-  .mate { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; }
-  .mate .bar { grid-column: 1 / -1; height: 6px; }
-  .mate em { color: var(--dim); font-style: normal; }
-  .mate.down b, .mate.down em { color: #7d879e; } .mate.down em.num { color: var(--bad); }
+  #squad { grid-area: squad; justify-self: start; align-self: start; width: 148px; display: grid; gap: var(--s2); }
+  .mate { display: grid; grid-template-columns: 1fr auto; column-gap: var(--s8); }
+  .mate .bar { grid-column: 1 / -1; height: 4px; margin: 0; }
+  .mate em { color: var(--dim); }
+  .mate.down b { color: var(--fallen); } .mate.down em { color: var(--bad); }
 
-  #me { bottom: 12px; left: 50%; transform: translateX(-50%); display: flex; gap: 12px; align-items: center; }
-  #hp { min-width: 250px; white-space: nowrap; }
-  #hp .bar { height: 12px; --team: var(--good); }
-  #hp span { display: flex; justify-content: space-between; gap: 14px; margin-bottom: 4px; }
-  #meName { color: var(--team); }
-  .key { min-width: 134px; display: grid; grid-template-columns: auto 1fr; gap: 0 8px; align-items: center; }
-  .key span { grid-column: 2; color: var(--dim); white-space: nowrap; }
-  .key.ready span { color: var(--good); }
-  .key.ready { box-shadow: inset 0 0 0 2px var(--good), 4px 4px 0 var(--line); }
+  #minimap { grid-area: 2 / 1 / 4 / 2; justify-self: start; align-self: end; padding: 0; background: var(--map); image-rendering: pixelated; }
 
-  #build { bottom: 12px; right: 12px; display: flex; gap: 8px; align-items: center; }
-  #scrap { color: var(--dim); margin-right: 4px; }
-  #scrap b { display: block; font-size: var(--m); color: var(--gold); }
-  #build button { font: inherit; color: var(--text); text-shadow: inherit; background: var(--well); border: 2px solid var(--edge); padding: 5px 8px; cursor: pointer; text-align: left; }
-  #build button i { display: block; font-style: normal; color: var(--gold); }
-  #build button.on { border-color: var(--gold); background: #3a3210; }
-  #build button.poor i { color: var(--bad); }
-
-  #minimap { bottom: 12px; left: 12px; border: 4px solid var(--line); box-shadow: 4px 4px 0 var(--line); background: #151a2c; image-rendering: pixelated; }
-  #banner { top: 104px; left: 50%; transform: translateX(-50%); font: 700 var(--m) var(--pix); color: var(--gold); text-align: center; pointer-events: none; transition: opacity 0.4s; background: var(--panel); border: 4px solid var(--line); box-shadow: inset 0 0 0 2px var(--edge), 4px 4px 0 var(--line); padding: 8px 16px; text-shadow: var(--hard); }
+  /* the middle cell asks for no width of its own, so a long banner cannot push the side panels about: what is in it
+     is centred on the column and may be wider than it */
+  .mid { grid-area: mid; width: 0; min-width: 100%; min-height: 0; display: flex; flex-direction: column; align-items: center; gap: var(--s8); }
+  .low { margin-top: auto; display: flex; flex-direction: column; align-items: center; gap: var(--s8); }
+  #bossBar { width: min(360px, 80vw); display: grid; grid-template-columns: 1fr auto; column-gap: var(--s8); --team: var(--bad); }
+  #bossBar b { color: var(--bad); letter-spacing: 0.12em; }
+  #bossBar em { color: var(--dim); }
+  #bossBar .bar { grid-column: 1 / -1; }
+  #bossShield { height: 3px; top: 0; bottom: auto; background: var(--shield); width: 0; }
+  #skipDay { border-color: var(--gold); color: var(--gold); }
+  #banner { width: max-content; max-width: min(640px, 94vw); font: 700 var(--m)/1.35 var(--pix); color: var(--gold); text-align: center; transition: opacity 0.4s; padding: var(--s8) var(--s16); }
   #banner:empty { display: none; }
   /* what a sound says, said in words too: short badges under the banner */
-  #badges { top: 158px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; pointer-events: none; }
-  #badges b { background: var(--well); border: 2px solid var(--line); box-shadow: inset 0 0 0 2px var(--gold); color: var(--gold); padding: 4px 10px; text-shadow: var(--hard); white-space: nowrap; }
-  #badges b.bad { box-shadow: inset 0 0 0 2px var(--bad); color: var(--bad); }
-  #hint { bottom: 88px; left: 50%; transform: translateX(-50%); color: var(--text); text-shadow: var(--rim); pointer-events: none; text-align: center; }
+  #badges { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s8); }
+  #badges b { background: var(--well); border: var(--in) solid var(--line); box-shadow: inset 0 0 0 var(--in) var(--gold); color: var(--gold); padding: var(--s4) var(--s8); text-shadow: var(--hard); white-space: nowrap; }
+  #badges b.bad { box-shadow: inset 0 0 0 var(--in) var(--bad); color: var(--bad); }
+  #hint { color: var(--text); text-shadow: var(--rim); text-align: center; }
+
+  /* the Dawn Relic Draft: three cards above the player panel, out of the hero's way */
+  #draft { width: min(600px, 96vw); display: grid; gap: var(--s4); }
+  #draft header { display: flex; align-items: center; gap: var(--s8); }
+  #draft header b { color: var(--gold); margin-right: auto; }
+  #draftCards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s8); }
+  .draftCard { --team: var(--gold); display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s2) var(--s8); align-items: center; align-content: start; padding: var(--s4) var(--s8); }
+  .draftCard canvas { width: 32px; height: 32px; image-rendering: pixelated; }
+  .draftCard small, .draftCard strong { grid-column: 1 / -1; }
+  .draftCard small { color: var(--dim); font: 400 var(--s)/1.35 var(--plain); text-shadow: none; }
+  .draftCard strong { color: var(--gold); }
+  .draftCard.focus { box-shadow: inset 0 0 0 var(--in) var(--gold), var(--drop); transform: translate(-2px, -2px); }
+  #draftToggle { border-color: var(--gold); color: var(--gold); }
+
+  #me { grid-area: me; align-self: end; display: grid; grid-template-columns: 208px auto auto; column-gap: var(--s8); align-items: stretch; }
+  #hp { white-space: nowrap; align-self: center; }
+  #hp .bar { --team: var(--good); }
+  #hp > span { display: flex; justify-content: space-between; gap: var(--s8); }
+  #meName { color: var(--team); min-width: 0; max-width: 128px; overflow: hidden; text-overflow: ellipsis; } /* the hero and the title worn: cut short, so the panel keeps its width */
+  #meHp { flex: none; }
+  /* Sprint: a strip beside the health bar and no taller than it (16px), so the player panel is the size it was */
+  .vital { display: flex; align-items: center; gap: var(--s8); }
+  .vital .bar { flex: 1; }
+  #sprint { background: none; border: 0; padding: 0; line-height: 1; text-shadow: inherit; cursor: pointer; display: flex; align-items: center; gap: var(--s4); }
+  #sprint kbd { margin: 0; border-bottom-width: var(--in); padding: 0 var(--s2); line-height: 1; }
+  #sprint span { min-width: 48px; color: var(--dim); text-align: left; white-space: nowrap; }
+  #sprint:hover kbd { background: var(--gold); }
+  #sprint:focus-visible { outline: var(--in) solid var(--text); }
+  #sprint.ready span { color: var(--good); }
+  #sprint.on span { color: var(--gold); }
+  /* Q and R: two parts of the player panel, each behind a rule */
+  .key { background: none; border: 0; border-left: var(--in) solid var(--line); padding: var(--s4) var(--s8); text-shadow: inherit; text-align: left; cursor: pointer; display: grid; grid-template-columns: auto 1fr; column-gap: var(--s8); align-items: center; align-content: center; }
+  .key kbd { grid-row: 1 / 3; margin: 0; }
+  .key span { grid-column: 2; min-width: 48px; color: var(--dim); white-space: nowrap; }
+  .key:hover { background: var(--panel2); } .key:active { background: var(--well); }
+  .key.ready { box-shadow: inset 0 0 0 var(--in) var(--good); }
+  .key.ready span { color: var(--good); }
+  /* what the hero carries: Relics, Duo Synergies, and what is on it for a few seconds */
+  #relicBar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4); white-space: normal; }
+  #relicBar:empty { display: none; }
+  #relicBar canvas { width: 16px; height: 16px; image-rendering: pixelated; }
+  #relicBar em { color: var(--dim); white-space: nowrap; }
+  #relicBar .buff { color: var(--gold); background: var(--well); box-shadow: inset 0 0 0 var(--in) var(--gold); padding: 0 var(--s4); white-space: nowrap; text-shadow: none; } /* the Core Blessing: one short word in an inlaid gold rim, so the line is no taller for it and seldom wraps */
+  .syn { color: var(--gold); }
+  #relicBar .syn { min-width: 16px; height: 16px; padding: 0 var(--s2); display: grid; place-items: center; line-height: 1; text-shadow: none; background: var(--well); border: var(--in) solid var(--gold); animation: glint 1.2s steps(1) infinite; }
+  @keyframes glint { 0%, 85% { border-color: var(--gold); } 86%, 100% { border-color: var(--text); } } /* a Duo Synergy's badge glints */
+  /* a Relic a Cursed Forge has empowered: a gold rim that glints as a Duo Synergy's badge does */
+  #relicBar canvas.emp, #endRelics canvas.emp { box-sizing: content-box; border: var(--in) solid var(--gold); animation: glint 1.2s steps(1) infinite; }
+  @media (prefers-reduced-motion: reduce) { #relicBar .syn, canvas.emp { animation: none; } }
+
+  #build { grid-area: build; justify-self: end; align-self: end; display: flex; gap: var(--s4); align-items: center; }
+  #scrap { color: var(--dim); margin-right: var(--s4); }
+  #scrap b { display: block; font-size: var(--m); line-height: 1.2; color: var(--gold); }
+  #build button[data-type] { display: grid; grid-template-columns: auto 1fr; column-gap: var(--s4); align-items: center; padding: var(--s2) var(--s4); }
+  #build button[data-type] span { grid-column: 1 / -1; }
+  #build kbd { margin: 0; border-bottom-width: var(--in); padding: 0 var(--s2); line-height: 1; }
+  #build i { color: var(--gold); text-align: right; }
+  #build .poor i { color: var(--bad); }
 
   /* ---- overlays */
-  .overlay { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(10, 12, 24, 0.92); overflow: auto; padding: 20px; }
-  .sheet { width: min(1120px, 100%); display: grid; gap: 16px; }
-  .sheet h1 { font-size: var(--l); letter-spacing: 0.04em; color: var(--ember); text-shadow: 4px 4px 0 var(--line); }
-  .sheet h2 { font-size: var(--m); font-weight: 700; color: var(--text); }
-  #teams { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
-  .team { display: grid; gap: 10px; align-content: start; }
-  .team h3 { color: var(--team); font-size: var(--m); border-bottom: 4px solid var(--team); padding-bottom: 4px; text-shadow: var(--hard); }
-  .card { font: inherit; color: var(--text); text-align: left; background: var(--panel); border: 4px solid var(--line); box-shadow: inset 0 0 0 2px var(--edge), 4px 4px 0 var(--line); padding: 10px 12px; cursor: pointer; display: grid; grid-template-columns: 52px 1fr; gap: 2px 10px; text-shadow: var(--hard); }
-  .card canvas { grid-column: 1; grid-row: 1 / span 5; width: 52px; height: 62px; image-rendering: pixelated; align-self: center; }
-  .card:hover:not(:disabled), .card:focus-visible { box-shadow: inset 0 0 0 2px var(--team), 4px 4px 0 var(--line); outline: none; transform: translate(-2px, -2px); }
-  .card:disabled { filter: grayscale(1) brightness(0.6); cursor: not-allowed; }
-  .card header { display: flex; justify-content: space-between; align-items: baseline; }
-  .card header b { font-size: var(--m); color: var(--team); }
-  .card header em { font-style: normal; color: var(--text); background: var(--well); border: 2px solid var(--edge); padding: 0 6px; }
-  .card small { color: var(--dim); font: 400 var(--s)/1.35 var(--plain); text-shadow: none; }
-  .card small b { color: var(--text); font-weight: 700; }
-  #controls { display: flex; flex-wrap: wrap; gap: 8px 18px; color: var(--dim); }
-  #note { color: var(--bad); min-height: 1.4em; }
-  #endlessRow { display: block; margin: 0 0 12px; cursor: pointer; }
-  #endlessRow input { width: 18px; height: 18px; vertical-align: -3px; margin-right: 6px; accent-color: var(--gold); }
-  #tip { color: var(--dim); font: 400 var(--s)/1.5 var(--plain); }
+  .overlay { position: fixed; inset: 0; display: grid; place-items: center; background: var(--scrim); overflow: auto; padding: var(--s16); }
+  .sheet { width: min(1120px, 100%); display: grid; gap: var(--s8); }
+  .sheet.small { width: min(460px, 100%); }
+  .sheet.medium { width: min(860px, 100%); }
+  .sheet h1 { font-size: var(--l); line-height: 1.1; letter-spacing: 0.04em; color: var(--ember); text-shadow: var(--drop); }
+  .sheet h2 { font-size: var(--m); color: var(--text); }
+  .sheet > header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s16); }
 
+  /* hero select: each hero described once across the top, then a row of join buttons for each team */
+  #teams { display: grid; grid-template-columns: auto repeat(5, minmax(0, 1fr)); gap: var(--s8) var(--s12); }
+  .hero { display: grid; gap: var(--s2); align-content: start; color: var(--dim); font: 400 var(--s)/1.35 var(--plain); }
+  .hero h3 { font: 700 var(--m)/1.2 var(--pix); color: var(--text); text-shadow: var(--hard); }
+  .hero b { color: var(--text); }
+  #teams h3.row { align-self: center; color: var(--team); font-size: var(--m); text-shadow: var(--hard); border-left: var(--out) solid var(--team); padding: var(--s4) var(--s8); white-space: nowrap; }
+  .join { display: flex; align-items: center; justify-content: space-between; gap: var(--s8); padding: var(--s4) var(--s12); }
+  .join canvas { width: 52px; height: 62px; image-rendering: pixelated; }
+  .join em { color: var(--text); background: var(--well); border: var(--in) solid var(--edge); padding: 0 var(--s4); }
+  #controls { display: flex; flex-wrap: wrap; gap: var(--s4) var(--s16); color: var(--dim); }
+  #note { color: var(--bad); }
+  #note:empty { display: none; }
+  /* the match's mode, in one bar over the teams: whoever starts the match picks it */
+  #modes { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4) var(--s16); }
+  #modes label { cursor: pointer; white-space: nowrap; }
+  #modes input { width: 16px; height: 16px; vertical-align: -3px; margin: 0 var(--s4) 0 0; accent-color: var(--gold); }
+  #modes select { font: inherit; color: var(--text); background: var(--well); border: var(--in) solid var(--edge); padding: var(--s2) var(--s4); max-width: 264px; } /* a locked Stake's line says what opens it, and is long: the list shows it whole */
+  #modes em { color: var(--gold); }
+  #modeText:empty { display: none; }
+  #record { display: flex; flex-wrap: wrap; gap: 0 var(--s24); }
+  #tip, #career, #rank, #mvp, #modeText { color: var(--dim); font: 400 var(--s)/1.5 var(--plain); }
+  #career b, #rank b, #mvp b { color: var(--gold); }
+
+  /* end screen and scoreboard */
+  #select .sheet, #end .sheet, #achievements .sheet { max-height: calc(100vh - 32px); overflow: auto; } /* taller than a short window: the sheet scrolls, so its top is never out of reach */
+  #bests, #endRelics, #endUnlocks { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s8) var(--s16); }
+  #bests:empty, #endRelics:empty, #endUnlocks:empty { display: none; }
+  #endUnlocks b { color: var(--gold); }
+  #endUnlocks span { display: flex; align-items: center; gap: var(--s4); color: var(--dim); }
+  #endUnlocks canvas { width: 16px; height: 16px; }
+  /* the run in numbers: the chart wave by wave, and where the damage came from */
+  #endBreakdown { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s8) var(--s16); align-items: center; }
+  #endChart { width: 360px; max-width: 100%; background: var(--map); outline: var(--in) solid var(--line); image-rendering: pixelated; }
+  #endSources { display: grid; gap: var(--s2); }
+  .src { display: grid; grid-template-columns: 172px minmax(0, 1fr) 96px; gap: var(--s8); align-items: center; }
+  .src em { color: var(--dim); text-align: right; white-space: nowrap; }
+  .peaks { display: flex; flex-wrap: wrap; gap: var(--s4) var(--s24); color: var(--gold); }
+  .peaks b { color: var(--dim); font-weight: 400; }
+  #bests b { color: var(--line); text-shadow: none; background: var(--gold); border: var(--in) solid var(--line); padding: var(--s2) var(--s8); }
+  #endRelics span { display: flex; align-items: center; gap: var(--s4); color: var(--dim); }
+  #endRelics canvas { width: 32px; height: 32px; image-rendering: pixelated; }
+  #endRelics .syn { border: var(--in) solid var(--gold); padding: var(--s2) var(--s8); }
   table { border-collapse: collapse; width: 100%; }
-  th, td { padding: 4px 10px; text-align: right; }
+  th, td { padding: var(--s4) var(--s8); text-align: right; }
   th:first-child, td:first-child, th:nth-child(2), td:nth-child(2) { text-align: left; }
-  thead th { color: var(--dim); font-weight: 400; border-bottom: 4px solid var(--line); }
-  tr.teamrow td { color: var(--team); font-weight: 700; padding-top: 10px; }
+  thead th { color: var(--dim); font-weight: 400; border-bottom: var(--out) solid var(--line); }
+  tr.teamrow td { color: var(--team); font-weight: 700; padding-top: var(--s8); }
   tr.you td { background: var(--panel2); }
-  #scores { background: rgba(10, 12, 24, 0.7); pointer-events: none; }
-  #again { justify-self: start; font: 700 var(--m) var(--pix); color: var(--line); text-shadow: none; background: var(--gold); border: 4px solid var(--line); box-shadow: 4px 4px 0 var(--line); padding: 10px 22px; cursor: pointer; }
-  #again:active { transform: translate(4px, 4px); box-shadow: none; }
-  #offline { position: fixed; top: 0; left: 0; right: 0; padding: 10px; text-align: center; background: #8a1626; border-bottom: 4px solid var(--line); text-shadow: var(--hard); }
+  #scores { background: var(--scrim-light); pointer-events: none; }
+  #again { font-size: var(--m); } /* at the head of the sheet: its foot may be a scroll away */
+  #offline { position: fixed; top: 0; left: 0; right: 0; padding: var(--s8); text-align: center; background: var(--alarm); border-bottom: var(--out) solid var(--line); text-shadow: var(--hard); }
+
+  /* settings and quick help */
+  /* the corner: trophies, the solo pause and settings, outside the grid in the one corner no panel uses */
+  #corner { position: fixed; top: var(--s8); right: var(--s8); display: flex; align-items: flex-start; gap: var(--s8); }
+  #corner .panel { padding: var(--s4) var(--s8); }
+  #achBtn { color: var(--gold); }
+  #scores:not([hidden]) ~ #corner, #end:not([hidden]) ~ #corner { display: none; } /* their sheets reach the corner it sits in */
+  #pauseOverlay { background: var(--scrim-light); }
+  #pauseOverlay .sheet { justify-items: center; text-align: center; }
+
+  /* ---- trophies: the Codex, the toast that slides in when one is unlocked, and the strip on the end screen */
+  .ach canvas, #achToast canvas, #endUnlocks canvas { image-rendering: pixelated; }
+  /* under the corner, whichever way that is laid out; it takes no clicks, so nothing beneath it is blocked */
+  #achToast { position: fixed; top: 128px; right: var(--s8); width: min(330px, calc(100% - 16px)); display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 0 var(--s12); align-items: center; pointer-events: none; box-shadow: inset 0 0 0 var(--in) var(--gold), var(--drop); transform: translateX(calc(100% + 24px)); transition: transform 0.3s; }
+  #achToast.show { transform: none; }
+  #end:not([hidden]) ~ #achToast { display: none; } /* the end screen lists the run's trophies itself, where a toast would cover its numbers */
+  #achToast canvas { width: 48px; height: 48px; }
+  #achToast em { display: block; color: var(--gold); }
+  #achToast b { display: block; font-size: var(--m); }
+  #achToast small, .ach small { display: block; color: var(--dim); font: 400 var(--s)/1.35 var(--plain); text-shadow: none; }
+  @media (prefers-reduced-motion: reduce) { #achToast { transition: none; } }
+  #achievements .sheet { gap: var(--s12); }
+  #achievements h3 { color: var(--gold); }
+  #achievements .bar { --team: var(--gold); }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s8); }
+  .row.ends { justify-content: space-between; }
+  .btn.warn { border-color: var(--bad); color: var(--bad); }
+  .stakes b { background: var(--well); border: var(--in) solid var(--line); color: var(--fallen); padding: var(--s2) var(--s8); }
+  .stakes b.open { border-color: var(--gold); color: var(--gold); }
+  .achs { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--s8); }
+  .ach { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: var(--s2) var(--s8); align-content: start; background: var(--well); border: var(--in) solid var(--edge); padding: var(--s8); }
+  .ach > * { grid-column: 2; }
+  .ach canvas { grid-column: 1; grid-row: 1 / span 3; width: 32px; height: 32px; filter: grayscale(1) brightness(0.75); }
+  .ach .bar { height: 4px; }
+  .ach em { color: var(--dim); }
+  .ach.done { border-color: var(--gold); } .ach.done canvas { filter: none; } .ach.done em { color: var(--good); }
+  .ach.next { border-color: var(--text); } .ach.next canvas { filter: none; }
+  #settings .btn { padding: var(--s8) var(--s12); }
+  .choices { display: grid; gap: var(--s8); margin-top: var(--s4); }
+  .slide { display: grid; grid-template-columns: 1fr auto; gap: var(--s4) var(--s8); }
+  .slide input { grid-column: 1 / -1; width: 100%; margin: 0; accent-color: var(--gold); }
+  #help header { display: flex; justify-content: space-between; align-items: center; gap: var(--s16); }
+  #help h3 { color: var(--gold); margin-top: var(--s8); }
+  #help p { color: var(--dim); font: 400 var(--s)/1.5 var(--plain); text-shadow: none; }
+  #help p b { color: var(--text); }
+  .cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s4) var(--s24); }
 
   /* ---- touch: shown once a touch screen is detected (body.touch) */
   .touchonly { display: none; }
   body.touch .touchonly { display: block; }
-  body.touch #controls { display: none; }
-  body.touch #q, body.touch #r { cursor: pointer; touch-action: manipulation; }
-  body.touch #q, body.touch #r, body.touch #build button { padding: 16px 14px; } /* big enough for a thumb */
-  #rm { font: inherit; color: var(--text); }
+  body.touch #controls, body.touch #fireSet { display: none; } /* on touch the gun fires by itself already */
+  body.touch .key, body.touch #build .btn { padding: var(--s16) var(--s12); touch-action: manipulation; } /* big enough for a thumb */
+  body.touch #sprint { padding: var(--s16) var(--s8); touch-action: manipulation; } /* as tall as the panel's keys leave room for */
   #rm.on { border-color: var(--bad); color: var(--bad); }
-  /* Auto-build style: one button in place of the three build buttons and Remove */
-  #auto { display: none !important; }
-  body.touch.autobuild #auto { display: block !important; font: 700 var(--s) var(--pix); color: var(--line); text-shadow: none; background: var(--gold); border: 2px solid var(--line); padding: 16px 14px; }
+  /* Auto-build style: one button in place of the five build buttons and Remove */
+  #auto { display: none; }
+  body.touch.autobuild #auto { display: block; }
   body.touch.autobuild #build button[data-type], body.touch.autobuild #rm { display: none; }
-  #scores:not([hidden]) ~ #gear, #end:not([hidden]) ~ #gear { display: none; } /* their sheets reach the corner it sits in */
-  #gear { position: fixed; top: 74px; right: 10px; font: inherit; color: var(--text); text-shadow: var(--hard); background: var(--panel); border: 4px solid var(--line); box-shadow: inset 0 0 0 2px var(--edge), 4px 4px 0 var(--line); padding: 6px 10px; cursor: pointer; }
-  #settings .sheet { gap: 12px; }
-  #settings button { font: inherit; color: var(--text); text-shadow: inherit; background: var(--well); border: 2px solid var(--edge); padding: 12px; cursor: pointer; text-align: left; }
-  #settings button small { display: block; color: var(--dim); font: 400 var(--s) var(--plain); text-shadow: none; margin-top: 4px; }
-  #settings button.on { border-color: var(--gold); background: #3a3210; }
-  .choices { display: grid; gap: 8px; }
-  #settingsDone, #helpDone { background: var(--gold) !important; color: var(--line) !important; text-shadow: none !important; font-weight: 700 !important; border-color: var(--line) !important; text-align: center !important; }
-  #volRow { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; }
-  #volRow input { grid-column: 1 / -1; width: 100%; accent-color: var(--gold); }
-  body.touch #fireSet { display: none; } /* on touch the gun fires by itself already */
-  #help .sheet { gap: 8px; }
-  #help h3 { color: var(--gold); margin-top: 6px; }
-  #help p { color: var(--dim); font: 400 var(--s)/1.5 var(--plain); text-shadow: none; }
-  #help p b { color: var(--text); }
-  #helpDone { font: 700 var(--s) var(--pix); border: 2px solid; padding: 12px; cursor: pointer; }
   #touchtip { color: var(--dim); }
-  .stick { position: fixed; width: 110px; height: 110px; margin: -55px 0 0 -55px; border: 4px solid #ffffff; outline: 3px solid var(--line); box-shadow: inset 0 0 0 3px var(--line); border-radius: 50%; pointer-events: none; opacity: 0.35; }
-  .stick i { position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px; border-radius: 50%; background: #ffffff; border: 3px solid var(--line); }
+  .stick { position: fixed; width: 110px; height: 110px; margin: -55px 0 0 -55px; border: var(--out) solid var(--text); outline: 3px solid var(--line); box-shadow: inset 0 0 0 3px var(--line); border-radius: 50%; pointer-events: none; opacity: 0.35; }
+  .stick i { position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px; border-radius: 50%; background: var(--text); border: 3px solid var(--line); }
   #rotate { display: none; }
-  @media (orientation: portrait) { body.touch #rotate { display: grid; position: fixed; inset: 0; z-index: 9; place-items: center; background: var(--bg); font: 700 var(--m) var(--pix); text-align: center; padding: 24px; } }
-  /* the thumbs own the bottom corners: move the build bar up top, and the phase panel aside to make room */
-  body.touch #build { top: 10px; right: 10px; bottom: auto; }
-  body.touch #top { left: 10px; transform: none; }
+  @media (orientation: portrait) { body.touch #rotate { display: grid; position: fixed; inset: 0; z-index: 9; place-items: center; background: var(--bg); font: 700 var(--m) var(--pix); text-align: center; padding: var(--s24); } }
+  /* the thumbs own the bottom corners: phase top left, the build bar under the corner's buttons on the right (its
+     margin clears them: they are outside the grid), no squad, the minimap and the player panel along the bottom */
+  body.touch #hud { grid-template-rows: auto auto minmax(0, 1fr) auto; grid-template-areas: "top top top" "build build build" "mid mid mid" ". me ."; }
+  body.touch #top { justify-self: start; }
+  body.touch #build { align-self: start; margin-top: var(--s24); }
   body.touch #squad { display: none; }
-  body.touch #minimap { display: block; bottom: 12px; pointer-events: none; } /* touches pass through to the move stick */
-  body.touch #hint { bottom: 96px; }
+  body.touch #minimap { grid-area: 4 / 1 / 5 / 2; }
   /* a phone on its side is short: shrink the HUD and the screens to fit */
-  @media (max-height: 520px) { #hud, .overlay .sheet { zoom: 0.6; } .overlay { place-items: start center; } }
+  @media (max-height: 520px) {
+    #hud, #corner, .overlay .sheet { zoom: 0.6; } .overlay { place-items: start center; }
+    #select .sheet, #end .sheet, #achievements .sheet { max-height: none; } /* the overlay scrolls here, from the top */
+    /* a trophy's toast is cut down to its name, well clear of the hero in the middle of the screen */
+    #achToast { top: 104px; width: 208px; grid-template-columns: 32px minmax(0, 1fr); gap: 0 var(--s8); padding: var(--s4) var(--s8); }
+    #achToast canvas { width: 32px; height: 32px; } #achToast small { display: none; } #achToast b { font-size: var(--s); }
+  }
 
-  /* narrower windows: lift the build bar, then the minimap, above the centre panel instead of overlapping it */
-  @media (max-width: 1340px) { #build { bottom: 100px; } #hint { bottom: 174px; } }
-  @media (max-width: 1040px) { #minimap { bottom: 100px; } }
-  @media (max-width: 760px) { #teams { grid-template-columns: 1fr; } #squad, #minimap { display: none; } #embers .ember { width: 84px; } }
+  /* the one desktop breakpoint. One row along the bottom needs me + 2 x (build + gap) + 2 x edge: with the widest
+     player panel (Anvil's, 507px) and the build bar of five pieces at a four-figure Scrap count (377px) that is
+     507 + 2 x (377 + 8) + 16 = 1293px; narrower than that, the build bar sits in a row of its own above the player panel.
+     Measured at 1366 by 768 with both at their widest, the HUD's panels and the corner's three buttons cover 11.84%.
+     The Sprint strip shares the health bar's row and is held to its 16px, so the player panel is still 507 by 56px and
+     neither figure moved: measured before and after it, the same area to the pixel */
+  @media (max-width: 1292px) { #hud { grid-template-rows: auto minmax(0, 1fr) auto auto; grid-template-areas: "top top top" "squad mid ." ". . build" "me me me"; } #me { justify-self: center; } }
+  /* stack the post-run chart and source bars before the side-by-side layout cramps either column */
+  @media (max-width: 900px) { #endBreakdown { grid-template-columns: minmax(0, 1fr); } }
+  /* a narrow window: no room for the squad or the map, and the hero select scrolls */
+  @media (max-width: 760px) { #squad, #minimap { display: none; } .ember { width: 64px; } .join canvas { width: 26px; height: 31px; } #teams h3.row { white-space: normal; } .src { grid-template-columns: minmax(0, 1fr); } }
+  /* in a match the corner's row (301px) would reach the top panel in a narrow window, so under the same breakpoint its
+     buttons stack down the right edge, which no panel uses (on touch the build bar does, and the top panel is out of the way on the left) */
+  @media (max-width: 1292px) { #hud:not([hidden]) ~ #corner { flex-direction: column; align-items: flex-end; } body.touch #hud:not([hidden]) ~ #corner { flex-direction: row; } }
 </style>
 </head>
 <body>
@@ -168,89 +325,137 @@
 
 <div id="hud" hidden>
   <div id="top" class="panel">
-    <div id="phase"><b id="phaseName"></b><span id="phaseInfo"></span></div>
+    <div id="phase"><b id="phaseName"></b><span id="phaseInfo" class="num"></span></div>
     <div id="embers"></div>
   </div>
   <div id="squad" class="panel"></div>
-  <div id="me">
-    <div id="hp" class="panel"><span><b id="meName"></b><b id="meHp" class="num"></b></span><div class="bar"><i></i></div></div>
-    <div id="q" class="panel key"><kbd>Q</kbd><b></b><span class="num"></span></div>
-    <div id="r" class="panel key"><kbd>R</kbd><b></b><span class="num"></span></div>
+  <div class="mid">
+    <button id="skipDay" class="btn" title="Skip remaining day timer and start nightfall (N)" hidden><span id="skipLabel">Start night</span> <kbd>N</kbd></button>
+    <div id="bossBar" class="panel" hidden><b>BOSS</b><em id="bossHp" class="num"></em><div class="bar"><i></i><i id="bossShield"></i></div></div>
+    <div id="banner" class="panel" role="status" aria-live="polite"></div>
+    <div id="badges" role="status" aria-live="polite"></div>
+    <div class="low">
+      <div id="draft" class="panel" hidden>
+        <header><b>Dawn Relic Draft</b><button id="rerollBtn" class="btn">Reroll (1)</button><button id="draftHide" class="btn">Hide (B)</button></header>
+        <div id="draftCards"></div>
+      </div>
+      <button id="draftToggle" class="btn" hidden>Relic draft (B)</button>
+      <div id="hint"></div>
+    </div>
+  </div>
+  <canvas id="minimap" class="panel" width="148" height="140"></canvas>
+  <div id="me" class="panel">
+    <div id="hp"><span><b id="meName"></b><b id="meHp" class="num"></b></span><div class="vital"><div class="bar"><i></i></div><button id="sprint" tabindex="-1" title="Sprint: a burst of speed (Shift)"><kbd>Shift</kbd><span class="num">Ready</span></button></div><div id="relicBar"></div></div>
+    <button id="q" class="key" tabindex="-1"><kbd>Q</kbd><b></b><span class="num"></span></button>
+    <button id="r" class="key" tabindex="-1"><kbd>R</kbd><b></b><span class="num"></span></button>
   </div>
   <div id="build" class="panel">
     <div id="scrap">Scrap<b class="num">0</b></div>
-    <button data-type="wall"><kbd>1</kbd> Wall<i class="num"></i></button>
-    <button data-type="turret"><kbd>2</kbd> Turret<i class="num"></i></button>
-    <button data-type="spikes"><kbd>3</kbd> Spikes<i class="num"></i></button>
-    <button data-type="shield"><kbd>4</kbd> Shield<i class="num"></i></button>
-    <button id="rm" class="touchonly">Remove</button>
-    <button id="auto" class="touchonly">Auto-build</button>
+    <button class="btn" data-type="wall"><span>Wall</span><kbd>1</kbd><i class="num"></i></button>
+    <button class="btn" data-type="turret"><span>Turret</span><kbd>2</kbd><i class="num"></i></button>
+    <button class="btn" data-type="spikes"><span>Spikes</span><kbd>3</kbd><i class="num"></i></button>
+    <button class="btn" data-type="shield"><span>Shield</span><kbd>4</kbd><i class="num"></i></button>
+    <button class="btn" data-type="frost"><span>Frost</span><kbd>5</kbd><i class="num"></i></button>
+    <button id="rm" class="btn touchonly">Remove</button>
+    <button id="auto" class="btn primary touchonly">Auto-build</button>
   </div>
-  <canvas id="minimap" width="180" height="170"></canvas>
-  <div id="banner" role="status" aria-live="polite"></div>
-  <div id="badges" role="status" aria-live="polite"></div>
-  <div id="hint"></div>
 </div>
 <div id="stick" class="stick" hidden><i></i></div>
 <div id="rotate">Turn your phone sideways to play</div>
 
 <div id="scores" class="overlay" hidden><div class="sheet panel"></div></div>
 
-<section id="select" class="overlay">
-  <div class="sheet">
-    <h1>Emberhold</h1>
-    <h2>Choose your team and hero</h2>
-    <p id="tip">Three teams each guard an Ember. AI enemies attack every night; rival heroes can attack any time. The last Ember standing wins. Bots play every hero nobody picks, and a bot teammate builds from your team's shared Scrap too.</p>
-    <label id="endlessRow"><input type="checkbox" id="endless"> Endless mode: play on until every Ember has fallen. Each night is harder than the last.</label>
-    <div id="teams"></div>
+<section id="select" class="overlay" aria-labelledby="selectTitle">
+  <main class="sheet">
+    <header><h1>Emberhold</h1><h2 id="selectTitle">Choose your hero and team</h2></header>
+    <p id="tip">Three teams each guard an Ember. AI enemies attack every night; rival heroes can attack any time. The last Ember standing wins. Bots play every hero nobody picks. Each dawn you draft a Relic: two that match make a Duo Synergy.</p>
+    <div id="modes">
+      <label title="Play on until every Ember has fallen. Each night is harder than the last."><input type="checkbox" id="endless"> Endless mode</label>
+      <label title="Co-op against the AI alone: every player defends Team Amber's Ember, for as many nights as it lasts."><input type="checkbox" id="citadel"> Citadel</label>
+      <label title="Today's match, the same for everyone who plays it. The day turns at midnight UTC."><input type="checkbox" id="daily"> Daily Run <em id="dailyInfo" class="num"></em></label>
+      <label>Ember Stake <select id="stake"></select></label>
+    </div>
+    <p id="modeText"></p>
+    <div id="record"><p id="rank"></p><p id="career" hidden></p></div>
+    <div id="teams">Connecting…</div>
     <p id="note"></p>
-    <p id="touchtip" class="touchonly">Drag anywhere to move. Your hero aims, fires and scavenges wrecks by itself. Tap Q and R for your ability and ultimate. To build, drag Wall, Turret, Spikes or Shield onto the ground.</p>
+    <p id="touchtip" class="touchonly">Drag anywhere to move. Your hero aims, fires and scavenges wrecks by itself. Tap Q and R for your ability and ultimate, and Shift to sprint. To build, drag Wall, Turret, Spikes, Shield or Frost onto the ground.</p>
     <div id="controls">
       <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move</span>
-      <span><kbd>Mouse</kbd> aim, left-click fire</span>
+      <span><kbd>Shift</kbd> sprint</span>
+      <span>Mouse aims, left-click fires</span>
       <span><kbd>Q</kbd> ability</span>
       <span><kbd>R</kbd> ultimate</span>
-      <span>hold <kbd>F</kbd> scavenge a wreck</span>
-      <span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><kbd>4</kbd> build: left-click places, again on it upgrades, right-click removes, <kbd>Esc</kbd> stops</span>
+      <span>Stand near a wreck (or <kbd>F</kbd>) to auto-scavenge</span>
+      <span><kbd>N</kbd> start night early</span>
+      <span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><kbd>4</kbd><kbd>5</kbd> build: click places, again upgrades to Tier 2, then Tier 3, right-click removes</span>
+      <span><kbd>B</kbd> Relic draft</span>
       <span>hold <kbd>Tab</kbd> scoreboard</span>
-      <span>Ember lost: <kbd>Q</kbd><kbd>E</kbd> follow the survivors</span>
-      <span><kbd>M</kbd> sound on or off</span>
-      <span><kbd>T</kbd> auto-fire on or off</span>
       <span><kbd>Z</kbd><kbd>X</kbd><kbd>C</kbd> call your bots: defend, Core, raid</span>
+      <span><kbd>T</kbd> auto-fire</span>
+      <span><kbd>M</kbd> sound</span>
+      <span><kbd>U</kbd> trophies</span>
+      <span><kbd>P</kbd> pause, playing alone</span>
       <span><kbd>?</kbd> quick help</span>
+      <span>A gamepad works too</span>
     </div>
-  </div>
+  </main>
 </section>
 
-<section id="end" class="overlay" hidden>
+<section id="end" class="overlay" aria-labelledby="result" hidden>
   <div class="sheet panel">
-    <h1 id="result"></h1>
+    <div class="row ends"><h1 id="result"></h1><button id="again" class="btn primary">Play again</button></div>
     <h2 id="resultSub"></h2>
+    <p id="mvp"></p>
+    <div id="bests"></div>
+    <div id="endRelics"></div>
+    <div id="endUnlocks"></div>
+    <div id="endBreakdown" title="Counted from what this browser saw of the match">
+      <canvas id="endChart" width="360" height="120" role="img" aria-label="The match wave by wave: your damage a second and your team's, the Scrap earned, and your Ember's health"></canvas>
+      <div id="endSources"></div>
+    </div>
     <div id="endScores"></div>
-    <button id="again">Play again</button>
   </div>
 </section>
 
-<button id="gear" aria-label="Settings">Settings</button>
-<section id="settings" class="overlay" hidden>
-  <div class="sheet panel" style="width:min(460px,100%)">
-    <h2>Settings</h2>
-    <p>Build style on touch screens</p>
-    <div class="choices">
-      <button data-build="drag">Drag to place<small>Drag Wall, Turret, Spikes or Shield onto the ground</small></button>
-      <button data-build="auto">Auto-build<small>One button builds the next piece of a ready-made base</small></button>
-    </div>
-    <label id="volRow">Master volume<b id="volText" class="num"></b><input type="range" id="volume" min="0" max="100" step="5"></label>
-    <button id="soundSet"></button>
-    <button id="shakeSet"></button>
-    <button id="contrastSet"></button>
-    <button id="fireSet"></button>
-    <button id="ringsSet"></button>
-    <button id="helpOpen">Quick help</button>
-    <button id="settingsDone">Done</button>
+<section id="pauseOverlay" class="overlay" aria-labelledby="pauseTitle" hidden>
+  <div class="sheet panel small">
+    <h1 id="pauseTitle">PAUSED</h1>
+    <p>The match stands still. Press <kbd>P</kbd> to play on.</p>
+    <button id="resumeBtn" class="btn primary">Resume</button>
   </div>
 </section>
-<section id="help" class="overlay" hidden><div class="sheet panel" style="width:min(820px,100%)"></div></section>
+<div id="corner">
+  <button id="achBtn" class="panel" title="Your trophies (U)">Trophies 0/32</button>
+  <button id="pauseBtn" class="panel" title="Pause the match (P). Only while you are the one player in it." hidden>Pause</button>
+  <button id="gear" class="panel">Settings</button>
+</div>
+<section id="settings" class="overlay" aria-labelledby="settingsTitle" hidden>
+  <div class="sheet panel small">
+    <h2 id="settingsTitle">Settings</h2>
+    <div class="touchonly">
+      <p>Build style</p>
+      <div class="choices">
+        <button class="btn" data-build="drag">Drag to place<small>Drag Wall, Turret, Spikes, Shield or Frost onto the ground</small></button>
+        <button class="btn" data-build="auto">Auto-build<small>One button builds the next piece of a ready-made base</small></button>
+      </div>
+    </div>
+    <label class="slide">Master volume<b id="volText" class="num"></b><input type="range" id="volume" min="0" max="100" step="5"></label>
+    <label class="slide">Music volume<b id="musicVolText" class="num"></b><input type="range" id="musicVol" min="0" max="100" step="5"></label>
+    <button id="soundSet" class="btn"></button>
+    <button id="musicSet" class="btn"></button>
+    <button id="shakeSet" class="btn"></button>
+    <button id="numSet" class="btn"></button>
+    <button id="contrastSet" class="btn"></button>
+    <button id="fireSet" class="btn"></button>
+    <button id="ringsSet" class="btn"></button>
+    <button id="helpOpen" class="btn">Quick help</button>
+    <button id="settingsDone" class="btn primary">Done</button>
+  </div>
+</section>
+<section id="help" class="overlay" aria-labelledby="helpTitle" hidden><div class="sheet panel medium"></div></section>
+<section id="achievements" class="overlay" aria-label="Trophy Codex" hidden><div class="sheet panel"></div></section>
+<div id="achToast" class="panel" role="status" aria-live="polite"></div>
 <div id="offline" hidden>Connection lost. Reconnecting…</div>
 <script>
   // Say so on screen when the game breaks: on a phone there is no console to look at.

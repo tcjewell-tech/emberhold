@@ -1,13 +1,13 @@
 // Emberhold server: serves public/ and runs the one authoritative match over WebSocket.
 // Clients only send inputs and draw the snapshots they get back.
 import { createServer } from 'node:http';
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { join, extname } from 'node:path';
 import { networkInterfaces, hostname } from 'node:os';
 import { isIP } from 'node:net';
 import { createDeflateRaw, constants } from 'node:zlib';
 import { WebSocketServer } from 'ws';
-import { createGame, step, snapshot, STRUCTS, TEAMS, TEAM_SIZE, PINGS, teamOf } from './public/sim.js';
+import { createGame, dailySeed, startNight, step, snapshot, STRUCTS, TEAMS, TEAM_SIZE, PINGS, STAKES, teamOf, clamp, num } from './public/sim.js';
 import { botInput, RESERVE } from './public/bots.js';
 
 const PUBLIC = join(import.meta.dirname, 'public');
@@ -16,8 +16,6 @@ const TICK = 1 / 60;
 const SLOTS = TEAMS.length * TEAM_SIZE;
 const VOLLEYS = 3; // shoot orders a seat may have waiting: enough for a jittery line to bunch a fast gun's, no more
 const FLOOD = 1000; // messages one connection may send per heartbeat; a real client sends about 150
-const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-const num = (v) => (Number.isFinite(v) ? v : 0);
 // An aim of 2^52 or more is the same bearing, but the gun's spread is too small to change it there: wrap it first.
 const angle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const cell = (c) => (c && Number.isInteger(c.cx) && Number.isInteger(c.cy) ? { cx: c.cx, cy: c.cy } : null);
@@ -26,8 +24,11 @@ const cell = (c) => (c && Number.isInteger(c.cx) && Number.isInteger(c.cy) ? { c
 function readInput(m, seat) {
   seat.held = { mx: clamp(num(m.mx), -1, 1), my: clamp(num(m.my), -1, 1), aim: angle(num(m.aim)), use: m.use === true };
   if (m.shoot === true) seat.shots = Math.min(seat.shots + 1, VOLLEYS);
+  if (m.sprint === true) seat.sprint = true;
   if (m.q === true) seat.q = true;
   if (m.r === true) seat.r = true;
+  if (Number.isInteger(m.pick) && m.pick >= 0 && m.pick < 3) seat.pick = m.pick;
+  if (m.reroll === true) seat.reroll = true;
   if (PINGS.includes(m.ping)) seat.ping = m.ping; // a call to the team's bots: one of three known words, or it is dropped
   if (Number.isSafeInteger(m.seq) && m.seq > 0) seat.seq = m.seq; // echoed in snapshots so the client can tell lag from error
   if (seat.orders.length >= 32) return;
@@ -99,9 +100,21 @@ export async function startServer({
   port = 3000, host = '127.0.0.1', seed = Date.now() & 0x7fffffff, newGame = createGame,
   grace = 60, beat = 5000, maxClients = 40, lag = 0, jitter = 0, anyHost = false,
 } = {}) {
-  let game = null, idle = null;
+  let game = null, idle = null, paused = false;
   const seats = new Map(); // hero slot -> { ws, key, held, q, r, ping, seq, orders } for each human player
+  const skipVotes = new Set();
+  const files = new Map(); // static asset cache: name -> { etag, body }, revalidated against mtime/size
   const known = (req) => anyHost || ownHost(req.headers.host);
+
+  async function loadPublic(name) {
+    const file = join(PUBLIC, name), info = await stat(file);
+    const etag = `W/"${info.size}-${Math.trunc(info.mtimeMs)}"`;
+    const cached = files.get(name);
+    if (cached && cached.etag === etag) return cached;
+    const entry = { etag, body: await readFile(file) };
+    files.set(name, entry);
+    return entry;
+  }
 
   const http = createServer(async (req, res) => {
     if (!known(req)) return res.writeHead(403).end();
@@ -110,8 +123,11 @@ export async function startServer({
     const name = path === '/' ? 'index.html' : path.slice(1);
     if (req.method !== 'GET' || !/^[\w-]+\.(html|js|css)$/.test(name)) return res.writeHead(404).end();
     try {
-      const body = await readFile(join(PUBLIC, name));
-      res.writeHead(200, { 'content-type': MIME[extname(name)], 'cache-control': 'no-store' }).end(body);
+      const { etag, body } = await loadPublic(name);
+      if (req.headers['if-none-match']?.split(',').some((t) => t.trim() === etag)) {
+        return res.writeHead(304, { etag, 'cache-control': 'no-cache' }).end();
+      }
+      res.writeHead(200, { 'content-type': MIME[extname(name)], etag, 'cache-control': 'no-cache' }).end(body);
     } catch {
       res.writeHead(404).end();
     }
@@ -131,26 +147,44 @@ export async function startServer({
     });
   });
   const send = (ws, msg) => post(ws, JSON.stringify(msg));
-  const lobby = () => ({ t: 'lobby', humans: humans(), running: game !== null, endless: game !== null && game.endless, out: game && game.phase !== 'over' ? game.teams.map((T) => !T.alive) : [false, false, false] }); // a finished match can be joined on any team, to play again
+  const lobby = () => ({
+    t: 'lobby', humans: humans(), running: game !== null, endless: game?.endless ?? false,
+    citadel: game?.citadel ?? false, stake: game?.stake ?? 0, daily: game?.daily ?? '', paused,
+    out: game && game.phase !== 'over' ? game.teams.map((T) => !T.alive) : [false, !!game?.citadel, !!game?.citadel],
+  });
   const tellAll = () => wss.clients.forEach((ws) => send(ws, lobby()));
 
+  function begin({ endless, citadel, stake, daily }) {
+    const opts = {
+      endless: endless === true, citadel: citadel === true,
+      stake: Number.isInteger(stake) && stake >= 0 && stake < STAKES.length ? stake : 0,
+      daily: typeof daily === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(daily) ? daily : '',
+    };
+    paused = false;
+    skipVotes.clear();
+    game = Object.assign(newGame(opts.daily ? dailySeed(opts.daily) : seed++, opts), opts);
+  }
+
   /** key: a secret the client made up. Showing it again takes the seat back from a connection that died unnoticed. */
-  function join_(ws, slot, key, endless) {
+  function join_(ws, request) {
+    let { slot, key } = request;
     const deny = (why) => send(ws, { t: 'denied', why });
     if (!Number.isInteger(slot) || slot < 0 || slot >= SLOTS) return deny('bad');
     if (ws.slot >= 0) return deny('seated');
     key = typeof key === 'string' ? key.slice(0, 64) : '';
     const old = seats.get(slot);
     if (old && !(key && old.key === key)) return deny('taken');
+    if ((game ? game.citadel : request.citadel === true) && teamOf(slot) !== 0) return deny('out');
     if (game && game.phase !== 'over' && !game.teams[teamOf(slot)].alive) return deny('out');
     if (old) {
       old.ws.slot = -1; // so its close does not give the seat away
       old.ws.terminate();
     }
     clearTimeout(idle);
-    game ??= Object.assign(newGame(seed++), { endless: endless === true }); // whoever starts the match picks its mode
+    if (!game) begin(request); // whoever starts the match picks its mode
     ws.slot = slot;
-    seats.set(slot, { ws, key, held: {}, q: false, r: false, ping: null, shots: 0, seq: 0, orders: [] });
+    seats.set(slot, { ws, key, held: {}, sprint: false, q: false, r: false, ping: null, pick: null, reroll: false, shots: 0, seq: 0, orders: [] });
+    if (seats.size > 1) paused = false;
     send(ws, { t: 'joined', slot });
     tellAll();
   }
@@ -172,11 +206,32 @@ export async function startServer({
         return;
       }
       if (!m || typeof m !== 'object') return;
-      if (m.t === 'join') join_(ws, m.slot, m.key, m.endless);
+      if (m.t === 'join') join_(ws, m);
       else if (ws.slot < 0) return;
-      else if (m.t === 'input') readInput(m, seats.get(ws.slot));
-      else if (m.t === 'restart' && game.phase === 'over') {
-        game = Object.assign(newGame(seed++), { endless: game.endless }); // the same mode again
+      else if (m.t === 'input' && !paused) readInput(m, seats.get(ws.slot));
+      else if (m.t === 'pause' && seats.size === 1 && game && game.phase !== 'over') {
+        paused = !paused;
+        if (paused) {
+          for (const seat of seats.values()) {
+            seat.held = { mx: 0, my: 0, aim: seat.held.aim ?? 0, use: false };
+            seat.shots = 0;
+            seat.sprint = seat.q = seat.r = false;
+            seat.ping = null;
+            seat.pick = null;
+            seat.reroll = false;
+            seat.orders.length = 0;
+          }
+        }
+        tellAll();
+      } else if (m.t === 'skipDay' && !paused && game && game.phase === 'day') {
+        if (skipVotes.has(ws.slot)) skipVotes.delete(ws.slot);
+        else skipVotes.add(ws.slot);
+        if (seats.size > 0 && skipVotes.size >= seats.size) {
+          startNight(game);
+          skipVotes.clear();
+        }
+      } else if (m.t === 'restart' && game.phase === 'over') {
+        begin(game);
         tellAll();
       }
     }));
@@ -184,12 +239,19 @@ export async function startServer({
       ws.z.close();
       if (ws.slot < 0) return;
       seats.delete(ws.slot); // a bot takes the hero over
+      skipVotes.delete(ws.slot);
       ws.slot = -1;
+      if (seats.size === 0) paused = false;
+      else if (!paused && game?.phase === 'day' && skipVotes.size >= seats.size) {
+        startNight(game);
+        skipVotes.clear();
+      }
       tellAll();
       if (seats.size) return;
       // Nobody left. Bots play on for a while in case the last player's line only dropped.
       idle = setTimeout(() => {
         game = null;
+        paused = false;
         tellAll();
       }, grace * 1000);
     });
@@ -212,36 +274,48 @@ export async function startServer({
    * so sending orders faster than the gun fires gains nothing.
    */
   function tick() {
-    const cooling = game.heroes.map((h) => h.fireCd);
-    const crewed = new Set(Array.from(seats.keys(), teamOf)); // the teams with a human on them
+    let crewed = 0; // bitmask of teams with a human on them
+    for (const [i, seat] of seats) {
+      crewed |= 1 << teamOf(i);
+      seat.prevCd = game.heroes[i].fireCd;
+    }
     const inputs = game.heroes.map((h) => {
       const seat = seats.get(h.i);
-      if (!seat) return botInput(game, h.i, true, crewed.has(h.team) ? RESERVE : 0); // bots build on every team, but leave a human's team its reserve
+      if (!seat) return botInput(game, h.i, true, crewed & (1 << h.team) ? RESERVE : 0); // bots build on every team, but leave a human's team its reserve
       if (!h.alive || h.stun > 0 || game.phase === 'over') seat.shots = 0; // it cannot fire: what it asked for lapses, and does not go off when it gets up
-      const inp = { ...seat.held, fire: seat.shots > 0, q: seat.q, r: seat.r, ping: seat.ping, ...seat.orders.shift() };
-      seat.q = seat.r = false;
+      const inp = { ...seat.held, fire: seat.shots > 0, sprint: seat.sprint, q: seat.q, r: seat.r, ping: seat.ping, pick: seat.pick, reroll: seat.reroll, ...seat.orders.shift() };
+      seat.pick = null;
+      seat.reroll = false;
+      seat.sprint = seat.q = seat.r = false;
       seat.ping = null;
       return inp;
     });
     step(game, inputs, TICK);
-    for (const [i, seat] of seats) if (seat.shots && game.heroes[i].fireCd > cooling[i]) seat.shots--; // only firing raises a cooldown
+    for (const [i, seat] of seats) if (seat.shots && game.heroes[i].fireCd > seat.prevCd) seat.shots--; // only firing raises a cooldown
   }
 
-  let last = performance.now(), owed = 0, ticks = 0;
+  let last = performance.now(), owed = 0, ticks = 0, lastState = 0;
   const loop = setInterval(() => {
     const now = performance.now();
     owed = Math.min(owed + (now - last) / 1000, 0.25); // after a stall, drop the backlog rather than fast-forward
     last = now;
     if (!game) return void (owed = 0);
-    let send30 = false;
+    if (game.phase === 'over') paused = false;
+    if (game.phase !== 'day' && skipVotes.size > 0) skipVotes.clear();
+    if (paused) owed = 0;
+    let send30 = paused && now - lastState >= 250;
     for (; owed >= TICK; owed -= TICK) {
       tick();
       if (++ticks % 2 === 0) send30 = true;
     }
-    if (!send30) return;
+    if (!send30 || !wss.clients.size) return;
+    lastState = now;
     const acks = Array.from({ length: SLOTS }, (_, i) => seats.get(i)?.seq ?? 0);
-    const done = Array.from({ length: SLOTS }, (_, i) => (seats.has(i) ? doneTo(seats.get(i)) : 0));
-    const msg = `{"t":"state","n":${ticks},"acks":${JSON.stringify(acks)},"done":${JSON.stringify(done)},"humans":${JSON.stringify(humans())},"s":${snapshot(game)}}`;
+    const done = Array.from({ length: SLOTS }, (_, i) => {
+      const seat = seats.get(i);
+      return seat ? doneTo(seat) : 0;
+    });
+    const msg = `{"t":"state","n":${ticks},"paused":${paused},"skip":[${skipVotes.size},${seats.size}],"acks":${JSON.stringify(acks)},"done":${JSON.stringify(done)},"humans":${JSON.stringify(humans())},"s":${snapshot(game)}}`;
     for (const ws of wss.clients) if (ws.bufferedAmount < 1e6) post(ws, msg); // skip clients that cannot keep up
   }, 8);
 
