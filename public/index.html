@@ -405,7 +405,7 @@
 
 <section id="end" class="overlay" aria-labelledby="result" hidden>
   <div class="sheet panel">
-    <div class="row ends"><h1 id="result"></h1><button id="again" class="btn primary">Play again</button></div>
+    <div class="row ends"><h1 id="result"></h1><div class="row"><button id="endMenuBtn" class="btn">Main menu</button><button id="again" class="btn primary">Play again</button></div></div>
     <h2 id="resultSub"></h2>
     <p id="mvp"></p>
     <div id="bests"></div>
@@ -423,7 +423,7 @@
   <div class="sheet panel small">
     <h1 id="pauseTitle">PAUSED</h1>
     <p>The match stands still. Press <kbd>P</kbd> to play on.</p>
-    <button id="resumeBtn" class="btn primary">Resume</button>
+    <div class="row"><button id="resumeBtn" class="btn primary">Resume</button><button id="pauseLeaveBtn" class="btn warn">Leave match</button></div>
   </div>
 </section>
 <div id="corner">
@@ -452,6 +452,7 @@
     <button id="fireSet" class="btn"></button>
     <button id="ringsSet" class="btn"></button>
     <button id="helpOpen" class="btn">Quick help</button>
+    <button id="leaveBtn" class="btn warn" hidden>Leave match</button>
     <button id="settingsDone" class="btn primary">Done</button>
   </div>
 </section>

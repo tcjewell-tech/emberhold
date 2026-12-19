@@ -229,15 +229,22 @@ test('the Core Blessing is fired with, shown and announced; a Scrap drop falls i
   assert.ok(client.includes("f.kind === 'scrapdrop') later(() => boom('scrapdrop', f))"), 'thrown when it lands');
 });
 
-test('the field of view is a saved Low/Medium/High setting anchored to the whole-pixel scale', () => {
+test('the field of view is a saved Low/Medium/High setting snapped to whole device pixels', () => {
   assert.ok(/<label class="slide">Field of view<b id="fovText" class="num"><\/b><input type="range" id="fov" min="0" max="2" step="1"><\/label>/.test(page), 'the three-stop slider in Settings');
   assert.match(client, /numbers: true, fov: 'medium' \}/, 'it starts at Medium');
   for (const label of ['Low', 'Medium', 'High']) assert.ok(client.includes(`label: '${label}'`), `missing ${label} preset`);
   assert.ok(client.includes('prefs.fov = fovOf(prefs.fov)') && client.includes('FOV_MODES'), 'saved values normalize to a preset');
   assert.ok(client.includes("$('fov').oninput") && client.includes("$('fovText').textContent = mode.label"), 'moving it is kept and labelled');
   const fit = client.slice(client.indexOf('function fit()'), client.indexOf('function wear('));
-  assert.ok(fit.includes('const base = Math.max(1, Math.ceil(Math.max((innerWidth * dpr) / VIEW.w, (innerHeight * dpr) / VIEW.h))) / dpr;'), 'Medium uses the whole-pixel base scale');
-  assert.ok(fit.includes('zoom = mode.scale === 1 ? base : Math.max(0.75, base / mode.scale);'), 'Low and High scale cleanly relative to base');
+  assert.ok(fit.includes('const basePx = Math.max(1, Math.ceil(Math.max((innerWidth * dpr) / VIEW.w, (innerHeight * dpr) / VIEW.h)));'), 'whole device pixels per art pixel');
+  assert.ok(fit.includes('zoom = px / dpr;'), 'every preset stays on whole device pixels');
+  assert.ok(client.includes('const ox = Math.round(cam.x * PX) - Math.floor(W / 2) + jolt(), oy = Math.round(cam.y * PX) - Math.floor(H / 2) + jolt();'), 'camera rounding matches hero rounding on odd canvas dimensions');
+});
+
+test('leave match / main menu buttons send leave and handle left from the server', () => {
+  const server = read('server.js');
+  for (const id of ['leaveBtn', 'pauseLeaveBtn', 'endMenuBtn']) assert.ok(page.includes(`id="${id}"`), `index.html has no ${id}`);
+  assert.ok(client.includes("send({ t: 'leave' })") && client.includes("m.t === 'left'") && server.includes("m.t === 'leave'"), 'leave order and left acknowledgement are wired');
 });
 
 test('a missed draft waits, and past the Relic cap a draft offers Mastery cards the sim knows', async () => {

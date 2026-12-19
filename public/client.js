@@ -190,6 +190,24 @@ function connect() {
       $('select').hidden = true;
       $('hud').hidden = false;
       setupHud();
+    } else if (m.t === 'left') {
+      slot = -1;
+      seated = confirmed = false;
+      trophySnap = null;
+      localPinged = false;
+      reconnected = true;
+      setBuild(null);
+      firing = false;
+      mouse.left = mouse.right = false;
+      keys.clear();
+      pickAt = rerollAt = qAt = rAt = sprintAt = -1e9;
+      me.known = false;
+      skipCount = skipNeed = 0;
+      setPaused(false, true);
+      for (const id of ['hud', 'end', 'scores', 'settings', 'help', 'achievements']) $(id).hidden = true;
+      $('select').hidden = false;
+      $('note').textContent = '';
+      if (lobby) renderSelect();
     } else if (m.t === 'denied') {
       confirmed = false;
       trophySnap = null;
@@ -952,6 +970,10 @@ const canPause = () => slot >= 0 && humans.filter(Boolean).length === 1 && Boole
 function togglePause() {
   if (canPause()) send({ t: 'pause' });
 }
+/** Leave the current match and return to hero/mode select. */
+function leaveMatch() {
+  if (slot >= 0) send({ t: 'leave' });
+}
 /** N or the Start night button: skip the rest of the day timer (solo starts immediately; multiplayer votes). */
 function skipDay() {
   if (slot < 0 || paused || !latest || latest.phase !== 'day' || latest.heroes[slot]?.out) return;
@@ -1118,7 +1140,7 @@ let removing = false, dragging = null;
 const FOV_MODES = [
   { id: 'low', label: 'Low', scale: 0.8 },
   { id: 'medium', label: 'Medium', scale: 1 },
-  { id: 'high', label: 'High', scale: 1.3 },
+  { id: 'high', label: 'High', scale: 1.35 },
 ];
 const prefs = { build: 'drag', shake: !matchMedia('(prefers-reduced-motion: reduce)').matches, contrast: false, autofire: false, rings: true, numbers: true, fov: 'medium' };
 try { Object.assign(prefs, JSON.parse(localStorage.getItem('emberhold-prefs') || '{}')); } catch { /* defaults */ }
@@ -1210,6 +1232,7 @@ function showSettings() {
   const mode = fovMode();
   $('fov').value = FOV_MODES.indexOf(mode);
   $('fovText').textContent = mode.label;
+  $('leaveBtn').hidden = slot < 0;
   document.body.classList.toggle('autobuild', prefs.build === 'auto');
 }
 $('gear').onclick = () => { $('settings').hidden = !$('settings').hidden; showSettings(); };
@@ -1339,6 +1362,7 @@ for (const b of $('settings').querySelectorAll('[data-build]')) b.onclick = () =
 };
 showSettings();
 $('pauseBtn').onclick = $('resumeBtn').onclick = togglePause;
+$('leaveBtn').onclick = $('pauseLeaveBtn').onclick = $('endMenuBtn').onclick = leaveMatch;
 $('skipDay').onclick = skipDay;
 
 // ---------------------------------------------------------------- trophies
@@ -1598,10 +1622,13 @@ function follow(dt, s) {
 function fit() {
   // A whole number of screen pixels to each art pixel, so the art stays crisp.
   // On a phone that means whole device pixels: its CSS pixels are several device pixels wide.
-  // Medium keeps the whole-number pixel scale; Low zooms in closer and High zooms out wider relative to it.
+  // All three presets snap to whole device pixels per art pixel so scrolling never shimmers or judders.
   const dpr = devicePixelRatio || 1, mode = fovMode();
-  const base = Math.max(1, Math.ceil(Math.max((innerWidth * dpr) / VIEW.w, (innerHeight * dpr) / VIEW.h))) / dpr;
-  zoom = mode.scale === 1 ? base : Math.max(0.75, base / mode.scale);
+  const basePx = Math.max(1, Math.ceil(Math.max((innerWidth * dpr) / VIEW.w, (innerHeight * dpr) / VIEW.h)));
+  const px = mode.id === 'medium' ? basePx
+    : mode.id === 'low' ? Math.max(basePx + 1, Math.round(basePx / mode.scale))
+    : Math.max(1, Math.min(basePx - 1, Math.round(basePx / mode.scale)));
+  zoom = px / dpr;
   const w = Math.ceil(innerWidth / zoom), h = Math.ceil(innerHeight / zoom);
   if (canvas.width === w && canvas.height === h) return;
   canvas.width = shadeCanvas.width = w;
@@ -1668,7 +1695,7 @@ function draw(s, now) {
   wear(s.mood);
   // The camera moves a whole art pixel at a time, so nothing shimmers as it scrolls.
   const jolt = () => Math.round((Math.random() * 2 - 1) * shake);
-  const ox = Math.round(cam.x * PX - W / 2) + jolt(), oy = Math.round(cam.y * PX - H / 2) + jolt();
+  const ox = Math.round(cam.x * PX) - Math.floor(W / 2) + jolt(), oy = Math.round(cam.y * PX) - Math.floor(H / 2) + jolt();
   const X = (v) => Math.round(v * PX) - ox, Y = (v) => Math.round(v * PX) - oy;
   const inView = (o, pad = 40) => { const x = X(o.x), y = Y(o.y); return x > -pad && y > -pad && x < W + pad && y < H + pad; };
   ctx.drawImage(ground(mood), -ox, -oy);

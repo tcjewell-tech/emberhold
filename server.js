@@ -230,6 +230,21 @@ export async function startServer({
           startNight(game);
           skipVotes.clear();
         }
+      } else if (m.t === 'leave') {
+        seats.delete(ws.slot);
+        skipVotes.delete(ws.slot);
+        ws.slot = -1;
+        if (seats.size === 0) {
+          clearTimeout(idle);
+          game = null;
+          paused = false;
+          skipVotes.clear();
+        } else if (!paused && game?.phase === 'day' && skipVotes.size >= seats.size) {
+          startNight(game);
+          skipVotes.clear();
+        }
+        send(ws, { t: 'left' });
+        tellAll();
       } else if (m.t === 'restart' && game.phase === 'over') {
         begin(game);
         tellAll();
