@@ -1,0 +1,218 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createRunTelemetry } from '../public/telemetry.js';
+import { createGame, snapshot } from '../public/sim.js';
+
+function state(t, mine = 0, ally = 0, rival = 0) {
+  const hero = (team, kind, dmg) => ({ team, kind, alive: true, out: false, stats: { dmg, kills: 0, scrap: 0 } });
+  return {
+    t, wave: 1, phase: 'night', nextId: 100, fx: [], enemies: [], structs: [],
+    heroes: [hero(0, 'anvil', mine), hero(0, 'forge', ally), hero(1, 'forge', rival)],
+    teams: [0, 1].map(() => ({ alive: true, scrap: 50, ember: { hp: 100, max: 100 } })),
+  };
+}
+
+for (const mode of ['endless', 'citadel']) {
+  test(mode + ' server snapshots keep opening prep separate and group each night with the next day', () => {
+    const run = createRunTelemetry(), game = createGame(1, { [mode]: true });
+    let prev = null;
+    function feed(t, wave, phase, dmg, scrap, kills) {
+      Object.assign(game, { t, wave, phase });
+      Object.assign(game.heroes[0].stats, { dmg, kills });
+      game.heroes[1].stats.dmg = dmg * 2;
+      game.teams[0].scrap = scrap;
+      const next = JSON.parse(snapshot(game));
+      assert.equal(next[mode], true);
+      run.observe(prev, next, 0);
+      prev = next;
+    }
+    feed(0, 0, 'day', 0, 50, 0);
+    feed(3, 0, 'day', 0, 57, 0);
+    feed(5, 1, 'night', 30, 40, 2);
+    game.teams[0].ember.hp = game.teams[0].ember.max / 2;
+    feed(8, 1, 'day', 50, 45, 3);
+    feed(9, 2, 'night', 60, 46, 4);
+    const result = run.summary();
+    assert.deepEqual(result.waves.map((w) => [w.wave, w.duration, w.scrapEarned, w.kills]), [
+      [0, 3, 7, 0], [1, 5, 5, 3], [2, 1, 1, 1],
+    ]);
+    assert.deepEqual(result.waves[1], {
+      wave: 1, duration: 5, teamDmg: 150, myDmg: 50, teamDps: 30, myDps: 10,
+      scrapEarned: 5, kills: 3, emberHpPct: 0.5, eclipse: null, boss: null,
+    });
+    assert.equal(result.totalScrapEarned, 13);
+    assert.equal(result.totalMyDmg, 60);
+    assert.equal(result.totalTeamDmg, 180);
+    assert.equal(result.wavesSurvived, 2);
+  });
+}
+
+test('zero duration, invalid clocks, counter decreases and Ember bounds stay safe', () => {
+  const run = createRunTelemetry(), a = state(0), b = state(0, 10, 5), c = state(0, 4);
+  b.teams[0].ember.hp = 120;
+  run.observe(a, b, 0);
+  assert.equal(run.summary().waves[0].emberHpPct, 1);
+  c.teams[0].ember.max = 0;
+  run.observe(b, c, 0);
+  run.observe(c, state(Infinity, 100), 0);
+  const row = run.summary().waves[0];
+  assert.equal(row.duration, 0);
+  assert.equal(row.myDps, 10);
+  assert.equal(row.teamDps, 15);
+  assert.equal(row.emberHpPct, 0);
+});
+
+test('five-second peaks include the exact boundary, age out older hits and persist across waves', () => {
+  const run = createRunTelemetry();
+  const a = state(0), b = state(1, 50), c = state(6, 75, 25), d = state(6.01, 85, 150);
+  c.wave = d.wave = 2;
+  run.observe(a, b, 0);
+  assert.equal(run.summary().myPeakDps, 10);
+  run.observe(b, c, 0);
+  assert.equal(run.summary().myPeakDps, 15);
+  assert.equal(run.summary().teamPeakDps, 20);
+  run.observe(c, d, 0);
+  assert.equal(run.summary().myPeakDps, 15);
+  assert.equal(run.summary().teamPeakDps, 37);
+});
+
+test('only fresh personal abilities or team arcs move damage out of gun credit', () => {
+  const run = createRunTelemetry();
+  let prev = state(0);
+  for (const [i, fx] of [
+    { id: 99, kind: 'ring', owner: 0 }, { id: 100, kind: 'ult', owner: 1 },
+    { id: 100, kind: 'arc', team: 1 }, { id: 101, kind: 'power', owner: 0 },
+    { id: 100, kind: 'ring', owner: 0 }, { id: 100, kind: 'ult', owner: 0 },
+    { id: 100, kind: 'fix', owner: 0 }, { id: 101, kind: 'arc', team: 0 },
+  ].entries()) {
+    const next = state(i + 1, 10 * (i + 1), i + 1, 100);
+    next.fx = [fx, fx];
+    run.observe(prev, next, 0);
+    assert.equal(run.summary().sources.myAbilities, Math.max(0, i - 3) * 10);
+    prev = next;
+  }
+  assert.deepEqual(run.summary().sources, { myGun: 40, myAbilities: 40, teammates: 8, structures: 0 });
+});
+
+test('defenses share only the residual shield and HP loss near them after all hero credit', () => {
+  const enemy = (id, x, hp) => ({ id, x, y: 0, hp });
+  for (const type of ['turret', 'spikes', 'frost']) {
+    const run = createRunTelemetry(), a = state(0), b = state(2, 10, 5, 25);
+    a.enemies = [{ ...enemy(1, 320, 100), shield: 20 }, enemy(2, 1000, 100), enemy(3, 0, 100)];
+    b.enemies = [enemy(2, 1000, 60), enemy(1, 320, 60), enemy(4, 0, 20)];
+    const defense = { type, x: 0, y: 0, hp: 10, team: 0 };
+    b.structs = [defense, defense, ...[{ team: 1 }, { hp: 0 }, { wait: 1 }, { type: 'wall' }]
+      .map((change) => ({ ...defense, x: 1000, ...change }))];
+    run.observe(a, b, 0);
+    // 100 observed loss, 40 already credited, 60% in range of our defenses.
+    const result = run.summary();
+    assert.deepEqual(result.sources, { myGun: 10, myAbilities: 0, structures: 36, teammates: 5 });
+    assert.equal(result.totalTeamDmg, 51);
+    assert.equal(result.waves[0].teamDps, 25.5);
+    assert.equal(result.teamPeakDps, 51 / 5);
+    const c = state(3, 110, 5, 25);
+    c.structs = b.structs;
+    c.enemies = [enemy(1, 320, 30), enemy(2, 1000, 30)];
+    run.observe(b, c, 0);
+    assert.equal(run.summary().sources.structures, 36);
+  }
+});
+
+test('decimal hero damage leaves no phantom structure credit', () => {
+  const run = createRunTelemetry(), a = state(0), b = state(1, 0.1);
+  a.enemies = [{ id: 1, x: 0, y: 0, hp: 1.1 }];
+  b.enemies = [{ ...a.enemies[0], hp: 1 }];
+  b.structs = [{ type: 'turret', hp: 100, team: 0, x: 0, y: 0 }];
+  run.observe(a, b, 0);
+  assert.equal(run.summary().sources.structures, 0);
+});
+
+test('missing team Scrap falls back to positive squad gains only', () => {
+  const run = createRunTelemetry(), a = state(0), b = state(1);
+  delete b.teams[0].scrap;
+  b.heroes[0].stats.scrap = 5;
+  b.heroes[1].stats.scrap = 10;
+  b.heroes[2].stats.scrap = 100;
+  run.observe(a, b, 0);
+  assert.equal(run.summary().totalScrapEarned, 15);
+});
+
+test('squad shares include respawns and exclude rivals, with zero shares before any damage', () => {
+  const run = createRunTelemetry(), a = state(0), b = state(1, 75, 25, 500);
+  run.observe(null, a, 0);
+  assert.deepEqual(run.summary().squadDamage.map((h) => h.pct), [0, 0]);
+  b.heroes[1].alive = false;
+  run.observe(a, b, 0);
+  assert.deepEqual(run.summary().squadDamage, [
+    { kind: 'anvil', dmg: 75, pct: 75 }, { kind: 'forge', dmg: 25, pct: 25 },
+  ]);
+});
+
+test('a living boss and eclipse remain on their wave after dawn', () => {
+  const run = createRunTelemetry(), types = ['colossus', 'matriarch', 'sovereign'];
+  let prev = null;
+  for (const [i, type] of types.entries()) {
+    const wave = (i + 1) * 5;
+    const night = { ...state(wave), wave, eclipse: 'ash_storm', enemies: [{ type: 'sovereign', hp: 0 }, { type, hp: 1 }] };
+    const dawn = { ...state(wave + 1), wave, phase: 'day', eclipse: null };
+    run.observe(prev, night, 0);
+    run.observe(night, dawn, 0);
+    prev = dawn;
+  }
+  assert.deepEqual(run.summary().waves.map((w) => [w.boss, w.eclipse]), types.map((type) => [type, 'ash_storm']));
+});
+
+test('reconnection preserves history without counting a gap or replaying a pair', () => {
+  const run = createRunTelemetry(), a = state(0), b = state(1, 10), c = state(20, 500), d = state(21, 515);
+  run.observe(a, b, 0);
+  run.observe(null, c, 0);
+  run.observe(c, d, 0);
+  run.observe(c, d, 0);
+  const result = run.summary();
+  assert.equal(result.totalMyDmg, 25);
+  assert.equal(result.waves[0].duration, 2);
+  assert.equal(result.myPeakDps, 3);
+});
+
+test('slot change and clock rewind establish new baselines without cross-run damage', () => {
+  const run = createRunTelemetry(), a = state(2, 10), b = state(3, 60, 10), c = state(4, 80, 90);
+  run.observe(a, b, 0);
+  run.observe(b, c, 1);
+  assert.equal(run.summary().totalTeamDmg, 0);
+  const d = state(5, 80, 100);
+  run.observe(c, d, 1);
+  assert.equal(run.summary().totalMyDmg, 10);
+  assert.equal(run.summary().teamPeakDps, 2);
+  run.observe(d, { ...state(0, 150, 200), wave: 0 }, 1);
+  assert.equal(run.summary().totalMyDmg, 0);
+  assert.equal(run.summary().teamPeakDps, 0);
+  assert.deepEqual(run.summary().waves.map((w) => w.wave), [0]);
+});
+
+test('elimination keeps the final squad scoreboard and stops counting spectator waves', () => {
+  const run = createRunTelemetry(), a = state(0), b = state(1, 20, 30);
+  b.teams[0].alive = false;
+  b.teams[0].ember.hp = 0;
+  b.heroes[0].out = b.heroes[1].out = true;
+  run.observe(a, b, 0);
+  const result = run.summary();
+  assert.equal(result.waves[0].emberHpPct, 0);
+  assert.deepEqual(result.squadDamage.map((h) => h.pct), [40, 60]);
+  run.observe(b, { ...b, t: 20, wave: 2 }, 0);
+  assert.deepEqual(run.summary(), result);
+});
+
+test('summary returns defensive copies and reset clears the entire run including peak samples', () => {
+  const run = createRunTelemetry(), empty = run.summary(), a = state(0), b = state(1, 50);
+  run.observe(a, b, 0);
+  const copy = run.summary();
+  copy.waves[0].myDmg = copy.sources.myGun = copy.squadDamage[0].dmg = -1;
+  const result = run.summary();
+  assert.equal(result.waves[0].myDmg, 50);
+  assert.equal(result.sources.myGun, 50);
+  assert.equal(result.squadDamage[0].dmg, 50);
+  run.reset();
+  assert.deepEqual(run.summary(), empty);
+  run.observe(b, state(2, 55), 0);
+  assert.equal(run.summary().myPeakDps, 1);
+});

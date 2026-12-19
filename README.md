@@ -3,6 +3,7 @@
 Three teams (Amber, Azure, Jade) each guard an Ember. AI enemies attack every Ember each
 night; rival heroes can attack at any time. The last Ember standing wins. Bots play every
 hero nobody picks, and bot teammates build a base with your team's Scrap, as you can too.
+Each dawn your hero drafts a Relic, so no two matches play the same.
 
 ## Run
 
@@ -18,11 +19,12 @@ use `npm run lan` and give them the address it prints.
 
 Turn it sideways and drag anywhere to move. Your hero aims, fires and scavenges wrecks by
 itself, choosing targets the way the bots do, so your thumbs are free to move and build. Tap
-Q and R for your ability and ultimate. A faint ring shows how far your gun reaches.
+Q and R for your ability and ultimate, and the Shift button beside your health bar to sprint.
+A faint ring shows how far your gun reaches.
 
 Settings offers two ways to build on a touch screen:
-- **Drag to place:** drag Wall, Turret, Spikes or Shield onto the ground and let go (Remove switches
-  to removing).
+- **Drag to place:** drag Wall, Turret, Spikes, Shield or Frost onto the ground and let go (Remove
+  switches to removing).
 - **Auto-build:** one button builds the next piece of a ready-made base around your Ember.
 
 The scoreboard is keyboard-only for now.
@@ -58,12 +60,99 @@ not stop when one Ember is left: the nights keep coming until every Ember has fa
 team that fell last held out longest. Each night is harder than the one before, but the climb
 is half as steep as in a normal match. The first player in picks the mode; Play again keeps it.
 
+## Citadel, the Daily Run and Ember Stakes
+
+The bar over the teams on the hero select screen has three more choices. Like Endless mode they
+belong to whoever starts the match, show (greyed) what a match in progress was started with, and
+are kept by Play again.
+
+**Citadel** is co-op against the AI alone: only Team Amber is played, by up to five players and
+bots for the rest, and there are no rival heroes. Every night's wave is 30% larger and comes at
+the one Ember from three sides, the nights climb as they do in Endless mode, and the match ends
+when the Ember falls. Citadel and Endless are one or the other.
+
+**Daily Run** plays today's match: the same map, wrecks, Relic offers and Eclipses for everyone
+who ticks it that day. The day turns at midnight UTC, and the date is shown beside the box with
+the furthest night you have reached in it on that computer.
+
+**Ember Stakes** make a match harder, each on top of the ones below it:
+
+| Stake | What it adds |
+|---|---|
+| I · Kindled | Elites arrive on night 2, and from then on every wave has one more of them |
+| II · Cinder Tide | Days last 40 seconds, not 50, and dawn mends structures by half, not fully |
+| III · Eclipse Rising | Eclipses begin on night 2 and come every second night |
+| IV · Iron Tyrants | Bosses have 35% more health and an armour shield worth a quarter of it, and AI enemies hit 10% harder |
+| V · Ember's Edge | AI enemies are 10% faster, and each team starts with 45 Scrap, not 60 |
+
+Stake I is open from the start. The rest open with trophies (2, 5, 10 and 15 of them) or by
+clearing the Stake below: win a normal match on it, or reach night 10 of an Endless or Citadel
+match with your Ember standing. A locked Stake says in the list what opens it. The match's
+Stake, Citadel and Daily Run show as a short tag beside the clock (S3, CIT, DAILY).
+
+## Dawn Relic Draft and Duo Synergies
+
+From the second day on, every dawn offers your hero three Relics in a tray above your health:
+click one to keep it for the rest of the match, up to six. **Reroll** deals three new ones, once
+a dawn. **B** (or Hide) puts the tray away and brings it back, so you can choose at any time of
+day; at dusk a choice you have not made is made for you. The tray ignores clicks for the first
+third of a second after it opens, so a shot you were firing does not pick a card. Bots draft too.
+
+| Relic | What it does |
+|---|---|
+| Hollow Point | +16% gun damage |
+| Rapid Bolt | +15% fire rate and +12% shot speed |
+| Pierce | Shots hit a second hostile for 65% damage |
+| Vampiric | Heal 4 health for each AI enemy you kill, 24 for a rival hero |
+| Overcharge | 18% shorter Q cooldown, and 20% more Ultimate charge from damage and healing |
+| Thorns | +35 health, and 12 damage back at whatever strikes you in melee |
+| Swiftstep | +14% speed, and gems come to you from half as far again |
+| Salvager | Scavenge 40% faster, and 25% more Scrap from wrecks and kills |
+| Fortifier | Build and upgrade for 15% less Scrap, and your structures have 20% more health |
+| Executioner | +28% damage to elites, bosses and anything under 35% health |
+| Capacitor | A 35-point shield that refills |
+| Arc Coil | Every fourth volley arcs to a nearby foe for 55% of your gun's damage |
+
+Two Relics that belong together make a **Duo Synergy**, a third power on top of both. A card
+that would complete one says so in gold, and the Synergy shows as a gold badge beside your Relics.
+
+| Duo Synergy | Relics | What it adds |
+|---|---|---|
+| Stormfire | Hollow Point + Arc Coil | Arcs hit two foes, for 25% more damage |
+| Bloodforged | Vampiric + Thorns | You are healed by the damage Thorns sends back |
+| Gatling | Rapid Bolt + Pierce | +10% fire rate, and pierced shots do 80% damage |
+| Architect | Fortifier + Salvager | Your team's Turrets within 220 units fire 15% faster |
+
+## Elites, kill streaks and the three bosses
+
+From night 3 some AI enemies in each wave are **elites** (one a wave, two from night 6, three from
+night 10), marked by a crown: **Plated** has 75% more health and always drops a gem, **Frenzied**
+is 25% faster and hits 20% harder, **Frost** has 20% more health and its hits chill you, 20%
+slower for 1.5 seconds. Each pays 5 or 6 more Scrap. The first of a wave is announced.
+
+Kills in quick succession are a streak: every fifth (every tenth past 20) is called out over your
+hero and gives 6% Ultimate charge.
+
+Every fifth night brings a boss, one for each Ember still standing, and the three take turns:
+the **Colossus** on night 5, the **Hive Matriarch** on night 10, the **Ash Sovereign** on night
+15, then round again. Its name and health are shown under the top panel, it is announced as it
+walks in, and a ring fills on the ground for a second before each of its blows: be outside it
+when it closes.
+
+| Boss | Its blow | The ring |
+|---|---|---|
+| Colossus | A slam every 4 seconds that hurts heroes and structures within 130 units | Red |
+| Hive Matriarch | Every 5.5 seconds 3 Skitters hatch beside it and it spits 5 shots at the nearest hero | Green |
+| Ash Sovereign | Every 5 seconds it steps up to 160 units towards the nearest hero and bursts 145 units out, taking 40 points of shield before it hurts | Violet |
+
 ## Power-ups
 
-AI enemies sometimes drop a glowing gem that lasts 20 seconds. Any hero can grab one by
-walking over it, rivals included: **Rush** (blue, 10 s of 40% more speed), **Fury** (red,
-10 s of 50% more gun damage) or **Mend** (green, heals half your health). Bigger enemies drop
-them more often; the Colossus always does.
+AI enemies sometimes drop a glowing gem that lasts 45 seconds. Any hero can grab one, rivals
+included, and a gem slides to a hero who comes within 95 units of it: **Rush** (blue, 30 s of
+40% more speed), **Fury** (red, 30 s of 50% more gun damage), **Mend** (green, heals half your
+health) or **Surge** (violet, 35% Ultimate charge and half of what is left on your Q's cooldown).
+A second Rush or Fury adds its 30 s to what is left of the first, up to 45 s. Bigger enemies
+drop them more often; a boss always does.
 
 The arena is round, ringed by water.
 
@@ -88,9 +177,42 @@ the map 12 seconds into the day. Stand a hero in its ring with no rival there an
 still fills it, at under half the pace, and equal numbers hold it where it is. A team that takes
 the ring over must first run down what a rival put in. The team that takes the Core gets 45
 Scrap, 120 health back on its Ember, and 35% Ultimate charge and 6 seconds of Rush for each
-of its living heroes. It goes at dusk if nobody has taken it; a team that is leading the ring
-then, with its own progress at least half way, is paid half (and no Rush). The days between
-have no Core: they are for raiding.
+of its living heroes. It also gives the whole team the **Core Blessing** until the next dawn,
+so for the rest of that day and all of the night: 15% more gun damage, 15% faster fire and 12%
+more speed. A blessed hero wears gold motes and a gold diamond beside its health bar, and a gold
+**Blessed** badge shows under your own health. The Core goes at dusk if nobody has taken it; a
+team that is leading the ring then, with its own progress at least half way, is paid half (no
+Rush and no Blessing). The days between have no Core: they are for raiding, and from the third
+day for the shrine.
+
+## Sprint
+
+Shift (or the Shift button beside your health bar) is a burst of speed: 55% faster for 1.4
+seconds, ready again 6 seconds after it began. The button shows Ready, Active or the seconds
+left. It does not work while your hero is stunned or down. Every hero has it, and the bots use
+it to get clear of a boss's blow and to get away when hurt.
+
+## Scrap drops
+
+Besides the wrecks each dawn brings, a gold crate comes down under a beacon somewhere on the
+map every 10 seconds by day and every 18 by night, never within 340 units of a living Ember and
+never more than 6 lying at once. Scavenge it as you would a wreck. It holds 14 to 32 Scrap: the
+further from the nearest Ember, the more, so the richest land mid-map where rivals can reach
+them too. Drops are the larger gold dots on the minimap.
+
+## Shrines
+
+On the days between Cores, from day 3 (days 3, 5, 7 and so on), a shrine appears where the Core
+would, 12 seconds into the day: a **Blood Altar** or a **Cursed Forge**. Stand a hero in its ring
+with no rival there for 3 seconds to make the offering; rivals in the ring stop it. It is gone
+at dusk. What it gives, it gives for a fight:
+
+| Shrine | The price | The reward |
+|---|---|---|
+| Blood Altar | Your Ember loses a tenth of its full health (never its last point), and 5 Skitters, one of them an elite, rise round the shrine | 35 Scrap, 25% Ultimate charge for each of your living heroes, and a second Relic Draft for the hero who made the offering (a hero carries 8 Relics at most) |
+| Cursed Forge | 3 Breakers, one of them an elite, rise round the shrine | One Relic of the hero who made the offering is **empowered**: what it does grows by a quarter, and it wears a gold rim. Two of your team's finished structures are raised a tier for nothing (those not yet upgraded first) |
+
+In a Citadel the Core and the shrines stand in front of the Ember, not mid-map.
 
 ## Calling your bots
 
@@ -102,42 +224,142 @@ A bot that is hurt or already defending finishes that first. Keyboard only for n
 ## Base alarm
 
 When your own Ember is hit, its bar at the top of the screen is outlined in red for a moment.
-If the Ember is off your screen, a red arrow at the edge of the view points the way home.
+If the Ember is off your screen, a red arrow at the edge of the view points the way home. The
+same named arrows point to whatever else is worth going to and is out of sight: the Core (gold),
+a shrine (crimson for a Blood Altar, gold for a Cursed Forge) and the boss coming for your Ember
+(violet). Two that point the same way sit side by side, never on top of each other.
 
 What the game says in sound it also says in a short badge under the banner: "Ember under attack",
-"Core active", and "Eclipse dusk" with the Eclipse's name.
+"Core active", "Shrine active" and "Boss" with their names, "Eclipse dusk" with the Eclipse's
+name, and "Elite AI enemies in this wave".
+
+## Music and feedback
+
+A chiptune score follows the match: one tune on hero select, others for day, night, an Eclipse and
+a boss. Like every sound it is made in code, and it starts with your first click.
+
+Hits show: whoever is hit flashes white, damage rises off AI enemies and rivals as a number (big
+and gold for a heavy blow), healing rises green off your team, and your team's new Scrap rises
+gold off your hero. Your crosshair opens while your gun cools and ticks when a shot lands. An
+Eclipse has weather of its own. The hero select screen keeps your career on that computer
+(matches, wins, most AI kills, longest streak, longest endless match), and the end screen names
+the match's MVP, the Relics you carried and any record of yours it broke.
+
+The end screen also draws the run. A chart goes wave by wave (0 is the first day): a bar for
+your team's damage a second with yours in front of it, a gold line for the Scrap your team
+earned, a red line for your Ember's health, and a mark under any wave that had a boss or an
+Eclipse. Beside it, where your team's damage to AI enemies and rivals came from: your gun and
+Relics, your abilities and arcs, your team's structures (Turrets, Spikes, Frost Pylons) and your
+teammates, with your and your team's best five seconds as Peak DPS. It counts what your browser
+saw: join late, or lose the connection for a while, and that part is missing. Damage is not
+labelled by who did it, so the structures' share is worked out from what the heroes' own scores
+leave over.
+
+## Trophies, titles and the Codex
+
+There are 32 trophies, kept on that computer: first steps, combat, the world and its sieges, a
+win with each hero, and Endless mode and three secrets that show only a hint until they are
+unlocked. One unlocked slides in at the side of the screen, and the end screen lists the ones
+that match unlocked. **Trophies** (top right, or U, on hero select too) opens the Codex: how far
+along you are, the three trophies nearest to done, every trophy by category with its progress,
+and the Ember Stakes you have opened.
+
+Trophies open titles, at 0, 1, 5, 10, 15, 20 and all 32: Spark, Kindled, Ember Guard,
+Siegebreaker, Eclipse Walker, Warden of Ash, Grand Emberlord. Pick any that is open in the
+Codex; it shows on hero select and beside your hero's name in a match (in full in its tooltip).
+**Reset progress** erases every trophy, on a second click within four seconds.
+
+Only what your own hero does while you are in its seat counts: not what a bot did there before
+you joined, and nothing while the connection is down.
+
+## Pausing
+
+Alone in a match, **P** (or Pause, top right, or Start on a gamepad) stops it: nothing moves, the
+music stops, and Resume or P plays on. It works only while you are the one player in the match;
+when a second joins, a paused match goes on.
+
+## Gamepad
+
+A standard controller works beside the keyboard and mouse, which take over again a few seconds
+after it was last touched.
+
+| Control | Action |
+|---|---|
+| Left stick | Move |
+| Right stick | Aim (at rest, your hero faces the way it walks) |
+| Right trigger | Fire |
+| X (hold) | Scavenge a wreck |
+| Left / right bumper | Q ability / R ultimate (once your Ember is lost: the previous / next to follow) |
+| Start | Pause, playing alone |
+| Back or Y | Show or hide the Dawn Relic Draft tray |
+| D-pad up | Build mode on or off, with the piece you last built |
+| D-pad left / right | The piece before / the next (or pick a Relic card while the tray is open) |
+| A | Build, or upgrade, the cell 100 units ahead of your hero, where the ghost shows (or take the focused Relic card) |
+| D-pad down | Remove what stands in that cell (while in build mode) |
+| X (tap, tray open) | Reroll the Dawn Relic Draft cards |
+| B | Hide the Relic tray, close an open sheet, or stop building |
+
+While the Dawn Relic Draft tray is open, D-pad left and right move the focus ring, A picks the card, X rerolls and B hides the tray.
+Sprint has no controller button yet: it is Shift, or the Shift button beside your health bar.
 
 ## Settings
 
-The Settings button has, besides the touch build style: **Master volume**, **Sound** (also M),
-**Screen shake**, **High contrast** (team colours people who cannot tell red from green can
+The Settings button has, besides the touch build style: **Master volume**, **Music volume**,
+**Sound** (also M), **Music**, **Screen shake** (the camera's jolts and Eclipse weather),
+**Damage numbers**, **High contrast** (team colours people who cannot tell red from green can
 tell apart, and a shape for each team on its heroes, structures and Ember: ▲ Amber, ■ Azure,
-● Jade), **Auto-fire** (your gun fires without the mouse button held; also T), **Build range
+● Jade), **Auto-fire** (your gun fires automatically when an enemy is in range; also T), **Build range
 rings** (the circles drawn while building: how far you can build, where rival Embers forbid it,
-and what the piece will reach) and **Quick help** (also ?), a one-page reference to the heroes,
-upgrades and Eclipses. They are remembered on that computer.
+and what the piece will reach) and **Quick help** (also ?), a reference to the heroes, Relics,
+Duo Synergies, elites, bosses, shrines, the Frost Pylon, Ember Stakes, power-ups, upgrades,
+the Core, Scrap drops, Eclipses, keys and the gamepad. They are remembered on that computer. Escape closes Settings,
+Quick help and the Trophy Codex, and while one of them is open the game's keys do nothing.
 
 ## Upgrades
 
-Build the same structure again on one of your team's own and it is upgraded: it is mended,
-and from then on has half as much more health and does half as much more (a Turret's damage,
-Spikes' damage, a Shield Generator's barrier: 75 points). It costs what the structure cost,
-works once for each structure, and shows as gold corners. Click the structure to do it;
-dragging a line of Walls across it does not. Bots upgrade their base once it is complete,
+Build the same structure again on one of your team's own finished ones and it goes up a tier,
+twice at most. Each time it is mended, and its health and what it does grow: a Turret's damage,
+Spikes' damage, a Shield Generator's barrier, a Frost Pylon's damage.
+
+| Tier | Costs | Health and output | Shows as | Also |
+|---|---|---|---|---|
+| 2 | The structure's price again | 1.5 times (a 75-point barrier, 12 Frost damage a second) | Gold corners | A Frost Pylon makes AI enemies Brittle |
+| 3 | 1.5 times its price | 2.2 times what it was at first (a 110-point barrier, 17.6 Frost damage a second) | Red corners with a white glint going round them | A power of its own, below |
+
+What Tier 3 adds: a **Wall** hurts an AI enemy for 8 each time it strikes the Wall; a **Turret**
+reaches 40 units further (320); **Spikes** slow the AI enemies on them by 45%, as a Frost Pylon
+does; a **Shield Generator**'s barrier lingers 6 seconds, not 4, after you leave its ring; a
+**Frost Pylon** makes AI enemies **Deep Brittle**: 65% slower, and hurt 25% more by everything.
+
+Click the structure to upgrade it; dragging a line of Walls across it does not. While building,
+the hint under the banner gives the next tier and its price, and the cell shows gold (with the
+red corners, when the step is to Tier 3). Bots upgrade their base once it is complete,
 and on a team with a human they leave 35 Scrap in the pool for the humans to spend.
+Recycling (right-clicking your own structure in build mode) refunds 100% of what you paid
+within 3 seconds, then 75% tapering to 60% over 60 seconds, scaled by remaining health.
+
+## Frost Pylon
+
+A **Frost Pylon** (30 Scrap, key 5) starts working 1.5 seconds after you place it. AI enemies
+within 150 units of it move 45% slower and lose 8 health a second. Upgraded, it does 12 a second
+and makes them **Brittle** too: 60% slower, and hurt 15% more by everything. At Tier 3 it does
+17.6 a second and they are **Deep Brittle**: 65% slower, and hurt 25% more. Rival heroes in its
+reach take the same damage and are chilled, 20% slower.
 
 ## Shield Generator and Forge
 
 A **Shield Generator** (35 Scrap) starts working 2 seconds after you place it. Friendly heroes
 within its ring carry a 50-point barrier that takes damage before their health does; it
-refills after 4 seconds without being hit and is lost on walking out of the ring.
+refills after 4 seconds without being hit and lingers for 4 seconds after walking out of the ring
+(6 seconds from a Tier 3 generator, whose barrier is 110 points).
 
 **Patch**, the medic, has **Triage**: it walks 20% faster towards an injured teammate.
 
 **Forge** is the fifth hero on each team, a slow support. It carries the same
-shield field for itself and teammates beside it. **Reforge** (Q) repairs your Walls, Turrets
-and Shield Generators around it; **Aegis** (R) halves the damage your whole team takes for
-6 seconds.
+shield field for itself and teammates beside it. **Reforge** (Q) repairs your Walls, Turrets,
+Shield Generators and Frost Pylons around it; **Aegis** (R) halves the damage your whole team
+takes and cuts damage to your structures by 35% for 6 seconds. **Cog**'s **Overclock** (R) repairs your structures and
+runs Turrets, Frost Pylons, Spikes and Shield Generators at 2x speed for 8 seconds.
 
 ## Controls
 
@@ -145,15 +367,20 @@ and Shield Generators around it; **Aegis** (R) halves the damage your whole team
 |---|---|
 | W A S D | Move |
 | Mouse / left-click | Aim / fire |
+| Shift | Sprint: a short burst of speed |
 | Q | Ability |
 | R | Ultimate (when charged) |
-| F (hold) | Scavenge a wreck for Scrap |
-| 1 2 3 4 | Build Wall / Turret / Spikes / Shield Generator: left-click places (drag to paint), left-click on your own structure upgrades it, right-click removes, Esc stops |
+| F (or stand near wreck) | Auto-scavenge a wreck for Scrap (holding F also works) |
+| N | Skip the remaining day timer and start nightfall (unanimous vote in multiplayer) |
+| 1 2 3 4 5 | Build Wall / Turret / Spikes / Shield Generator / Frost Pylon: left-click places (drag to paint), left-click on your own structure upgrades it (to Tier 2, then Tier 3), right-click removes, Esc stops |
+| B | Show or hide the Dawn Relic Draft tray |
 | Tab (hold) | Scoreboard |
 | Q / E, Space or left-click (once your Ember is lost) | Follow the previous / next Ember or hero still in the match; W A S D flies the camera freely again |
 | M | Sound on or off |
 | T | Auto-fire on or off |
 | Z / X / C | Call your bots: defend / Core / raid |
+| U | Trophy Codex |
+| P | Pause, playing alone |
 | ? | Quick help |
 
 ## Test
@@ -172,7 +399,8 @@ the last Ember stands alone, and the numbers of the team that was last standing.
 `public/sim.js` holds every rule and runs headless; `public/bots.js` plays the bot heroes;
 `server.js` runs the one authoritative match; `public/client.js` only sends input and draws;
 `public/net.js` keeps the picture smooth and your own hero responsive over a slow connection;
-`public/art.js` draws the pixel art and `public/sound.js` makes the sound effects, both in code
-with no image or audio files. Each match wears one of three colour moods (Frostfall, Thaw, Dusk).
-Big moments (an Ember falling, a Colossus going down) throw sparks and shake the screen. Settings has
+`public/art.js` draws the pixel art and `public/sound.js` makes the sound effects and the music,
+both in code with no image or audio files; `public/achievements.js` keeps the trophies,
+`public/gamepad.js` reads a controller and `public/telemetry.js` gathers the end screen's chart. Each match wears one of three colour moods (Frostfall, Thaw, Dusk).
+Big moments (an Ember falling, a boss going down) throw sparks and shake the screen. Settings has
 "Screen shake: off" to keep the camera still; it starts off if your system asks for reduced motion.

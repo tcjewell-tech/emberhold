@@ -6,7 +6,7 @@ import { hostname } from 'node:os';
 import WS from 'ws';
 import { startServer } from '../server.js';
 import { createUnpacker } from '../public/net.js';
-import { createGame, canBuild, CELL, HEROES, TEAM_SIZE } from '../public/sim.js';
+import { createGame, dailySeed, canBuild, CELL, HEROES, TEAM_SIZE } from '../public/sim.js';
 
 const AMBER_DART = 1, AZURE_DART = TEAM_SIZE + 1;
 
@@ -72,6 +72,90 @@ test('serves the game page and nothing outside public/', async (t) => {
     assert.equal((await get(path)).status, 404, path);
   }
   assert.equal((await fetch(`http://127.0.0.1:${port}/sim.js`, { method: 'POST' })).status, 404);
+});
+
+test('static files send an ETag and answer 304 when the client already has the same version', async (t) => {
+  const { port } = await withServer(t);
+  const first = await fetch(`http://127.0.0.1:${port}/sim.js`);
+  const etag = first.headers.get('etag');
+  assert.equal(first.status, 200);
+  assert.match(etag, /^W\/"\d+-\d+"$/);
+  assert.equal(first.headers.get('cache-control'), 'no-cache');
+
+  const hit = await fetch(`http://127.0.0.1:${port}/sim.js`, { headers: { 'if-none-match': etag } });
+  assert.equal(hit.status, 304);
+  assert.equal(await hit.text(), '');
+
+  const miss = await fetch(`http://127.0.0.1:${port}/sim.js`, { headers: { 'if-none-match': 'W/"0-0"' } });
+  assert.equal(miss.status, 200);
+  assert.equal(await miss.text(), await first.text());
+});
+
+test('sprint accepts only true, survives held updates and is consumed once', async (t) => {
+  let hero;
+  const { port } = await withServer(t, { newGame(seed) {
+    const g = createGame(seed);
+    hero = g.heroes[AMBER_DART];
+    return g;
+  } });
+  const a = await connect(port);
+  a.send({ t: 'join', slot: AMBER_DART });
+  await a.next((m) => m.t === 'joined');
+  const input = async (seq, sprint) => {
+    a.send({ t: 'input', seq, sprint });
+    a.send({ t: 'input', seq, aim: 1 });
+    return (await a.next((m) => isState(m) && m.acks[AMBER_DART] === seq)).s.heroes[AMBER_DART];
+  };
+  assert.equal((await input(1, 1)).sprintCd, 0);
+  assert.equal((await input(2, 'true')).sprintCd, 0);
+  const active = await input(3, true);
+  assert.ok(active.sprint > 0 && active.sprintCd > active.sprint);
+  hero.sprint = hero.sprintCd = 0;
+  assert.equal((await input(4, false)).sprintCd, 0);
+
+  // Whether an intervening tick consumes the order or pause clears it, it must not fire on resume.
+  hero.sprintCd = 1;
+  a.send({ t: 'input', seq: 5, sprint: true });
+  a.send({ t: 'pause' });
+  await a.next((m) => isState(m) && m.paused);
+  hero.sprintCd = 0;
+  a.send({ t: 'pause' });
+  const resumed = await a.next((m) => isState(m) && !m.paused);
+  assert.equal(resumed.s.heroes[AMBER_DART].sprintCd, 0);
+});
+
+test('draft inputs are strictly typed, survive held updates, and apply for one tick only', async (t) => {
+  let hero;
+  const choices = ['thorns', 'pierce', 'overcharge'];
+  const { port } = await withServer(t, { newGame(seed) {
+    const g = createGame(seed);
+    hero = g.heroes[AMBER_DART];
+    hero.draft = { choices, rerolls: 1 };
+    return g;
+  } });
+  const a = await connect(port);
+  a.send({ t: 'join', slot: AMBER_DART });
+  await a.next((m) => m.t === 'joined');
+  const input = async (seq, fields) => {
+    a.send({ t: 'input', seq, ...fields });
+    a.send({ t: 'input', seq, aim: 1 });
+    return (await a.next((m) => isState(m) && m.acks[AMBER_DART] >= seq)).s.heroes[AMBER_DART];
+  };
+  for (const [i, pick] of ['0', false, -1, 1.5, 3].entries()) {
+    assert.deepEqual((await input(i + 1, { pick, reroll: 1 })).draft, { choices, rerolls: 1 });
+  }
+  const rolled = (await input(6, { reroll: true })).draft;
+  assert.equal(rolled.rerolls, 0);
+  assert.ok(rolled.choices.every((id) => !choices.includes(id)));
+  hero.draft.rerolls = 1;
+  assert.equal((await input(7, {})).draft.rerolls, 1);
+  const picked = await input(8, { pick: 2 });
+  assert.deepEqual(picked.relics, [rolled.choices[2]]);
+  assert.equal(picked.draft, null);
+  hero.draft = { choices, rerolls: 1 };
+  assert.deepEqual((await input(9, {})).draft, hero.draft);
+  assert.deepEqual((await input(10, { pick: 0 })).relics, [...picked.relics, 'thorns']);
+  await a.close();
 });
 
 test('a newcomer sees an empty lobby and no match running', async (t) => {
@@ -484,4 +568,146 @@ test('a ping reaches the caller\'s team in the match, and a word the game does n
   assert.equal(s.teams[0].ping.kind, 'raid');
   assert.ok(!('ping' in s.teams[1]) && !('ping' in s.teams[2]), 'only the caller\'s team');
   await a.close();
+});
+
+test('Citadel rejects other teams before and after creation and keeps the daily challenge on restart', async (t) => {
+  const seeds = [];
+  let game;
+  const { port } = await withServer(t, { newGame(seed, opts) {
+    seeds.push(seed);
+    return game = createGame(seed, opts);
+  } });
+  const a = await connect(port), b = await connect(port);
+  const mode = { citadel: true, daily: '2026-12-18', stake: 5, endless: true };
+  b.send({ t: 'join', slot: AZURE_DART, ...mode });
+  assert.equal((await b.next((m) => m.t === 'denied')).why, 'out');
+  assert.deepEqual(seeds, []);
+  a.send({ t: 'join', slot: AMBER_DART, ...mode });
+  const lobby = await a.next((m) => isLobby(m) && m.running);
+  assert.deepEqual(lobby.out, [false, true, true]);
+  for (const key in mode) assert.equal(lobby[key], mode[key]);
+  b.send({ t: 'join', slot: AZURE_DART, citadel: false });
+  assert.equal((await b.next((m) => m.t === 'denied')).why, 'out');
+  game.teams[0].ember.hp = 0;
+  await a.next((m) => isState(m) && m.s.phase === 'over');
+  a.send({ t: 'restart' });
+  const fresh = await a.next((m) => isState(m) && m.s.phase === 'day');
+  for (const key in mode) assert.equal(fresh.s[key], mode[key]);
+  assert.deepEqual(seeds, [dailySeed(mode.daily), dailySeed(mode.daily)]);
+  assert.equal(fresh.paused, false);
+  assert.equal(fresh.s.teams[1].alive, false);
+});
+
+test('malformed daily, stake and Citadel options fall back to standard mode', async (t) => {
+  for (const stake of [-1, 6, 1.5, '3']) {
+    const { port } = await withServer(t, { seed: 37 });
+    const c = await connect(port);
+    c.send({ t: 'join', slot: AZURE_DART, citadel: 'true', stake, daily: stake === 6 ? ['2026-12-18'] : '2026-1-8' });
+    const { s } = await c.next(isState);
+    assert.equal(s.daily, '');
+    assert.equal(s.stake, 0);
+    assert.equal(s.citadel, false);
+    assert.equal(s.mood, 37 % 3);
+    await c.close();
+  }
+});
+
+test('solo pause freezes ticks while heartbeats continue, toggles and clears on a second human', async (t) => {
+  const { port } = await withServer(t);
+  const a = await connect(port), b = await connect(port);
+  a.send({ t: 'join', slot: AMBER_DART });
+  const first = await a.next(isState);
+  b.send({ t: 'pause' }); // unseated
+  assert.equal((await a.next((m) => isState(m) && m.n > first.n)).paused, false);
+  const pause = async () => {
+    a.send({ t: 'pause' });
+    await a.next((m) => isLobby(m) && m.paused);
+    return a.next((m) => isState(m) && m.paused);
+  };
+  const frozen = await pause();
+  const next = await a.next(isState);
+  assert.equal(next.n, frozen.n);
+  assert.deepEqual(next.s, frozen.s);
+  a.send({ t: 'pause' });
+  const resumed = await a.next((m) => isState(m) && !m.paused);
+  assert.ok(resumed.n > frozen.n && resumed.s.t > frozen.s.t);
+  const again = await pause();
+  b.send({ t: 'join', slot: AZURE_DART });
+  const joined = await a.next((m) => isLobby(m) && m.humans[AZURE_DART]);
+  assert.equal(joined.paused, false);
+  a.send({ t: 'pause' }); // no multiplayer pause
+  const moving = await a.next((m) => isState(m) && m.n > again.n + 3);
+  assert.equal(moving.paused, false);
+  assert.ok(moving.s.t > again.s.t);
+});
+
+test('solo pause clears stale held input and queued shots, and disconnecting while paused unpauses the match', async (t) => {
+  const { port } = await withServer(t);
+  const a = await connect(port);
+  a.send({ t: 'join', slot: AMBER_DART });
+  await a.next((m) => m.t === 'joined', 'joined');
+  a.send({ t: 'input', seq: 1, mx: 1, my: 0, shoot: true });
+  const before = (await a.next((m) => isState(m) && m.acks[AMBER_DART] >= 1)).s;
+  const x0 = before.heroes[AMBER_DART].x;
+  a.send({ t: 'pause' });
+  await a.next((m) => isLobby(m) && m.paused);
+  const pausedState = (await a.next((m) => isState(m) && m.paused)).s;
+  const shotsBefore = pausedState.shots.length;
+  const xPaused = pausedState.heroes[AMBER_DART].x;
+  assert.ok(xPaused >= x0);
+  a.send({ t: 'pause' });
+  const resumed = (await a.next((m) => isState(m) && !m.paused)).s;
+  assert.equal(resumed.heroes[AMBER_DART].x, xPaused, 'stale held mx was cleared on pause');
+  assert.ok(resumed.shots.length <= shotsBefore, 'queued shots were cleared on pause');
+
+  // Re-pause then disconnect: lobby clears paused so the next solo player joins a running match.
+  a.send({ t: 'pause' });
+  await a.next((m) => isLobby(m) && m.paused);
+  await a.close();
+  const b = await connect(port);
+  const lobby = await b.next((m) => isLobby(m) && !m.paused, 'lobby unpaused after disconnect');
+  assert.equal(lobby.paused, false);
+  b.send({ t: 'join', slot: AMBER_DART });
+  const first = await b.next(isState);
+  assert.equal(first.paused, false);
+  await b.close();
+});
+
+test('skipDay starts night immediately when solo, requires unanimous vote in multiplayer, and clears on night or disconnect', async (t) => {
+  const { port } = await withServer(t);
+  const a = await connect(port), b = await connect(port);
+  a.send({ t: 'join', slot: AMBER_DART });
+  await a.next((m) => m.t === 'joined', 'a joined');
+  a.send({ t: 'pause' });
+  await a.next((m) => isState(m) && m.paused);
+  a.send({ t: 'skipDay' }); // ignored while paused
+  const stillPaused = await a.next((m) => isState(m) && m.paused);
+  assert.equal(stillPaused.s.phase, 'day');
+  a.send({ t: 'pause' });
+  await a.next((m) => isState(m) && !m.paused);
+  a.send({ t: 'skipDay' }); // solo: immediate nightfall
+  const night = await a.next((m) => isState(m) && m.s.phase === 'night');
+  assert.deepEqual([night.s.wave, night.s.timer, night.skip], [1, 0, [0, 1]]);
+  a.send({ t: 'skipDay' }); // ignored during night
+  const stillNight = await a.next((m) => isState(m) && m.n > night.n);
+  assert.deepEqual([stillNight.s.phase, stillNight.skip], ['night', [0, 1]]);
+  await a.close();
+
+  const mp = await withServer(t);
+  const p1 = await connect(mp.port), p2 = await connect(mp.port);
+  p1.send({ t: 'join', slot: AMBER_DART });
+  await p1.next((m) => m.t === 'joined');
+  p2.send({ t: 'join', slot: AZURE_DART });
+  await p2.next((m) => m.t === 'joined');
+  p1.send({ t: 'skipDay' });
+  const voted = await p1.next((m) => isState(m) && m.skip?.[0] === 1);
+  assert.deepEqual([voted.s.phase, voted.skip], ['day', [1, 2]]);
+  p1.send({ t: 'skipDay' }); // toggle off
+  assert.deepEqual((await p1.next((m) => isState(m) && m.skip?.[0] === 0)).skip, [0, 2]);
+  p1.send({ t: 'skipDay' });
+  await p1.next((m) => isState(m) && m.skip?.[0] === 1);
+  await p2.close(); // remaining player's vote is now unanimous
+  const started = await p1.next((m) => isState(m) && m.s.phase === 'night');
+  assert.deepEqual([started.s.wave, started.skip], [1, [0, 1]]);
+  await p1.close();
 });

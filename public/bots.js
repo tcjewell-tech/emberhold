@@ -1,6 +1,28 @@
 // Bot heroes. botInput() looks at the match and returns the same input object a human
 // client sends, so bots play by exactly the rules players do. It keeps no memory.
-import { HEROES, HERO_IDS, STRUCTS, ENEMIES, TEAMS, CELL, EMBER_R, SCAV_RANGE, SCAV_TIME, CORE_DEF, ECLIPSES, volatileBlast, coreContestants, canBuild, buildCost, post, structAt, nearestHostile, enemyDmg } from './sim.js';
+import { HEROES, HERO_IDS, STRUCTS, ENEMIES, ELITES, SYNERGIES, hasRelic, TEAMS, ARENA, CELL, EMBER_R, SCAV_RANGE, SCAV_TIME, CORE_DEF, SHRINE_DEF, ECLIPSES, volatileBlast, coreContestants, canBuild, buildCost, post, structAt, nearest, nearestHostile, enemyDmg, dist2, sovereignStep } from './sim.js';
+
+// Best first. Completing a duo moves a choice up six places.
+const PRIORITY = {
+  anvil: ['thorns', 'vampiric', 'overcharge', 'salvager', 'capacitor', 'rapidbolt', 'executioner', 'hollowpoint', 'pierce', 'arc_coil', 'swiftstep', 'fortifier'],
+  dart: ['rapidbolt', 'swiftstep', 'capacitor', 'salvager', 'vampiric', 'thorns', 'overcharge', 'executioner', 'arc_coil', 'pierce', 'hollowpoint', 'fortifier'],
+  patch: ['overcharge', 'capacitor', 'swiftstep', 'rapidbolt', 'hollowpoint', 'pierce', 'arc_coil', 'vampiric', 'thorns', 'executioner', 'salvager', 'fortifier'],
+  cog: ['fortifier', 'salvager', 'pierce', 'rapidbolt', 'hollowpoint', 'capacitor', 'overcharge', 'arc_coil', 'executioner', 'swiftstep', 'vampiric', 'thorns'],
+  forge: ['overcharge', 'swiftstep', 'capacitor', 'pierce', 'rapidbolt', 'hollowpoint', 'executioner', 'arc_coil', 'salvager', 'fortifier', 'thorns', 'vampiric'],
+};
+
+function draftPick(h) {
+  let best = 0, score = Infinity;
+  h.draft.choices.forEach((id, i) => {
+    const duo = Object.values(SYNERGIES).some(({ req }) => req.includes(id) && req.every((r) => r === id || hasRelic(h, r)));
+    const rank = PRIORITY[h.kind].indexOf(id) - (duo ? 6 : 0);
+    if (rank < score) {
+      best = i;
+      score = rank;
+    }
+  });
+  return best;
+}
 
 const SIGHT = 520;
 const LEASH = 280; // how far from their Ember bots will chase at night
@@ -8,15 +30,14 @@ const LEASH = 280; // how far from their Ember bots will chase at night
 // hundreds), is about to burst: keep out of its reach. SHRUG and STAY are the share of its health and barrier a bot will
 // let the bursts in reach cost it rather than move: at full health, and with a life to save or a Fortify running.
 // BERTH: how much wider a Forge on its way to a repair keeps clear, since it is too slow to step back out in time.
-const BOMB_HP = 30, BOMB_SHARE = 0.16, SHRUG = 0.3, STAY = 0.6, BERTH = 30;
+const BOMB_HP = 30, BOMB_SHARE = 0.16, BOMB_CAP = 125, SHRUG = 0.3, STAY = 0.6, BERTH = 30;
 const AEGIS_WORTH = 0.35; // a Forge spends Aegis when the wave that is landing would cost the squad this share of its health while it lasts
 // The share of its health a medic needs to step into a contested Core, and the lower share it stays on with once the progress
 // there is its team's own. Without the gap it would step out at 54% and back in at 56%, every time it Mended itself.
 const TIP_HP = 0.55, TIP_STAY = 0.4;
 const PICK_NEAR_RING = 80; // how far outside the Core's ring a bot holding it will step for a power-up
+const LEASH2 = LEASH * LEASH, SIGHT2 = SIGHT * SIGHT, PICK_RANGE2 = 260 * 260, PICK_LEASH2 = (LEASH + 100) ** 2;
 const gap = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-
-const MID = { x: (TEAMS[0].x + TEAMS[1].x + TEAMS[2].x) / 3, y: (TEAMS[0].y + TEAMS[1].y + TEAMS[2].y) / 3 };
 
 /**
  * The base a bot Cog builds, in order: Turrets, two Shield Generators, a Wall ring (the side
@@ -30,7 +51,7 @@ const MID = { x: (TEAMS[0].x + TEAMS[1].x + TEAMS[2].x) / 3, y: (TEAMS[0].y + TE
  */
 const BLUEPRINTS = TEAMS.map((T) => {
   const ex = T.x / CELL, ey = T.y / CELL;
-  const fromMid = ([dx, dy]) => Math.hypot(T.x + (dx + 0.5) * CELL - MID.x, T.y + (dy + 0.5) * CELL - MID.y);
+  const fromMid = ([dx, dy]) => Math.hypot(T.x + (dx + 0.5) * CELL - ARENA.x, T.y + (dy + 0.5) * CELL - ARENA.y);
   const group = (type, cells) => [...cells].sort((a, b) => fromMid(a) - fromMid(b)).map(([dx, dy]) => ({ type, cx: ex + dx, cy: ey + dy }));
   const walls = [], gates = [];
   for (let dx = -5; dx <= 4; dx++) for (let dy = -5; dy <= 4; dy++) {
@@ -45,9 +66,10 @@ const BLUEPRINTS = TEAMS.map((T) => {
     ...group('spikes', gates),
     ...group('turret', [[3, -1], [-4, 0], [0, 3], [-1, -4]]),
     ...group('shield', [[-2, 1], [1, -2]]),
+    ...group('frost', [[-3, 3], [2, -4]]),
   ];
   // With the base standing, what comes in goes on upgrading it (up: true): the guns first, then the fields, Walls and Spikes.
-  const ups = ['turret', 'shield', 'wall', 'spikes'].flatMap((type) => base.filter((p) => p.type === type).map((p) => ({ ...p, up: true })));
+  const ups = ['turret', 'shield', 'frost', 'wall', 'spikes'].flatMap((type) => base.filter((p) => p.type === type).map((p) => ({ ...p, up: true })));
   return [...base, ...ups];
 });
 
@@ -59,8 +81,8 @@ export const RESERVE = 35;
 export function nextPiece(s, h, reserve = 0) {
   for (const p of BLUEPRINTS[h.team]) {
     const st = structAt(s, p.cx, p.cy);
-    if (p.up ? !st || st.team !== h.team || st.type !== p.type || st.tier === 2 : st) continue;
-    if (s.teams[h.team].scrap - reserve < buildCost(h.kind, p.type)) return null;
+    if (p.up ? !st || st.team !== h.team || st.type !== p.type || (st.tier ?? 1) >= 2 : st) continue;
+    if (s.teams[h.team].scrap - reserve < buildCost(h.kind, p.type, h)) return null;
     const why = canBuild(s, h.i, p.type, p.cx, p.cy);
     if (why === null || why === 'range') return { ...p, ready: why === null };
   }
@@ -89,7 +111,8 @@ function pickWreck(s, h, em, maxFromHome) {
     const d = gap(h, w), back = gap(w, em);
     if (back > maxFromHome || s.timer < (d + back) / speed + SCAV_TIME + 4) continue;
     let v = d;
-    for (const o of s.heroes) if (o !== h && o.alive && o.team === h.team && gap(o, w) < d) v += 250;
+    const d2 = d * d;
+    for (const o of s.heroes) if (o !== h && o.alive && o.team === h.team && dist2(o.x, o.y, w.x, w.y) < d2) v += 250;
     if (v < score) {
       score = v;
       best = w;
@@ -104,56 +127,66 @@ function pickWreck(s, h, em, maxFromHome) {
  * rival Wall or Turret.
  */
 function rivalThing(s, h, range) {
-  const ember = s.teams.find((T, k) => k !== h.team && T.alive && gap(h, T.ember) - EMBER_R < range)?.ember;
-  if (ember) return ember;
-  let best = null, bd = range;
-  for (const st of s.structs) {
-    const d = gap(h, st);
-    if (st.team !== h.team && st.type !== 'spikes' && d < bd) {
-      bd = d;
-      best = st;
-    }
+  const emberR2 = (range + EMBER_R) ** 2;
+  for (let k = 0; k < s.teams.length; k++) {
+    const T = s.teams[k];
+    if (k !== h.team && T.alive && dist2(h.x, h.y, T.ember.x, T.ember.y) < emberR2) return T.ember;
   }
-  return best;
+  return nearest(s.structs, h.x, h.y, range, (st) => st.team !== h.team && st.type !== 'spikes');
 }
 
 /**
- * The hostile unit in range with the least health left: bots finish what they start. Of two with the same (two rival
+ * The hostile unit in range with the least health left after weighting elite threats. Of two with the same (two rival
  * Darts, both unhurt) it is the nearer, never the one that comes first in the list of heroes: that favoured the last team.
  */
 function weakestHostile(s, h, range) {
-  let best = null;
-  for (const o of [...s.enemies, ...s.heroes]) {
-    if (o.i !== undefined && (!o.alive || o.team === h.team)) continue;
-    if (gap(h, o) <= range && (!best || o.hp < best.hp || (o.hp === best.hp && gap(h, o) < gap(h, best)))) best = o;
+  let best = null, bestD2 = Infinity, bestHp = Infinity;
+  const r2 = range * range;
+  for (const o of s.enemies) {
+    const d2 = dist2(h.x, h.y, o.x, o.y);
+    const hp = o.elite ? o.hp * 0.55 : o.hp; // favour dangerous elites, but still finish nearly dead foes
+    if (d2 <= r2 && (hp < bestHp || (hp === bestHp && d2 < bestD2))) {
+      bestHp = hp;
+      best = o;
+      bestD2 = d2;
+    }
   }
-  return best;
-}
-
-function nearestRivalTurret(s, h, range) {
-  let best = null, bd = range;
-  for (const st of s.structs) {
-    const d = gap(h, st);
-    if (st.team !== h.team && st.type === 'turret' && d < bd) {
-      bd = d;
-      best = st;
+  for (const o of s.heroes) {
+    if (!o.alive || o.team === h.team) continue;
+    const d2 = dist2(h.x, h.y, o.x, o.y);
+    if (d2 <= r2 && (o.hp < bestHp || (o.hp === bestHp && d2 < bestD2))) {
+      bestHp = o.hp;
+      best = o;
+      bestD2 = d2;
     }
   }
   return best;
 }
 
-const crowd = (s, h, r) =>
-  s.enemies.filter((e) => gap(h, e) < r).length + s.heroes.filter((o) => o.alive && o.team !== h.team && gap(h, o) < r).length;
+const nearestRivalTurret = (s, h, range) => nearest(s.structs, h.x, h.y, range, (st) => st.team !== h.team && st.type === 'turret');
+
+function crowd(s, h, r) {
+  const r2 = r * r;
+  let n = 0;
+  for (const e of s.enemies) if (dist2(h.x, h.y, e.x, e.y) < r2) n++;
+  for (const o of s.heroes) if (o.alive && o.team !== h.team && dist2(h.x, h.y, o.x, o.y) < r2) n++;
+  return n;
+}
 
 /** Damage a second that the AI enemies now in reach of this team's living heroes can deal them: the size of the wave that is landing at this moment. */
 function incoming(s, team) {
-  const mates = s.heroes.filter((o) => o.team === team && o.alive);
-  const reach = (e, r) => mates.some((m) => gap(m, e) < r);
+  const reach = (e, r) => {
+    const r2 = r * r;
+    for (const m of s.heroes) if (m.team === team && m.alive && dist2(m.x, m.y, e.x, e.y) < r2) return true;
+    return false;
+  };
   let dps = 0;
   for (const e of s.enemies) {
     const d = ENEMIES[e.type];
-    if (reach(e, d.range ?? d.r + 60)) dps += enemyDmg(s, e.type) * d.rate; // a melee enemy this close lands its first hit within half a second
+    if (reach(e, d.range ?? d.r + 60)) dps += enemyDmg(s, e.type) * d.rate * (ELITES[e.elite]?.dmgMult ?? 1);
     if (d.slam && reach(e, d.slam.r)) dps += enemyDmg(s, e.type) / d.slam.every;
+    if (d.blink && reach(e, d.blink.r + 160)) dps += enemyDmg(s, e.type) / d.blink.every;
+    if (d.brood && reach(e, d.brood.range)) dps += enemyDmg(s, e.type) / d.brood.every;
   }
   return dps;
 }
@@ -162,6 +195,7 @@ function incoming(s, team) {
 export function botInput(s, i, spend = true, reserve = 0) {
   const h = s.heroes[i];
   const out = { mx: 0, my: 0, aim: h.aim, fire: false, use: false, q: false, r: false, build: null, remove: null };
+  if (h.draft) out.pick = draftPick(h);
   if (!h.alive) return out;
   const def = HEROES[h.kind], gun = def.gun, em = s.teams[h.team].ember;
   const night = s.phase === 'night';
@@ -172,7 +206,7 @@ export function botInput(s, i, spend = true, reserve = 0) {
   // and 'raid' send every roaming bot, the Cog and the Forge too, to the Core (if one stands) or to the Ember the team raids.
   const call = s.teams[h.team].ping?.kind;
   // By day, anyone close enough to help comes home when something hostile reaches the Ember.
-  const defend = night || call === 'defend' || (gap(h, em) < 1200 && nearestHostile(s, h.team, em.x, em.y, 450) !== null);
+  const defend = night || call === 'defend' || (dist2(h.x, h.y, em.x, em.y) < 1200 * 1200 && nearestHostile(s, h.team, em.x, em.y, 450) !== null);
 
   // Where to be. A healthy bot with nothing to defend and time to get home roams: builds, raids or scavenges.
   // Two things send a bot straight to its goal, past the firing band it would otherwise hold round a foe:
@@ -180,27 +214,67 @@ export function botInput(s, i, spend = true, reserve = 0) {
   // hold, keeping its team's count in the Core's ring, where a power-up beside the ring is still worth the step.
   let goal = post(h.team, HERO_IDS.indexOf(h.kind)), stopAt = 12, wreck = null, transit = hurt, hold = false;
   const raider = (h.kind === 'anvil' || h.kind === 'dart') && s.wave >= 1;
-  // Raiders are far from help, so they turn for home at half health rather than a third.
-  const exposed = h.shieldMax > 0 && h.shield === 0 && h.hp < h.max * 0.75; // shield broken: step out and let it refill
-  const roam = !defend && !exposed && h.hp >= h.max * (raider ? 0.5 : 0.35) && s.timer > gap(h, em) / def.speed + 3;
-  const mates = s.heroes.filter((o) => o.team === h.team && o.alive && o !== h);
-  const medic = mates.find((o) => o.kind === 'patch');
-  const patient = h.kind === 'patch' && !hurt ? mates.filter((o) => o.hp < o.max * 0.6 && gap(h, o) < 500).sort((a, c) => a.hp / a.max - c.hp / c.max)[0] : null;
-  // A Forge defending home goes to the most broken Wall, Turret or Shield Generator near its Ember, to Reforge it.
-  const broken = h.kind === 'forge' && !hurt && defend
-    ? s.structs.filter((st) => st.team === h.team && st.type !== 'spikes' && st.hp < st.max * 0.7 && gap(st, em) < LEASH).sort((a, c) => a.hp / a.max - c.hp / c.max)[0] : null;
+  let medic = null, patient = null, patientFrac = Infinity, mateNear300 = false, dartMate = null;
+  for (const o of s.heroes) {
+    if (o.team !== h.team || !o.alive || o === h) continue;
+    if (o.kind === 'patch') medic = o;
+    if (o.kind === 'dart') dartMate = o;
+    if (h.kind === 'patch' && !hurt && o.hp < o.max * 0.6 && dist2(h.x, h.y, o.x, o.y) < 500 * 500) {
+      const f = o.hp / o.max;
+      if (f < patientFrac) {
+        patientFrac = f;
+        patient = o;
+      }
+    }
+    if ((h.kind === 'forge' || h.kind === 'anvil') && !defend && !mateNear300 && dist2(h.x, h.y, o.x, o.y) < 300 * 300) mateNear300 = true;
+  }
+  // Raiders usually turn back at half health or when exposed. Anvil stays in front
+  // of a nearby teammate against rival heroes until hurt, then sprints home.
+  const screening = h.kind === 'anvil' && foe?.i !== undefined && mateNear300 && !hurt;
+  const exposed = h.shieldMax > 0 && h.shield === 0 && h.hp < h.max * 0.75;
+  const ready = !exposed && h.hp >= h.max * (raider ? 0.5 : 0.35);
+  const roam = !defend && (screening || ready) && s.timer > gap(h, em) / def.speed + 3;
+
+  // A Forge defending home goes to the most broken Wall, Turret, Shield Generator or Frost Pylon near its Ember to Reforge it,
+  // stepping back into its firing band briefly (when Reforge has > 5.5 s left) before walking to the next damaged piece.
+  let broken = null;
+  if (h.kind === 'forge' && !hurt && h.qCd <= 5.5 && defend) {
+    let brokenFrac = Infinity;
+    for (const st of s.structs) {
+      if (st.team !== h.team || st.type === 'spikes' || st.hp >= st.max * 0.7 || dist2(st.x, st.y, em.x, em.y) >= LEASH2) continue;
+      const f = st.hp / st.max;
+      if (f < brokenFrac) {
+        brokenFrac = f;
+        broken = st;
+      }
+    }
+  }
   // A Forge out on its own is slow and no match for raiders: with a rival hero in sight and no teammate beside it, it goes home.
-  const outmatched = h.kind === 'forge' && !defend && !mates.some((o) => gap(h, o) < 300) && s.heroes.some((o) => o.alive && o.team !== h.team && gap(h, o) < SIGHT);
+  let outmatched = false;
+  if (h.kind === 'forge' && !defend && !mateNear300) {
+    for (const o of s.heroes) {
+      if (o.alive && o.team !== h.team && dist2(h.x, h.y, o.x, o.y) < SIGHT2) {
+        outmatched = true;
+        break;
+      }
+    }
+  }
   // The Core is decided by numbers (coreContestants), so a roaming bot counts heads: inRing, its teammates standing in
   // the ring, and rivalTop, the most that any one rival team has there.
   const ring = s.core && roam ? coreContestants(s) : null;
-  const inRing = ring ? ring.n[h.team] - (gap(h, s.core) <= CORE_DEF.radius ? 1 : 0) : 0;
-  const rivalTop = ring ? Math.max(...ring.n.filter((_, k) => k !== h.team)) : 0;
+  const inRing = ring ? ring.n[h.team] - (dist2(h.x, h.y, s.core.x, s.core.y) <= CORE_DEF.radius * CORE_DEF.radius ? 1 : 0) : 0;
+  let rivalTop = 0;
+  if (ring) for (let k = 0; k < ring.n.length; k++) if (k !== h.team && ring.n[k] > rivalTop) rivalTop = ring.n[k];
   // A medic can tip it: where its teammates in the ring do not lead without it but would tie or lead with it, it goes in
   // and stands there, healing from inside, unless a teammate elsewhere is nearly gone. It stands just inside the rim, as far
   // from the fight as it can be and still count, and only with the health to take what reaches it there (TIP_HP, TIP_STAY).
   const tip = h.kind === 'patch' && inRing > 0 && inRing <= rivalTop && inRing + 1 >= rivalTop
     && h.hp >= h.max * (s.core.team === h.team ? TIP_STAY : TIP_HP) && !(patient && patient.hp < patient.max * 0.3);
+  const mateNearCore = (mult) => {
+    const r2 = (CORE_DEF.radius * mult) ** 2;
+    for (const o of s.heroes) if (o.team === h.team && o.alive && o !== h && dist2(o.x, o.y, s.core.x, s.core.y) < r2) return true;
+    return false;
+  };
   if (tip) {
     goal = s.core;
     stopAt = CORE_DEF.radius * 0.85;
@@ -217,10 +291,10 @@ export function botInput(s, i, spend = true, reserve = 0) {
   } else if (roam) {
     const piece = spend && h.kind === 'cog' && !call ? nextPiece(s, h, reserve) : null;
     // The Dart leads the raid. An Anvil goes only as its bodyguard: alone it is too slow to get back out.
-    const lead = h.kind === 'anvil' ? mates.find((o) => o.kind === 'dart') : null;
+    const lead = h.kind === 'anvil' ? dartMate : null;
     const rival = call === 'raid' || (raider && (lead || h.kind === 'dart')) ? raidTarget(s, h) : null;
     // While the Core stands it is worth more than a raid: the Dart and the Anvil go and hold it, and the medic joins them once one is there.
-    const core = s.core && call !== 'raid' && (call === 'core' || raider || (h.kind === 'patch' && mates.some((o) => gap(o, s.core) < CORE_DEF.radius * 2))) ? s.core : null;
+    const core = s.core && call !== 'raid' && (call === 'core' || raider || (h.kind === 'patch' && mateNearCore(2))) ? s.core : null;
     if (piece) {
       goal = em; // every blueprint cell is in build range from the Ember itself
       if (piece.ready) out.build = { type: piece.type, cx: piece.cx, cy: piece.cy };
@@ -231,8 +305,12 @@ export function botInput(s, i, spend = true, reserve = 0) {
       // others back off to their guns' range, and so out of it. It gives the ring up as any raider does: its shield broken,
       // hurt enough to turn for home, or lost: two or more of one rival team hold the ring and no teammate is near. An Anvil
       // that held then would walk in alone to be outnumbered; without it, it fights them from its gun's range as anyone does.
-      const lost = ring.lead >= 0 && ring.lead !== h.team && ring.n[ring.lead] >= 2 && !mates.some((o) => gap(o, core) < CORE_DEF.radius * 2.5);
+      const lost = ring.lead >= 0 && ring.lead !== h.team && ring.n[ring.lead] >= 2 && !mateNearCore(2.5);
       hold = h.kind === 'anvil' && !lost;
+    } else if (s.shrine && raider && call !== 'raid' && em.hp > em.max * 0.5 && h.hp >= h.max * 0.65) {
+      goal = s.shrine;
+      stopAt = SHRINE_DEF.radius * 0.6;
+      transit = h.kind === 'anvil' || foeD >= gun.range * 0.45; // Dart draws back when a rival closes in
     } else if (rival) {
       goal = rival;
       stopAt = gun.range * 0.85;
@@ -248,15 +326,24 @@ export function botInput(s, i, spend = true, reserve = 0) {
   }
 
   // A power-up close by is worth a short detour, unless the bot is busy healing or hurt and heading for help.
-  const pick = (s.pickups || []).filter((p) => gap(h, p) < 260 && (!night || gap(p, em) < LEASH + 100)).sort((a, c) => gap(h, a) - gap(h, c))[0];
-  if (pick && !transit && (!hold || gap(pick, s.core) < CORE_DEF.radius + PICK_NEAR_RING)) {
-    goal = pick;
-    stopAt = 0;
+  if (!transit && s.pickups?.length) {
+    let pick = null, pickD2 = PICK_RANGE2;
+    for (const p of s.pickups) {
+      const d2 = dist2(h.x, h.y, p.x, p.y);
+      if (d2 < pickD2 && (!night || dist2(p.x, p.y, em.x, em.y) < PICK_LEASH2)) {
+        pickD2 = d2;
+        pick = p;
+      }
+    }
+    if (pick && (!hold || dist2(pick.x, pick.y, s.core.x, s.core.y) < (CORE_DEF.radius + PICK_NEAR_RING) ** 2)) {
+      goal = pick;
+      stopAt = 0;
+    }
   }
 
   // What to shoot: the weakest hostile unit in range (finish kills), else a rival Turret, Ember or Wall in range.
   const turret = foeD <= gun.range ? null : nearestRivalTurret(s, h, gun.range);
-  const target = weakestHostile(s, h, gun.range) || turret || rivalThing(s, h, gun.range);
+  const target = (foeD <= gun.range ? weakestHostile(s, h, gun.range) : null) || turret || rivalThing(s, h, gun.range);
   if (target) {
     out.aim = Math.atan2(target.y - h.y, target.x - h.x);
     out.fire = true;
@@ -264,34 +351,60 @@ export function botInput(s, i, spend = true, reserve = 0) {
 
   // How to move: hold a firing band around a foe worth fighting, or around a Turret we outrange; otherwise head for the goal.
   let to = goal;
-  if (transit || hold) to = goal;
-  else if (foe && (defend || (roam && foeD < gun.range * 1.1))) {
-    stopAt = 12;
-    if (foeD > gun.range * 0.8) to = foe;
-    else if (foeD < gun.range * 0.45) to = { x: 2 * h.x - foe.x, y: 2 * h.y - foe.y };
-    else to = h;
-    if ((night || call === 'defend') && gap(h, em) > LEASH) to = goal; // called home from far off, it comes rather than fight where it stands
-  } else if (turret && roam && gun.range > STRUCTS.turret.range + 20) {
-    const d = gap(h, turret);
-    stopAt = 0;
-    to = d < STRUCTS.turret.range + 10 ? { x: 2 * h.x - turret.x, y: 2 * h.y - turret.y } : d > gun.range - 10 ? turret : h;
+  if (!transit && !hold) {
+    if (foe && (defend || (roam && foeD < gun.range * 1.1))) {
+      stopAt = 12;
+      if (roam && screening) to = foeD > def.q.r * 0.8 ? foe : h;
+      else if (foeD > gun.range * 0.8) to = foe;
+      else if (foeD < gun.range * 0.45) to = { x: 2 * h.x - foe.x, y: 2 * h.y - foe.y };
+      else to = h;
+      if ((night || call === 'defend') && dist2(h.x, h.y, em.x, em.y) > LEASH2) to = goal; // called home from far off, it comes rather than fight where it stands
+    } else if (turret && roam && gun.range > STRUCTS.turret.range + 20) {
+      const d = gap(h, turret);
+      stopAt = 0;
+      to = d < STRUCTS.turret.range + 10 ? { x: 2 * h.x - turret.x, y: 2 * h.y - turret.y } : d > gun.range - 10 ? turret : h;
+    }
   }
   if (s.eclipse === 'volatile') {
     // Whatever else it was doing, a bot backs out of the bursts it cannot afford. A hurt bot affords none; one at full
     // health shrugs off a small one; a medic at a teammate who is nearly gone, and a Fortified Anvil, stay for anything
     // that leaves them health to spare; a Forge on its way to a repair affords none and keeps a wider berth.
-    const reach = ECLIPSES.volatile.r + (broken ? BERTH : 0);
-    const bombs = s.enemies.filter((e) => !e.dead && e.hp <= Math.max(BOMB_HP, e.max * BOMB_SHARE) && gap(h, e) < reach);
+    const reach = ECLIPSES.volatile.r + (broken ? BERTH : 0), reach2 = reach * reach;
+    let bombCount = 0, bomb = null, bombD2 = Infinity;
+    for (const e of s.enemies) {
+      // Even a late Colossus must be within a few volleys of death to prompt a retreat.
+      if (e.dead || e.hp > Math.min(BOMB_CAP, Math.max(BOMB_HP, e.max * BOMB_SHARE))) continue;
+      const d2 = dist2(h.x, h.y, e.x, e.y);
+      if (d2 < reach2) {
+        bombCount++;
+        if (d2 < bombD2) {
+          bombD2 = d2;
+          bomb = e;
+        }
+      }
+    }
     const saving = (patient && patient.hp < patient.max * 0.3) || h.fortify > 0;
     const nerve = broken ? 0 : saving ? STAY : h.hp >= h.max ? SHRUG : 0;
-    if (bombs.length * volatileBlast(s) * (h.fortify > 0 ? def.r.taken : 1) > nerve * (h.hp + h.shield)) {
-      const bomb = bombs.reduce((a, b) => (gap(h, a) <= gap(h, b) ? a : b));
+    if (bombCount * volatileBlast(s) * (h.fortify > 0 ? def.r.taken : 1) > nerve * (h.hp + h.shield)) {
       to = { x: 2 * h.x - bomb.x, y: 2 * h.y - bomb.y };
+      stopAt = 0;
+    }
+  }
+  const slam = ENEMIES.colossus.slam.r + 25, blink = ENEMIES.sovereign.blink.r + 25, bossReach = Math.max(slam, blink + 160);
+  if (foeD < bossReach && !(h.kind === 'anvil' && h.fortify > 0)) {
+    const boss = nearest(s.enemies, h.x, h.y, bossReach, (e) => !e.dead && (
+      (e.slam <= 1 && gap(h, e) < slam) || (e.blink <= 1 && gap(h, sovereignStep(s, e)) < blink)
+    ));
+    if (boss) {
+      out.sprint = true;
+      const angle = Math.atan2(h.y - boss.y, h.x - boss.x);
+      to = { x: h.x + Math.cos(angle), y: h.y + Math.sin(angle) };
       stopAt = 0;
     }
   }
   const dx = to.x - h.x, dy = to.y - h.y, d = Math.hypot(dx, dy);
   if (d > stopAt && d > 0) {
+    if (hurt) out.sprint = true;
     out.mx = dx / d;
     out.my = dy / d;
   } else if (wreck && to === wreck) out.use = true;
@@ -306,19 +419,42 @@ export function botInput(s, i, spend = true, reserve = 0) {
     out.q = foeD < 90;
     out.r = foeD < gun.range;
   } else if (h.kind === 'patch') {
-    const squad = s.heroes.filter((o) => o.team === h.team && !o.out);
-    out.q = squad.some((o) => o.alive && o.hp < o.max * 0.65 && gap(h, o) <= def.q.r);
-    out.r = squad.some((o) => !o.alive) || squad.filter((o) => o.hp < o.max * 0.4).length >= 2;
+    const qr2 = def.q.r * def.q.r;
+    let down = false, low = 0;
+    for (const o of s.heroes) {
+      if (o.team !== h.team || o.out) continue;
+      if (!o.alive) down = true;
+      else if (!out.q && o.hp < o.max * 0.65 && dist2(h.x, h.y, o.x, o.y) <= qr2) out.q = true;
+      if (o.hp < o.max * 0.4) low++;
+    }
+    out.r = down || low >= 2;
   } else if (h.kind === 'forge') {
-    out.q = s.structs.some((st) => st.team === h.team && st.type !== 'spikes' && st.hp < st.max * 0.7 && gap(h, st) <= def.q.r);
+    const qr2 = def.q.r * def.q.r;
+    for (const st of s.structs) {
+      if (st.team === h.team && st.type !== 'spikes' && st.hp < st.max * 0.7 && dist2(h.x, h.y, st.x, st.y) <= qr2) {
+        out.q = true;
+        break;
+      }
+    }
     // Aegis goes up as a wave lands, not after it has done its damage: when six seconds of the AI enemies in reach
     // would cost the squad AEGIS_WORTH of the health it has left. Against rival heroes it still waits for two teammates to be badly hurt.
-    const squad = s.heroes.filter((o) => o.team === h.team && o.alive);
-    const wave = incoming(s, h.team) * def.r.time >= AEGIS_WORTH * squad.reduce((t, o) => t + o.hp + o.shield, 0);
-    out.r = h.ult >= 100 && (wave || squad.filter((o) => o.hp < o.max * 0.5).length >= 2);
+    if (h.ult >= 100) {
+      let hpSum = 0, low = 0;
+      for (const o of s.heroes) {
+        if (o.team !== h.team || !o.alive) continue;
+        hpSum += o.hp + o.shield;
+        if (o.hp < o.max * 0.5) low++;
+      }
+      out.r = low >= 2 || incoming(s, h.team) * def.r.time >= AEGIS_WORTH * hpSum;
+    }
   } else {
     out.q = foeD < 400;
-    out.r = s.structs.some((st) => st.team === h.team && st.type !== 'spikes' && st.hp < st.max * 0.5);
+    for (const st of s.structs) {
+      if (st.team === h.team && st.type !== 'spikes' && st.hp < st.max * 0.5) {
+        out.r = true;
+        break;
+      }
+    }
   }
   return out;
 }

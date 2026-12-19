@@ -27,7 +27,7 @@ const QUICK = { matches: 12, firstSeed: 1, dmg: 0.3, deaths: [0.33, 2], minutes:
 // Endless mode plays on until no Ember is left, with difficulty climbing at half pace. nights and minutes: the averages allowed.
 // alone: the average minutes the last Ember may stand by itself before it falls too; under the least, endless mode adds nothing
 // to a normal match, and over the most the nights have stopped getting harder fast enough to end it.
-// ups: the fewest tier-2 structures the most upgraded base of a match may average (a bot base has 48 pieces): fewer, and bots have stopped using the Scrap sink.
+// ups: the fewest structures at tier 2 or higher the most upgraded base of a match may average (a bot base has 48 pieces): fewer, and bots have stopped using the Scrap sink.
 // Where the game stood when these were set (30 matches, 2026-11-18, with tier-2 upgrades, Eclipses and the Core): 21.4 min and 17.0 nights
 // on average, the last Ember alone for 0.7 min of it, every piece of the leading base upgraded; last standing Amber 10, Azure 11, Jade 9.
 // History: 21.7 min and 17.0 nights before upgrades (bounds 14 to 20 nights, 18 to 26 minutes); upgrades alone made it 24.9 and 19.5
@@ -43,7 +43,7 @@ const LIMIT = 3600; // seconds of match time after which a match counts as unfin
 
 /**
  * job: { seed, endless, eclipse }. alone: minutes the last Ember stood by itself (endless mode; a normal match ends the moment one is left).
- * ups: the most upgraded (tier-2) structures any one team had standing at once, looked at once a second.
+ * ups: the most upgraded (tier 2 or higher) structures any one team had standing at once, looked at once a second.
  * maxSnapBytes: the largest snapshot (the state as the JSON the server sends), also looked at once a second, so a peak
  * shorter than that can be missed; ashSnapBytes: the same on Ash Storm nights alone, when every AI enemy carries a shield (0: none fell).
  * cores: how many Cores each team took.
@@ -59,8 +59,8 @@ function playMatch({ seed, endless = false, eclipse }) {
     if (core && !g.core && g.phase === 'day') cores[core.team]++; // gone before dusk: taken, by the team that was filling it
     if (last < 0 && g.teams.filter((T) => T.alive).length <= 1) last = g.t;
     if (n % 60) continue;
-    ups = Math.max(ups, ...g.teams.map((_, k) => g.structs.filter((st) => st.team === k && st.tier === 2).length));
-    const bytes = Buffer.byteLength(JSON.stringify(g));
+    ups = Math.max(ups, ...g.teams.map((_, k) => g.structs.filter((st) => st.team === k && (st.tier ?? 1) >= 2).length));
+    const bytes = Buffer.byteLength(S.snapshot(g));
     maxSnapBytes = Math.max(maxSnapBytes, bytes);
     if (g.eclipse === 'ash_storm') ashSnapBytes = Math.max(ashSnapBytes, bytes);
   }
@@ -149,7 +149,7 @@ function report(sum, seeds, eclipse) {
     ...caveat(eclipse),
     `Finished ${sum.n - sum.unfinished} of ${sum.n}; average ${sum.minutes.toFixed(1)} min, ${sum.waves.toFixed(1)} nights`,
     `Wins: ${tally(sum)}, draws ${sum.draws}`,
-    `The most upgraded base in a match had ${sum.ups.toFixed(1)} tier-2 structures on average`,
+    `The most upgraded base in a match had ${sum.ups.toFixed(1)} structures at tier 2 or higher on average`,
     ...extras(sum),
     '', ...table(sum), '',
   ].join('\n');
@@ -162,7 +162,7 @@ function endlessReport(sum, last, seeds, eclipse) {
     ...caveat(eclipse),
     `Finished ${sum.n - sum.unfinished} of ${sum.n}; average ${sum.minutes.toFixed(1)} min, ${sum.waves.toFixed(1)} nights; the last Ember stood alone for ${sum.alone.toFixed(1)} min on average`,
     `Last standing: ${tally(sum)}, none ${sum.draws}`,
-    `The most upgraded base in a match had ${sum.ups.toFixed(1)} tier-2 structures on average`,
+    `The most upgraded base in a match had ${sum.ups.toFixed(1)} structures at tier 2 or higher on average`,
     ...extras(sum),
     '', 'The team that was last standing, a hero a match:', ...table(last), '',
   ].join('\n');
@@ -211,7 +211,7 @@ else {
     test(`endless: the last Ember stands alone for ${E.alone[0]} to ${E.alone[1]} minutes on average`, () => {
       assert.ok(between(all.alone, E.alone), `it stands alone for ${all.alone.toFixed(1)} min`);
     });
-    test(`endless: the most upgraded base of a match has at least ${E.ups} tier-2 structures on average`, () => assert.ok(all.ups >= E.ups, `it has ${all.ups.toFixed(1)}`));
+    test(`endless: the most upgraded base of a match has at least ${E.ups} structures at tier 2 or higher on average`, () => assert.ok(all.ups >= E.ups, `it has ${all.ups.toFixed(1)}`));
     seatsTest('endless: no team is last standing far more or less often than a third of the time', all, E.seats);
   }
 
