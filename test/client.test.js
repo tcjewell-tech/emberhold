@@ -229,6 +229,17 @@ test('the Core Blessing is fired with, shown and announced; a Scrap drop falls i
   assert.ok(client.includes("f.kind === 'scrapdrop') later(() => boom('scrapdrop', f))"), 'thrown when it lands');
 });
 
+test('the field of view is a saved Low/Medium/High setting anchored to the whole-pixel scale', () => {
+  assert.ok(/<label class="slide">Field of view<b id="fovText" class="num"><\/b><input type="range" id="fov" min="0" max="2" step="1"><\/label>/.test(page), 'the three-stop slider in Settings');
+  assert.match(client, /numbers: true, fov: 'medium' \}/, 'it starts at Medium');
+  for (const label of ['Low', 'Medium', 'High']) assert.ok(client.includes(`label: '${label}'`), `missing ${label} preset`);
+  assert.ok(client.includes('prefs.fov = fovOf(prefs.fov)') && client.includes('FOV_MODES'), 'saved values normalize to a preset');
+  assert.ok(client.includes("$('fov').oninput") && client.includes("$('fovText').textContent = mode.label"), 'moving it is kept and labelled');
+  const fit = client.slice(client.indexOf('function fit()'), client.indexOf('function wear('));
+  assert.ok(fit.includes('const base = Math.max(1, Math.ceil(Math.max((innerWidth * dpr) / VIEW.w, (innerHeight * dpr) / VIEW.h))) / dpr;'), 'Medium uses the whole-pixel base scale');
+  assert.ok(fit.includes('zoom = mode.scale === 1 ? base : Math.max(0.75, base / mode.scale);'), 'Low and High scale cleanly relative to base');
+});
+
 test('a missed draft waits, and past the Relic cap a draft offers Mastery cards the sim knows', async () => {
   const { MASTERY_CHOICES } = await import('../public/sim.js'), { createSound } = await import('../public/sound.js');
   const look = client.match(/const MASTERY_LOOK = \{([^}]+)\}/)[1];
