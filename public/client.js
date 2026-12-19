@@ -190,6 +190,24 @@ function connect() {
       $('select').hidden = true;
       $('hud').hidden = false;
       setupHud();
+    } else if (m.t === 'left') {
+      slot = -1;
+      seated = confirmed = false;
+      trophySnap = null;
+      localPinged = false;
+      reconnected = true;
+      setBuild(null);
+      firing = false;
+      mouse.left = mouse.right = false;
+      keys.clear();
+      pickAt = rerollAt = qAt = rAt = sprintAt = -1e9;
+      me.known = false;
+      skipCount = skipNeed = 0;
+      setPaused(false, true);
+      for (const id of ['hud', 'end', 'scores', 'settings', 'help', 'achievements']) $(id).hidden = true;
+      $('select').hidden = false;
+      $('note').textContent = '';
+      if (lobby) renderSelect();
     } else if (m.t === 'denied') {
       confirmed = false;
       trophySnap = null;
@@ -952,6 +970,10 @@ const canPause = () => slot >= 0 && humans.filter(Boolean).length === 1 && Boole
 function togglePause() {
   if (canPause()) send({ t: 'pause' });
 }
+/** Leave the current match and return to hero/mode select. */
+function leaveMatch() {
+  if (slot >= 0) send({ t: 'leave' });
+}
 /** N or the Start night button: skip the rest of the day timer (solo starts immediately; multiplayer votes). */
 function skipDay() {
   if (slot < 0 || paused || !latest || latest.phase !== 'day' || latest.heroes[slot]?.out) return;
@@ -1115,8 +1137,23 @@ let removing = false, dragging = null;
 // shake starts off for anyone whose system asks for less motion. contrast: colourblind-safe team colours and a shape for each team.
 // autofire: the gun fires without the mouse button held. rings: the range circles drawn while building.
 // numbers: the damage, healing and Scrap numbers that rise off the fight.
-const prefs = { build: 'drag', shake: !matchMedia('(prefers-reduced-motion: reduce)').matches, contrast: false, autofire: false, rings: true, numbers: true };
+const FOV_MODES = [
+  { id: 'low', label: 'Low', scale: 0.8 },
+  { id: 'medium', label: 'Medium', scale: 1 },
+  { id: 'high', label: 'High', scale: 1.35 },
+];
+const prefs = { build: 'drag', shake: !matchMedia('(prefers-reduced-motion: reduce)').matches, contrast: false, autofire: false, rings: true, numbers: true, fov: 'medium' };
 try { Object.assign(prefs, JSON.parse(localStorage.getItem('emberhold-prefs') || '{}')); } catch { /* defaults */ }
+/** Field of view preset (low, medium or high); migrates old numeric values cleanly. */
+const fovOf = (v) => {
+  if (typeof v === 'string' && FOV_MODES.some((m) => m.id === v)) return v;
+  const n = +v;
+  if (!Number.isFinite(n)) return 'medium';
+  if (n >= 0 && n <= 2) return FOV_MODES[Math.round(n)].id;
+  return n <= 90 ? 'low' : n >= 115 ? 'high' : 'medium';
+};
+const fovMode = () => FOV_MODES.find((m) => m.id === prefs.fov) ?? FOV_MODES[1];
+prefs.fov = fovOf(prefs.fov);
 setPalette(prefs.contrast);
 const touch = createTouch(canvas, {
   building: () => buildType !== null && !dragging,
@@ -1192,6 +1229,10 @@ function showSettings() {
   $('volText').textContent = `${$('volume').value}%`;
   $('musicVol').value = Math.round(sound.musicVolume() * 100);
   $('musicVolText').textContent = `${$('musicVol').value}%`;
+  const mode = fovMode();
+  $('fov').value = FOV_MODES.indexOf(mode);
+  $('fovText').textContent = mode.label;
+  $('leaveBtn').hidden = slot < 0;
   document.body.classList.toggle('autobuild', prefs.build === 'auto');
 }
 $('gear').onclick = () => { $('settings').hidden = !$('settings').hidden; showSettings(); };
@@ -1218,6 +1259,11 @@ $('shakeSet').onclick = () => {
 $('fireSet').onclick = () => flip('autofire');
 $('numSet').onclick = () => flip('numbers');
 $('ringsSet').onclick = () => flip('rings');
+$('fov').oninput = () => {
+  prefs.fov = FOV_MODES[clamp(Math.round(+$('fov').value) || 0, 0, FOV_MODES.length - 1)].id;
+  keep();
+  fit();
+};
 $('contrastSet').onclick = () => {
   setPalette(flip('contrast'));
   if (lobby) renderSelect(); // both carry team colours and names
@@ -1291,7 +1337,7 @@ function showHelp(open) {
       line('B', 'the Dawn Relic Draft tray, shown or hidden.'), line('T', 'auto-fire on or off.'),
       line('Z, X, C', 'call your bots home to defend, to the Core, or to raid, for a few seconds.'), line('M', 'sound effects on or off.'),
       line('F', 'auto-scavenge when near a wreck (F also works).'), line('N', 'skip the rest of the day and start nightfall.'),
-      line('?', 'this sheet.'),
+      line('?', 'this sheet.'), line('Settings', 'Field of view: Low, Medium or High.'),
       line('U', 'your trophies.'), line('P', 'pause, while you are the one player in the match.'),
     ),
     el('h3', '', 'Gamepad'),
@@ -1316,6 +1362,7 @@ for (const b of $('settings').querySelectorAll('[data-build]')) b.onclick = () =
 };
 showSettings();
 $('pauseBtn').onclick = $('resumeBtn').onclick = togglePause;
+$('leaveBtn').onclick = $('pauseLeaveBtn').onclick = $('endMenuBtn').onclick = leaveMatch;
 $('skipDay').onclick = skipDay;
 
 // ---------------------------------------------------------------- trophies
@@ -1575,8 +1622,13 @@ function follow(dt, s) {
 function fit() {
   // A whole number of screen pixels to each art pixel, so the art stays crisp.
   // On a phone that means whole device pixels: its CSS pixels are several device pixels wide.
-  const dpr = devicePixelRatio || 1;
-  zoom = Math.max(1, Math.ceil(Math.max((innerWidth * dpr) / VIEW.w, (innerHeight * dpr) / VIEW.h))) / dpr;
+  // All three presets snap to whole device pixels per art pixel so scrolling never shimmers or judders.
+  const dpr = devicePixelRatio || 1, mode = fovMode();
+  const basePx = Math.max(1, Math.ceil(Math.max((innerWidth * dpr) / VIEW.w, (innerHeight * dpr) / VIEW.h)));
+  const px = mode.id === 'medium' ? basePx
+    : mode.id === 'low' ? Math.max(basePx + 1, Math.round(basePx / mode.scale))
+    : Math.max(1, Math.min(basePx - 1, Math.round(basePx / mode.scale)));
+  zoom = px / dpr;
   const w = Math.ceil(innerWidth / zoom), h = Math.ceil(innerHeight / zoom);
   if (canvas.width === w && canvas.height === h) return;
   canvas.width = shadeCanvas.width = w;
@@ -1643,7 +1695,7 @@ function draw(s, now) {
   wear(s.mood);
   // The camera moves a whole art pixel at a time, so nothing shimmers as it scrolls.
   const jolt = () => Math.round((Math.random() * 2 - 1) * shake);
-  const ox = Math.round(cam.x * PX - W / 2) + jolt(), oy = Math.round(cam.y * PX - H / 2) + jolt();
+  const ox = Math.round(cam.x * PX) - Math.floor(W / 2) + jolt(), oy = Math.round(cam.y * PX) - Math.floor(H / 2) + jolt();
   const X = (v) => Math.round(v * PX) - ox, Y = (v) => Math.round(v * PX) - oy;
   const inView = (o, pad = 40) => { const x = X(o.x), y = Y(o.y); return x > -pad && y > -pad && x < W + pad && y < H + pad; };
   ctx.drawImage(ground(mood), -ox, -oy);

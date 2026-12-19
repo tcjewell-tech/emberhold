@@ -328,6 +328,7 @@ Sprint has no controller button yet: it is Shift, or the Shift button beside you
 ## Settings
 
 The Settings button has, besides the touch build style: **Master volume**, **Music volume**,
+**Field of view** (Low, Medium or High; all three snap to whole device pixels per art pixel so movement stays crisp, with Low zooming closer and High pulling back wider),
 **Sound** (also M), **Music**, **Screen shake** (the camera's jolts and Eclipse weather),
 **Damage numbers**, **High contrast** (team colours people who cannot tell red from green can
 tell apart, and a shape for each team on its heroes, structures and Ember: ▲ Amber, ■ Azure,

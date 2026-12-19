@@ -725,3 +725,35 @@ test('skipDay starts night immediately when solo, requires unanimous vote in mul
   assert.deepEqual([started.s.wave, started.skip], [1, [0, 1]]);
   await p1.close();
 });
+
+test('leave ends a solo match immediately for a new mode, and in multiplayer hands the hero to a bot and resolves skip votes', async (t) => {
+  const { port } = await withServer(t);
+  const a = await connect(port);
+  a.send({ t: 'join', slot: AMBER_DART, citadel: true });
+  await a.next((m) => m.t === 'joined', 'solo joined');
+  a.send({ t: 'leave' });
+  await a.next((m) => m.t === 'left', 'solo left');
+  const idle = await a.next((m) => isLobby(m) && !m.running, 'solo match discarded immediately');
+  assert.equal(idle.paused, false);
+  a.send({ t: 'join', slot: AZURE_DART, endless: true });
+  await a.next((m) => m.t === 'joined' && m.slot === AZURE_DART, 'immediately rejoined new mode');
+  const state = await a.next(isState);
+  assert.deepEqual([state.s.citadel, state.s.endless], [false, true]);
+  await a.close();
+
+  const mp = await withServer(t);
+  const p1 = await connect(mp.port), p2 = await connect(mp.port);
+  p1.send({ t: 'join', slot: AMBER_DART });
+  await p1.next((m) => m.t === 'joined');
+  p2.send({ t: 'join', slot: AZURE_DART });
+  await p2.next((m) => m.t === 'joined');
+  p1.send({ t: 'skipDay' });
+  await p1.next((m) => isState(m) && m.skip?.[0] === 1 && m.skip?.[1] === 2);
+  p2.send({ t: 'leave' });
+  await p2.next((m) => m.t === 'left', 'p2 left');
+  const botTakeover = await p1.next((m) => isLobby(m) && m.running && !m.humans[AZURE_DART], 'match stays running with bot takeover');
+  assert.equal(botTakeover.humans[AMBER_DART], true);
+  const started = await p1.next((m) => isState(m) && m.s.phase === 'night', 'remaining player skip vote starts night');
+  assert.deepEqual([started.s.wave, started.skip], [1, [0, 1]]);
+  await p1.close();
+});
