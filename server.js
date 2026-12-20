@@ -28,7 +28,7 @@ const FLOOD = 1000; // messages one connection may send per heartbeat; a real cl
 const MAIN = 'MAIN'; // the room of every client that never asks for another
 const LAG_TICKS = 12; // how far behind the server a shot's aimTick may be: the sim keeps that much position history
 const REPLAY_TICKS = 60 * 60 * 30; // half an hour of a room's match is kept for its replay
-const PASS_TRIES = 5; // wrong passcodes one connection may send per heartbeat
+const PASS_TRIES = 5; // wrong passcodes for one room, and room codes that name no room, one address may send per heartbeat
 // An aim of 2^52 or more is the same bearing, but the gun's spread is too small to change it there: wrap it first.
 const angle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const cell = (c) => (c && Number.isInteger(c.cx) && Number.isInteger(c.cy) ? { cx: c.cx, cy: c.cy } : null);
@@ -143,12 +143,14 @@ function mainPlan(req) {
  * beat: ms between heartbeats; a connection silent for a whole beat is dropped.
  * lag, jitter: simulate a slow line (round-trip ms, plus up to jitter ms each way) to try the game under internet conditions.
  * anyHost: serve any Host name (a public host reached by its domain); otherwise only IP addresses and this computer's names.
+ * trustProxy: the server sits behind a proxy that names the real client (Render's): take a client's address from the
+ *   proxy's headers. Never set it on a server reached directly, where a client could write those headers itself.
  * maxRooms: rooms that may exist at once, MAIN included.
  * leaderboardPath: a JSON file the Daily and Scenario boards are kept in across restarts; null keeps them in memory only.
  */
 export async function startServer({
   port = 3000, host = '127.0.0.1', seed = Date.now() & 0x7fffffff, newGame = createGame,
-  grace = 60, beat = 5000, maxClients = 40, lag = 0, jitter = 0, anyHost = false, maxRooms = 32, leaderboardPath = null,
+  grace = 60, beat = 5000, maxClients = 40, lag = 0, jitter = 0, anyHost = false, trustProxy = false, maxRooms = 32, leaderboardPath = null,
 } = {}) {
   const manager = createRoomManager({ maxRooms });
   const runtimes = new Map(); // room code -> the room's match and everything about it that is not the manager's
@@ -156,6 +158,12 @@ export async function startServer({
   const passFails = new Map(); // "room address" -> wrong passcodes this heartbeat
   const leaderboard = createLeaderboard();
   const known = (req) => anyHost || ownHost(req.headers.host);
+  // Whose guesses are whose. Behind a proxy every socket comes from the proxy, so one player's wrong guesses would
+  // shut the door on everyone: there the address is the one the proxy vouches for (Cloudflare's header, which it
+  // overwrites, before the forwarded list, whose first entry Render sets).
+  const header = (v) => String(Array.isArray(v) ? v[0] : v ?? '').split(',')[0].trim().slice(0, 45);
+  const addrOf = (req) => (trustProxy && (header(req.headers['cf-connecting-ip']) || header(req.headers['true-client-ip']) || header(req.headers['x-forwarded-for'])))
+    || req.socket.remoteAddress || '';
   let closing = false, saving = Promise.resolve();
 
   if (leaderboardPath) {
@@ -384,10 +392,11 @@ export async function startServer({
     if (code === ws.rt.code) return send(ws, { t: 'roomJoined', room: roomView(ws.rt, ws) }), true;
     if (code === MAIN) return toMain(ws, { t: 'roomJoined', room: roomView(main, ws) }), true;
     // Wrong passcodes are counted for the room and the address, not the connection: a new socket is no new allowance.
-    const tries = `${code} ${ws.addr}`;
-    if ((passFails.get(tries) ?? 0) >= PASS_TRIES) return deny(ws, 'slow_down'), false; // too many this heartbeat: no brute force
+    // So are codes that name no room, for the address alone: an unlisted room is not to be found by trying them all.
+    const tries = `${code} ${ws.addr}`, misses = `? ${ws.addr}`;
+    if (Math.max(passFails.get(tries) ?? 0, passFails.get(misses) ?? 0) >= PASS_TRIES) return deny(ws, 'slow_down'), false; // too many this heartbeat: no brute force
     const rt = runtimes.get(code);
-    if (!rt) return deny(ws, 'missing'), false;
+    if (!rt) return passFails.set(misses, (passFails.get(misses) ?? 0) + 1), deny(ws, 'missing'), false;
     if (!goodKey(m.key)) return deny(ws, 'key'), false;
     const res = manager.joinRoom(code, { key: m.key, passcode: m.passcode, playerName: m.playerName });
     if (!res.ok) {
@@ -580,7 +589,7 @@ export async function startServer({
   wss.on('connection', (ws, req) => {
     ws.on('error', () => {}); // e.g. an oversized message; ws then closes the socket and 'close' cleans up
     Object.assign(ws, {
-      slot: -1, alive: true, msgs: 0, addr: req.socket.remoteAddress ?? '', replayAt: -1e9, rt: null, key: '',
+      slot: -1, alive: true, msgs: 0, addr: addrOf(req), replayAt: -1e9, rt: null, key: '',
       up: slowLine(lag / 2, jitter), down: slowLine(lag / 2, jitter), z: createDeflateRaw(), out: [],
     });
     ws.z.on('data', (chunk) => ws.out.push(chunk));
@@ -763,7 +772,7 @@ if (import.meta.main) {
   const lag = flag('lag'), jitter = flag('jitter');
   const anyHost = render || process.argv.includes('--any-host');
   const leaderboardPath = join(import.meta.dirname, 'data', 'leaderboard.json');
-  const { port } = await startServer({ port: Number(process.env.PORT) || 3000, host: lan ? '0.0.0.0' : '127.0.0.1', lag, jitter, anyHost, leaderboardPath });
+  const { port } = await startServer({ port: Number(process.env.PORT) || 3000, host: lan ? '0.0.0.0' : '127.0.0.1', lag, jitter, anyHost, trustProxy: render, leaderboardPath });
   if (lag || jitter) console.log(`Simulating a slow line: ${lag} ms round trip, up to ${jitter} ms of jitter each way.`);
   console.log(`Emberhold is running: http://localhost:${port}`);
   if (lan) {

@@ -14,8 +14,8 @@ import { parseReplay } from '../public/replay.js';
 const AMBER_DART = 1, AZURE_DART = TEAM_SIZE + 1;
 
 /** A WebSocket client that remembers what it was sent and can wait for a particular message. */
-async function connect(port) {
-  const ws = new WebSocket(`ws://127.0.0.1:${port}`);
+async function connect(port, headers = {}) {
+  const ws = new WebSocket(`ws://127.0.0.1:${port}`, { headers });
   ws.binaryType = 'arraybuffer';
   const inbox = [];
   let waiting = [];
@@ -1121,4 +1121,46 @@ test('a Daily Run is ranked and the board is written to disk atomically, survive
   await writeFile(broken, '{"version":1,"entries":[');
   const third = await withServer(t, { leaderboardPath: broken });
   assert.deepEqual((await getJson(third.port, '/api/leaderboard')).body.boards, []);
+});
+
+test('guesses are counted for the address a trusted proxy names, and codes that name no room are counted too', async (t) => {
+  const reasons = async (c, sends) => {
+    const from = c.inbox.length, refused = () => c.inbox.slice(from).filter(isDenied);
+    const all = c.next(() => refused().length === sends.length, 'every refusal');
+    for (const m of sends) c.send(m);
+    await all;
+    return refused().map((m) => m.reason);
+  };
+  const guesses = (code, n) => Array.from({ length: n }, (_, k) => ({ t: 'joinRoom', code, passcode: `guess${k}`, key: 'guesser-key' }));
+  const locked = async (port) => {
+    const host = await connect(port);
+    host.send({ t: 'createRoom', name: 'Den', passcode: 'hunter2', key: 'host-secret-key' });
+    return [host, (await host.next(isRoomJoined, 'the room')).room.code];
+  };
+
+  // Behind a proxy every socket has the proxy's address: one player's wrong guesses must not shut the door on another.
+  const proxied = await withServer(t, { trustProxy: true });
+  const [host, code] = await locked(proxied.port);
+  const pest = await connect(proxied.port, { 'cf-connecting-ip': '203.0.113.7' });
+  assert.deepEqual(await reasons(pest, guesses(code, 6)), [...Array(5).fill('passcode'), 'slow_down']);
+  const again = await connect(proxied.port, { 'cf-connecting-ip': '203.0.113.7' });
+  assert.deepEqual(await reasons(again, guesses(code, 1)), ['slow_down'], 'a new socket from the same client is no new allowance');
+  const friend = await connect(proxied.port, { 'x-forwarded-for': '198.51.100.9, 10.0.0.1' });
+  friend.send({ t: 'joinRoom', code, passcode: 'hunter2', key: 'friend-key-1' });
+  assert.equal((await friend.next((m) => isRoomJoined(m) || isDenied(m), 'an answer')).t, 'roomJoined', 'another client still gets in');
+
+  // Trying codes until one answers is as slow: five that name no room, then nothing is looked up.
+  const scanner = await connect(proxied.port, { 'cf-connecting-ip': '203.0.113.8' });
+  const none = ['ZZZ2', 'ZZZ3', 'ZZZ4', 'ZZZ5', 'ZZZ6', 'ZZZ7'].filter((c) => c !== code).map((c) => ({ t: 'joinRoom', code: c, passcode: '', key: 'scanner-key' }));
+  assert.deepEqual(await reasons(scanner, none), [...Array(5).fill('missing'), 'slow_down']);
+  await Promise.all([host, pest, again, friend, scanner].map((c) => c.close()));
+
+  // Reached directly, a client could write those headers itself: they are not read, and the socket's address counts.
+  const direct = await withServer(t);
+  const [owner, room] = await locked(direct.port);
+  const liar = await connect(direct.port, { 'cf-connecting-ip': '203.0.113.7' });
+  assert.deepEqual(await reasons(liar, guesses(room, 5)), Array(5).fill('passcode'));
+  const liarAgain = await connect(direct.port, { 'cf-connecting-ip': '203.0.113.99' });
+  assert.deepEqual(await reasons(liarAgain, guesses(room, 1)), ['slow_down'], 'a made-up header buys no new allowance');
+  await Promise.all([owner, liar, liarAgain].map((c) => c.close()));
 });
