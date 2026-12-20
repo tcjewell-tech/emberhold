@@ -1145,7 +1145,7 @@ test('guesses are counted for the address a trusted proxy names, and codes that 
   assert.deepEqual(await reasons(pest, guesses(code, 6)), [...Array(5).fill('passcode'), 'slow_down']);
   const again = await connect(proxied.port, { 'cf-connecting-ip': '203.0.113.7' });
   assert.deepEqual(await reasons(again, guesses(code, 1)), ['slow_down'], 'a new socket from the same client is no new allowance');
-  const friend = await connect(proxied.port, { 'x-forwarded-for': '198.51.100.9, 10.0.0.1' });
+  const friend = await connect(proxied.port, { 'cf-connecting-ip': '198.51.100.9' });
   friend.send({ t: 'joinRoom', code, passcode: 'hunter2', key: 'friend-key-1' });
   assert.equal((await friend.next((m) => isRoomJoined(m) || isDenied(m), 'an answer')).t, 'roomJoined', 'another client still gets in');
 
@@ -1153,7 +1153,12 @@ test('guesses are counted for the address a trusted proxy names, and codes that 
   const scanner = await connect(proxied.port, { 'cf-connecting-ip': '203.0.113.8' });
   const none = ['ZZZ2', 'ZZZ3', 'ZZZ4', 'ZZZ5', 'ZZZ6', 'ZZZ7'].filter((c) => c !== code).map((c) => ({ t: 'joinRoom', code: c, passcode: '', key: 'scanner-key' }));
   assert.deepEqual(await reasons(scanner, none), [...Array(5).fill('missing'), 'slow_down']);
-  await Promise.all([host, pest, again, friend, scanner].map((c) => c.close()));
+  // Only the header the edge always writes is believed: the ones a client can write itself are no new address.
+  const forger = await connect(proxied.port, { 'x-forwarded-for': '192.0.2.1', 'true-client-ip': '192.0.2.1' });
+  assert.deepEqual(await reasons(forger, guesses(code, 5)), Array(5).fill('passcode'));
+  const forgerAgain = await connect(proxied.port, { 'x-forwarded-for': '192.0.2.2', 'true-client-ip': '192.0.2.2' });
+  assert.deepEqual(await reasons(forgerAgain, guesses(code, 1)), ['slow_down'], 'a forwarded address the client wrote buys no new allowance');
+  await Promise.all([host, pest, again, friend, scanner, forger, forgerAgain].map((c) => c.close()));
 
   // Reached directly, a client could write those headers itself: they are not read, and the socket's address counts.
   const direct = await withServer(t);

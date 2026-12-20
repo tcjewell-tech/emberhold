@@ -143,8 +143,8 @@ function mainPlan(req) {
  * beat: ms between heartbeats; a connection silent for a whole beat is dropped.
  * lag, jitter: simulate a slow line (round-trip ms, plus up to jitter ms each way) to try the game under internet conditions.
  * anyHost: serve any Host name (a public host reached by its domain); otherwise only IP addresses and this computer's names.
- * trustProxy: the server sits behind a proxy that names the real client (Render's): take a client's address from the
- *   proxy's headers. Never set it on a server reached directly, where a client could write those headers itself.
+ * trustProxy: the server sits behind an edge that names the real client in cf-connecting-ip (Render's): take a client's
+ *   address from it. Never set it on a server reached directly, where a client could write that header itself.
  * maxRooms: rooms that may exist at once, MAIN included.
  * leaderboardPath: a JSON file the Daily and Scenario boards are kept in across restarts; null keeps them in memory only.
  */
@@ -159,11 +159,10 @@ export async function startServer({
   const leaderboard = createLeaderboard();
   const known = (req) => anyHost || ownHost(req.headers.host);
   // Whose guesses are whose. Behind a proxy every socket comes from the proxy, so one player's wrong guesses would
-  // shut the door on everyone: there the address is the one the proxy vouches for (Cloudflare's header, which it
-  // overwrites, before the forwarded list, whose first entry Render sets).
-  const header = (v) => String(Array.isArray(v) ? v[0] : v ?? '').split(',')[0].trim().slice(0, 45);
-  const addrOf = (req) => (trustProxy && (header(req.headers['cf-connecting-ip']) || header(req.headers['true-client-ip']) || header(req.headers['x-forwarded-for'])))
-    || req.socket.remoteAddress || '';
+  // shut the door on everyone: there the address is the one in cf-connecting-ip, which the edge (Cloudflare, in
+  // front of Render) always writes itself. No other header is read: a client can write true-client-ip or the head
+  // of x-forwarded-for, and each made-up address would be a new allowance. Without the header it is the socket's.
+  const addrOf = (req) => (trustProxy && String(req.headers['cf-connecting-ip'] ?? '').trim().slice(0, 45)) || req.socket.remoteAddress || '';
   let closing = false, saving = Promise.resolve();
 
   if (leaderboardPath) {
