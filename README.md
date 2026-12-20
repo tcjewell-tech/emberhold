@@ -5,6 +5,9 @@ night; rival heroes can attack at any time. The last Ember standing wins. Bots p
 hero nobody picks, and bot teammates build a base with your team's Scrap, as you can too.
 Each dawn your hero drafts a Relic, so no two matches play the same.
 
+The story behind it all (where the Ember came from, who the five heroes are and why three
+teams fight over one fire) is in [the lore](lore/README.md).
+
 ## Heroes
 
 Every team has the same five, one of each role.
