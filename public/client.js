@@ -1,16 +1,24 @@
 // Emberhold browser client: sends this player's input and draws the snapshots the server
 // sends back. No rules live here: canBuild, moveHero and shotHit are the sim's own, imported
 // to colour the build ghost and to predict this player's own steps, shots and builds.
-import { WORLD, CELL, TEAMS, HEROES, HERO_IDS, HERO_R, EMBER_R, STRUCTS, ENEMIES, BOSS_IDS, BUILD_RANGE, NO_BUILD_NEAR_RIVAL, SCAV_RANGE, SCAV_TIME, canBuild, buildCost, refundAmount, structAt, TIER2, TIER3, upgradeCost, SPRINT, CORE_BUFF, SCRAP_DROP, PICKUP_TTL, ECLIPSES, CORE_DEF, SHRINES, SHRINE_DEF, STAKES, coreContestants, ashShield, sovereignStep, moveHero, dash, shotHit, heroFireMult, heroSpeed, canCast, nearestHostile, inArena, ARENA, POWERUPS, RELICS, SYNERGIES, MASTERY_CHOICES, UNITY_BUFF, vanguardLunge, ELITES, heroSynergies, hasRelic, isEmpowered, TEAM_SIZE, teamOf, clamp, dist2, cellOf } from './sim.js';
+import { WORLD, CELL, TEAMS, HEROES, HERO_IDS, HERO_R, EMBER_R, STRUCTS, ENEMIES, BOSS_IDS, BUILD_RANGE, NO_BUILD_NEAR_RIVAL, SCAV_RANGE, SCAV_TIME, canBuild, buildCost, refundAmount, structAt, TIER2, TIER3, upgradeCost, SPRINT, CORE_BUFF, SCRAP_DROP, PICKUP_TTL, ECLIPSES, CORE_DEF, SHRINES, SHRINE_DEF, STAKES, coreContestants, ashShield, sovereignStep, moveHero, dash, shotHit, heroFireMult, heroSpeed, canCast, nearestHostile, inArena, ARENA, POWERUPS, RELICS, SYNERGIES, MASTERY_CHOICES, UNITY_BUFF, vanguardLunge, ELITES, heroSynergies, hasRelic, isEmpowered, TEAM_SIZE, teamOf, clamp, dist2, cellOf, ALL_HERO_IDS, heroDef, PINGS, MAP_IDS, MAPS, ECLIPSE_IDS, RELIC_IDS, SHRINE_IDS, HERO_ASPECTS, computeAdjacencies, createGame, step } from './sim.js';
 import { interpolate } from './interp.js';
-import { createTimeline, createPredictor, createGunPredictor, createBuildPredictor, createFxPredictor, createUnpacker } from './net.js';
+import { createTimeline, createPredictor, createGunPredictor, createBuildPredictor, createFxPredictor, createRemovePredictor, createHiddenFireClock, createUnpacker } from './net.js';
 import { PX, TILE, MOODS, GOLD, ALARM, PIPS, setPalette, ground, heroSprite, relicIcon, achievementIcon, createArt } from './art.js';
-import { createSound } from './sound.js';
+import { createSound, panFromWorld } from './sound.js';
 import { createTouch } from './touch.js';
 import { botInput, nextPiece } from './bots.js';
 import { ACHIEVEMENT_CATEGORIES, CATEGORY_LABELS, STAKE_THRESHOLDS, unlockedStakes, selectedTitle, createAchievementStore } from './achievements.js';
-import { createGamepad } from './gamepad.js';
+import { createGamepad, createMenuNavigator } from './gamepad.js';
 import { createRunTelemetry } from './telemetry.js';
+import { buildMatchInsights } from './analytics.js';
+import { PING_WHEEL, sliceById, sliceFromVector, createPingTracker, createKillFeed } from './pings.js';
+import { generateMap, groveStatus } from './maps.js';
+import { captureBlueprint, previewBlueprint, createBlueprintQueue, createBlueprintStore } from './blueprints.js';
+import { parseReplay, createReplayPlayer, createReplayLibrary } from './replay.js';
+import { SCENARIO_IDS, SCENARIOS, evaluateTutorial, evaluateScenarioMedal, createScenarioStore } from './scenarios.js';
+import { createRoomLobbyUI, createLeaderboardUI, createRosterUI, createBlueprintUI, createKillFeedUI, createSpectatorUI, createPostMatchUI, createProfileTransferUI } from './hud.js';
+import { replayDownload, replayOverview, createReplayTheaterUI, createTutorialUI, createScenariosUI, createSandboxUI } from './theater.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls = '', text = '') => Object.assign(document.createElement(tag), { className: cls, textContent: text });
@@ -33,9 +41,12 @@ const lightMask = Object.assign(document.createElement('canvas'), { width: 256, 
 }
 
 const VIEW = { w: 704, h: 440 }; // the most art pixels any screen shows, so a big monitor is no advantage
-const FX_SOUND = { ring: 'Shockwave', dash: 'Dash', heal: 'Mend', down: 'Hero down', scrap: 'Scavenge', ult: 'Ultimate', pop: 'Hit', blast: 'Hit', power: 'Power-up', capture: 'Power-up', fix: 'Build', arc: 'Arc', relic: 'Relic', streak: 'Streak', shrine: 'Shrine', blink: 'Blink', sprint: 'Sprint', scrapdrop: 'ScrapDrop', goldrush: 'Goldrush', unity: 'Unity' };
+const FX_SOUND = { ring: 'Shockwave', dash: 'Dash', heal: 'Mend', down: 'Hero down', scrap: 'Scavenge', ult: 'Ultimate', pop: 'Hit', blast: 'Hit', power: 'Power-up', capture: 'Power-up', fix: 'Build', arc: 'Arc', relic: 'Relic', streak: 'Streak', shrine: 'Shrine', blink: 'Blink', sprint: 'Sprint', scrapdrop: 'ScrapDrop', goldrush: 'Goldrush', unity: 'Unity', flame: 'Flame', nova: 'Nova', orbital: 'Orbital', snare: 'Snare', reflect: 'Reflect', shatter: 'Shatter', mortar: 'Mortar', jump: 'JumpPad', eruption: 'Eruption', ventTelegraph: 'Telegraph', hex: 'Hex', burrow: 'Burrow', leech: 'Leech', beam: 'Beam', split: 'Split', convoy: 'Convoy' };
 // What each boss winds up to: the countdown its enemy carries, how far the blow reaches (world units; 90 is the brood's burst, as sim.js draws it), and the colour of the warning on the ground.
-const WINDUP = { colossus: ['slam', ENEMIES.colossus.slam.r, ALARM], matriarch: ['brood', 90, '#b9f27c'], sovereign: ['blink', ENEMIES.sovereign.blink.r, '#c47dff'] };
+// The Leviathan's guns fire without a wind-up (no field); the Void Weaver's beam carries its charge as a negative `age`, and has no ring (reach 0).
+const WINDUP = { colossus: ['slam', ENEMIES.colossus.slam.r, ALARM], matriarch: ['brood', 90, '#b9f27c'], sovereign: ['blink', ENEMIES.sovereign.blink.r, '#c47dff'], leviathan: [null, 0, ALARM], void_weaver: ['beam', 0, '#c47dff'] };
+/** Seconds until a boss's blow lands, or undefined while it is not winding up (a number countdown, or a beam still charging). */
+const windLeft = (e) => { const f = WINDUP[e.type]?.[0], v = f && e[f]; return typeof v === 'number' ? v : v && v.age < 0 ? -v.age : undefined; };
 const BOSS_POP = Math.min(...BOSS_IDS.map((id) => ENEMIES[id].r)) * 2; // a dying boss bursts at twice its radius: nothing else bursts as wide as the smallest of them
 /** A Relic's multiplier as sim.js works it out (its relicBonus): `base` with the Relic, a quarter further from 1 once a Cursed Forge has empowered it. */
 const relicMult = (h, id, base) => (hasRelic(h, id) ? 1 + (base - 1) * (isEmpowered(h, id) ? 1.25 : 1) : 1);
@@ -43,20 +54,45 @@ const enemyShieldMax = (s, e) => Math.max(e.shield || 0, (s.eclipse === 'ash_sto
 const WHY = {
   down: 'You are down', range: 'Too far away', occupied: 'Occupied', ember: 'Too close to an Ember',
   rival: 'Too close to a rival Ember', unit: 'Something is standing there', scrap: 'Not enough Scrap', bounds: 'Out over the water',
+  terrain: 'The ground there is blocked', type: 'That structure is off in this match',
 };
 // A call to the bots on our team: the key that makes it, and what the badge says while it stands.
-const CALL_KEYS = { KeyZ: 'defend', KeyX: 'core', KeyC: 'raid' };
-const CALLS = { defend: 'Bots called home to defend', core: 'Bots called to the Core', raid: 'Bots called to raid' };
+const CALL_KEYS = { KeyZ: 'defend', KeyX: 'core', KeyC: 'raid', KeyV: 'build', KeyG: 'heal', KeyH: 'boss' };
+const CALLS = { defend: 'Bots called home to defend', core: 'Bots called to the Core', raid: 'Bots called to raid', build: 'Bots called to build here', heal: 'Bots called to heal here', boss: 'Bots called to the boss' };
+const PLACED_CALLS = ['build', 'heal', 'boss']; // calls that carry the point they were made at (pingPos)
+const WHEEL_R = 44; // the ping wheel's radius, in art pixels
 
 let ws, slot = -1, lobby = null, latest = null, humans = [], seq = 0, timeline = createTimeline();
 const key = crypto.getRandomValues(new Uint32Array(4)).join('-'); // proves a reconnecting player is the one who held the seat
 const snaps = []; // recent snapshots, each with the server time (ms) it shows
 const cam = { x: WORLD.w / 2, y: WORLD.h / 2, scale: 1 };
 let watch = -1; // once our Ember is lost: the hero slot the camera follows, 100 + team for that team's Ember, or -1 to fly free
-const me = createPredictor(); // this player's hero, predicted locally
-const gun = createGunPredictor(), builder = createBuildPredictor(); // and its shots and the structures it orders
+let me = createPredictor(); // this player's hero, predicted locally
+let gun = createGunPredictor(), builder = createBuildPredictor(); // and its shots and the structures it orders (and a Cog's Sentry)
+let remover = createRemovePredictor(); // the structures we ordered removed, hidden until the server agrees or refuses
 let firing = false; // is the trigger held (and the line up): our gun fires while it is
-const spells = createFxPredictor(); // the bursts of our own Q and R
+let spells = createFxPredictor(); // the bursts of our own Q and R
+const hiddenFire = createHiddenFireClock(); // orders volleys while the page is hidden, or drawing too few frames to keep the gun's rate
+let fireMult = 1, hiddenAt = performance.now(); // the gun's rate multiplier as the last frame worked it out, and when the hidden clock last ran
+// Calls to the bots: the markers drawn where they were made, the kill feed, and the ping wheel while it is open
+// ({ x, y } its centre in world units, slice the call under the pointer, via what opened it).
+const pingTracker = createPingTracker(), killFeed = createKillFeed();
+let wheel = null;
+// Blueprints: the library (kept in this browser), the build orders a stamp queued (one a tick), and the blueprint the cursor is stamping.
+const blueprints = createBlueprintStore(localStorage), bpQueue = createBlueprintQueue();
+let bpStamp = null;
+// The Replay Theater: saved replays, and the one playing ({ id, player, camera, follow, replay }) or null.
+const replays = createReplayLibrary(localStorage);
+let theater = null;
+// Scenarios: the medals won (kept in this browser), the tutorial's progress, and whether this match's medal has been counted.
+const scenarioStore = createScenarioStore(localStorage);
+let tutorialProgress = {}, tutorialSig = '', medalDone = false;
+// The passcode of the room we are in (roomTried until the server lets us in), kept only to get back in after a dropped line; and the heroes picked on the open match's roster, which its lobby does not know until the join.
+let roomPass = '', roomTried = '', myPicks = {};
+// Rooms: the room we are in (the server's roomView) or null for the open match, the heroes picked for each slot, and the seat the roster is choosing for.
+let room = null, heroChoices = {}, rosterSlot = 0, roomAsked = false, tutorialShut = false, roomParam = new URLSearchParams(location.search).get('room') || '';
+let padScores = false; // the scores sheet is held open by a controller's button
+const menuNav = createMenuNavigator({ count: 0, cols: 1 }); // a controller's D-pad through the open sheet's buttons
 let qAt = -1e9, rAt = -1e9, qSeq = 0, rSeq = 0; // when we last showed our own Q and R ahead of the server (ms), and the inputs that carried them
 let sprintAt = -1e9, sprintSeq = 0; // and our own Sprint, the same way
 const fresh = (at) => performance.now() - at < 1000; // still waiting for the server's word on it (a second at most, if the line has died)
@@ -107,6 +143,42 @@ try {
 // ---------------------------------------------------------------- connection
 
 const send = (m) => ws.readyState === 1 && ws.send(JSON.stringify(m));
+// What the server says when it turns down a room request; a refusal not listed here is about a seat.
+const ROOM_DENIALS = {
+  missing: 'No room has that code.', passcode: 'Wrong passcode.', full: 'That room is full.', slow_down: 'Too many tries: wait a moment.',
+  key: 'Could not join: reload the page.', not_host: 'Only the host can do that.', scenario: 'A scenario room cannot be changed.',
+  self: 'You cannot kick yourself.', member: 'Join the room first.', not_over: 'The match is not over yet.', no_room: 'Not in a room.',
+};
+
+/**
+ * A new room is a new match with a clock of its own (its tick n starts again from 0): forget what the old one
+ * taught the timeline and every predictor, and start the trophies and the Scrap drops' fall afresh.
+ */
+function resetNet() {
+  timeline = createTimeline();
+  snaps.length = 0;
+  me = createPredictor();
+  gun = createGunPredictor();
+  builder = createBuildPredictor();
+  remover = createRemovePredictor();
+  spells = createFxPredictor();
+  trophySnap = null;
+  localPinged = false;
+  dropBorn.clear();
+  tiered.clear();
+  killFeed.clear();
+  pingTracker.clear();
+  bpQueue.clear();
+  hiddenFire.reset();
+  tutorialProgress = {};
+  tutorialSig = '';
+  medalDone = false;
+  latest = null;
+  prevT = Infinity;
+  reconnected = true;
+  newRun();
+  telemetry.reset();
+}
 
 function connect() {
   ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`);
@@ -125,6 +197,34 @@ function connect() {
     setTimeout(connect, 1500);
   };
   ws.binaryType = 'arraybuffer';
+  /** Out of our seat (left, kicked or moved to another room): back to the hero select screen. */
+  const unseat = () => {
+    slot = -1;
+    seated = confirmed = false;
+    trophySnap = null;
+    localPinged = false;
+    reconnected = true;
+    setBuild(null);
+    bpStamp = null;
+    firing = false;
+    mouse.left = mouse.right = false;
+    keys.clear();
+    pickAt = rerollAt = qAt = rAt = sprintAt = -1e9;
+    me.known = false;
+    skipCount = skipNeed = 0;
+    setPaused(false, true);
+    for (const id of ['hud', 'end', 'scores', 'settings', 'help', 'achievements', 'tutorialPanel', 'sandboxDrawer', 'spectatorBar']) $(id).hidden = true;
+    $('select').hidden = false;
+    $('note').textContent = '';
+    if (lobby) renderSelect();
+  };
+  /** Into another room (or back to the open match): its match is not the one our timeline and predictors know. */
+  const moved = (next) => {
+    room = next;
+    unseat();
+    resetNet();
+    roomUI.update(room, Boolean(room?.host));
+  };
   const feed = createUnpacker((m) => {
     if (m.t === 'state') {
       latest = m.s;
@@ -142,6 +242,7 @@ function connect() {
       if (slot >= 0 && m.s.heroes[slot].alive) me.heard(m.acks[slot], m.s.heroes[slot]);
       if (slot >= 0) gun.heard(m.s.shots, slot, m.s.nextId - 1, now); // not while watching: Turret and AI shots have owner -1
       builder.heard(m.s.structs, now, m.done[slot] ?? -1); // done: the last of our inputs whose orders the server has tried
+      remover.heard(m.s.structs, now, m.done[slot] ?? -1); // a removal refused comes back into view
       if (m.acks[slot] >= qSeq) qAt = -1e9; // its word on our Q is in this snapshot, spent or refused: stop standing in for it
       if (m.acks[slot] >= rSeq) rAt = -1e9;
       if (m.acks[slot] >= sprintSeq) sprintAt = -1e9;
@@ -149,18 +250,36 @@ function connect() {
       if (m.acks[slot] >= rerollSeq) rerollAt = -1e9;
       spells.heard(m.s.fx, heard.id, now);
       if (slot >= 0 && confirmed) { // what we did since the last snapshot, for the trophies and the end screen's chart: before onState, so a win's are on the end screen it puts up
-        if (trophySnap && m.s.t < trophySnap.t) newRun(); // the clock went back: another match
+        if (trophySnap && m.s.t < trophySnap.t) { // the clock went back: another match, with a medal and a tutorial of its own
+          newRun();
+          medalDone = false;
+          tutorialProgress = {};
+        }
         telemetry.observe(trophySnap, m.s, slot);
         award(trophies.observe(trophySnap, m.s, slot, { orders: builder.list(), pinged: localPinged }));
         localPinged = false; // the store remembers a call for the rest of the match
         trophySnap = m.s;
       }
       hear(m.s);
+      if (slot >= 0 && !(stood && frozen)) killFeed.observe(snaps.at(-2)?.s ?? null, m.s, teamOf(slot)); // our own match only, and not a paused one's repeats: those would replay the last change
+      for (const p of pingTracker.ingestTeamPings(m.s.teams)) if (slot >= 0 && p.team === teamOf(slot) && p.by !== slot) sound.play(sliceById(p.kind)?.urgent ? 'PingUrgent' : 'Ping', 0.7);
+      if (slot >= 0 && m.s.scenario === 'tutorial') {
+        const r = evaluateTutorial(m.s, slot, tutorialProgress);
+        tutorialProgress = r.nextProgress;
+        const sig = JSON.stringify(r);
+        if (sig !== tutorialSig) tutorialUI.update(r); // 30 snapshots a second, and nearly all of them say the same
+        tutorialSig = sig;
+      }
       onState(m.s);
     } else if (m.t === 'lobby') {
       $('offline').hidden = true;
       lobby = m;
       humans = m.humans;
+      const was = room?.code; // a new connection starts in the open match: remember the room it dropped out of
+      if (m.info) room = m.info;
+      else if (m.room !== room?.code) room = null; // the open match: no room panel
+      heroChoices = { ...m.heroChoices, ...(room ? null : Object.fromEntries(Object.entries(myPicks).filter(([i]) => !m.humans[i]))) }; // our own picks stand until someone sits there
+      roomUI.update(room, Boolean(room?.host));
       if (!m.running) {
         latest = null;
         prevT = Infinity;
@@ -174,10 +293,14 @@ function connect() {
         setPaused(false, true);
       }
       if (slot >= 0 && !seated) {
-        seated = true; // reconnected: ask for our hero back, once
-        send({ t: 'join', slot, key });
+        seated = true; // reconnected: ask for our hero back, once (a new connection starts in the open match, so name the room and show its passcode)
+        send({ t: 'join', slot, key, ...(was && { code: was, passcode: roomPass, playerName: playerName() }) });
       }
       renderSelect();
+      if (roomParam && !room && slot < 0 && !roomAsked) { // a shared link (?room=CODE): into its room, once
+        roomAsked = true;
+        send({ t: 'joinRoom', code: roomParam, key, passcode: '', playerName: playerName() });
+      }
     } else if (m.t === 'joined') {
       seated = confirmed = true;
       slot = m.slot;
@@ -191,23 +314,41 @@ function connect() {
       $('hud').hidden = false;
       setupHud();
     } else if (m.t === 'left') {
-      slot = -1;
-      seated = confirmed = false;
-      trophySnap = null;
-      localPinged = false;
-      reconnected = true;
-      setBuild(null);
-      firing = false;
-      mouse.left = mouse.right = false;
-      keys.clear();
-      pickAt = rerollAt = qAt = rAt = sprintAt = -1e9;
-      me.known = false;
-      skipCount = skipNeed = 0;
-      setPaused(false, true);
-      for (const id of ['hud', 'end', 'scores', 'settings', 'help', 'achievements']) $(id).hidden = true;
-      $('select').hidden = false;
-      $('note').textContent = '';
-      if (lobby) renderSelect();
+      unseat();
+    } else if (m.t === 'roomJoined') {
+      moved(m.room);
+      roomPass = m.room.locked ? roomTried : ''; // an open room has none, whatever was last tried elsewhere
+      myPicks = {};
+      roomParam = ''; // in: a later wrong passcode is not taken for the shared link's
+      tutorialShut = false;
+      roomUI.setStatus(m.scenario ? `Starting ${scenarioName(m.scenario)}…` : `Joined ${m.room.name || m.room.code}.`, 'good');
+      if (m.scenario) sound.play('ScenarioStart');
+      history.replaceState(null, '', m.room.code && !m.scenario && m.room.code !== 'MAIN' ? `?room=${encodeURIComponent(m.room.code)}` : location.pathname);
+    } else if (m.t === 'leftRoom') {
+      moved(null);
+      roomPass = '';
+      history.replaceState(null, '', location.pathname);
+    } else if (m.t === 'kicked') {
+      moved(null);
+      roomPass = '';
+      history.replaceState(null, '', location.pathname);
+      roomUI.setStatus('The host removed you from the room.', 'bad');
+    } else if (m.t === 'rooms') {
+      roomUI.renderRooms(m.rooms);
+    } else if (m.t === 'leaderboard') {
+      if (Array.isArray(m.boards)) lbUI.setBoards(m.boards);
+      lbUI.setEntries(m.entries ?? [], m.board);
+    } else if (m.t === 'replay') {
+      gotReplay(m);
+    } else if (m.t === 'sandboxResult') {
+      sandboxUI.setStatus(m);
+    } else if (m.t === 'error') {
+      if (m.error === 'sandbox_forbidden') sandboxUI.setStatus({ ok: false, error: m.error }, 'Sandbox commands work only in your own sandbox.');
+      else badge(m.error === 'rate_limited' ? 'Slow down: one replay a second' : 'The server refused that');
+    } else if (m.t === 'denied' && ROOM_DENIALS[m.why]) {
+      roomUI.setStatus(ROOM_DENIALS[m.why], 'bad');
+      if (slot >= 0 && !confirmed) unseat(); // the room would not have us back after a dropped line: choose again, rather than wait at a HUD nothing reaches
+      if (m.why === 'passcode' && roomParam) offerRoom(roomParam); // a shared link to a locked room: show its row, whose Join asks for the passcode
     } else if (m.t === 'denied') {
       confirmed = false;
       trophySnap = null;
@@ -239,30 +380,35 @@ function renderSelect() {
   renderModes();
   const citadel = $('citadel').checked; // only Team Amber is played in a Citadel
   const cells = [el('span')]; // the corner over the team names
-  for (const kind of HERO_IDS) {
-    const d = HEROES[kind], col = el('div', 'hero');
-    col.append(el('h3', '', d.name), el('span', '', `${d.role} · ${d.gun.name} · ${d.hp} health`), labeled('span', `Q ${d.q.name}:`, d.q.text), labeled('span', `R ${d.r.name}:`, d.r.text));
-    if (d.passive && d.passive !== 'None') col.append(labeled('span', 'Passive:', d.passive));
-    cells.push(col);
-  }
+  for (let k = 0; k < TEAM_SIZE; k++) cells.push(el('div', 'hero', `Seat ${k + 1}`)); // which hero a seat plays is its own choice (the roster above)
   TEAMS.forEach((T, team) => {
     const head = el('h3', 'row', `Team ${teamName(team)}`);
     head.style.setProperty('--team', T.color);
     cells.push(head);
-    HERO_IDS.forEach((kind, k) => {
-      const i = team * TEAM_SIZE + k, state = citadel && team ? 'Closed' : lobby.out[team] ? 'Fallen' : lobby.humans[i] ? 'Taken' : 'Open';
+    for (let k = 0; k < TEAM_SIZE; k++) {
+      const i = team * TEAM_SIZE + k, { kind, aspect } = choiceOf(i), state = citadel && team ? 'Closed' : lobby.out[team] ? 'Fallen' : lobby.humans[i] ? 'Taken' : 'Open';
       const join = el('button', 'panel join');
       join.style.setProperty('--team', T.color);
       join.disabled = state !== 'Open';
       join.setAttribute('aria-label', `${HEROES[kind].name}, Team ${T.name}, ${state.toLowerCase()}`);
-      join.append(heroSprite(kind, team), el('em', '', state));
-      join.onclick = () => send({ t: 'join', slot: i, key, endless: $('endless').checked, citadel: $('citadel').checked, stake: Number($('stake').value) || 0, daily: $('daily').checked ? today() : '' });
+      join.append(portrait(kind, team, 0, aspect), el('em', '', state));
+      join.onclick = () => send({ t: 'join', slot: i, key, endless: $('endless').checked, citadel: $('citadel').checked, stake: Number($('stake').value) || 0, daily: $('daily').checked ? today() : '', kind: choiceOf(i).kind, aspect: choiceOf(i).aspect, map: $('mapPick').value, playerName: playerName() });
       cells.push(join);
-    });
+    }
   });
   $('teams').replaceChildren(...cells);
+  rosterUI.update({ heroChoices, slot: rosterSlot, mutators: room?.mutators ?? (citadel ? { citadel: true } : null), taken: lobby.humans });
   showCareer();
 }
+/** The hero a slot will play: the one picked for it on the roster (the server's lobby echoes every pick), else the slot's own. */
+const choiceOf = (i) => heroChoices[i] ?? { kind: HERO_IDS[i % TEAM_SIZE], aspect: 0 };
+/** A copy of a hero's cached sprite, so one sprite can stand in several places on the page. */
+function portrait(kind, team, f = 0, aspect = 0) {
+  const src = heroSprite(kind, team, f, aspect), c = Object.assign(document.createElement('canvas'), { width: src.width, height: src.height });
+  c.getContext('2d').drawImage(src, 0, 0);
+  return c;
+}
+const playerName = () => $('playerName').value.trim().slice(0, 24);
 
 /** Today's date as the Daily Run counts it: UTC, so everyone's day turns at the same moment and plays the same match. */
 const today = () => new Date().toISOString().slice(0, 10);
@@ -329,6 +475,9 @@ function recordRun(s) {
 
 /** The slots of our four teammates, in hero order: the squad panel lists them and not us, whose health is in a panel of its own. */
 const mates = () => HERO_IDS.map((_, k) => teamOf(slot) * TEAM_SIZE + k).filter((i) => i !== slot);
+/** The table row of the hero in slot i as the match has it (its kind, and its Aspect's Q and R), else as it was picked. */
+const defAt = (i) => (latest?.heroes[i] ? heroDef(latest.heroes[i]) : HEROES[choiceOf(i).kind]);
+let hudKind = ''; // the hero (kind and Aspect) the HUD was last set up for
 
 /**
  * A Relic's icon on a canvas of its own (the cached sprite can be in only one place on the page), named in its tooltip.
@@ -347,7 +496,8 @@ function relicBadge(id, h = null) {
 const synergyBadge = (id, short) => Object.assign(el('b', 'syn', short ? SYNERGIES[id].name[0] : SYNERGIES[id].name), { title: `Duo Synergy ${SYNERGIES[id].name}: ${SYNERGIES[id].text}` });
 
 function setupHud() {
-  const team = teamOf(slot), d = HEROES[HERO_IDS[slot % TEAM_SIZE]];
+  const team = teamOf(slot), d = defAt(slot);
+  hudKind = latest?.heroes[slot] ? `${latest.heroes[slot].kind}:${latest.heroes[slot].aspect ?? 0}` : '';
   $('embers').replaceChildren(
     ...TEAMS.map((T, k) => {
       const box = el('div', k === team ? 'ember mine' : 'ember'), top = el('span'), bar = el('div', 'bar');
@@ -364,7 +514,7 @@ function setupHud() {
     ...mates().map((i) => {
       const row = el('div', 'mate'), bar = el('div', 'bar');
       bar.append(el('i'));
-      row.append(el('b', '', HEROES[HERO_IDS[i % TEAM_SIZE]].name), el('em', 'num'), bar);
+      row.append(el('b', '', defAt(i).name), el('em', 'num'), bar);
       return row;
     }),
   );
@@ -428,15 +578,15 @@ function hear(s) {
       const name = sh.owner >= 0 ? HEROES[s.heroes[sh.owner].kind].gun.name : sh.team < 0 ? 'Spit' : 'Turret', k = name + sh.owner;
       // One flash at the gun's mouth for each shooter, as there is one sound: a hero's is drawn at its gun, any other where the shot is.
       if (!guns.has(k) && onScreen(sh) && muzzles.length < 24) muzzles.push({ slot: sh.owner, x: sh.x, y: sh.y, aim: Math.atan2(sh.vy, sh.vx), until: now + 90 });
-      guns.set(k, [name, Math.max(guns.get(k)?.[1] ?? 0, near(sh) * (sh.owner === slot ? 1 : 0.6))]); // one sound per shooter, not per pellet
+      guns.set(k, [name, Math.max(guns.get(k)?.[1] ?? 0, near(sh) * (sh.owner === slot ? 1 : 0.6)), sh.owner === slot ? 0 : pan(sh)]); // one sound per shooter, not per pellet
     }
-    [...guns.values()].sort((a, b) => b[1] - a[1]).slice(0, 4).forEach(([name, vol]) => sound.play(name, vol));
+    [...guns.values()].sort((a, b) => b[1] - a[1]).slice(0, 4).forEach(([name, vol, p]) => sound.play(name, vol, p));
     let pops = 0;
     for (const f of s.fx) {
       if (f.id <= heard.id || spells.hides(f.id)) continue; // our own Q or R was heard when we pressed it
       const ours = (f.kind === 'relic' || f.kind === 'scrap' || f.kind === 'heal') && f.owner === slot && fresh(pickAt); // our own pick (a Relic or a Mastery card) was heard when we clicked its card
       if (f.kind === 'fall') sound.play('Ember lost', 0.7);
-      else if (!ours && FX_SOUND[f.kind] && ((f.kind !== 'pop' && f.kind !== 'blast') || pops++ < 2)) sound.play(FX_SOUND[f.kind], near(f) * (f.kind === 'pop' ? 0.5 : 1));
+      else if (!ours && FX_SOUND[f.kind] && ((f.kind !== 'pop' && f.kind !== 'blast') || pops++ < 2)) sound.play(FX_SOUND[f.kind], near(f) * (f.kind === 'pop' ? 0.5 : 1), pan(f));
       if (f.kind === 'streak') { // a kill streak's milestone, called out over whoever is on it
         const on = s.heroes.filter((o) => o.team === f.team && o.alive && o.streak > 0 && o.streak % 5 === 0).sort((a, b) => dist2(a.x, a.y, f.x, f.y) - dist2(b.x, b.y, f.x, f.y))[0];
         const n = on?.streak ?? 5;
@@ -459,7 +609,7 @@ function hear(s) {
     if (s.phase !== heard.phase) {
       if (s.phase === 'night') sound.play('Night falls');
       else if (s.phase === 'day') sound.play('Dawn');
-      else if (s.phase === 'over') sound.play(s.winner === team ? 'Victory' : 'Ember lost');
+      else if (s.phase === 'over') sound.stinger(s.winner === team); // Victory or Defeat
     }
     if (mine.ember.hp < heard.hp && now > heard.hitAt + 900) {
       heard.hitAt = now;
@@ -473,9 +623,8 @@ function hear(s) {
     if (s.structs.some((st) => st.id > heard.id && st.team === team && st.ttl === 0 && !builder.has(st.cx, st.cy))) sound.play('Build', 0.7);
     // A boss drawing itself up (a slam, a brood, a step): the warning sounds once as the ring appears on the ground (see draw).
     for (const e of s.enemies) {
-      const left = e[WINDUP[e.type]?.[0]];
-      if (left === undefined) continue;
-      if (left > 1.2) slamWarned.delete(e.id);
+      const left = windLeft(e);
+      if (left === undefined || left > 1.2) slamWarned.delete(e.id); // a beam that has fired has no countdown until it charges again
       else if (left <= 1.1 && !slamWarned.has(e.id)) {
         slamWarned.add(e.id);
         sound.play('Telegraph', near(e));
@@ -511,6 +660,8 @@ function hear(s) {
   Object.assign(heard, { id: s.nextId - 1, phase: s.phase, hp: mine ? mine.ember.hp : 0 });
 }
 
+/** Where a world point sits left to right across the view, -1 to 1, for the stereo of what it sounds. */
+const pan = (o) => panFromWorld(o.x, cam.x, innerWidth / cam.scale);
 /** Is this world point on the screen (or within `pad` world units of it)? */
 const onScreen = (o, pad = 60) => Math.abs(o.x - cam.x) < innerWidth / 2 / cam.scale + pad && Math.abs(o.y - cam.y) < innerHeight / 2 / cam.scale + pad;
 
@@ -605,6 +756,7 @@ function badge(text, ms = 4000, cls = '') {
 function onState(s) {
   if (slot < 0) return;
   const team = teamOf(slot), first = !seen.phase;
+  if (`${s.heroes[slot].kind}:${s.heroes[slot].aspect ?? 0}` !== hudKind) setupHud(); // a new match may give this seat another hero
   if (s.phase !== seen.phase || s.wave !== seen.wave) {
     if (s.phase === 'night') say(s.eclipse ? `Night ${s.wave}, ${ECLIPSES[s.eclipse].name}: ${ECLIPSES[s.eclipse].text}` : `Night ${s.wave}: defend your Ember`);
     else if (s.phase === 'day') say(s.citadel ? `Day ${s.wave + 1}: scavenge and build` : `Day ${s.wave + 1}: scavenge, build, raid`);
@@ -621,6 +773,10 @@ function onState(s) {
   seen.core = s.core !== null;
   if (s.shrine && !seen.shrine) badge(`Shrine active: ${SHRINES[s.shrine.kind].name}`);
   seen.shrine = s.shrine !== null;
+  if (s.solar && !seen.solar) badge(`Eclipse: ${ECLIPSES.solar_flare.name}`, 3000, 'bad'); // the one Eclipse that comes by day
+  seen.solar = Boolean(s.solar);
+  if (s.convoy && !seen.convoy) badge('A Scrap convoy is crossing the map');
+  seen.convoy = Boolean(s.convoy);
   const left = s.teams.filter((T) => T.alive).length;
   if (s.endless && left === 1 && seen.left > 1 && s.teams[team].alive) say('Yours is the last Ember. Hold out as long as you can.');
   seen.left = left;
@@ -645,6 +801,9 @@ function onState(s) {
     );
     showRun();
     showBreakdown();
+    const report = telemetry.buildReport();
+    postUI.update(report, { team, slot, won: s.winner === team, wave: s.wave, hero: defAt(slot).name, insights: buildMatchInsights(s, report, slot) }); // the grade, the awards and what happened, at the head of the Overview
+    if (played && SCENARIO_IDS.includes(s.scenario) && !medalDone) scenarioMedal(s);
     $('endScores').replaceChildren(scoreTable(s));
     setBuild(null);
     showCareer();
@@ -655,7 +814,7 @@ function onState(s) {
 }
 
 function hud() {
-  const s = latest, h = s.heroes[slot], T = s.teams[h.team], d = HEROES[h.kind], now = performance.now();
+  const s = latest, h = s.heroes[slot], T = s.teams[h.team], d = heroDef(h), now = performance.now();
   const width = (node, frac) => (node.querySelector('i').style.width = `${clamp(frac, 0, 1) * 100}%`);
   $('phaseName').textContent = s.phase === 'night' ? `Night ${s.wave}` : s.phase === 'day' ? `Day ${s.wave + 1}` : 'Match over';
   const left = s.enemies.length + s.pending;
@@ -684,7 +843,7 @@ function hud() {
   $('meHp').textContent = h.out ? 'Out' : h.alive ? `${Math.ceil(h.hp)} / ${h.max}${h.shieldMax ? ` +${Math.ceil(h.shield)}` : ''}` : `Back in ${Math.ceil(h.respawn)}s`;
   width($('hp'), h.hp / h.max);
   // Under the health bar: the Relics we carry, the Duo Synergies they make, and what is on us for a few seconds.
-  const worn = [...['rush', 'fury'].filter((k) => h[k] > 0).map((k) => `${POWERUPS[k].name} ${Math.ceil(h[k])}s`), ...(h.chill > 0 ? ['Chilled'] : []), ...(h.streak >= 3 ? [`Streak ${h.streak}`] : [])];
+  const worn = [...['rush', 'fury'].filter((k) => h[k] > 0).map((k) => `${POWERUPS[k].name} ${Math.ceil(h[k])}s`), ...(h.chill > 0 ? ['Chilled'] : []), ...(h.burn > 0 ? ['Burning'] : []), ...(h.root > 0 || h.snared > 0 ? ['Rooted'] : []), ...(h.streak >= 3 ? [`Streak ${h.streak}`] : [])];
   // And what lies on the whole team for a while, in gold: a Goldrush gem's extra Scrap and an Ember Unity.
   const shared = [T.goldrush > 0 && `Goldrush ${Math.ceil(T.goldrush)}s`, T.unity > 0 && `Unity ${Math.ceil(T.unity)}s`].filter(Boolean);
   const blessed = T.coreBuff > 0, carried = `${h.relics}|${h.empowered}|${worn}|${shared}|${blessed}`;
@@ -841,7 +1000,9 @@ function minimap() {
   for (const p of s.pickups) dot(p, 3, '#ffffff');
   if (s.core) dot(s.core, 6, GOLD);
   if (s.shrine) dot(s.shrine, 6, '#e8718f');
+  if (s.convoy) dot(s.convoy, 5, '#d9cdb8');
   for (const e of s.enemies) dot(e, ENEMIES[e.type].boss ? 4 : 2, '#b79cff');
+  if (slot >= 0) for (const p of pingTracker.active(teamOf(slot))) dot(p, 4, sliceById(p.kind)?.color ?? '#ffffff'); // our team's calls, where they were made
   s.teams.forEach((T, i) => {
     if (!T.alive) return;
     mini.fillStyle = TEAMS[i].color;
@@ -868,7 +1029,7 @@ function moveVec() {
 
 /** Is any hostile unit, structure or rival Ember within our hero's gun range? Gates Auto-fire (T). */
 function targetInRange(s, h) {
-  const px = me.known ? me.x : h.x, py = me.known ? me.y : h.y, range = HEROES[h.kind].gun.range;
+  const px = me.known ? me.x : h.x, py = me.known ? me.y : h.y, range = heroDef(h).gun.range;
   if (nearestHostile(s, h.team, px, py, range)) return true;
   const r2 = range * range;
   if (s.structs.some((st) => st.team !== h.team && dist2(px, py, st.x, st.y) <= r2)) return true;
@@ -877,7 +1038,7 @@ function targetInRange(s, h) {
 
 /** Held state goes out 30 times a second; one-shot orders (q, r, shoot, build, remove) ride along at once. */
 function sendInput(extra) {
-  if (slot < 0 || paused) return; // a paused server reads no input: an order sent now would be shown and never happen
+  if (slot < 0 || paused || theater) return; // a paused server reads no input: an order sent now would be shown and never happen; a replay playing takes the keys
   const [mx, my] = moveVec();
   if (extra?.q || extra?.r) cast(extra, mx, my); // before me.sent: a predicted Dash is part of where we say we were
   me.sent(++seq);
@@ -906,14 +1067,21 @@ function sendInput(extra) {
 function cast({ q, r }, mx, my) {
   const h = latest?.heroes[slot], now = performance.now();
   if (!h || !me.known || ws.readyState !== 1 || latest.phase === 'over') return;
-  const d = HEROES[h.kind], at = { x: me.x, y: me.y, team: h.team, owner: slot };
+  const d = heroDef(h), at = { x: me.x, y: me.y, team: h.team, owner: slot };
   if (r && canCast(latest, h, 'r') && !fresh(rAt)) {
     rAt = now;
     rSeq = seq + 1; // the input about to go out
     spells.cast({ kind: 'ult', r: 70, ...at }, now);
     sound.play(FX_SOUND.ult);
   }
-  const kind = { anvil: 'ring', dart: 'dash', patch: 'heal', forge: 'fix' }[h.kind]; // Cog's Sentry has no burst
+  if (q && h.kind === 'cog' && h.aspect !== 1 && !fresh(qAt) && canCast(latest, { ...h, ...at }, 'q')) { // Cog's Sentry: a timed Turret on our own cell, drawn until the server's shows (or a second passes)
+    qAt = now;
+    qSeq = seq + 1;
+    builder.orderSentry(qSeq, cellOf(me.x) * CELL + CELL / 2, cellOf(me.y) * CELL + CELL / 2, h.team, d.q.ttl, d.q.hp * relicMult(h, 'fortifier', 1.2), now);
+    sound.play('Build', 0.7);
+    return;
+  }
+  const kind = { anvil: 'ring', dart: 'dash', patch: 'heal', forge: 'fix' }[h.kind]; // the heroes whose Q bursts as the sim draws it; the rest wait for the server's
   if (!q || !kind || fresh(qAt) || !canCast(latest, { ...h, ...at }, 'q')) return; // asked of where we stand now, not where the server last saw us
   qAt = now;
   qSeq = seq + 1;
@@ -1018,27 +1186,114 @@ function order() {
   if (key === lastOrder) return;
   // Only a press upgrades, never a drag: painting a line of Walls must not spend Scrap on the Walls it crosses.
   if (mouse.left && (lastOrder === '' || !structAt(latest, cx, cy)) && mayBuild(buildType, cx, cy) === null) place(buildType, cx, cy);
-  else if (mouse.right) sendInput({ remove: { cx, cy } });
+  else if (mouse.right) removeAt(cx, cy);
   else return;
   lastOrder = key;
 }
 
+/** Remove (or recycle) what stands at a cell: one of ours is hidden at once, and comes back if the server refuses. */
+function removeAt(cx, cy) {
+  if (!latest || slot < 0) return;
+  const st = structAt(latest, cx, cy), before = seq;
+  sendInput({ remove: { cx, cy } });
+  if (seq !== before && st && st.team === teamOf(slot)) remover.order(seq, cx, cy, performance.now(), st);
+}
+
+/** The cells a blueprint would fill with its anchor at (cx, cy), as previewBlueprint prices them with the sim's own rules. */
+const stampPlan = (bp, cx, cy) => previewBlueprint(latest, slot, bp, cx, cy, { canBuild: (s, i, type, x, y) => mayBuild(type, x, y), buildCost, upgradeCost });
+/** Stamp the chosen blueprint at a cell: its pieces queue as build orders, one a tick (see stampNext). */
+function stamp(cx, cy) {
+  if (!bpStamp || !latest || slot < 0 || paused) return;
+  const plan = stampPlan(bpStamp, cx, cy), n = bpQueue.enqueue(plan.orders);
+  if (!n) return void badge('Nothing to build there');
+  award(trophies.recordExternal('blueprint_stamp'));
+  sound.play('Blueprint');
+  badge(`${bpStamp.name}: ${n} ${n === 1 ? 'piece' : 'pieces'} queued`);
+  bpStamp = null;
+}
+/** One queued blueprint piece a tick, each placed as a click would place it (and skipped if it no longer fits). */
+function stampNext() {
+  if (bpQueue.isEmpty() || !latest || slot < 0 || paused || theater) return;
+  const o = bpQueue.next();
+  if (o && mayBuild(o.type, o.cx, o.cy) === null) place(o.type, o.cx, o.cy);
+}
+setInterval(stampNext, 33);
+/** Choose a blueprint to stamp, or stop stamping (null): the ghost follows the cursor until a click or Escape. */
+function armStamp(bp) {
+  bpStamp = bp ?? null;
+  if (bpStamp) {
+    setBuild(null);
+    $('bpSheet').hidden = true;
+    badge(touch.used ? `Long-press the ground to stamp ${bpStamp.name}` : `Click to stamp ${bpStamp.name}, Esc to stop`, 3000);
+  }
+}
+
+/**
+ * A call to the bots on our team: Z X C V G H, the ping wheel, a controller's or a thumb's. The badge for it comes back
+ * with the snapshot, as a teammate's does. Build, heal and boss carry the point they were made at, if it is in the arena.
+ */
+function callBots(ping, at = toWorld(mouse.x, mouse.y)) {
+  if (slot < 0 || paused || !PINGS.includes(ping)) return;
+  localPinged = true; // for the trophies: this call was ours, not a teammate's
+  const pingPos = PLACED_CALLS.includes(ping) && inArena(at.x, at.y) ? { x: Math.round(at.x), y: Math.round(at.y) } : null;
+  sound.play(sliceById(ping)?.urgent ? 'PingUrgent' : 'Ping');
+  sendInput({ ping, ...(pingPos && { pingPos }) });
+}
+/** Open the ping wheel round a world point: held Alt or the middle button, a controller's R3, a thumb held still. */
+function openWheel(via, at) {
+  if (slot < 0 || paused || wheel || !latest) return;
+  wheel = { via, x: at.x, y: at.y, slice: null };
+}
+/** Point into the wheel: (dx, dy) measured in wheel radii from its centre. */
+function aimWheel(dx, dy) {
+  if (wheel) wheel.slice = sliceFromVector(dx, dy);
+}
+/** Let the wheel go: the slice pointed at is the call, made where the wheel stood. Nothing if the pointer is still in the middle. */
+function closeWheel(cancel = false) {
+  const w = wheel;
+  wheel = null;
+  if (w?.slice && !cancel) callBots(w.slice.id, w);
+}
+/** The pointer's offset from the wheel's centre, in wheel radii (the wheel is WHEEL_R art pixels across its radius). */
+const wheelVec = (at) => [(at.x - wheel.x) * PX / WHEEL_R, (at.y - wheel.y) * PX / WHEEL_R];
+
 /** Is a sheet open over the game: the Trophy Codex, Settings or Quick help? */
-const modalOpen = () => !$('achievements').hidden || !$('settings').hidden || !$('help').hidden;
-/** Escape, and a controller's B: close whatever sheet is open, which leaves build mode alone; with none open, stop building. */
+const SHEETS = ['lbSheet', 'bpSheet', 'scenarioSheet']; // the sheets the new menus open in, over everything but the corner
+const modalOpen = () => !$('achievements').hidden || !$('settings').hidden || !$('help').hidden || SHEETS.some((id) => !$(id).hidden);
+/** The sheet a controller's D-pad walks through: the one on top. */
+const openSheet = () => [...SHEETS, 'help', 'achievements', 'settings'].map($).find((n) => !n.hidden) ?? null;
+/** Escape, and a controller's B: close whatever sheet is open, which leaves build mode alone; with none open, stop stamping, or building. */
 function back() {
   if (modalOpen()) {
+    for (const id of SHEETS) $(id).hidden = true;
     $('settings').hidden = true;
     showHelp(false);
     showCodex(false);
-  } else if (slot >= 0) setBuild(null);
+  } else if (wheel) closeWheel(true);
+  else if (bpStamp) bpStamp = null;
+  else if (theater || !$('theater').hidden) closeTheater();
+  else if (slot >= 0) setBuild(null);
+}
+/** K, Blueprints in Settings and on the hero select screen: the blueprint library, or (while stamping) stop stamping. */
+function toggleBlueprints(open = $('bpSheet').hidden) {
+  if (bpStamp) return void (bpStamp = null);
+  $('bpSheet').hidden = !open;
+  if (open) {
+    const h = latest?.heroes[slot];
+    bpUI.update({ heroKind: h?.kind ?? null, hero: h ?? null });
+    sound.play('Click', 0.6);
+  }
 }
 
 addEventListener('keydown', (e) => {
-  const modal = modalOpen();
+  const modal = modalOpen(), on = e.target;
   if (e.code === 'Escape') return void back();
+  // Typing a name, a passcode, a wave number or a search is not playing: the keys are the field's (a tick box or a slider keeps the game's).
+  if (on?.isContentEditable || on?.tagName === 'TEXTAREA' || on?.tagName === 'SELECT' || (on?.tagName === 'INPUT' && !/^(checkbox|radio|range|button|submit)$/.test(on.type))) return;
   // The Codex opens from the hero select screen too, where the keys below do nothing yet. U and ? each still work over their own sheet, to close it.
   if (e.code === 'KeyU' && !e.repeat && $('settings').hidden && $('help').hidden) return void showCodex($('achievements').hidden);
+  if (theater) return void theaterKey(e); // a replay playing has the keys: space, the arrows, WASD for the free camera
+  if (e.code === 'KeyK' && !e.repeat && (slot >= 0 || !$('bpSheet').hidden) && !(modal && $('bpSheet').hidden)) return void toggleBlueprints();
   if (slot < 0) return;
   if (e.key === '?' && !e.repeat && $('settings').hidden && $('achievements').hidden) return void showHelp($('help').hidden);
   if (modal) return; // keep Tab and gameplay keys out of an open Codex, Settings or Help sheet
@@ -1049,6 +1304,11 @@ addEventListener('keydown', (e) => {
     if ($('scores').hidden && latest) $('scores').firstElementChild.replaceChildren(scoreTable(latest));
     $('scores').hidden = !latest;
   }
+  if (e.code === 'AltLeft' || e.code === 'AltRight') { // held Alt: the ping wheel round the cursor (and not the browser's menu bar)
+    e.preventDefault();
+    if (!e.repeat) openWheel('alt', toWorld(mouse.x, mouse.y));
+    return;
+  }
   if (e.repeat) return;
   keys.add(e.code);
   if (e.code === 'KeyM') say(sound.toggle() ? 'Sound off' : 'Sound on'), showSettings();
@@ -1057,16 +1317,17 @@ addEventListener('keydown', (e) => {
   if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') return void sprint(); // it sends its own input, or none
   if (e.code === 'KeyQ') spectate(-1);
   else if ((e.code === 'KeyE' || e.code === 'Space') && spectate(1)) e.preventDefault();
-  if (/^Digit[1-9]$/.test(e.code)) {
-    const type = Object.keys(STRUCTS)[e.code.at(-1) - 1]; // 1 Wall, 2 Turret, 3 Spikes, 4 Shield, 5 Frost: the build bar's order
-    if (type) setBuild(buildType === type ? null : type);
+  if (/^Digit[1-8]$/.test(e.code)) {
+    const type = Object.keys(STRUCTS)[e.code.at(-1) - 1]; // 1 Wall, 2 Turret, 3 Spikes, 4 Shield, 5 Frost, 6 Mortar, 7 Relay, 8 Jump Pad: the build bar's order
+    if (type) setBuild(buildType === type ? null : type), bpStamp = null;
   }
-  const ping = CALL_KEYS[e.code]; // the badge for it comes back with the snapshot, as it does for a teammate's
-  if (ping && !paused) localPinged = true; // for the trophies: this call was ours, not a teammate's
-  sendInput({ q: e.code === 'KeyQ', r: e.code === 'KeyR', ...(ping && { ping }) }); // changes go out at once, not on the next 33 ms beat
+  const ping = CALL_KEYS[e.code];
+  if (ping) return void callBots(ping); // Z X C V G H
+  sendInput({ q: e.code === 'KeyQ', r: e.code === 'KeyR' }); // changes go out at once, not on the next 33 ms beat
 });
 addEventListener('keyup', (e) => {
   keys.delete(e.code);
+  if ((e.code === 'AltLeft' || e.code === 'AltRight') && wheel?.via === 'alt') e.preventDefault(), closeWheel();
   if (e.code === 'Tab') $('scores').hidden = true;
   sendInput();
 });
@@ -1074,20 +1335,30 @@ addEventListener('blur', () => {
   keys.clear();
   mouse.left = mouse.right = false;
   $('scores').hidden = true;
+  closeWheel(true);
 });
 addEventListener('mousemove', (e) => {
   mouse.x = e.clientX;
   mouse.y = e.clientY;
+  if (wheel && (wheel.via === 'alt' || wheel.via === 'mouse')) aimWheel(...wheelVec(toWorld(mouse.x, mouse.y)));
   if (mouse.left || mouse.right) order(); // paint while dragging
 });
 addEventListener('mouseup', (e) => {
   if (e.button === 0) mouse.left = false;
   if (e.button === 2) mouse.right = false;
+  if (e.button === 1 && wheel?.via === 'mouse') closeWheel();
   sendInput();
 });
 canvas.addEventListener('mousedown', (e) => {
   mouse.x = e.clientX; // a press can arrive without a move before it (touchpads, automation)
   mouse.y = e.clientY;
+  if (e.button === 1) return void (e.preventDefault(), openWheel('mouse', toWorld(mouse.x, mouse.y))); // the middle button: the ping wheel, dragged
+  if (bpStamp && slot >= 0) { // stamping: a left click puts the blueprint down, a right click puts it away
+    const at = toWorld(mouse.x, mouse.y);
+    if (e.button === 0) stamp(cellOf(at.x), cellOf(at.y));
+    else bpStamp = null;
+    return;
+  }
   if (e.button === 0) mouse.left = true;
   if (e.button === 2) mouse.right = true;
   lastOrder = '';
@@ -1104,8 +1375,9 @@ canvas.addEventListener('contextmenu', (e) => e.preventDefault());
  */
 function padPress(gp, padReroll = false) {
   const draftOpen = slot >= 0 && !modalOpen() && !$('draft').hidden;
+  if (modalOpen()) return void padMenu(gp); // the D-pad walks the open sheet's buttons, A presses, B closes
   if (gp.cancel) return void (draftOpen ? toggleDraft() : back()); // B
-  if (slot < 0 || modalOpen()) return; // as for the keys: nothing happens behind an open sheet
+  if (slot < 0) return; // as for the keys: nothing happens before a hero is chosen
   if (gp.pause) togglePause(); // Start
   if (gp.draft) toggleDraft(); // Back or Y
   if (gp.q || gp.r) spectate(gp.r ? 1 : -1) || sendInput({ q: gp.q, r: gp.r }); // the bumpers
@@ -1126,7 +1398,9 @@ function padPress(gp, padReroll = false) {
   if (!latest) return;
   const cx = cellOf(mouse.wx), cy = cellOf(mouse.wy);
   if (gp.place && buildType && mayBuild(buildType, cx, cy) === null) place(buildType, cx, cy); // A: build, or upgrade what stands there
-  if (gp.remove && buildType) sendInput({ remove: { cx, cy } }); // D-pad down
+  if (gp.remove && buildType) removeAt(cx, cy); // D-pad down
+  if (gp.sprint) sprint(); // L3, or LT
+  if (gp.blueprint) bpStamp ? stamp(cx, cy) : toggleBlueprints(); // stamp at the cell ahead, or open the library
 }
 
 // Touch: a stick for moving; aim, fire and scavenge are automatic (see sendInput).
@@ -1156,11 +1430,27 @@ const fovMode = () => FOV_MODES.find((m) => m.id === prefs.fov) ?? FOV_MODES[1];
 prefs.fov = fovOf(prefs.fov);
 setPalette(prefs.contrast);
 const touch = createTouch(canvas, {
-  building: () => buildType !== null && !dragging,
+  building: () => (buildType !== null || bpStamp !== null) && !dragging,
   point(x, y, down) {
     Object.assign(mouse, { x, y, left: down && !removing, right: down && removing });
     if (down) order();
     else lastOrder = '';
+  },
+  // A thumb held still on the ground opens the ping wheel there; sliding it picks the call and lifting it makes it.
+  pingWheelActive: () => slot >= 0 && !paused && !buildType && !bpStamp,
+  onPingStart: (x, y) => openWheel('touch', toWorld(x, y)),
+  onPingMove: ({ dx, dy }) => { if (wheel?.via === 'touch') aimWheel(dx / (WHEEL_R / PX * cam.scale), dy / (WHEEL_R / PX * cam.scale)); },
+  onPingEnd: ({ cancelled }) => { if (wheel?.via === 'touch') closeWheel(cancelled); },
+  // A long press of the building finger stamps the chosen blueprint there; three fingers show the scores.
+  onBlueprintStamp: (x, y) => { // a long press stamps only while a blueprint is armed; otherwise it is an ordinary build press
+    if (!bpStamp) return false;
+    const at = toWorld(x, y);
+    stamp(cellOf(at.x), cellOf(at.y));
+  },
+  onScoreboard: () => {
+    if (!latest || slot < 0) return;
+    if ($('scores').hidden) $('scores').firstElementChild.replaceChildren(scoreTable(latest));
+    $('scores').hidden = !$('scores').hidden;
   },
 });
 if (matchMedia('(pointer: coarse)').matches) document.body.classList.add('touch');
@@ -1292,26 +1582,33 @@ function showHelp(open) {
   ].filter(Boolean).join(', ');
   $('help').firstElementChild.replaceChildren(
     head,
-    el('h3', '', 'Heroes'),
-    ...Object.values(HEROES).map((d) => line(`${d.name} (${d.role}).`, `Q ${d.q.name}: ${d.q.text}. R ${d.r.name}: ${d.r.text}.${d.passive && d.passive !== 'None' ? ` Passive: ${d.passive}.` : ''}`)),
+    el('h3', '', `Heroes: ${ALL_HERO_IDS.length}, each with ${HERO_ASPECTS.anvil.length} Aspects`),
+    ...ALL_HERO_IDS.map((k) => HEROES[k]).map((d) => line(`${d.name} (${d.role}).`, `Q ${d.q.name}: ${d.q.text}. R ${d.r.name}: ${d.r.text}.${d.passive && d.passive !== 'None' ? ` Passive: ${d.passive}.` : ''}`)),
+    cols(...ALL_HERO_IDS.map((k) => line(`${HEROES[k].name} Aspects.`, `${HERO_ASPECTS[k].map((a) => `${a.name} (${a.roleTag}): ${a.desc}`).join(' ')}`))),
+    el('h3', '', `Structures: keys 1 to ${Object.keys(STRUCTS).length}`),
+    cols(...Object.values(STRUCTS).map((S, k) => line(`${k + 1} ${S.name}.`, `${S.cost} Scrap, ${S.hp} health${S.range ? `, reach ${S.range}` : S.radius ? `, radius ${S.radius}` : ''}${S.blocks === false ? ', walked over' : ''}.`))),
     el('h3', '', 'Dawn Relic Draft'),
     line('Each dawn from the second', 'your hero is offered Relics (Day 1 has none: the first comes after Night 1). Click one to keep it for the match; Reroll deals new ones. B hides the tray and brings it back by day or night. A draft you have not chosen from is never lost: it waits, and one that comes while another is open queues behind it (shown as +1 queued). Your Relics show under your health.'),
     line('Mastery Draft.', `Once your hero carries six Relics, a draft offers a Mastery card instead, with no reroll: ${Object.values(MASTERY_CHOICES).map((M) => `${M.name} (${M.text})`).join('; ')}.`),
     cols(...Object.values(RELICS).map((R) => line(`${R.name}.`, `${R.text}.`))),
     el('h3', '', 'Duo Synergies: two Relics that make a third power'),
     cols(...Object.values(SYNERGIES).map((S) => line(`${S.name} (${S.req.map((id) => RELICS[id].name).join(' + ')}).`, `${S.text}.`))),
-    el('h3', '', 'Elite AI enemies and the three bosses'),
+    el('h3', '', `Elite AI enemies and the ${BOSS_IDS.length} bosses`),
     ...Object.values(ELITES).map((E) => line(`${E.name}.`, `${elite(E)}.`)),
-    line('Every fifth night brings a boss,', 'each of the three in turn. Its name and health are shown at the top of the screen, and a ring fills on the ground for a second before each of its blows.'),
+    line('Every fifth night brings a boss,', `each of the ${BOSS_IDS.length} in turn: ${BOSS_IDS.map((id) => ENEMIES[id].name).join(', ')}. Its name and health are shown at the top of the screen, and a ring fills on the ground for a second before each blow that has one.`),
     line(`${ENEMIES.colossus.name}.`, `A red ring warns of its slam, which lands ${ENEMIES.colossus.slam.r} units out.`),
     line(`${ENEMIES.matriarch.name}.`, `A green ring warns of its brood: ${ENEMIES.matriarch.brood.count} Skitters hatch beside it and it spits ${ENEMIES.matriarch.brood.volley} shots at the nearest hero.`),
     line(`${ENEMIES.sovereign.name}.`, `A violet ring warns of its step: it crosses up to 160 units towards the nearest hero and bursts ${ENEMIES.sovereign.blink.r} units out, taking ${ENEMIES.sovereign.blink.drain} points of shield first.`),
+    line(`${ENEMIES.leviathan.name}.`, `A walking fortress of ${ENEMIES.leviathan.hp} health whose guns fire on their own; it hurts structures ${ENEMIES.leviathan.structMult} times as hard.`),
+    line(`${ENEMIES.void_weaver.name}.`, `It charges a beam (the warning sounds as it does), and at ${Math.round(ENEMIES.void_weaver.split.at * 100)}% health splits off ${ENEMIES.void_weaver.split.count} smaller copies of itself for ${ENEMIES.void_weaver.split.ttl} s.`),
+    el('h3', '', `Maps: ${MAP_IDS.length}`),
+    cols(...MAP_IDS.map((id) => line(`${MAPS[id].name}.`, `${MAPS[id].tagline}.`))),
     el('h3', '', 'The Core, on every other day from the second'),
     line('Hold its ring', `with more heroes than any rival for ${CORE_DEF.captureTime} seconds to take it: ${CORE_DEF.scrapReward} Scrap, your Ember mended by ${CORE_DEF.emberHeal}, and ${CORE_DEF.ultGrant}% Ultimate and ${CORE_DEF.rush} s of Rush for each of your living heroes.`),
     line('Core Blessing.', `Taking it whole also blesses your team until the next dawn, the night included: ${more(CORE_BUFF.dmg)}% more gun damage, ${more(CORE_BUFF.rate)}% faster fire and ${more(CORE_BUFF.speed)}% more speed. A capture cut short by the dusk pays half, with no Rush and no Blessing.`),
     el('h3', '', 'Scrap drops'),
     line('A gold crate under a beacon', `lands somewhere on the map every ${SCRAP_DROP.dayEvery} s by day and every ${SCRAP_DROP.nightEvery} s by night, never within ${SCRAP_DROP.minEmberDist} units of a living Ember. At most ${SCRAP_DROP.maxActive} lie at once: a new one then replaces the oldest nobody is scavenging. Scavenge it as you would a wreck, for ${SCRAP_DROP.minScrap} to ${SCRAP_DROP.maxScrap} Scrap: the further from the nearest Ember, the more. Drops are the gold dots on the map.`),
-    el('h3', '', 'Shrines, on the days between Cores'),
+    el('h3', '', `Shrines (${SHRINE_IDS.length}), on the days between Cores`),
     line('Stand a hero in its ring', `with no rival there for ${SHRINE_DEF.channelTime} seconds to make the offering. It is gone at dusk.`),
     ...Object.values(SHRINES).map((S) => line(`${S.name}.`, `${S.text}.`)),
     el('h3', '', 'Spikes'),
@@ -1329,19 +1626,22 @@ function showHelp(open) {
     line('Tier 2', `costs its price again, for ${TIER2} times both. A Frost Pylon's cold then makes AI enemies Brittle.`),
     line('Tier 3', `costs ${third} times its price, for ${TIER3} times what it was at first, and a power of its own: a Wall hurts an AI enemy that strikes it for ${STRUCTS.wall.thorns}; a Turret reaches 40 further; Spikes slow the AI enemies on them as a Frost Pylon does; a Shield Generator's shield lingers 2 s longer; a Frost Pylon's cold makes AI enemies Deep Brittle.`),
     line('Right-click recycles', 'a structure for 100% of its Scrap within 3 s, then 75% tapering to 60% over 60 s (scaled by health).'),
-    el('h3', '', 'Eclipses, every third night'),
+    el('h3', '', `Eclipses (${ECLIPSE_IDS.length}), every third night; the Solar Flare comes by day`),
     cols(...Object.values(ECLIPSES).map((E) => line(`${E.name}.`, `${E.text}.`))),
     el('h3', '', 'Keys'),
     cols(
-      line('Shift', `sprint: ${more(SPRINT.mult)}% faster for ${SPRINT.dur} s, once every ${SPRINT.cd} s. The Shift button beside your health bar does the same.`), line('1 to 5', 'pick a structure to build; the same again on your own upgrades it.'),
+      line('Shift', `sprint: ${more(SPRINT.mult)}% faster for ${SPRINT.dur} s, once every ${SPRINT.cd} s. The Shift button beside your health bar does the same.`), line(`1 to ${Object.keys(STRUCTS).length}`, 'pick a structure to build; the same again on your own upgrades it.'),
       line('B', 'the Dawn Relic Draft tray, shown or hidden.'), line('T', 'auto-fire on or off.'),
-      line('Z, X, C', 'call your bots home to defend, to the Core, or to raid, for a few seconds.'), line('M', 'sound effects on or off.'),
+      line('Z, X, C, V, G, H', `call your bots, for a few seconds: ${PINGS.map((id) => CALLS[id].replace(/^Bots called /, '')).join('; ')}. Build, heal and boss are made where the cursor points.`), line('M', 'sound effects on or off.'),
+      line('Alt (held)', 'the ping wheel round the cursor: point at a call and let go (or drag with the middle mouse button).'), line('K', 'the blueprint library: capture, turn, mirror and stamp a layout.'),
+      line('Tab', 'the scores.'),
       line('F', 'auto-scavenge when near a wreck (F also works).'), line('N', 'skip the rest of the day and start nightfall.'),
       line('?', 'this sheet.'), line('Settings', 'Field of view: Low, Medium or High.'),
       line('U', 'your trophies.'), line('P', 'pause, while you are the one player in the match.'),
     ),
     el('h3', '', 'Gamepad'),
     line('Left stick', 'moves, the right stick aims, the right trigger fires and X scavenges. The bumpers are Q and R, Start pauses, Back or Y is the Relic tray. While the Relic tray is open, D-pad left and right pick a card, A takes it, X rerolls and B hides it. D-pad up starts building, left and right change the piece, A builds or upgrades the cell ahead of your hero, D-pad down removes it, B stops.'),
+    line('L3 or the left trigger', 'sprints. Hold R3 and point the right stick for the ping wheel; let go to call. The Guide button holds the scores open, and LT with D-pad up opens the blueprints (or stamps the one chosen). In a menu sheet the D-pad moves between its buttons, A presses one and B closes the sheet.'),
   );
 }
 $('helpOpen').onclick = () => showHelp(true);
@@ -1377,7 +1677,7 @@ function trophyIcon(id) {
 }
 /** Our hero's name in its panel, with the title the player wears: cut short there where it does not fit, and whole in the tooltip. */
 function nameMe() {
-  const d = HEROES[HERO_IDS[slot % TEAM_SIZE]], title = selectedTitle(trophies).name;
+  const d = defAt(slot), title = selectedTitle(trophies).name;
   $('meName').textContent = `${d.name} · ${title}`;
   $('meName').title = `${d.name} the ${title} · ${d.role}`;
 }
@@ -1564,6 +1864,240 @@ function showBreakdown() {
 }
 
 $('again').onclick = () => send({ t: 'restart' });
+
+// ---------------------------------------------------------------- the expansion's menus: rooms, leaderboards, blueprints, replays, scenarios
+
+const scenarioName = (id) => (id === 'tutorial' ? 'the tutorial' : id === 'sandbox' ? 'the sandbox' : SCENARIOS[id]?.name ?? id);
+/** Leave the open match for a room of one: the tutorial, the sandbox or a challenge. The server seats us at once. */
+function startScenario(id, extra = {}) {
+  for (const s of SHEETS) $(s).hidden = true;
+  $('settings').hidden = true;
+  send({ t: 'startScenario', id, key, slot: 0, playerName: playerName(), ...extra });
+}
+/** A shared link to a locked room: ask for its passcode once (an unlisted room has no row in the browser to ask from). */
+function offerRoom(code) {
+  roomParam = ''; // asked once: a wrong passcode is not asked again and again
+  const passcode = prompt(`Room ${code} is locked. Passcode:`);
+  if (passcode) send({ t: 'joinRoom', code, key, passcode: roomTried = passcode, playerName: playerName() });
+}
+/** Hand the browser a file to save. */
+function download({ filename, text, mime }) {
+  const url = URL.createObjectURL(new Blob([text], { type: mime }));
+  Object.assign(document.createElement('a'), { href: url, download: filename }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+/** The server's replay of this match: kept in the Theater's library and downloaded as an .ehrep file. */
+function gotReplay(m) {
+  const parsed = m.replay ? parseReplay(m.replay) : { ok: false };
+  if (!parsed.ok) return void badge('No replay of this match yet');
+  const name = `${latest?.map ? MAPS[latest.map]?.name ?? 'Match' : 'Match'}, night ${(latest?.wave ?? 0) + 1}`;
+  const kept = replays.save(parsed.replay, { name });
+  download(replayDownload(parsed.replay, `emberhold-${new Date().toISOString().slice(0, 10)}`));
+  badge(kept.ok ? 'Replay downloaded and saved in the Replay Theater' : 'Replay downloaded');
+}
+/** A challenge is over: its medal, kept in this browser and counted for the trophies. Once a match. */
+function scenarioMedal(s) {
+  medalDone = true;
+  const r = evaluateScenarioMedal(s.scenario, s);
+  scenarioStore.record(s.scenario, r);
+  scenarioUI.refresh(scenarioStore);
+  const won = r.medal && r.medal !== 'none'; // a failed run's medal is the word 'none'
+  if (won) {
+    award(trophies.recordExternal('scenario_medal', { medal: r.medal }));
+    sound.play('Medal');
+  }
+  badge(r.summary || (won ? `${r.medal} medal` : 'No medal this time'), 5000);
+}
+
+/** The leaderboards: open the sheet and ask the server for a board. */
+function openLeaderboard(board = lbUI.board) {
+  for (const id of SHEETS) $(id).hidden = true;
+  $('settings').hidden = true;
+  $('lbSheet').hidden = false;
+  lbUI.setLoading?.();
+  send({ t: 'getLeaderboard', board, limit: 50 });
+}
+function openScenarios() {
+  $('settings').hidden = true;
+  scenarioUI.refresh(scenarioStore);
+  $('scenarioSheet').hidden = false;
+}
+
+// The Replay Theater: a library of saved replays, and one replayed here through the sim's own createGame and step.
+function openTheater() {
+  for (const id of SHEETS) $(id).hidden = true;
+  $('settings').hidden = true;
+  theaterUI.renderLibrary(replays.list());
+  $('theater').hidden = false;
+}
+function openReplay(id) {
+  if (slot >= 0) return void badge('Leave the match to watch a replay');
+  const replay = replays.get(id);
+  let player = null;
+  try { player = replay && createReplayPlayer(replay, { createGameFn: createGame, stepFn: step }); } catch { player = null; }
+  if (!player) return void badge('That replay cannot be played');
+  theater = { id, replay, player, camera: 'director', follow: 0, overview: replayOverview(replay) };
+  $('select').hidden = true;
+  player.play();
+  award(trophies.recordExternal('replay_watch'));
+  theaterView();
+}
+function closeTheater() {
+  theater = null;
+  $('theater').hidden = true;
+  $('select').hidden = slot >= 0;
+}
+/** The theater's controls, from what is playing. */
+function theaterView() {
+  if (!theater) return;
+  const p = theater.player, h = p.getState()?.heroes?.[theater.follow];
+  theaterUI.update({
+    playing: p.isPlaying(), speed: p.getSpeed(), tick: p.getTick(), totalTicks: p.getTotalTicks(), tickRate: theater.replay.tickRate,
+    cameraMode: theater.camera, followLabel: h ? `${TEAMS[h.team].name} ${heroDef(h).name}` : '',
+    markers: theater.overview.markers, highlights: theater.overview.highlights, stats: theater.overview.stats,
+  });
+}
+/** A replay playing has the keys: space plays and pauses, the arrows step and skip, Escape closes, WASD flies the free camera. */
+function theaterKey(e) {
+  const p = theater.player, rate = theater.replay.tickRate;
+  if (e.code === 'Escape') closeTheater();
+  else if (e.code === 'Space') p.toggle();
+  else if (e.code === 'ArrowRight' || e.code === 'ArrowLeft') p.seek(p.getTick() + (e.code === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? 1 : 5 * rate));
+  else if (e.code === 'Period' || e.code === 'Comma') p.stepFrame(e.code === 'Period' ? 1 : -1);
+  else return void keys.add(e.code);
+  e.preventDefault();
+  theaterView();
+}
+
+/** A controller in an open sheet: the D-pad walks its buttons and fields, A presses, B closes it. */
+function padMenu(gp) {
+  if (gp.back || gp.cancel) return void back();
+  const sheet = openSheet(), items = sheet ? [...sheet.querySelectorAll('button:not([disabled]), input, select')].filter((n) => n.offsetParent !== null) : [];
+  if (!items.length) return;
+  menuNav.resize(items.length, 1);
+  const r = menuNav.apply(gp);
+  if (gp.navX || gp.navY || r.confirm) items[r.index]?.focus(); // only when the pad moves or presses: an idle one must not pull focus out of a field being typed in
+  if (r.confirm) items[r.index]?.click();
+}
+
+const roomUI = createRoomLobbyUI({
+  container: $('roomLobby'),
+  callbacks: {
+    onListRooms: () => send({ t: 'listRooms' }),
+    onCreateRoom: ({ name, passcode, public: listed, map }) => send({ t: 'createRoom', key, name, passcode: roomTried = passcode ?? '', public: listed, mutators: map ? { map } : undefined, playerName: playerName() }),
+    onJoinRoom: (code, passcode) => send({ t: 'joinRoom', code, passcode: roomTried = passcode ?? '', key, playerName: playerName() }),
+    onLeaveRoom: () => send({ t: 'leaveRoom' }),
+    onUpdateConfig: (patch) => send({ t: 'roomConfig', mutators: { ...room?.mutators, ...patch } }), // the server cleans the whole set and sends the room back
+    onOpenLeaderboard: () => openLeaderboard(),
+    onOpenTheater: () => openTheater(),
+    onOpenScenarios: () => openScenarios(),
+    onOpenBlueprints: () => toggleBlueprints(true),
+  },
+});
+const lbUI = createLeaderboardUI({
+  container: $('lbBox'),
+  callbacks: {
+    onSelectBoard: (board) => send({ t: 'getLeaderboard', board, limit: 50 }),
+    onRefresh: (board) => send({ t: 'getLeaderboard', board, limit: 50 }),
+    onClose: () => { $('lbSheet').hidden = true; },
+  },
+});
+const rosterUI = createRosterUI({
+  container: $('roster'),
+  art: { heroSprite: portrait },
+  callbacks: {
+    onSelectHero: (i, kind, aspect) => {
+      heroChoices = { ...heroChoices, [i]: { kind, aspect } };
+      if (room) send({ t: 'selectHero', slot: i, kind, aspect }); // a room keeps the choice for its next match; the open match takes it with the join
+      else myPicks = { ...myPicks, [i]: { kind, aspect } }; // so the open match's lobby messages, which know nothing of it yet, do not undo it
+      renderSelect();
+    },
+    onSelectSeat: (i) => { rosterSlot = i; renderSelect(); },
+  },
+});
+const bpUI = createBlueprintUI({
+  container: $('bpBox'),
+  store: blueprints,
+  art: (c) => createArt(c.getContext('2d')),
+  callbacks: {
+    onCapture: (name) => (latest && slot >= 0 ? captureBlueprint(latest.structs, teamOf(slot), cellOf(me.x), cellOf(me.y), 6, { name }) : null), // our team's pieces round where we stand
+    onStamp: (bp) => armStamp(bp),
+    onClose: () => { $('bpSheet').hidden = true; },
+  },
+});
+const killFeedUI = createKillFeedUI({ container: $('killFeed') });
+const specUI = createSpectatorUI({
+  container: $('spectatorBar'),
+  callbacks: { onPrev: () => spectate(-1), onNext: () => spectate(1), onFreeCam: () => { watch = -1; }, onExit: () => leaveMatch() },
+});
+const postUI = createPostMatchUI({
+  container: $('postMatch'),
+  art: (c) => createArt(c.getContext('2d')),
+  profileStore: trophies,
+  callbacks: {
+    onExportReplay: () => send({ t: 'getReplay' }),
+  },
+});
+createProfileTransferUI({ container: $('profileBox'), store: trophies, onImported: () => showCodex(true) });
+const theaterUI = createReplayTheaterUI({
+  container: $('theaterBox'),
+  callbacks: {
+    onPlayPause: (play) => theater && (play ? theater.player.play() : theater.player.pause()),
+    onSeek: (tick) => theater?.player.seek(tick),
+    onStepFrame: (d) => theater?.player.stepFrame(d),
+    onSetSpeed: (v) => theater?.player.setSpeed(v),
+    onSetCamera: (mode) => theater && (theater.camera = mode),
+    onFollowDelta: (d) => {
+      const n = theater?.player.getState()?.heroes?.length ?? 0;
+      if (n) theater.follow = (theater.follow + d + n) % n;
+    },
+    onClose: () => closeTheater(),
+    onImportReplay: (replay) => {
+      const r = replays.save(replay);
+      theaterUI.renderLibrary(replays.list());
+      if (!r.ok) theaterUI.showImportError(r.error);
+    },
+    onExportReplay: (id) => {
+      const replay = id ? replays.get(id) : theater?.replay;
+      if (replay) download(replayDownload(replay, replays.list().find((r) => r.id === id)?.name ?? 'replay'));
+    },
+    onOpenReplay: (id) => openReplay(id),
+    onRenameReplay: (id, name) => { replays.rename(id, name); theaterUI.renderLibrary(replays.list()); },
+    onDeleteReplay: (id) => { replays.remove(id); theaterUI.renderLibrary(replays.list()); },
+  },
+});
+const tutorialUI = createTutorialUI({
+  container: $('tutorialPanel'),
+  callbacks: { onSkip: () => send({ t: 'leaveRoom' }), onRestart: () => startScenario('tutorial'), onClose: () => { tutorialShut = true; } }, // the 100 ms clock keeps it hidden until the next scenario
+});
+const scenarioUI = createScenariosUI({
+  container: $('scenarioBox'),
+  store: scenarioStore,
+  callbacks: {
+    onLaunchTutorial: () => startScenario('tutorial'),
+    onLaunchSandbox: ({ map, hero }) => startScenario('sandbox', { map, heroChoices: { 0: { kind: hero, aspect: 0 } } }),
+    onLaunch: (id) => startScenario(id),
+    onClose: () => { $('scenarioSheet').hidden = true; },
+  },
+});
+const sandboxUI = createSandboxUI({
+  container: $('sandboxDrawer'),
+  callbacks: {
+    onCommand: (cmd) => send({ t: 'sandboxCmd', cmd }),
+    onResetArena: () => { // the same map and the same hero again
+      const h = latest?.heroes[slot];
+      startScenario('sandbox', { map: latest?.map, ...(h && { heroChoices: { 0: { kind: h.kind, aspect: h.aspect ?? 0 } } }) });
+    },
+    onExit: () => send({ t: 'leaveRoom' }),
+  },
+});
+$('openBlueprints').onclick = () => { $('settings').hidden = true; toggleBlueprints(true); };
+$('openTheater').onclick = () => openTheater();
+$('openScenarios').onclick = () => openScenarios();
+$('openLeaderboard').onclick = () => openLeaderboard();
+$('mapPick').replaceChildren(new Option('Random', ''), ...MAP_IDS.map((id) => new Option(MAPS[id].name, id)));
+$('playerName').value = localStorage.getItem('emberhold-name') ?? '';
+$('playerName').onchange = () => localStorage.setItem('emberhold-name', playerName());
 setInterval(sendInput, 33);
 
 // ---------------------------------------------------------------- camera and prediction
@@ -1686,6 +2220,25 @@ function drawGhost(X, Y, now) {
   if (reach) art.ring(x + TILE / 2, y + TILE / 2, reach * PX, 'rgba(125,255,168,0.6)', { gap: 3 });
 }
 
+/** The match's map as maps.js lays it out (never in the snapshot): generated once for each map and seed. */
+let mapMemo = null;
+function mapOf(s) {
+  if (!s?.map) return null;
+  const k = `${s.map}:${s.mapSeed}`;
+  if (mapMemo?.k !== k) mapMemo = { k, map: generateMap(s.map, s.mapSeed) };
+  return mapMemo.map;
+}
+/** The adjacency synergies between finished structures, as [a, b, kind]: worked out again only when the structures change. */
+let linkMemo = { key: '', list: [] };
+function conduits(s) {
+  const k = `${s.sv}:${s.structs.length}`;
+  if (linkMemo.key !== k) {
+    const byId = new Map(s.structs.map((st) => [st.id, st]));
+    linkMemo = { key: k, list: computeAdjacencies(s.structs).links.map((l) => [byId.get(l.a), byId.get(l.b), l.kind]).filter(([a, b]) => a && b) };
+  }
+  return linkMemo.list;
+}
+
 function draw(s, now) {
   const W = canvas.width, H = canvas.height;
   ctx.imageSmoothingEnabled = false;
@@ -1698,7 +2251,15 @@ function draw(s, now) {
   const ox = Math.round(cam.x * PX) - Math.floor(W / 2) + jolt(), oy = Math.round(cam.y * PX) - Math.floor(H / 2) + jolt();
   const X = (v) => Math.round(v * PX) - ox, Y = (v) => Math.round(v * PX) - oy;
   const inView = (o, pad = 40) => { const x = X(o.x), y = Y(o.y); return x > -pad && y > -pad && x < W + pad && y < H + pad; };
-  ctx.drawImage(ground(mood), -ox, -oy);
+  const terrainMap = mapOf(s);
+  ctx.drawImage(ground(mood, terrainMap), -ox, -oy); // the map's terrain, painted once over the mood's ground and kept
+  for (const gr of terrainMap?.groves ?? []) { // the Spire's groves: ringed in the colour of the team alone in one (it heals them), red while contested
+    if (!inView(gr, 140)) continue;
+    const g = groveStatus(gr, s.heroes);
+    art.grove(gr, X(gr.x), Y(gr.y), now, g.owner !== null ? TEAMS[g.owner].color : g.contested ? ALARM : undefined);
+  }
+  for (const hz of s.hazards ?? []) if (inView(hz, 140)) art.hazard(hz, X(hz.x), Y(hz.y), now); // a Caldera vent about to blow, or blowing: flat
+  for (const z of s.zones ?? []) if (inView(z, 240)) art.zone(z, X(z.x), Y(z.y), now); // fire walls, mines, domes, shells and strikes: flat too
 
   // Everything that stands on the ground, drawn back to front so nearer things overlap farther ones.
   const standing = [];
@@ -1715,6 +2276,7 @@ function draw(s, now) {
     stand(sh.y, () => art.shrine(sh, X(sh.x), Y(sh.y), col, now));
   }
   builder.shown(s.structs);
+  remover.shown(s.structs);
   const paintStruct = (st) => {
     if (!inView(st)) return;
     const x = X(st.cx * CELL), y = Y(st.cy * CELL);
@@ -1735,8 +2297,10 @@ function draw(s, now) {
     }
     if (s.teams[st.team].aegis > 0 && st.type !== 'spikes') stand(st.y + CELL / 2 + 0.25, () => art.ring(x + TILE / 2, y + TILE / 2, 14, '#bfe9ff', { gap: 2, a0: -now / 220 }));
   };
-  for (const st of s.structs) paintStruct(st);
-  for (const st of builder.list()) paintStruct(st); // with what we have ordered, until the server's own takes its place
+  const drawn = builder.overlay(s.structs).filter((st) => !remover.hides(st)); // with what we have ordered built, and without what we have ordered removed, until the server's word
+  for (const st of drawn) paintStruct(st);
+  for (const [a, b, kind] of conduits(s)) if (inView(a, 60) || inView(b, 60)) art.conduit(X(a.cx * CELL) + TILE / 2, Y(a.cy * CELL) + TILE / 2, X(b.cx * CELL) + TILE / 2, Y(b.cy * CELL) + TILE / 2, kind, now); // adjacency synergies
+  if (s.convoy && inView(s.convoy, 80)) stand(s.convoy.y, () => art.convoy(s.convoy, X(s.convoy.x), Y(s.convoy.y), now));
   for (const p of s.pickups) if (inView(p)) stand(p.y, () => art.pickup(p, X(p.x), Y(p.y), now));
   let scavengers = null;
   for (const h of s.heroes) if (h.alive && h.scav > 0) (scavengers ??= new Map()).set(h.scavId, h);
@@ -1752,8 +2316,8 @@ function draw(s, now) {
   for (const e of s.enemies) {
     // A boss about to strike (a Colossus's slam in red, a Matriarch's brood in green, a Sovereign's step in violet): the
     // ground the blow will reach fills with its colour over the last 1.1 s, flat under everything.
-    const wind = WINDUP[e.type], left = wind && e[wind[0]];
-    if (left !== undefined && left <= 1.1) {
+    const wind = WINDUP[e.type], left = wind && windLeft(e);
+    if (left !== undefined && left <= 1.1 && wind[1] > 0) { // a Leviathan's turrets have no wind-up to show; a Void Weaver's beam draws its own
       const dest = e.type === 'sovereign' ? sovereignStep(s, e) : e;
       if (inView(dest, 160) || inView(e, 160)) {
         art.telegraph(X(dest.x), Y(dest.y), wind[1] * PX, 1 - left / 1.1, wind[2], now);
@@ -1782,7 +2346,7 @@ function draw(s, now) {
   for (let k = muzzles.length - 1; k >= 0; k--) { // a flash at each gun that has just fired: a hero's at its gun's mouth, wherever the hero now is
     const m = muzzles[k], o = m.slot >= 0 ? s.heroes[m.slot] : null, p = o && m.slot === slot && me.known ? me : o;
     if (now >= m.until || (o && !o.alive)) { muzzles.splice(k, 1); continue; }
-    const len = !o ? 0 : o.kind === 'dart' ? 15 : o.kind === 'anvil' ? 10 : 9; // the length art.js draws that hero's gun
+    const len = !o ? 0 : o.kind === 'prism' ? 17 : o.kind === 'dart' ? 15 : o.kind === 'anvil' ? 10 : 9; // the length art.js draws that hero's gun
     const x = p ? X(p.x) + Math.cos(m.aim) * len : X(m.x), y = p ? Y(p.y) - 4 + Math.sin(m.aim) * len : Y(m.y);
     if (x > -20 && y > -20 && x < W + 20 && y < H + 20) art.muzzle(x, y, m.aim, undefined, now);
   }
@@ -1790,6 +2354,17 @@ function draw(s, now) {
   for (const f of spells.list()) if (inView(f, 200)) art.fx(f, X(f.x), Y(f.y), f.r * PX);
   for (const p of sparks) if (inView(p)) art.spark(p, X(p.x), Y(p.y));
   if (buildType && slot >= 0) drawGhost(X, Y, now);
+  if (bpStamp && slot >= 0) { // a blueprint being stamped: each cell it would fill, green to build, gold to upgrade, red where it cannot go
+    for (const it of stampPlan(bpStamp, cellOf(mouse.wx), cellOf(mouse.wy)).items) {
+      if (it.action === 'same') continue;
+      const x = X(it.cx * CELL), y = Y(it.cy * CELL), col = it.action === 'blocked' ? ALARM : it.action === 'upgrade' ? GOLD : '#7dffa8';
+      ctx.globalAlpha = 0.3;
+      art.S.R(x, y, TILE, TILE, col);
+      ctx.globalAlpha = 1;
+    }
+  }
+  if (slot >= 0) for (const p of pingTracker.active(teamOf(slot))) if (inView(p, 60)) art.pingBeacon(p, X(p.x), Y(p.y), now); // our team's calls with a place
+  if (wheel) art.pingWheel(X(wheel.x), Y(wheel.y), WHEEL_R, wheel.slice?.index ?? -1, now);
   // What is worth going to and is out of sight has a named arrow at the edge of the open view: our Ember while it is
   // being hurt (red), the Core (gold), a shrine (crimson for a Blood Altar, gold for a Cursed Forge), the boss coming for us (violet).
   if (slot >= 0 && s.teams[teamOf(slot)].alive) {
@@ -1809,7 +2384,7 @@ function draw(s, now) {
       art.popText(x - Math.cos(a) * 22, y - Math.sin(a) * 16 - 2, label, col); // its name, just inside the arrow
     }
   }
-  if (touch.used && slot >= 0 && me.known) art.ring(X(me.x), Y(me.y), HEROES[s.heroes[slot].kind].gun.range * PX, 'rgba(255,255,255,0.4)', { gap: 4 }); // how far the automatic gun reaches
+  if (touch.used && slot >= 0 && me.known) art.ring(X(me.x), Y(me.y), heroDef(s.heroes[slot]).gun.range * PX, 'rgba(255,255,255,0.4)', { gap: 4 }); // how far the automatic gun reaches
   // The numbers of the fight, each rising 14 art pixels over its life and fading over the last third of it.
   for (let k = popTexts.length - 1; k >= 0; k--) {
     const p = popTexts[k], age = (now - p.born) / p.life;
@@ -1818,11 +2393,12 @@ function draw(s, now) {
     art.popText(X(p.x), Y(p.y) - Math.round(age * 14), p.text ?? p.val, p.col, p.big);
   }
   ctx.globalAlpha = 1;
-  // An Eclipse's weather blows across the whole view. It is motion for its own sake, so it goes with screen shake.
-  if (s.eclipse && prefs.shake) art.weather(s.eclipse, W, H, now);
+  if (prefs.shake) art.ambient(s.map, W, H, now); // the map's own air (crystals, dust, sparks, pollen): motion for its own sake too
+  // An Eclipse's weather blows across the whole view (and a Solar Flare's the day before it). It is motion for its own sake, so it goes with screen shake.
+  if ((s.solar || s.eclipse) && prefs.shake) art.weather(s.solar ? 'solar_flare' : s.eclipse, W, H, now);
   // Our own crosshair, in art pixels like everything else: its brackets open while the gun cools, and it ticks when a shot of ours lands.
   const h = slot >= 0 ? latest.heroes[slot] : null, aimed = Boolean(h?.alive) && !touch.used && !buildType;
-  if (aimed) art.reticle(pad ? X(mouse.wx) : mouse.x / zoom, pad ? Y(mouse.wy) : mouse.y / zoom, undefined, clamp(h.fireCd * HEROES[h.kind].gun.rate * heroFireMult(h, latest), 0, 1), hitConfirmUntil > now); // a controller's is ahead of the hero, where it aims
+  if (aimed) art.reticle(pad ? X(mouse.wx) : mouse.x / zoom, pad ? Y(mouse.wy) : mouse.y / zoom, undefined, clamp(h.fireCd * heroDef(h).gun.rate * heroFireMult(h, latest), 0, 1), hitConfirmUntil > now); // a controller's is ahead of the hero, where it aims
   const cursor = buildType ? 'cell' : aimed ? 'none' : 'crosshair'; // the system's cursor steps aside for ours
   if (canvas.style.cursor !== cursor) canvas.style.cursor = cursor;
 }
@@ -1837,6 +2413,22 @@ function frame(now) {
   padUseWas = gp.use;
   pad = gp.active ? gp : null;
   if (pad) padPress(pad, padReroll);
+  if (pad?.pingWheel && slot >= 0 && me.known && !modalOpen()) { // R3 held: the ping wheel round our hero, the right stick picks, letting go calls
+    if (!wheel) openWheel('pad', { x: me.x, y: me.y });
+    if (pad.pingVec) aimWheel(pad.pingVec.dx, pad.pingVec.dy);
+  } else if (wheel?.via === 'pad') closeWheel();
+  const scores = Boolean(pad?.scoreboard && latest && slot >= 0); // Guide held: the scores, as Tab
+  if (scores !== padScores) {
+    padScores = scores;
+    if (scores) $('scores').firstElementChild.replaceChildren(scoreTable(latest));
+    $('scores').hidden = !scores;
+  }
+  if (theater) { // a replay plays here through the sim itself: its own camera, nothing predicted
+    const s = theater.player.advance(dt), t = theater.player.cameraTarget(s, theater.camera, theater.follow);
+    if (t) [cam.x, cam.y] = [t.x, t.y];
+    else { const [mx, my] = moveVec(); cam.x += mx * 700 * dt; cam.y += my * 700 * dt; } // the free camera: WASD
+    return draw(s, now);
+  }
   if (!latest) return draw(null, now);
   if (!snaps.length) return; // reconnecting: the last picture stays up until the new connection's first snapshot
   // Draw a moment a little behind the newest snapshot: blend the two either side of it.
@@ -1844,11 +2436,11 @@ function frame(now) {
   let k = snaps.length - 1;
   while (k > 0 && snaps[k].at > at) k--;
   const a = snaps[k], b = snaps[k + 1], shown = b ? interpolate(a.s, b.s, (at - a.at) / (b.at - a.at)) : a.s;
-  const step = paused ? 0 : dt; // a paused match stands still, and so does all we predict of it: our steps, our shots, our bursts
-  follow(step, shown);
+  const pace = paused ? 0 : dt; // a paused match stands still, and so does all we predict of it: our steps, our shots, our bursts
+  follow(pace, shown);
   if (slot >= 0 && !paused) { // our own gun fires here, on screen at once, and orders each volley from the server, whose copies are hidden when they arrive
     const h = latest.heroes[slot], can = firing && h.alive && me.known && !(h.stun > 0) && latest.phase !== 'over';
-    const from = can ? { x: me.x, y: me.y, aim: me.aim, team: h.team } : null, def = HEROES[h.kind];
+    const from = can ? { x: me.x, y: me.y, aim: me.aim, team: h.team } : null, def = heroDef(h);
     const gunDef = hasRelic(h, 'rapidbolt') ? { ...def.gun, speed: def.gun.speed * relicMult(h, 'rapidbolt', 1.12) } : def.gun; // the sim's own shot speed, empowered or not
     const canPierce = hasRelic(h, 'pierce');
     const blocked = (sh) => {
@@ -1862,20 +2454,21 @@ function frame(now) {
       }
       return true;
     };
-    if (gun.step(dt, now, from, gunDef, heroFireMult(h, latest), blocked)) { // with the match: a Core Blessing fires faster
+    fireMult = heroFireMult(h, latest); // with the match: a Core Blessing fires faster (kept for a hidden tab's volleys)
+    if (gun.step(dt, now, from, gunDef, fireMult, blocked)) {
       sound.play(def.gun.name);
       muzzles.push({ slot, aim: me.aim, until: now + 70 });
-      sendInput({ shoot: true });
+      sendInput({ shoot: true, aimTick: timeline.aimTick() }); // the tick we were drawing, for the server's lag compensation
     }
   }
-  spells.step(step);
+  spells.step(pace);
   for (let k = sparks.length - 1; k >= 0; k--) { // they slow as they fly and sink a little, like embers
     const p = sparks[k];
-    p.x += p.vx * step;
-    p.y += p.vy * step;
-    p.vx *= 1 - 2.5 * step;
-    p.vy += (60 - 2.5 * p.vy) * step;
-    p.t -= step;
+    p.x += p.vx * pace;
+    p.y += p.vy * pace;
+    p.vx *= 1 - 2.5 * pace;
+    p.vy += (60 - 2.5 * p.vy) * pace;
+    p.t -= pace;
     if (p.t <= 0) sparks.splice(k, 1);
   }
   shake = shake < 0.4 ? 0 : shake * 0.5 ** (dt / 0.12); // halves every 120 ms
@@ -1887,21 +2480,47 @@ connect();
 requestAnimationFrame(frame);
 /** The music follows the match: the menu's on hero select, then the day's, the night's, an Eclipse's or a boss's (any of the three), and none over the end's fanfare. */
 function tune() {
-  const s = latest;
+  const s = slot >= 0 ? latest : null, boss = s?.enemies.find((e) => BOSS_IDS.includes(e.type));
   sound.music(
-    slot < 0 || !s ? 'menu'
+    !s ? 'menu'
     : s.phase === 'over' ? (s.winner === teamOf(slot) ? 'victory' : 'over')
-    : s.enemies.some((e) => BOSS_IDS.includes(e.type)) ? 'boss'
+    : boss ? (sound.themes.includes(`boss_${boss.type}`) ? `boss_${boss.type}` : 'boss') // each boss its own leitmotif
     : s.phase === 'night' ? (s.eclipse ? 'eclipse' : 'night')
     : 'day',
   );
+  sound.biome(s?.map ?? null); // the map's bed under the day's tune
+  if (!s) return;
+  // The stems come in as our Ember is hurt, and with a boss, an Eclipse and the night.
+  const E = s.teams[teamOf(slot)].ember;
+  sound.intensity(clamp((1 - E.hp / E.max) * 0.6 + (boss ? 0.3 : 0) + (s.eclipse ? 0.2 : 0) + (s.phase === 'night' ? 0.1 : 0), 0, 1));
 }
 
 // The HUD and minimap refresh on a clock, not per frame, so they read the same at any frame rate.
 setInterval(() => {
   tune();
   $('pauseBtn').hidden = !canPause(); // only a player alone in a match still being played may stop it
+  killFeed.step(0.1);
+  killFeedUI.update(killFeed.items());
+  pingTracker.step(0.1);
+  theaterView();
+  const h = slot >= 0 ? latest?.heroes[slot] : null;
+  $('sandboxDrawer').hidden = !(h && latest.sandbox === true); // only a literal true: the server's word that this is our sandbox
+  if (h) sandboxUI.sync(latest, slot);
+  $('tutorialPanel').hidden = !(h && latest.scenario === 'tutorial' && !tutorialShut);
+  const out = Boolean(h?.out) && latest.phase !== 'over';
+  $('spectatorBar').hidden = !out; // our Ember is lost: Prev, Next, Free Cam, Exit
+  if (out) specUI.update(latest, { slot, spectator: true, watch });
   if (!latest || slot < 0) return;
   hud();
   minimap();
 }, 100);
+
+// A hidden tab draws no frames, so a held trigger (Auto-fire) orders its volleys here, by the sim's own cooldown and three at most at once.
+setInterval(() => {
+  const now = performance.now(), ms = now - hiddenAt, h = slot >= 0 ? latest?.heroes[slot] : null;
+  hiddenAt = now;
+  if (!document.hidden || !h) return void hiddenFire.reset();
+  hiddenFire.setRate(heroDef(h).gun.rate);
+  const held = firing && h.alive && !(h.stun > 0) && !paused && latest.phase !== 'over';
+  for (let n = hiddenFire.tick(ms, held, fireMult); n > 0; n--) sendInput({ shoot: true, aimTick: timeline.aimTick() });
+}, 250);

@@ -1,8 +1,10 @@
 // Run totals count only intervals we observed. Squad shares use the server's
 // scoreboard so a reconnect doesn't change the relative contributions.
-const bosses = new Set(['colossus', 'matriarch', 'sovereign']);
-const defenses = new Set(['turret', 'spikes', 'frost']);
-const abilities = new Set(['ring', 'ult', 'fix']);
+const bosses = new Set(['colossus', 'matriarch', 'sovereign', 'leviathan', 'void_weaver']); // BOSS_IDS, kept here so this module needs no sim
+const breakdownKeys = ['gun', 'ability', 'relic', 'struct', 'heal', 'mitigated'];
+const MAX_DEATHS = 512;
+const defenses = new Set(['turret', 'spikes', 'frost', 'mortar']);
+const abilities = new Set(['ring', 'ult', 'fix', 'nova', 'orbital', 'snare', 'reflect']);
 const windowSeconds = 5;
 const positive = (n) => Number.isFinite(n) && n > 0 ? n : 0;
 const health = (e) => positive(e.hp) + positive(e.shield);
@@ -39,15 +41,31 @@ function squadShares(heroes, team, eliminated) {
   });
 }
 
-/** Feed consecutive server snapshots, using null for prev on connection. */
+// The server's own per-team totals (sim.js matchStats), copied with every number made safe.
+function breakdown(stats) {
+  const out = {};
+  for (const key of breakdownKeys) out[key] = positive(stats?.[key]);
+  return out;
+}
+
+const csvCell = (v) => (typeof v === 'number' ? String(Math.round(v * 100) / 100) : /[",\n]/.test(String(v ?? '')) ? `"${String(v).replace(/"/g, '""')}"` : String(v ?? ''));
+
+/**
+ * Feed consecutive server snapshots, using null for prev on connection. When a snapshot carries
+ * matchStats (sim.js), its team totals are the authoritative breakdown and its structure damage
+ * replaces the estimate; without it the estimate from hero scores and enemy health stands.
+ */
 export function createRunTelemetry() {
-  const waves = new Map(), samples = [];
-  let sources, squadDamage, lastSlot, lastT, eliminated;
+  const waves = new Map(), samples = [], deaths = [], deathKeys = new Set(), waveMarkers = [];
+  let sources, squadDamage, lastSlot, lastT, eliminated, teamBreakdown, authoritative;
   let myWindow, teamWindow, myPeakDps, teamPeakDps, wavesSurvived;
 
   function reset() {
     waves.clear();
-    samples.length = 0;
+    samples.length = deaths.length = waveMarkers.length = 0;
+    deathKeys.clear();
+    teamBreakdown = breakdown(null);
+    authoritative = false;
     sources = { myGun: 0, myAbilities: 0, structures: 0, teammates: 0 };
     squadDamage = [];
     lastSlot = lastT = null;
@@ -89,12 +107,20 @@ export function createRunTelemetry() {
     const wave = positive(next.wave);
     wavesSurvived = Math.max(wavesSurvived, wave);
     if (!waves.has(wave)) {
+      waveMarkers.push({ wave, t: next.t });
       waves.set(wave, { wave, duration: 0, teamDmg: 0, myDmg: 0, scrapEarned: 0, kills: 0, emberHpPct: 0, eclipse: null, boss: null });
     }
     const row = waves.get(wave), ember = team.ember;
     row.emberHpPct = ember?.max > 0 ? Math.min(1, positive(ember.hp) / ember.max) : 0;
-    row.eclipse ??= next.eclipse ?? null;
+    row.eclipse ??= next.eclipse ?? (next.solar ? 'solar_flare' : null);
     row.boss ??= next.enemies?.find((e) => e.hp > 0 && bosses.has(e.type))?.type ?? null;
+
+    const stats = next.matchStats?.teams?.[me.team];
+    if (stats) {
+      authoritative = true;
+      teamBreakdown = breakdown(stats);
+    }
+    recordDeaths(next.matchStats?.deaths, me.team, slot);
 
     const was = prev?.heroes?.[slot];
     if (stale || !was || was.team !== me.team || !Number.isFinite(prev.t) || prev.t > next.t) return;
@@ -110,7 +136,8 @@ export function createRunTelemetry() {
     }
     const ability = next.fx?.some((f) => f.id >= prev.nextId &&
       ((f.owner === slot && abilities.has(f.kind)) || (f.kind === 'arc' && f.team === me.team)));
-    const structures = structureDamage(prev, next, me.team, allHeroes);
+    const before = prev.matchStats?.teams?.[me.team];
+    const structures = stats && before ? positive(stats.struct - before.struct) : structureDamage(prev, next, me.team, allHeroes);
     const teamDmg = myDmg + teammates + structures;
     sources[ability ? 'myAbilities' : 'myGun'] += myDmg;
     sources.teammates += teammates;
@@ -125,6 +152,19 @@ export function createRunTelemetry() {
     recordPeak(next.t, myDmg, teamDmg);
   }
 
+  // The server keeps the last 64 downs; we keep every one we saw, once each.
+  function recordDeaths(list, team, slot) {
+    if (!Array.isArray(list)) return;
+    for (const d of list) {
+      if (!Array.isArray(d) || d.length < 5) continue;
+      const [x, y, dTeam, dSlot, t] = d, key = `${dSlot}:${t}`;
+      if (deathKeys.has(key)) continue;
+      deathKeys.add(key);
+      deaths.push({ x, y, team: dTeam, slot: dSlot, t, ally: dTeam === team, me: dSlot === slot });
+      if (deaths.length > MAX_DEATHS) deathKeys.delete(`${deaths[0].slot}:${deaths.shift().t}`);
+    }
+  }
+
   function summary() {
     let totalTeamDmg = 0, totalMyDmg = 0, totalScrapEarned = 0;
     const timeline = Array.from(waves.values(), (row) => {
@@ -137,9 +177,25 @@ export function createRunTelemetry() {
     return {
       waves: timeline, sources: { ...sources }, squadDamage: squadDamage.map((h) => ({ ...h })),
       myPeakDps, teamPeakDps, totalTeamDmg, totalMyDmg, totalScrapEarned, wavesSurvived,
+      authoritative, teamBreakdown: { ...teamBreakdown },
+      mitigated: teamBreakdown.mitigated, heal: teamBreakdown.heal, relicDmg: teamBreakdown.relic,
+      deaths: deaths.map((d) => ({ ...d })),
+      teamDeaths: deaths.reduce((n, d) => n + d.ally, 0), enemyDeaths: deaths.reduce((n, d) => n + !d.ally, 0),
+      waveMarkers: waveMarkers.map((m) => ({ ...m })),
     };
   }
 
+  /** One row a wave, header first, for a CSV export or an analytics table. */
+  function csvRows() {
+    const head = ['wave', 'duration', 'teamDmg', 'myDmg', 'teamDps', 'myDps', 'scrapEarned', 'kills', 'emberHpPct', 'eclipse', 'boss'];
+    return [head, ...summary().waves.map((row) => head.map((k) => row[k] ?? ''))];
+  }
+
+  /** Everything the end screen's analytics tabs show, with the waves as CSV text. */
+  function buildReport() {
+    return { ...summary(), csv: csvRows().map((row) => row.map(csvCell).join(',')).join('\n') };
+  }
+
   reset();
-  return { observe, summary, reset };
+  return { observe, summary, reset, csvRows, buildReport };
 }

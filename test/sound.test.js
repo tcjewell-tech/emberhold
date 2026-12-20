@@ -1,10 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createSound } from '../public/sound.js';
+import { createSound, panFromWorld } from '../public/sound.js';
+import * as extra from '../public/sound-extra.js';
 
-function mockAudio(t) {
+function mockAudio(t, { panner = false } = {}) {
   const storage = new Map(), listeners = new Set(), timers = new Map();
-  const contexts = [], sources = [], buffers = [];
+  const contexts = [], sources = [], buffers = [], panners = [];
   function install(key, value) {
     const original = Object.getOwnPropertyDescriptor(globalThis, key);
     Object.defineProperty(globalThis, key, { configurable: true, value });
@@ -43,6 +44,13 @@ function mockAudio(t) {
       this.sampleRate = 48000;
       this.state = 'suspended';
       this.destination = {};
+      if (panner) {
+        this.createStereoPanner = () => {
+          const p = { pan: param(), connect(to) { this.output = to; } };
+          panners.push(p);
+          return p;
+        };
+      }
       contexts.push(this);
     }
     resume() { this.state = 'running'; }
@@ -63,7 +71,7 @@ function mockAudio(t) {
     }
   });
   return {
-    storage, contexts, sources, buffers, timers, listeners,
+    storage, contexts, sources, buffers, timers, listeners, panners,
     advance(seconds) {
       contexts[0].currentTime += seconds;
       for (const fn of timers.values()) fn();
@@ -408,4 +416,247 @@ test('master output routes through a soft limiter when AudioContext supports Dyn
   assert.equal(lim.knee.value, 6);
   assert.equal(lim.ratio.value, 12);
   assert.equal(lim.output, contexts[0].destination);
+});
+
+const GUNS = ['Flamethrower', 'Railgun', 'Chakram'];
+const GAMEPLAY = [
+  'Flame', 'Nova', 'Orbital', 'Snare', 'Reflect', 'Shatter', 'Mortar', 'JumpPad', 'Relay', 'Adjacency',
+  'Sapper', 'Hex', 'Burrow', 'Leech', 'Beam', 'Split', 'Convoy', 'Eruption',
+];
+const UI = ['Ping', 'PingUrgent', 'Blueprint', 'Medal', 'Victory', 'Defeat', 'ScenarioStart', 'ReplayScrub'];
+const BOSSES = ['boss_colossus', 'boss_matriarch', 'boss_sovereign', 'boss_leviathan', 'boss_void_weaver'];
+const BEDS = ['ambient_glacier', 'ambient_ruin', 'ambient_caldera', 'ambient_spire'];
+// The voice each stem is played on, told apart from the base band's.
+const counterOf = (list) => list.filter((s) => s.type === 'sawtooth');
+const shakerOf = (list) => list.filter((s) => s.buffer && s.output.frequency.value === 7200);
+const subOf = (list) => list.filter((s) => s.type === 'sine' && s.frequency.value < 60 && s.frequency.end === s.frequency.value);
+
+test('every new gun, gameplay and UI effect synthesizes audio and all noise reuses the one buffer', (t) => {
+  const { sources, buffers, timers } = mockAudio(t);
+  const sound = createSound();
+  for (const name of [...GUNS, ...GAMEPLAY, ...UI]) {
+    assert.ok(sound.names.includes(name), name);
+    const before = sources.length;
+    sound.play(name);
+    assert.ok(sources.length > before, name);
+    for (const s of sources.slice(before)) assert.ok(s.output, `${name} is connected`);
+  }
+  for (const name of ['Flamethrower', 'Railgun', 'Chakram', 'Eruption', 'Shatter', 'Victory']) assert.ok(sound.names.includes(name));
+  assert.equal(buffers.length, 1);
+  assert.ok(sources.filter((s) => s.buffer).length > 10);
+  for (const s of sources.filter((s) => s.buffer)) assert.equal(s.buffer, buffers[0]);
+  assert.equal(timers.size, 0, 'no effect starts a loop');
+});
+
+test('new guns get the per-shot pitch variation, and an urgent ping sits higher than a plain one', (t) => {
+  const { sources, advance } = mockAudio(t);
+  const sound = createSound();
+  sound.play('Click');
+  t.mock.method(Math, 'random', () => 0);
+  sound.play('Railgun');
+  const low = sources.filter((s) => s.type === 'square').at(-1).frequency.value;
+  advance(0.03);
+  Math.random.mock.mockImplementation(() => 1);
+  sound.play('Railgun');
+  const high = sources.filter((s) => s.type === 'square').at(-1).frequency.value;
+  assert.deepEqual([low, high], [420 * 0.97, 420 * 1.03]);
+  const pitch = (name) => {
+    const before = sources.length;
+    sound.play(name);
+    return Math.max(...sources.slice(before).filter((s) => !s.buffer).map((s) => s.frequency.value));
+  };
+  assert.ok(pitch('PingUrgent') > pitch('Ping'));
+});
+
+test('a panned effect goes through one StereoPannerNode with the pan clamped, and centre or junk bypasses it', (t) => {
+  const { sources, panners } = mockAudio(t, { panner: true });
+  const sound = createSound();
+  sound.play('Railgun', 1, 3);
+  assert.equal(panners.length, 1);
+  assert.equal(panners[0].pan.value, 1);
+  assert.equal(panners[0].output.type, 'lowpass', 'the panner feeds the dry and echo bus');
+  const voices = sources.map((s) => (s.buffer ? s.output.output : s.output));
+  assert.ok(voices.every((g) => g.output === panners[0]), 'every voice of the burst is panned');
+  sound.play('Hit', 1, -0.4);
+  assert.equal(panners[1].pan.value, -0.4);
+  sound.play('Chakram', 1, -9);
+  assert.equal(panners[2].pan.value, -1);
+  for (const [name, pan] of [['Ping', 0], ['Medal', NaN], ['Relay', '0.5'], ['Snare', Infinity], ['Nova', undefined]]) {
+    const before = sources.length;
+    sound.play(name, 1, pan);
+    assert.equal(panners.length, 3, `${name} with pan ${pan} is not panned`);
+    const g = sources[before].buffer ? sources[before].output.output : sources[before].output;
+    assert.equal(g.output.type, 'lowpass', name);
+  }
+});
+
+test('without StereoPannerNode a pan is ignored cleanly, and at volume 0 nothing plays at all', (t) => {
+  const { sources, contexts } = mockAudio(t);
+  const sound = createSound();
+  sound.volume(0);
+  for (const name of [...GUNS, ...GAMEPLAY, ...UI]) assert.doesNotThrow(() => sound.play(name, 1, 0.5));
+  assert.equal(contexts.length, 0);
+  sound.volume(1);
+  assert.doesNotThrow(() => sound.play('Railgun', 1, 0.7));
+  assert.ok(sources.length > 0);
+  assert.ok(sources.every((s) => (s.buffer ? s.output.output : s.output).output.type === 'lowpass'));
+});
+
+test('panFromWorld is centred on the camera, reaches ±1 at the view edges and clamps beyond them', () => {
+  assert.equal(panFromWorld, extra.panFromWorld, 'sound.js re-exports the one helper');
+  assert.equal(panFromWorld(500, 500, 800), 0);
+  assert.equal(panFromWorld(900, 500, 800), 1);
+  assert.equal(panFromWorld(100, 500, 800), -1);
+  assert.equal(panFromWorld(700, 500, 800), 0.5);
+  assert.equal(panFromWorld(5000, 500, 800), 1);
+  assert.equal(panFromWorld(-5000, 500, 800), -1);
+  assert.equal(panFromWorld(NaN, 500, 800), 0);
+  assert.equal(panFromWorld(600, NaN, 800), 0);
+  assert.equal(panFromWorld(600, 500, NaN), 0);
+  assert.equal(panFromWorld(500, 500, 0), 0, 'no view and no offset: centred');
+  assert.equal(panFromWorld(600, 500, 0), 0, 'invalid view width: centred');
+  assert.equal(panFromWorld(Infinity, 500, 800), 0, 'non-finite position: centred');
+});
+
+test('intensity clamps finite numbers, ignores anything else, and its stems rise smoothly through their bands', (t) => {
+  mockAudio(t);
+  const sound = createSound();
+  assert.equal(sound.intensity(), 0);
+  assert.equal(sound.intensity(0.5), 0.5);
+  assert.equal(sound.intensity(2), 1);
+  assert.equal(sound.intensity(-1), 0);
+  assert.equal(sound.intensity(0.3), 0.3);
+  for (const v of [NaN, Infinity, -Infinity, '0.9', null, undefined, {}]) assert.equal(sound.intensity(v), 0.3, String(v));
+
+  assert.deepEqual(extra.stemLevels(0), { sub: 0, perc: 0, counter: 0 });
+  assert.deepEqual(extra.stemLevels(1), { sub: 1, perc: 1, counter: 1 });
+  assert.deepEqual(extra.stemLevels(NaN), { sub: 0, perc: 0, counter: 0 });
+  let last = extra.stemLevels(0);
+  for (let x = 0.05; x <= 1; x += 0.05) {
+    const now = extra.stemLevels(x);
+    for (const k of ['sub', 'perc', 'counter']) assert.ok(now[k] >= last[k], `${k} never falls as intensity rises`);
+    last = now;
+  }
+  let mix = 0;
+  const path = [];
+  for (let k = 0; k < 200; k++) path.push(mix = extra.easeIntensity(mix, 1));
+  assert.ok(path[0] < 0.1, 'no jump');
+  assert.ok(path.every((v, k) => v <= 1 && (k === 0 || v >= path[k - 1])));
+  assert.equal(path.at(-1), 1);
+  assert.ok(extra.easeIntensity(1, 0) > 1 - extra.easeIntensity(0, 1), 'tension lingers on the way down');
+});
+
+test('high intensity layers sub-bass, shakers and a counter-melody on the loop; none play at 0', (t) => {
+  const { sources, advance } = mockAudio(t);
+  const sound = createSound();
+  sound.play('Click');
+  sound.music('night');
+  for (let k = 0; k < 160; k++) advance(0.025);
+  assert.ok(sources.length > 50, 'the band played');
+  assert.equal(counterOf(sources).length, 0);
+  assert.equal(shakerOf(sources).length, 0);
+  assert.equal(subOf(sources).length, 0);
+
+  assert.equal(sound.intensity(0.9), 0.9);
+  sources.length = 0;
+  for (let k = 0; k < 240; k++) advance(0.025);
+  const counter = counterOf(sources), shaker = shakerOf(sources), sub = subOf(sources);
+  assert.ok(counter.length > 4 && shaker.length > 4 && sub.length > 4, 'every stem joined');
+  const gain = (s) => (s.buffer ? s.output.output : s.output).gain.value;
+  assert.ok(gain(counter[0]) < gain(counter.at(-1)), 'the counter-melody swells in rather than cutting in');
+  assert.ok(shaker.every((s) => s.buffer === sources.find((x) => x.buffer).buffer));
+
+  // A low setting brings the sub-bass in alone.
+  sound.intensity(0.4);
+  for (let k = 0; k < 2000; k++) advance(0.025);
+  sources.length = 0;
+  for (let k = 0; k < 120; k++) advance(0.025);
+  assert.ok(subOf(sources).length > 0);
+  assert.equal(counterOf(sources).length, 0);
+  sound.stopMusic();
+});
+
+test('each boss leitmotif and biome bed loops at its own tempo; beds have no kit, bosses do', (t) => {
+  const { contexts, timers, sources, buffers, advance } = mockAudio(t);
+  const sound = createSound();
+  for (const name of [...BOSSES, ...BEDS, 'boss', 'menu', 'day', 'night', 'eclipse']) assert.ok(sound.themes.includes(name), name);
+  for (const name of ['victory', 'over', 'off']) assert.ok(!sound.themes.includes(name));
+  sound.play('Click');
+  for (const name of [...BOSSES, ...BEDS]) {
+    sources.length = 0;
+    sound.music(name);
+    assert.equal(sound.musicMode(), name);
+    assert.equal(timers.size, 1);
+    const theme = extra.EXTRA_THEMES[name];
+    const start = sources.find((s) => s.type === 'triangle').time;
+    assert.equal(sources.find((s) => s.type === 'triangle').frequency.value, 440 * 2 ** ((theme.bars[0][0] - 69) / 12), `${name} opens on its root`);
+    const end = start + theme.bars.length * 16 * 15 / theme.bpm;
+    while (contexts[0].currentTime < end) advance(0.025);
+    assert.ok(sources.some((s) => s.type === 'triangle' && Math.abs(s.time - end) < 1e-8), `${name} comes round to its downbeat`);
+    const noise = sources.filter((s) => s.buffer);
+    if (BEDS.includes(name)) assert.equal(noise.length, 0, `${name} is drumless`);
+    else assert.ok(noise.length > 20, `${name} has its kit`);
+  }
+  assert.ok(sources.filter((s) => s.type === 'sine').length >= 3, 'the bed holds a pad');
+  sound.music('boss');
+  assert.equal(sound.musicMode(), 'boss');
+  assert.equal(timers.size, 1);
+  sound.stopMusic();
+  assert.equal(timers.size, 0);
+  assert.equal(buffers.length, 1);
+});
+
+test('biome swaps the day loop for its bed, ignores unknown maps and clears on null', (t) => {
+  const { sources, timers } = mockAudio(t);
+  const sound = createSound();
+  const root = (midi) => 440 * 2 ** ((midi - 69) / 12);
+  const firstBass = () => sources.find((s) => s.type === 'triangle').frequency.value;
+  assert.equal(sound.biome('glacier'), 'glacier', 'set before the music starts');
+  sound.play('Click');
+  sound.music('day');
+  assert.equal(firstBass(), root(40));
+  assert.equal(sound.musicMode(), 'day');
+  for (const junk of ['atlantis', 'constructor', '', 7, undefined]) assert.equal(sound.biome(junk), 'glacier');
+  sources.length = 0;
+  assert.equal(sound.biome('caldera'), 'caldera');
+  assert.equal(timers.size, 1);
+  assert.equal(firstBass(), root(36));
+  sources.length = 0;
+  assert.equal(sound.biome(null), null);
+  assert.equal(firstBass(), root(38), 'the plain day theme again');
+  sound.music('night');
+  sources.length = 0;
+  sound.biome('spire');
+  assert.equal(sources.length, 0, 'a biome change leaves the night loop alone');
+  sound.stopMusic();
+  assert.equal(timers.size, 0);
+});
+
+test('Victory and Defeat fanfares play once without a loop, and Defeat falls where Victory climbs', (t) => {
+  const { sources, timers, advance } = mockAudio(t);
+  const sound = createSound();
+  const melodyOf = (name) => {
+    const before = sources.length;
+    sound.play(name);
+    return sources.slice(before).filter((s) => !s.buffer && s.time < 1.2 && s.frequency.value > 250);
+  };
+  const win = melodyOf('Victory').filter((s) => s.type === 'square');
+  assert.ok(win.length >= 6);
+  assert.ok(win.at(-1).frequency.value > win[0].frequency.value);
+  const lose = melodyOf('Defeat').filter((s) => s.type === 'triangle');
+  assert.ok(lose.length >= 4);
+  assert.ok(lose.at(-1).frequency.value < lose[0].frequency.value);
+  assert.equal(extra.stingerFor(true), 'Victory');
+  assert.equal(extra.stingerFor(false), 'Defeat');
+  for (const [mode, won] of [['victory', true], ['over', false]]) {
+    sound.music('night');
+    sound.music(mode);
+    assert.equal(timers.size, 0);
+    advance(0.05); // past the per-effect rate limit
+    const before = sources.length;
+    const { stinger } = sound;
+    stinger(won);
+    assert.ok(sources.length > before);
+    assert.equal(timers.size, 0, 'the stinger leaves no timer behind');
+  }
 });

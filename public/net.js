@@ -6,8 +6,9 @@
  * enough behind (base ms, plus the lateness it has been seeing) that there is always a newer
  * snapshot to blend towards.
  */
-export function createTimeline({ base = 70, max = 350 } = {}) {
-  let offset = null, late = 0, delay = base, last = null;
+export function createTimeline({ base = 70, max = 350, tickMs = 1000 / 60 } = {}) {
+  let offset = null, late = 0, delay = base, last = null, drawn = 0, hasDrawn = false;
+  const renderTick = () => Math.floor(drawn / tickMs);
   return {
     /** A snapshot stamped serverMs arrived at local time now. */
     arrive(serverMs, now) {
@@ -27,8 +28,15 @@ export function createTimeline({ base = 70, max = 350 } = {}) {
       const room = last === null ? Infinity : (now - last) * 0.1; // retime at a tenth of real speed at most: no visible jumps
       delay += Math.max(-room, Math.min(room, want - delay));
       last = now;
-      return now - offset - delay;
+      hasDrawn = true;
+      return (drawn = now - offset - delay);
     },
+    /** The server tick of the moment at() last drew (snapshots are stamped tick * tickMs). */
+    renderTick,
+    /** The tick a shot aimed now was aimed at: what the player was looking at when they pulled the trigger. */
+    aimTick: renderTick,
+    /** How many ticks the drawn world sits behind serverTick, 0 to 12, for an optional lag-compensated hit check. */
+    lagTicks: (serverTick) => hasDrawn ? Math.max(0, Math.min(12, Math.round(serverTick - drawn / tickMs) || 0)) : 0,
   };
 }
 
@@ -66,8 +74,10 @@ export function createPredictor(snap = 120) {
     /** The server, having heard input ack, has our hero at p. */
     heard(ack, p) {
       if (!me.known) return;
-      const was = sent.find((e) => e.seq === ack);
-      if (!was) return; // it has not heard anything we sent since we were last placed: nothing to compare yet
+      const idx = sent.findIndex((e) => e.seq === ack);
+      if (idx < 0) return; // it has not heard anything we sent since we were last placed: nothing to compare yet
+      if (idx > 0) sent.splice(0, idx); // inputs older than ack are never needed again
+      const was = sent[0];
       const dx = p.x - was.x, dy = p.y - was.y;
       if (Math.hypot(dx, dy) > snap) return me.place(p);
       ex = dx;
@@ -152,8 +162,10 @@ export function createGunPredictor(patience = 1000) {
  * being drawn (a little behind the newest), and drops each paid order once they include it, so
  * the stand-in hands over to the real thing without a gap.
  */
-export function createBuildPredictor(patience = 1000) {
-  let orders = [];
+export function createBuildPredictor(patience = 1000, near = 24) {
+  let orders = [], sentries = [];
+  // A Cog's Sentry lands where the sim finds room, which may be a cell or so off the aim: any timed Turret of ours close by answers it.
+  const sentryAt = (list, o) => list.some((st) => st.ttl > 0 && st.team === o.team && (st.x - o.x) ** 2 + (st.y - o.y) ** 2 <= near * near);
   const at = (list, o) => list.some((st) => st.cx === o.cx && st.cy === o.cy && st.team === o.team && st.type === o.type && (st.tier ?? 1) === (o.tier ?? 1)); // an upgrade is answered by the upgraded structure, not the one it was ordered on
   return {
     list: () => orders,
@@ -163,15 +175,40 @@ export function createBuildPredictor(patience = 1000) {
     },
     /** done: the last of our inputs whose orders the server has tried (the snapshot's `done` entry for our slot). */
     heard(structs, now, done = -1) {
-      orders = orders.filter((o) => {
-        const built = at(structs, o);
-        if (o.paid && !built) return false; // built, and destroyed or removed before the picture ever showed it
-        o.paid = built;
-        return built || (!(done >= o.seq) && o.until > now); // tried and not built: refused, so its Scrap and its picture go back now
-      });
+      if (orders.length) {
+        orders = orders.filter((o) => {
+          const built = at(structs, o);
+          if (o.paid && !built) return false; // built, and destroyed or removed before the picture ever showed it
+          o.paid = built;
+          return built || (!(done >= o.seq) && o.until > now); // tried and not built: refused, so its Scrap and its picture go back now
+        });
+      }
+      if (sentries.length) {
+        sentries = sentries.filter((o) => {
+          const up = sentryAt(structs, o);
+          if (o.paid && !up) return false;
+          o.paid = up;
+          return up || (!(done >= o.seq) && o.until > now); // the Q was acted on and no Sentry stands: the sim found no room
+        });
+      }
     },
     shown(structs) {
-      orders = orders.filter((o) => !(o.paid && at(structs, o)));
+      if (orders.length) orders = orders.filter((o) => !(o.paid && at(structs, o)));
+      if (sentries.length) sentries = sentries.filter((o) => !(o.paid && sentryAt(structs, o)));
+    },
+    /** A Cog's Sentry ordered by input seq: a timed Turret at (x, y), drawn until the server's own shows. */
+    orderSentry(seq, x, y, team, ttl, hp, now) {
+      sentries.push({ type: 'turret', seq, x, y, team, ttl, hp, max: hp, sentry: true, paid: false, until: now + patience });
+    },
+    sentryList: () => sentries,
+    hasSentryAt: (x, y, team) => sentries.some((o) => o.team === team && (o.x - x) ** 2 + (o.y - y) ** 2 <= near * near),
+    /** structs with every stand-in it does not already show added, for one draw pass. */
+    overlay(structs) {
+      if (!orders.length && !sentries.length) return structs;
+      const out = structs.slice();
+      for (const o of orders) if (!at(structs, o)) out.push(o);
+      for (const o of sentries) if (!sentryAt(structs, o)) out.push(o);
+      return out;
     },
     has: (cx, cy) => orders.some((o) => o.cx === cx && o.cy === cy),
     /** Scrap promised to orders the server has not yet charged for. */
@@ -197,21 +234,99 @@ export function createFxPredictor(patience = 1000) {
       owed.push({ ...f, until: now + patience });
     },
     step(dt) {
+      if (!local.length) return;
       for (const f of local) f.ttl -= dt;
       local = local.filter((f) => f.ttl > 0);
     },
     /** fx: a snapshot's effects. last: the newest id the snapshot before it had given out. */
     heard(fx, last, now) {
-      owed = owed.filter((o) => o.until > now);
-      for (const f of fx) {
-        const k = f.id > last && f.owner !== undefined ? owed.findIndex((o) => o.kind === f.kind && o.owner === f.owner) : -1;
-        if (k < 0) continue;
-        owed.splice(k, 1);
-        hidden.set(f.id, now + patience); // outlasts the effect: the picture runs behind the news, and shows it a little longer
+      if (owed.length) {
+        owed = owed.filter((o) => o.until > now);
+        if (owed.length) {
+          for (const f of fx) {
+            const k = f.id > last && f.owner !== undefined ? owed.findIndex((o) => o.kind === f.kind && o.owner === f.owner) : -1;
+            if (k < 0) continue;
+            owed.splice(k, 1);
+            hidden.set(f.id, now + patience); // outlasts the effect: the picture runs behind the news, and shows it a little longer
+            if (!owed.length) break;
+          }
+        }
       }
       for (const [id, until] of hidden) if (until < now) hidden.delete(id);
     },
     hides: (id) => hidden.has(id),
+  };
+}
+
+/**
+ * Structures this player has just ordered removed, hidden at once while the server's answer is on its
+ * way. order() hides one (st: the structure as the snapshot shows it). heard() is shown the newest
+ * snapshot's structures and the snapshot's `done` for our slot: a structure gone from it was removed,
+ * and stays hidden until the drawn world (a little behind) has lost it too, which shown() checks; one
+ * still standing once its input is done was refused and comes back, as does one still unanswered
+ * after `patience` ms. Matched by id when there is one, else by cell, team and type.
+ */
+export function createRemovePredictor(patience = 1000) {
+  let orders = [];
+  const same = (st, o) => (o.id !== undefined && st.id !== undefined ? st.id === o.id : st.cx === o.cx && st.cy === o.cy && st.team === o.team && st.type === o.type);
+  const stands = (list, o) => list.some((st) => same(st, o));
+  return {
+    list: () => orders,
+    order(seq, cx, cy, now, st) {
+      if (!st) return; // nothing of ours there to remove: the server will refuse it too
+      orders.push({ seq, cx, cy, id: st.id, team: st.team, type: st.type, gone: false, until: now + patience });
+    },
+    hides: (st) => orders.length > 0 && orders.some((o) => same(st, o)),
+    heard(structs, now, done = -1) {
+      if (!orders.length) return;
+      orders = orders.filter((o) => {
+        if (!stands(structs, o)) return (o.gone = true);
+        if (o.gone) return false; // gone, and something has stood up in its place since: not ours to hide
+        return !(done >= o.seq) && o.until > now; // tried and still standing: refused
+      });
+    },
+    shown(structs) {
+      if (!orders.length) return;
+      orders = orders.filter((o) => !(o.gone && !stands(structs, o)));
+    },
+    pending: () => orders.length,
+    clear() {
+      orders = [];
+    },
+  };
+}
+
+/**
+ * Counts the volleys a held trigger has earned while frames are not being drawn (a hidden tab's 1 s
+ * timers, or a slow machine), by the sim's own cooldown rule. tick() returns how many to order now,
+ * never more than `max` (the server keeps at most VOLLEYS waiting), and a long gap is dropped rather
+ * than banked, so the gun never bursts. Call reset() whenever the trigger, the tab or the pause changes.
+ */
+export function createHiddenFireClock({ rate = 1, tickMs = 50, max = 3 } = {}) {
+  let cd = 0;
+  return {
+    /** ms have passed (default tickMs) with the trigger held or not; mult: the fire-rate multiplier. */
+    tick(ms = tickMs, held = true, mult = 1) {
+      const dt = Math.max(0, ms) / 1000;
+      if (!held || !(rate * mult > 0)) {
+        cd = Math.max(0, cd - dt);
+        return 0;
+      }
+      cd = Math.max(-dt, cd - dt);
+      let n = 0;
+      while (cd <= 0 && n < max) {
+        cd += 1 / (rate * mult);
+        n++;
+      }
+      if (cd <= 0) cd = 1 / (rate * mult); // capped: the last volley just went, and the rest of the gap is not owed
+      return n;
+    },
+    setRate(r) {
+      rate = r;
+    },
+    reset() {
+      cd = 0;
+    },
   };
 }
 

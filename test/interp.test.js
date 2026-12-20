@@ -40,3 +40,12 @@ test('with only one snapshot there is nothing to blend', () => {
   const b = snap({ heroes: [{ i: 0, x: 1, y: 2, aim: 0 }] });
   assert.equal(interpolate(null, b, 0.5), b);
 });
+
+test('repeated blends of the same snapshot pair and empty entity lists work cleanly', () => {
+  const a = snap({ heroes: [{ i: 0, x: 0, y: 0, aim: 0 }], enemies: [], shots: [{ id: 1, x: 10, y: 0 }] });
+  const b = snap({ heroes: [{ i: 0, x: 40, y: 0, aim: 0 }], enemies: [{ id: 2, x: 5, y: 5 }], shots: [] });
+  assert.equal(interpolate(a, b, 0.25).heroes[0].x, 10);
+  assert.equal(interpolate(a, b, 0.75).heroes[0].x, 30);
+  assert.equal(interpolate(a, b, 0.5).enemies, b.enemies, 'nothing to blend against in prev');
+  assert.equal(interpolate(a, b, 0.5).shots, b.shots, 'nothing left in next');
+});

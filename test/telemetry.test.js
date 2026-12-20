@@ -216,3 +216,98 @@ test('summary returns defensive copies and reset clears the entire run including
   run.observe(b, state(2, 55), 0);
   assert.equal(run.summary().myPeakDps, 1);
 });
+
+const stats = (more) => ({ gun: 0, ability: 0, relic: 0, struct: 0, heal: 0, mitigated: 0, ...more });
+
+test('without matchStats the summary says so and its new fields stay empty', () => {
+  const run = createRunTelemetry(), a = state(0), b = state(1, 10);
+  run.observe(a, b, 0);
+  const r = run.summary();
+  assert.equal(r.authoritative, false);
+  assert.deepEqual(r.teamBreakdown, stats());
+  assert.deepEqual([r.mitigated, r.heal, r.relicDmg, r.deaths, r.teamDeaths, r.enemyDeaths], [0, 0, 0, [], 0, 0]);
+  assert.deepEqual(r.waveMarkers, [{ wave: 1, t: 1 }]);
+});
+
+test('the server\'s matchStats give the exact team breakdown and replace the structure estimate', () => {
+  const run = createRunTelemetry(), a = state(0), b = state(2, 10, 5, 25);
+  a.matchStats = { teams: [stats({ gun: 100, struct: 40 }), stats({ gun: 999 })], deaths: [] };
+  b.matchStats = { teams: [stats({ gun: 115, ability: 20, relic: 7, struct: 52, heal: 30, mitigated: 18 }), stats({ gun: 999 })], deaths: [] };
+  // Enemies that would give the estimate 36 near a Turret: the server's 12 wins.
+  a.enemies = [{ id: 1, x: 0, y: 0, hp: 100 }];
+  b.enemies = [{ id: 1, x: 0, y: 0, hp: 0 }];
+  b.structs = [{ type: 'turret', x: 0, y: 0, hp: 10, team: 0 }];
+  run.observe(a, b, 0);
+  const r = run.summary();
+  assert.equal(r.authoritative, true);
+  assert.deepEqual(r.teamBreakdown, { gun: 115, ability: 20, relic: 7, struct: 52, heal: 30, mitigated: 18 });
+  assert.deepEqual([r.mitigated, r.heal, r.relicDmg], [18, 30, 7]);
+  assert.deepEqual(r.sources, { myGun: 10, myAbilities: 0, structures: 12, teammates: 5 });
+  assert.equal(r.totalTeamDmg, 27);
+  r.teamBreakdown.gun = -1;
+  assert.equal(run.summary().teamBreakdown.gun, 115, 'a copy');
+
+  const c = state(3, 10, 5, 25);
+  c.matchStats = { teams: [stats({ struct: 50, heal: NaN }), stats()], deaths: [] };
+  run.observe(b, c, 0);
+  assert.equal(run.summary().sources.structures, 12, 'a counter that went back (a new match) adds nothing');
+  assert.equal(run.summary().teamBreakdown.heal, 0, 'and a bad number reads as zero');
+});
+
+test('downs are kept once each across snapshots, marked as ours, our team\'s or a rival\'s', () => {
+  const run = createRunTelemetry(), a = state(0), b = state(1), c = state(2);
+  a.matchStats = { teams: [stats(), stats()], deaths: [[10, 20, 0, 1, 0.5]] };
+  b.matchStats = { teams: [stats(), stats()], deaths: [[10, 20, 0, 1, 0.5], [30, 40, 1, 2, 0.9], [5, 5, 0, 0, 1], 'junk', [1, 2]] };
+  c.matchStats = { teams: [stats(), stats()], deaths: [[30, 40, 1, 2, 0.9], [5, 5, 0, 0, 1], [7, 7, 0, 0, 2]] }; // the oldest has scrolled off
+  run.observe(null, a, 0);
+  run.observe(a, b, 0);
+  run.observe(b, c, 0);
+  const r = run.summary();
+  assert.deepEqual(r.deaths, [
+    { x: 10, y: 20, team: 0, slot: 1, t: 0.5, ally: true, me: false },
+    { x: 30, y: 40, team: 1, slot: 2, t: 0.9, ally: false, me: false },
+    { x: 5, y: 5, team: 0, slot: 0, t: 1, ally: true, me: true },
+    { x: 7, y: 7, team: 0, slot: 0, t: 2, ally: true, me: true },
+  ]);
+  assert.deepEqual([r.teamDeaths, r.enemyDeaths], [3, 1]);
+  run.reset();
+  assert.deepEqual(run.summary().deaths, []);
+});
+
+test('wave markers note when each wave was first seen, and the report exports the waves as CSV', () => {
+  const run = createRunTelemetry(), a = state(0), b = state(4, 30), c = { ...state(9, 60), wave: 2, eclipse: 'blood_moon, red' };
+  a.wave = 0;
+  run.observe(null, a, 0);
+  run.observe(a, b, 0);
+  run.observe(b, c, 0);
+  assert.deepEqual(run.summary().waveMarkers, [{ wave: 0, t: 0 }, { wave: 1, t: 4 }, { wave: 2, t: 9 }]);
+  const rows = run.csvRows();
+  assert.deepEqual(rows[0], ['wave', 'duration', 'teamDmg', 'myDmg', 'teamDps', 'myDps', 'scrapEarned', 'kills', 'emberHpPct', 'eclipse', 'boss']);
+  assert.equal(rows.length, 4);
+  assert.deepEqual(rows[2].slice(0, 4), [1, 4, 30, 30]);
+  const report = run.buildReport();
+  assert.equal(report.wavesSurvived, 2);
+  const lines = report.csv.split('\n');
+  assert.equal(lines.length, 4);
+  assert.equal(lines[2], '1,4,30,30,7.5,7.5,0,0,1,,');
+  assert.ok(lines[3].endsWith(',"blood_moon, red",'), 'a cell with a comma is quoted');
+});
+
+test('every boss in the game is caught on its wave, the two newest included', () => {
+  const run = createRunTelemetry(), types = ['leviathan', 'void_weaver'];
+  let prev = null;
+  for (const [i, type] of types.entries()) {
+    const wave = (i + 4) * 5;
+    const night = { ...state(wave), wave, enemies: [{ type, hp: 5 }] };
+    run.observe(prev, night, 0);
+    prev = night;
+  }
+  assert.deepEqual(run.summary().waves.map((w) => w.boss), types);
+});
+
+test('a real match snapshot carries matchStats the run reads as authoritative', () => {
+  const run = createRunTelemetry(), game = createGame(3);
+  run.observe(null, JSON.parse(snapshot(game)), 0);
+  assert.equal(run.summary().authoritative, true);
+  assert.deepEqual(Object.keys(run.summary().teamBreakdown), ['gun', 'ability', 'relic', 'struct', 'heal', 'mitigated']);
+});

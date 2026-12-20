@@ -1,14 +1,23 @@
-// Emberhold server: serves public/ and runs the one authoritative match over WebSocket.
-// Clients only send inputs and draw the snapshots they get back.
+// Emberhold server: serves public/ and runs one authoritative match per room over WebSocket.
+// Clients only send inputs and draw the snapshots they get back. A client that never names a room plays in MAIN,
+// which speaks the same protocol the server always has.
 import { createServer } from 'node:http';
-import { readFile, stat } from 'node:fs/promises';
-import { join, extname } from 'node:path';
+import { readFile, stat, writeFile, rename, mkdir } from 'node:fs/promises';
+import { join, extname, dirname } from 'node:path';
 import { networkInterfaces, hostname } from 'node:os';
 import { isIP } from 'node:net';
 import { createDeflateRaw, constants } from 'node:zlib';
 import { WebSocketServer } from 'ws';
-import { createGame, dailySeed, startNight, step, snapshot, STRUCTS, TEAMS, TEAM_SIZE, PINGS, STAKES, teamOf, clamp, num } from './public/sim.js';
+import {
+  createGame, dailySeed, startNight, step, snapshot, applySandboxCommand, STRUCTS, TEAMS, TEAM_SIZE, PINGS, STAKES,
+  ALL_HERO_IDS, MAP_IDS, SCENARIO_IDS, WORLD, teamOf, clamp, num,
+} from './public/sim.js';
 import { botInput, RESERVE } from './public/bots.js';
+import {
+  createRoomManager, createLeaderboard, sanitizeMutators, diffMutators, summarizeRoom, rematchStatus, formatRoomCode, computeRunScore,
+} from './public/rooms.js';
+import { createReplayRecorder, exportReplay } from './public/replay.js';
+import { evaluateScenarioMedal } from './public/scenarios.js';
 
 const PUBLIC = join(import.meta.dirname, 'public');
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
@@ -16,12 +25,27 @@ const TICK = 1 / 60;
 const SLOTS = TEAMS.length * TEAM_SIZE;
 const VOLLEYS = 3; // shoot orders a seat may have waiting: enough for a jittery line to bunch a fast gun's, no more
 const FLOOD = 1000; // messages one connection may send per heartbeat; a real client sends about 150
+const MAIN = 'MAIN'; // the room of every client that never asks for another
+const LAG_TICKS = 12; // how far behind the server a shot's aimTick may be: the sim keeps that much position history
+const REPLAY_TICKS = 60 * 60 * 30; // half an hour of a room's match is kept for its replay
+const PASS_TRIES = 5; // wrong passcodes one connection may send per heartbeat
 // An aim of 2^52 or more is the same bearing, but the gun's spread is too small to change it there: wrap it first.
 const angle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const cell = (c) => (c && Number.isInteger(c.cx) && Number.isInteger(c.cy) ? { cx: c.cx, cy: c.cy } : null);
+const record = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const point = (p) => (record(p) && Number.isFinite(p.x) && Number.isFinite(p.y) && p.x >= 0 && p.x <= WORLD.w && p.y >= 0 && p.y <= WORLD.h ? { x: p.x, y: p.y } : null);
+const heroPick = (kind, aspect) => (ALL_HERO_IDS.includes(kind) && (aspect === undefined || aspect === 0 || aspect === 1) ? { kind, aspect: aspect ?? 0 } : null);
+const goodKey = (k) => typeof k === 'string' && k.length <= 64 && k.trim().length > 0;
+// One line, no control or direction-override characters, at most 24 code points: as rooms.js cleans a member's name.
+const nameOf = (v) => (typeof v === 'string' ? Array.from(v.slice(0, 96).replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, ' ').trim().replace(/\s+/g, ' ')).slice(0, 24).join('').trim() : '');
+const daily = (d) => (typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : '');
+// A Daily Run is ranked only near its own day (any time zone's), so nobody can fill tomorrow's board tonight.
+const today = (d) => Math.abs(Date.parse(`${d}T12:00:00Z`) - Date.now()) <= 36 * 3600e3;
+const HOUSE_RULES = ['teams', 'startScrap', 'dayLength', 'pvp', 'botDifficulty']; // the mutators that make a match easier or harder
+const teamsIn = (opts, game) => (game?.citadel || opts.citadel ? 1 : opts.mutators?.teams ?? TEAMS.length);
 
 /** Everything a client sends is untrusted: rebuild its input from scratch with known types. */
-function readInput(m, seat) {
+function readInput(m, seat, rt) {
   seat.held = { mx: clamp(num(m.mx), -1, 1), my: clamp(num(m.my), -1, 1), aim: angle(num(m.aim)), use: m.use === true };
   if (m.shoot === true) seat.shots = Math.min(seat.shots + 1, VOLLEYS);
   if (m.sprint === true) seat.sprint = true;
@@ -29,13 +53,22 @@ function readInput(m, seat) {
   if (m.r === true) seat.r = true;
   if (Number.isInteger(m.pick) && m.pick >= 0 && m.pick < 3) seat.pick = m.pick;
   if (m.reroll === true) seat.reroll = true;
-  if (PINGS.includes(m.ping)) seat.ping = m.ping; // a call to the team's bots: one of three known words, or it is dropped
+  if (PINGS.includes(m.ping)) { // a call to the team's bots: one of the known words, or it is dropped
+    seat.ping = m.ping;
+    seat.pingPos = point(m.pingPos); // a spot off the map drops the spot, not the call
+  }
+  // The server tick of the picture the player aimed at, for lag-compensated hits; held with the aim it came with.
+  seat.aimTick = rt.game?.lagComp && Number.isInteger(m.aimTick) && m.aimTick <= rt.tickCount && rt.tickCount - m.aimTick <= LAG_TICKS ? m.aimTick : null;
   if (Number.isSafeInteger(m.seq) && m.seq > 0) seat.seq = m.seq; // echoed in snapshots so the client can tell lag from error
   if (seat.orders.length >= 32) return;
   const build = cell(m.build), remove = cell(m.remove);
   if (build && typeof m.build.type === 'string' && Object.hasOwn(STRUCTS, m.build.type)) seat.orders.push({ seq: seat.seq, build: { type: m.build.type, ...build } });
   if (remove) seat.orders.push({ seq: seat.seq, remove });
 }
+
+const newSeat = (ws, key, playerName) => ({
+  ws, key, playerName, held: {}, sprint: false, q: false, r: false, ping: null, pingPos: null, aimTick: null, pick: null, reroll: false, shots: 0, seq: 0, orders: [],
+});
 
 /**
  * The last input of this seat's whose orders the sim has tried. Held keys, Q and R are taken up by the very next
@@ -89,22 +122,87 @@ function slowLine(ms, jitter) {
   };
 }
 
+/** The match a MAIN join asks for. Whoever starts the match picks its mode; a mutator sets what a flag leaves out. */
+function mainPlan(req) {
+  const raw = record(req.mutators) ? req.mutators : null, mut = raw && sanitizeMutators(raw);
+  const mode = {
+    endless: req.endless === true || !!mut?.endless,
+    citadel: req.citadel === true || !!mut?.citadel,
+    stake: Number.isInteger(req.stake) && req.stake >= 0 && req.stake < STAKES.length ? req.stake : mut?.stake ?? 0,
+    daily: daily(req.daily) || (mut?.daily ?? ''),
+  };
+  const opts = { ...mode }, diff = raw ? diffMutators(raw) : {};
+  if (Object.keys(diff).length) opts.mutators = diff; // only what differs, so the Stake still sets the day's length
+  if (MAP_IDS.includes(req.map)) opts.map = req.map;
+  return { opts, mode, seed: mut?.seed ?? null };
+}
+
 /**
  * newGame is injectable so tests can start from a prepared match.
  * grace: seconds an empty match is kept, so a dropped connection is not the end of it.
  * beat: ms between heartbeats; a connection silent for a whole beat is dropped.
  * lag, jitter: simulate a slow line (round-trip ms, plus up to jitter ms each way) to try the game under internet conditions.
  * anyHost: serve any Host name (a public host reached by its domain); otherwise only IP addresses and this computer's names.
+ * maxRooms: rooms that may exist at once, MAIN included.
+ * leaderboardPath: a JSON file the Daily and Scenario boards are kept in across restarts; null keeps them in memory only.
  */
 export async function startServer({
   port = 3000, host = '127.0.0.1', seed = Date.now() & 0x7fffffff, newGame = createGame,
-  grace = 60, beat = 5000, maxClients = 40, lag = 0, jitter = 0, anyHost = false,
+  grace = 60, beat = 5000, maxClients = 40, lag = 0, jitter = 0, anyHost = false, maxRooms = 32, leaderboardPath = null,
 } = {}) {
-  let game = null, idle = null, paused = false;
-  const seats = new Map(); // hero slot -> { ws, key, held, q, r, ping, seq, orders } for each human player
-  const skipVotes = new Set();
+  const manager = createRoomManager({ maxRooms });
+  const runtimes = new Map(); // room code -> the room's match and everything about it that is not the manager's
   const files = new Map(); // static asset cache: name -> { etag, body }, revalidated against mtime/size
+  const passFails = new Map(); // "room address" -> wrong passcodes this heartbeat
+  const leaderboard = createLeaderboard();
   const known = (req) => anyHost || ownHost(req.headers.host);
+  let closing = false, saving = Promise.resolve();
+
+  if (leaderboardPath) {
+    try {
+      if ((await stat(leaderboardPath)).size <= 4 << 20) leaderboard.loadJSON(await readFile(leaderboardPath, 'utf8')); // a damaged file loads nothing
+      else { // too large to trust: set it aside, so the first save does not overwrite it with an empty board
+        await rename(leaderboardPath, `${leaderboardPath}.too-large`);
+        console.error(`The leaderboard file was over 4 MB and was set aside as ${leaderboardPath}.too-large`);
+      }
+    } catch { /* no file yet */ }
+  }
+
+  /** Written whole to a temporary file and renamed over the old one, so a crash never leaves half a board. */
+  function saveBoard() {
+    if (!leaderboardPath) return;
+    for (const board of leaderboard.listBoards()) { // a new Daily board every day: keep a week of them, or the file grows for ever
+      if (board.startsWith('daily:') && Date.now() - Date.parse(`${board.slice(6)}T12:00:00Z`) > 8 * 86400e3) for (const e of leaderboard.getBoard(board)) leaderboard.remove(e.id);
+    }
+    const text = JSON.stringify(leaderboard.toJSON()), tmp = `${leaderboardPath}.${process.pid}.tmp`;
+    saving = saving.then(async () => {
+      await mkdir(dirname(leaderboardPath), { recursive: true });
+      await writeFile(tmp, text);
+      await rename(tmp, leaderboardPath);
+    }).catch((err) => console.error(`Could not save the leaderboard: ${err.message}`));
+  }
+
+  function addRoom(rec) {
+    const rt = {
+      code: rec.code, rec, game: null, plan: null, idle: null, paused: false, seats: new Map(), skipVotes: new Set(),
+      recorder: null, liveReplay: null, replayData: null, tickCount: 0, owed: 0, heroChoices: new Map(), lastBroadcast: 0,
+      matchRecorded: false, scenarioId: null, clients: new Set(),
+    };
+    runtimes.set(rec.code, rt);
+    return rt;
+  }
+  const main = addRoom(manager.createRoom({ code: MAIN, name: 'Main' })); // hostless: nobody can configure or kick in it
+
+  const playersIn = (rt) => (rt === main ? rt.seats.size : rt.rec.members.size);
+  const statusOf = (rt) => (!rt.game ? 'lobby' : rt.game.phase === 'over' ? 'over' : 'playing');
+  const publicRooms = () => manager.listPublic().map((r) => {
+    const rt = runtimes.get(r.code);
+    return rt ? { ...r, players: playersIn(rt), status: statusOf(rt) } : r;
+  });
+  const boardView = (board, limit) => {
+    const name = typeof board === 'string' ? board.slice(0, 80) : '';
+    return { board: name, entries: leaderboard.getBoard(name, { limit }), boards: leaderboard.listBoards() };
+  };
 
   async function loadPublic(name) {
     const file = join(PUBLIC, name), info = await stat(file);
@@ -118,8 +216,14 @@ export async function startServer({
 
   const http = createServer(async (req, res) => {
     if (!known(req)) return res.writeHead(403).end();
+    const [path, query = ''] = req.url.split('?');
+    if (path === '/api/rooms' || path === '/api/leaderboard') {
+      if (req.method !== 'GET') return res.writeHead(405).end();
+      const q = new URLSearchParams(query);
+      const body = path === '/api/rooms' ? { rooms: publicRooms() } : boardView(q.get('board') ?? '', q.has('limit') ? Number(q.get('limit')) : undefined);
+      return res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify(body));
+    }
     // public/ is flat, and only a literal file name is ever served, so no path can climb out of it.
-    const path = req.url.split('?')[0];
     const name = path === '/' ? 'index.html' : path.slice(1);
     if (req.method !== 'GET' || !/^[\w-]+\.(html|js|css)$/.test(name)) return res.writeHead(404).end();
     try {
@@ -137,7 +241,7 @@ export async function startServer({
   // deflate stream per player takes about 700 KB/s down to about 40. It is done here rather than
   // by the WebSocket's own compression, which some hosts' proxies strip (Render's does).
   const wss = new WebSocketServer({ server: http, maxPayload: 2048, verifyClient: (info) => known(info.req) && sameSite(info) });
-  const humans = () => Array.from({ length: SLOTS }, (_, i) => seats.has(i));
+  const humans = (rt) => Array.from({ length: SLOTS }, (_, i) => rt.seats.has(i));
   const post = (ws, text) => ws.down(() => {
     if (ws.readyState !== 1) return;
     ws.z.write(`${text}
@@ -147,56 +251,345 @@ export async function startServer({
     });
   });
   const send = (ws, msg) => post(ws, JSON.stringify(msg));
-  const lobby = () => ({
-    t: 'lobby', humans: humans(), running: game !== null, endless: game?.endless ?? false,
-    citadel: game?.citadel ?? false, stake: game?.stake ?? 0, daily: game?.daily ?? '', paused,
-    out: game && game.phase !== 'over' ? game.teams.map((T) => !T.alive) : [false, !!game?.citadel, !!game?.citadel],
-  });
-  const tellAll = () => wss.clients.forEach((ws) => send(ws, lobby()));
+  const deny = (ws, why) => send(ws, { t: 'denied', why, reason: why });
 
-  function begin({ endless, citadel, stake, daily }) {
-    const opts = {
-      endless: endless === true, citadel: citadel === true,
-      stake: Number.isInteger(stake) && stake >= 0 && stake < STAKES.length ? stake : 0,
-      daily: typeof daily === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(daily) ? daily : '',
+  /** What a member sees of a room: never its passcode, nor anyone's key. */
+  const roomView = (rt, ws) => ({
+    ...summarizeRoom(rt.rec), players: playersIn(rt), status: statusOf(rt), scenario: rt.scenarioId,
+    host: !!ws?.key && ws.key === rt.rec.hostKey, rematch: rematchStatus(rt.rec),
+    seats: [...rt.seats].sort(([a], [b]) => a - b).map(([slot, seat]) => ({ slot, playerName: seat.playerName, host: !!seat.key && seat.key === rt.rec.hostKey })),
+  });
+  const lobby = (rt, ws) => {
+    const { game } = rt, opts = game ? rt.plan.opts : rt === main ? {} : rt.scenarioId ? rt.plan?.opts ?? {} : roomPlan(rt).opts;
+    return {
+      t: 'lobby', humans: humans(rt), running: game !== null, endless: game?.endless ?? false,
+      citadel: game?.citadel ?? false, stake: game?.stake ?? 0, daily: game?.daily ?? '', paused: rt.paused,
+      out: game && game.phase !== 'over' ? game.teams.map((T) => !T.alive) : TEAMS.map((_, k) => k >= teamsIn(opts, game)),
+      room: rt.code, heroChoices: Object.fromEntries(rt.heroChoices), ...(rt !== main && { info: roomView(rt, ws) }),
     };
-    paused = false;
-    skipVotes.clear();
-    game = Object.assign(newGame(opts.daily ? dailySeed(opts.daily) : seed++, opts), opts);
+  };
+  const tellRoom = (rt) => rt.clients.forEach((ws) => send(ws, lobby(rt, ws)));
+
+  /** A room's next match follows its mutators as they stand now, so the host's changes apply from the next one. */
+  function roomPlan(rt) {
+    const mut = rt.rec.mutators, mode = { endless: mut.endless, citadel: mut.citadel, stake: mut.stake, daily: mut.daily };
+    const diff = diffMutators(mut);
+    return { opts: Object.keys(diff).length ? { ...mode, mutators: diff } : { ...mode }, mode, seed: mut.seed };
+  }
+  const replan = (rt) => (rt === main || rt.scenarioId ? rt.plan : roomPlan(rt));
+
+  function begin(rt, plan) {
+    const opts = { ...plan.opts };
+    if (rt.heroChoices.size) opts.heroChoices = Object.fromEntries(rt.heroChoices);
+    const gameSeed = opts.daily ? dailySeed(opts.daily) : plan.seed ?? seed++;
+    Object.assign(rt, { plan, paused: false, matchRecorded: false, recorder: null, liveReplay: null });
+    rt.skipVotes.clear();
+    for (const [slot, seat] of rt.seats) { // the host cut a team (or made it a Citadel) since the last match: its players go back to hero select
+      if (teamOf(slot) < teamsIn(opts, null)) continue;
+      unseat(rt, seat.ws);
+      send(seat.ws, { t: 'left' });
+    }
+    rt.game = newGame(gameSeed, opts);
+    if (plan.mode) Object.assign(rt.game, plan.mode);
+    // shortcut: skipDay and sandbox commands change the match outside step(), so a replay drifts after one; record them as inputs if that matters.
+    if (rt.game.sandbox !== true) {
+      try {
+        rt.recorder = createReplayRecorder({ seed: gameSeed, opts, header: { room: rt.code, scenario: rt.scenarioId }, maxTicks: REPLAY_TICKS });
+      } catch { /* options the format cannot hold: play on without a replay */ }
+    }
+    if (rt !== main) manager.clearRematchVotes(rt.code);
+  }
+
+  function endGame(rt) {
+    Object.assign(rt, { game: null, paused: false, recorder: null, liveReplay: null });
+    rt.skipVotes.clear();
+    if (rt === main) rt.heroChoices.clear(); // MAIN starts afresh, as it always has
+  }
+
+  function unseat(rt, ws) {
+    rt.seats.delete(ws.slot);
+    rt.skipVotes.delete(ws.slot);
+    ws.slot = -1;
+  }
+
+  /** With one fewer voter, the votes left may now be everyone's. */
+  function resolveVotes(rt) {
+    if (rt.seats.size && !rt.paused && rt.game?.phase === 'day' && rt.skipVotes.size >= rt.seats.size) {
+      startNight(rt.game);
+      rt.skipVotes.clear();
+    }
+  }
+
+  /** Leaving on purpose: a bot takes the hero over, and a match with nobody left in it ends at once. */
+  function leaveMatch(rt, ws) {
+    unseat(rt, ws);
+    if (rt.seats.size) return resolveVotes(rt);
+    clearTimeout(rt.idle);
+    endGame(rt);
+  }
+
+  function dropRoom(rt) {
+    clearTimeout(rt.idle);
+    runtimes.delete(rt.code);
+    manager.deleteRoom(rt.code);
+  }
+
+  /** Nobody is seated. Bots play on for a while in case the last player's line only dropped. */
+  function linger(rt) {
+    clearTimeout(rt.idle);
+    rt.idle = setTimeout(() => {
+      if (rt.seats.size) return;
+      if (rt !== main && !rt.clients.size) return dropRoom(rt);
+      endGame(rt);
+      tellRoom(rt);
+    }, grace * 1000);
+  }
+
+  const sharesKey = (rt, ws) => [...rt.clients].some((o) => o !== ws && o.key === ws.key);
+  /** A member left: the votes already in may now be enough. */
+  const recheckRematch = (rt) => {
+    if (rt !== main && rt.clients.size && rt.game?.phase === 'over' && rematchStatus(rt.rec).ready) begin(rt, replan(rt));
+  };
+
+  /** Out of the room the connection is in, on purpose. A room nobody is left in goes at once. */
+  function exitRoom(ws) {
+    const rt = ws.rt;
+    if (ws.slot >= 0) leaveMatch(rt, ws);
+    rt.clients.delete(ws);
+    if (rt !== main) {
+      if (ws.key && !sharesKey(rt, ws)) manager.leaveRoom(rt.code, ws.key); // the host's crown passes on
+      if (!rt.clients.size) return dropRoom(rt);
+      recheckRematch(rt);
+    }
+    tellRoom(rt);
+  }
+
+  function enter(ws, rt, key) {
+    if (ws.rt) exitRoom(ws);
+    Object.assign(ws, { rt, key });
+    rt.clients.add(ws);
+  }
+
+  function toMain(ws, msg) {
+    const moved = ws.rt !== main;
+    if (moved) enter(ws, main, '');
+    send(ws, msg);
+    if (moved) tellRoom(main);
+    else send(ws, lobby(main, ws));
+  }
+
+  /** Into the room a code names, past its passcode and capacity. Answers the client either way; true if it got in. */
+  function enterRoom(ws, m) {
+    const code = formatRoomCode(m.code);
+    if (code === ws.rt.code) return send(ws, { t: 'roomJoined', room: roomView(ws.rt, ws) }), true;
+    if (code === MAIN) return toMain(ws, { t: 'roomJoined', room: roomView(main, ws) }), true;
+    // Wrong passcodes are counted for the room and the address, not the connection: a new socket is no new allowance.
+    const tries = `${code} ${ws.addr}`;
+    if ((passFails.get(tries) ?? 0) >= PASS_TRIES) return deny(ws, 'slow_down'), false; // too many this heartbeat: no brute force
+    const rt = runtimes.get(code);
+    if (!rt) return deny(ws, 'missing'), false;
+    if (!goodKey(m.key)) return deny(ws, 'key'), false;
+    const res = manager.joinRoom(code, { key: m.key, passcode: m.passcode, playerName: m.playerName });
+    if (!res.ok) {
+      if (res.error === 'passcode') passFails.set(tries, (passFails.get(tries) ?? 0) + 1);
+      return deny(ws, res.error), false;
+    }
+    enter(ws, rt, m.key);
+    send(ws, { t: 'roomJoined', room: roomView(rt, ws) });
+    tellRoom(rt);
+    return true;
+  }
+
+  function createRoom(ws, m) {
+    if (!goodKey(m.key)) return deny(ws, 'key');
+    if (m.passcode !== undefined && (typeof m.passcode !== 'string' || m.passcode.length > 64)) return deny(ws, 'bad');
+    const rec = manager.createRoom({ name: m.name, passcode: m.passcode ?? '', public: m.public, mutators: m.mutators, hostKey: m.key });
+    if (!rec) return deny(ws, 'full');
+    manager.joinRoom(rec.code, { key: m.key, passcode: m.passcode ?? '', playerName: m.playerName });
+    const rt = addRoom(rec);
+    enter(ws, rt, m.key);
+    send(ws, { t: 'roomJoined', room: roomView(rt, ws) });
+    tellRoom(rt);
+  }
+
+  /** A solo room of its own: a challenge from scenarios.js, the tutorial (a Citadel), or the sandbox. */
+  function startScenario(ws, m) {
+    const id = m.id;
+    if (id !== 'tutorial' && id !== 'sandbox' && !SCENARIO_IDS.includes(id)) return deny(ws, 'bad');
+    if (!goodKey(m.key)) return deny(ws, 'key');
+    const rec = manager.createRoom({ name: id, public: false, hostKey: m.key, mutators: { maxPlayers: 1 } }); // unlisted, and nobody else fits
+    if (!rec) return deny(ws, 'full');
+    manager.joinRoom(rec.code, { key: m.key, playerName: m.playerName });
+    const rt = addRoom(rec);
+    rt.scenarioId = id;
+    enter(ws, rt, m.key);
+    let slot = Number.isInteger(m.slot) && m.slot >= 0 && m.slot < TEAM_SIZE ? m.slot : 0, opts;
+    if (id === 'sandbox') {
+      opts = { sandbox: true, ...(MAP_IDS.includes(m.map) && { map: m.map }) };
+      if (record(m.heroChoices) || Array.isArray(m.heroChoices)) {
+        for (let i = 0; i < SLOTS; i++) {
+          const c = Object.hasOwn(m.heroChoices, i) ? m.heroChoices[i] : null, pick = record(c) && heroPick(c.kind, c.aspect);
+          if (pick) rt.heroChoices.set(i, pick);
+        }
+      }
+    } else opts = id === 'tutorial' ? { citadel: true } : { scenario: id };
+    // A challenge is ranked, so its seed is the server's: a seed of the player's choosing could be tried until one was easy.
+    begin(rt, { opts, mode: null, seed: !SCENARIO_IDS.includes(id) && Number.isInteger(m.seed) && m.seed >= 0 && m.seed <= 0x7fffffff ? m.seed : null });
+    if (Number.isInteger(rt.game.scenarioProgress?.slot)) slot = rt.game.scenarioProgress.slot; // the challenge's own hero
+    ws.slot = slot;
+    rt.seats.set(slot, newSeat(ws, m.key, rec.members.get(m.key)?.playerName ?? 'Player'));
+    send(ws, { t: 'roomJoined', room: roomView(rt, ws), scenario: id });
+    send(ws, { t: 'joined', slot });
+    tellRoom(rt);
+  }
+
+  const isHost = (ws) => ws.rt !== main && !!ws.key && ws.key === ws.rt.rec.hostKey;
+
+  function roomConfig(ws, m) {
+    if (!isHost(ws)) return deny(ws, 'not_host');
+    if (ws.rt.scenarioId) return deny(ws, 'scenario'); // a solo room stays solo
+    const patch = {};
+    for (const k of ['mutators', 'name', 'public']) if (m[k] !== undefined) patch[k] = m[k];
+    if (!manager.updateConfig(ws.rt.code, ws.key, patch)) return deny(ws, 'bad');
+    tellRoom(ws.rt);
+  }
+
+  /** A hero for one's own seat, or for a free one before sitting down. It is the hero of that slot's next match. */
+  function selectHero(ws, m) {
+    const pick = heroPick(m.kind, m.aspect), rt = ws.rt;
+    if (!pick || !Number.isInteger(m.slot) || m.slot < 0 || m.slot >= SLOTS) return deny(ws, 'bad');
+    if (ws.slot >= 0 ? m.slot !== ws.slot : rt.seats.has(m.slot)) return deny(ws, 'taken');
+    rt.heroChoices.set(m.slot, pick);
+    tellRoom(rt);
+  }
+
+  function kick(ws, m) {
+    if (!isHost(ws)) return deny(ws, 'not_host');
+    const rt = ws.rt;
+    const target = typeof m.targetKey === 'string' ? m.targetKey : Number.isInteger(m.slot) ? rt.seats.get(m.slot)?.key : undefined;
+    if (!target) return deny(ws, 'missing');
+    if (target === ws.key) return deny(ws, 'self');
+    if (!manager.kick(rt.code, ws.key, target)) return deny(ws, 'missing');
+    for (const o of [...rt.clients]) if (o.key === target) toMain(o, { t: 'kicked', room: rt.code });
+  }
+
+  function rematch(ws) {
+    const rt = ws.rt;
+    if (rt === main) return deny(ws, 'no_room'); // MAIN has Play again
+    if (rt.game?.phase !== 'over') return deny(ws, 'not_over');
+    const status = manager.voteRematch(rt.code, ws.key);
+    if (!status) return deny(ws, 'member');
+    if (status.ready) begin(rt, replan(rt)); // same seats, same mutators, same heroes
+    tellRoom(rt);
+  }
+
+  /** Only a sandbox match, and only its one human: in any other match a command would be cheating. */
+  function sandboxCmd(ws, m) {
+    const rt = ws.rt;
+    if (rt.game?.sandbox !== true || ws.slot < 0 || rt.seats.size !== 1 || rt.seats.get(ws.slot)?.ws !== ws) {
+      return send(ws, { t: 'error', error: 'sandbox_forbidden' });
+    }
+    send(ws, { ...applySandboxCommand(rt.game, ws.slot, m.cmd), t: 'sandboxResult' });
+  }
+
+  /** A live match's replay is made at most every few seconds however often it is asked for: it costs a whole export. */
+  function getReplay(ws) {
+    const now = performance.now(), rt = ws.rt;
+    if (now - ws.replayAt < 1000) return send(ws, { t: 'error', error: 'rate_limited' });
+    ws.replayAt = now;
+    if (rt.recorder?.tickCount() && !(now - rt.liveReplay?.at < 5000)) rt.liveReplay = { at: now, text: exportReplay(rt.recorder) };
+    send(ws, { t: 'replay', code: rt.code, replay: rt.recorder?.tickCount() ? rt.liveReplay.text : rt.replayData });
   }
 
   /** key: a secret the client made up. Showing it again takes the seat back from a connection that died unnoticed. */
   function join_(ws, request) {
     let { slot, key } = request;
-    const deny = (why) => send(ws, { t: 'denied', why });
-    if (!Number.isInteger(slot) || slot < 0 || slot >= SLOTS) return deny('bad');
-    if (ws.slot >= 0) return deny('seated');
-    key = typeof key === 'string' ? key.slice(0, 64) : '';
-    const old = seats.get(slot);
-    if (old && !(key && old.key === key)) return deny('taken');
-    if ((game ? game.citadel : request.citadel === true) && teamOf(slot) !== 0) return deny('out');
-    if (game && game.phase !== 'over' && !game.teams[teamOf(slot)].alive) return deny('out');
+    if (!Number.isInteger(slot) || slot < 0 || slot >= SLOTS) return deny(ws, 'bad');
+    if (ws.slot >= 0) return deny(ws, 'seated');
+    if (request.code !== undefined && formatRoomCode(request.code) !== ws.rt.code && !enterRoom(ws, request)) return;
+    const rt = ws.rt, game = rt.game;
+    key = rt === main ? (typeof key === 'string' ? key.slice(0, 64) : '') : ws.key; // in a room, the key it was let in with
+    const old = rt.seats.get(slot);
+    if (old && !(key && old.key === key)) return deny(ws, 'taken');
+    const plan = game ? rt.plan : rt === main ? mainPlan(request) : rt.scenarioId ? rt.plan : roomPlan(rt);
+    if (teamOf(slot) >= teamsIn(plan.opts, game)) return deny(ws, 'out');
+    if (game && game.phase !== 'over' && !game.teams[teamOf(slot)].alive) return deny(ws, 'out');
     if (old) {
       old.ws.slot = -1; // so its close does not give the seat away
       old.ws.terminate();
     }
-    clearTimeout(idle);
-    if (!game) begin(request); // whoever starts the match picks its mode
+    clearTimeout(rt.idle);
+    const pick = heroPick(request.kind, request.aspect);
+    if (pick) rt.heroChoices.set(slot, pick);
+    if (!game) begin(rt, plan); // whoever starts the match picks its mode
     ws.slot = slot;
-    seats.set(slot, { ws, key, held: {}, sprint: false, q: false, r: false, ping: null, pick: null, reroll: false, shots: 0, seq: 0, orders: [] });
-    if (seats.size > 1) paused = false;
+    rt.seats.set(slot, newSeat(ws, key, rt === main ? nameOf(request.playerName) : rt.rec.members.get(key)?.playerName ?? 'Player'));
+    if (rt.seats.size > 1) rt.paused = false;
     send(ws, { t: 'joined', slot });
-    tellAll();
+    tellRoom(rt);
   }
 
-  wss.on('connection', (ws) => {
+  function handle(ws, m) {
+    switch (m.t) {
+      case 'join': return join_(ws, m);
+      case 'listRooms': return send(ws, { t: 'rooms', rooms: publicRooms() });
+      case 'createRoom': return createRoom(ws, m);
+      case 'joinRoom': return void enterRoom(ws, m);
+      case 'leaveRoom': return toMain(ws, { t: 'leftRoom' });
+      case 'roomConfig': return roomConfig(ws, m);
+      case 'selectHero': return selectHero(ws, m);
+      case 'kick': return kick(ws, m);
+      case 'rematchVote': return rematch(ws);
+      case 'startScenario': return startScenario(ws, m);
+      case 'sandboxCmd': return sandboxCmd(ws, m);
+      case 'getLeaderboard': return send(ws, { t: 'leaderboard', ...boardView(m.board, m.limit) });
+      case 'getReplay': return getReplay(ws);
+    }
+    const rt = ws.rt, { game, seats } = rt;
+    if (ws.slot < 0) return;
+    if (m.t === 'input' && !rt.paused) readInput(m, seats.get(ws.slot), rt);
+    else if (m.t === 'pause' && seats.size === 1 && game && game.phase !== 'over') {
+      rt.paused = !rt.paused;
+      if (rt.paused) {
+        for (const seat of seats.values()) {
+          seat.held = { mx: 0, my: 0, aim: seat.held.aim ?? 0, use: false };
+          seat.shots = 0;
+          seat.sprint = seat.q = seat.r = false;
+          seat.ping = seat.pingPos = seat.aimTick = null;
+          seat.pick = null;
+          seat.reroll = false;
+          seat.orders.length = 0;
+        }
+      }
+      tellRoom(rt);
+    } else if (m.t === 'skipDay' && !rt.paused && game && game.phase === 'day') {
+      if (rt.skipVotes.has(ws.slot)) rt.skipVotes.delete(ws.slot);
+      else rt.skipVotes.add(ws.slot);
+      resolveVotes(rt);
+    } else if (m.t === 'leave') {
+      leaveMatch(rt, ws);
+      send(ws, { t: 'left' });
+      tellRoom(rt);
+    } else if (m.t === 'restart' && rt !== main) rematch(ws); // in a room, Play again is a vote
+    else if (m.t === 'restart' && game?.phase === 'over') {
+      begin(rt, rt.plan);
+      tellRoom(rt);
+    }
+  }
+
+  wss.on('connection', (ws, req) => {
     ws.on('error', () => {}); // e.g. an oversized message; ws then closes the socket and 'close' cleans up
-    Object.assign(ws, { slot: -1, alive: true, msgs: 0, up: slowLine(lag / 2, jitter), down: slowLine(lag / 2, jitter), z: createDeflateRaw(), out: [] });
+    Object.assign(ws, {
+      slot: -1, alive: true, msgs: 0, addr: req.socket.remoteAddress ?? '', replayAt: -1e9, rt: null, key: '',
+      up: slowLine(lag / 2, jitter), down: slowLine(lag / 2, jitter), z: createDeflateRaw(), out: [],
+    });
     ws.z.on('data', (chunk) => ws.out.push(chunk));
     if (wss.clients.size > maxClients) return ws.close(1013, 'full');
-    send(ws, lobby());
+    enter(ws, main, '');
+    send(ws, lobby(main, ws));
     ws.on('pong', () => (ws.alive = true));
     ws.on('message', (data) => ws.up(() => {
+      if (ws.readyState !== 1) return; // held back by a simulated slow line past its own close
       ws.alive = true;
       if (++ws.msgs > FLOOD) return ws.terminate();
       let m;
@@ -206,73 +599,32 @@ export async function startServer({
         return;
       }
       if (!m || typeof m !== 'object') return;
-      if (m.t === 'join') join_(ws, m);
-      else if (ws.slot < 0) return;
-      else if (m.t === 'input' && !paused) readInput(m, seats.get(ws.slot));
-      else if (m.t === 'pause' && seats.size === 1 && game && game.phase !== 'over') {
-        paused = !paused;
-        if (paused) {
-          for (const seat of seats.values()) {
-            seat.held = { mx: 0, my: 0, aim: seat.held.aim ?? 0, use: false };
-            seat.shots = 0;
-            seat.sprint = seat.q = seat.r = false;
-            seat.ping = null;
-            seat.pick = null;
-            seat.reroll = false;
-            seat.orders.length = 0;
-          }
-        }
-        tellAll();
-      } else if (m.t === 'skipDay' && !paused && game && game.phase === 'day') {
-        if (skipVotes.has(ws.slot)) skipVotes.delete(ws.slot);
-        else skipVotes.add(ws.slot);
-        if (seats.size > 0 && skipVotes.size >= seats.size) {
-          startNight(game);
-          skipVotes.clear();
-        }
-      } else if (m.t === 'leave') {
-        seats.delete(ws.slot);
-        skipVotes.delete(ws.slot);
-        ws.slot = -1;
-        if (seats.size === 0) {
-          clearTimeout(idle);
-          game = null;
-          paused = false;
-          skipVotes.clear();
-        } else if (!paused && game?.phase === 'day' && skipVotes.size >= seats.size) {
-          startNight(game);
-          skipVotes.clear();
-        }
-        send(ws, { t: 'left' });
-        tellAll();
-      } else if (m.t === 'restart' && game.phase === 'over') {
-        begin(game);
-        tellAll();
+      try {
+        handle(ws, m);
+      } catch (err) {
+        console.error('A message could not be handled:', err); // one bad message must not take every match down
       }
     }));
     ws.on('close', () => {
       ws.z.close();
-      if (ws.slot < 0) return;
-      seats.delete(ws.slot); // a bot takes the hero over
-      skipVotes.delete(ws.slot);
-      ws.slot = -1;
-      if (seats.size === 0) paused = false;
-      else if (!paused && game?.phase === 'day' && skipVotes.size >= seats.size) {
-        startNight(game);
-        skipVotes.clear();
+      if (closing || !ws.rt) return;
+      const rt = ws.rt, seated = ws.slot >= 0;
+      rt.clients.delete(ws);
+      let changed = rt !== main && !!ws.key && !sharesKey(rt, ws) && manager.leaveRoom(rt.code, ws.key);
+      if (changed) recheckRematch(rt);
+      if (seated) {
+        unseat(rt, ws); // a bot takes the hero over
+        if (!rt.seats.size) rt.paused = false;
+        else resolveVotes(rt);
+        changed = true;
       }
-      tellAll();
-      if (seats.size) return;
-      // Nobody left. Bots play on for a while in case the last player's line only dropped.
-      idle = setTimeout(() => {
-        game = null;
-        paused = false;
-        tellAll();
-      }, grace * 1000);
+      if (changed) tellRoom(rt);
+      if (!rt.seats.size && (seated || (rt !== main && !rt.clients.size))) linger(rt);
     });
   });
 
   const heart = setInterval(() => {
+    passFails.clear();
     for (const ws of wss.clients) {
       if (!ws.alive) ws.terminate(); // not a word, nor an answer to the last ping: the line is dead
       else {
@@ -288,7 +640,8 @@ export async function startServer({
    * The sim still paces them. An order waits (as `fire` held down) until the hero's own cooldown lets the volley go,
    * so sending orders faster than the gun fires gains nothing.
    */
-  function tick() {
+  function tick(rt) {
+    const { game, seats } = rt;
     let crewed = 0; // bitmask of teams with a human on them
     for (const [i, seat] of seats) {
       crewed |= 1 << teamOf(i);
@@ -299,55 +652,106 @@ export async function startServer({
       if (!seat) return botInput(game, h.i, true, crewed & (1 << h.team) ? RESERVE : 0); // bots build on every team, but leave a human's team its reserve
       if (!h.alive || h.stun > 0 || game.phase === 'over') seat.shots = 0; // it cannot fire: what it asked for lapses, and does not go off when it gets up
       const inp = { ...seat.held, fire: seat.shots > 0, sprint: seat.sprint, q: seat.q, r: seat.r, ping: seat.ping, pick: seat.pick, reroll: seat.reroll, ...seat.orders.shift() };
+      if (seat.pingPos) inp.pingPos = seat.pingPos;
+      // The sim's history is counted in ticks ago (rewindHitCheck), and an aim held over goes stale a tick at a time.
+      const ago = seat.aimTick === null ? -1 : rt.tickCount - seat.aimTick;
+      if (ago >= 0 && ago <= LAG_TICKS) inp.aimTick = ago;
       seat.pick = null;
       seat.reroll = false;
       seat.sprint = seat.q = seat.r = false;
-      seat.ping = null;
+      seat.ping = seat.pingPos = null;
       return inp;
     });
+    if (game.phase !== 'over') rt.recorder?.recordTick(rt.recorder.tickCount(), inputs);
     step(game, inputs, TICK);
     for (const [i, seat] of seats) if (seat.shots && game.heroes[i].fireCd > seat.prevCd) seat.shots--; // only firing raises a cooldown
   }
 
-  let last = performance.now(), owed = 0, ticks = 0, lastState = 0;
-  const loop = setInterval(() => {
-    const now = performance.now();
-    owed = Math.min(owed + (now - last) / 1000, 0.25); // after a stall, drop the backlog rather than fast-forward
-    last = now;
-    if (!game) return void (owed = 0);
-    if (game.phase === 'over') paused = false;
-    if (game.phase !== 'day' && skipVotes.size > 0) skipVotes.clear();
-    if (paused) owed = 0;
-    let send30 = paused && now - lastState >= 250;
-    for (; owed >= TICK; owed -= TICK) {
-      tick();
-      if (++ticks % 2 === 0) send30 = true;
+  /** Once, when a match ends: keep its replay, and rank a Daily Run or a challenge on its board. */
+  function finish(rt) {
+    const game = rt.game;
+    rt.matchRecorded = true;
+    if (rt.recorder) {
+      try {
+        const stats = game.heroes.map((h) => ({ ...h.stats }));
+        rt.replayData = exportReplay(rt.recorder.finalize({ durationTicks: rt.recorder.tickCount(), winner: game.winner ?? null, wave: game.wave, stats }));
+      } catch { /* a summary the format refuses: no replay, but the match still counts */ }
+      Object.assign(rt, { recorder: null, liveReplay: null });
     }
-    if (!send30 || !wss.clients.size) return;
-    lastState = now;
-    const acks = Array.from({ length: SLOTS }, (_, i) => seats.get(i)?.seq ?? 0);
+    const scenario = SCENARIO_IDS.includes(rt.scenarioId) ? rt.scenarioId : null;
+    // A Daily Run under house rules (more Scrap, easier bots, fewer teams, no rivals, a longer day) is not the day's match, and is not ranked.
+    const house = HOUSE_RULES.some((k) => Object.hasOwn(rt.plan?.opts.mutators ?? {}, k));
+    const board = scenario ? `scenario:${scenario}` : daily(game.daily) && today(game.daily) && !house ? `daily:${game.daily}` : null;
+    if (!board) return;
+    const medal = scenario ? evaluateScenarioMedal(scenario, game) : null;
+    let ranked = false;
+    for (const [slot, seat] of rt.seats) {
+      const h = game.heroes[slot];
+      ranked = !!leaderboard.submit({
+        board, player: seat.playerName || 'Player', hero: h.kind, aspect: h.aspect ?? 0, map: game.map, stake: game.stake, wave: game.wave,
+        score: medal ? medal.value : computeRunScore({ stats: h.stats, stake: game.stake }), seconds: Math.round(num(game.t)),
+        medal: medal?.medal ?? 'none', recordedAt: Date.now(), verified: true, // the server played it, so the result is its own
+      }) || ranked;
+    }
+    if (ranked) saveBoard();
+  }
+
+  function run(rt, elapsed, now) {
+    rt.owed = Math.min(rt.owed + elapsed, 0.25); // after a stall, drop the backlog rather than fast-forward
+    const { game } = rt;
+    if (!game) return void (rt.owed = 0);
+    if (game.phase === 'over') rt.paused = false;
+    if (game.phase !== 'day' && rt.skipVotes.size > 0) rt.skipVotes.clear();
+    if (rt.paused) rt.owed = 0;
+    let send30 = rt.paused && now - rt.lastBroadcast >= 250;
+    for (; rt.owed >= TICK; rt.owed -= TICK) {
+      tick(rt);
+      if (++rt.tickCount % 2 === 0) send30 = true;
+    }
+    if (game.phase === 'over' && !rt.matchRecorded) finish(rt);
+    if (!send30 || !rt.clients.size) return;
+    rt.lastBroadcast = now;
+    const acks = Array.from({ length: SLOTS }, (_, i) => rt.seats.get(i)?.seq ?? 0);
     const done = Array.from({ length: SLOTS }, (_, i) => {
-      const seat = seats.get(i);
+      const seat = rt.seats.get(i);
       return seat ? doneTo(seat) : 0;
     });
-    const msg = `{"t":"state","n":${ticks},"paused":${paused},"skip":[${skipVotes.size},${seats.size}],"acks":${JSON.stringify(acks)},"done":${JSON.stringify(done)},"humans":${JSON.stringify(humans())},"s":${snapshot(game)}}`;
-    for (const ws of wss.clients) if (ws.bufferedAmount < 1e6) post(ws, msg); // skip clients that cannot keep up
+    const msg = `{"t":"state","n":${rt.tickCount},"paused":${rt.paused},"skip":[${rt.skipVotes.size},${rt.seats.size}],"acks":${JSON.stringify(acks)},"done":${JSON.stringify(done)},"humans":${JSON.stringify(humans(rt))},"s":${snapshot(game)}}`;
+    for (const ws of rt.clients) if (ws.bufferedAmount < 1e6) post(ws, msg); // skip clients that cannot keep up
+  }
+
+  let last = performance.now();
+  const loop = setInterval(() => {
+    const now = performance.now(), elapsed = (now - last) / 1000;
+    last = now;
+    for (const rt of runtimes.values()) { // each room keeps its own clock
+      try {
+        run(rt, elapsed, now);
+      } catch (err) { // one room's match must not take the other rooms down: end it and send its players back to hero select
+        console.error(`Room ${rt.code}'s match failed and was ended:`, err);
+        for (const seat of [...rt.seats.values()]) {
+          unseat(rt, seat.ws);
+          send(seat.ws, { t: 'left' });
+        }
+        endGame(rt);
+        tellRoom(rt);
+      }
+    }
   }, 8);
 
   await new Promise((resolve, reject) => http.once('error', reject).listen(port, host, resolve));
   return {
     port: http.address().port,
     async close() {
+      closing = true; // shutting down: no close may start an empty-match countdown or move anyone
       clearInterval(loop);
       clearInterval(heart);
-      clearTimeout(idle);
-      for (const ws of wss.clients) {
-        ws.slot = -1; // shutting down: its close must not start the empty-match countdown
-        ws.terminate();
-      }
+      for (const rt of runtimes.values()) clearTimeout(rt.idle);
+      for (const ws of wss.clients) ws.terminate();
       http.closeAllConnections();
       await new Promise((resolve) => wss.close(resolve));
       await new Promise((resolve) => http.close(resolve));
+      await saving;
     },
   };
 }
@@ -358,7 +762,8 @@ if (import.meta.main) {
   const flag = (name) => Number(process.argv.find((a) => a.startsWith(`--${name}=`))?.split('=')[1]) || 0;
   const lag = flag('lag'), jitter = flag('jitter');
   const anyHost = render || process.argv.includes('--any-host');
-  const { port } = await startServer({ port: Number(process.env.PORT) || 3000, host: lan ? '0.0.0.0' : '127.0.0.1', lag, jitter, anyHost });
+  const leaderboardPath = join(import.meta.dirname, 'data', 'leaderboard.json');
+  const { port } = await startServer({ port: Number(process.env.PORT) || 3000, host: lan ? '0.0.0.0' : '127.0.0.1', lag, jitter, anyHost, leaderboardPath });
   if (lag || jitter) console.log(`Simulating a slow line: ${lag} ms round trip, up to ${jitter} ms of jitter each way.`);
   console.log(`Emberhold is running: http://localhost:${port}`);
   if (lan) {

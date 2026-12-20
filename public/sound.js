@@ -1,5 +1,11 @@
 // Emberhold's score and effects, made on the spot from tones and filtered noise.
 // Everything runs through a low-pass filter and a short echo so it sits soft rather than shrill.
+// The newer effects, the boss leitmotifs, the biome beds and the adaptive stems are in sound-extra.js.
+import {
+  EXTRA_THEMES, EXTRA_VARY_PITCH, BIOMES, cleanPan, easeIntensity, extraEffects, stemLevels, stemNotes, stingerFor,
+} from './sound-extra.js';
+
+export { panFromWorld } from './sound-extra.js';
 
 // MIDI pitches. Each bar pairs a bass root and chord intervals with eight lead
 // notes (0 rests). Each bass letter (root, fifth, octave) or chord index
@@ -7,7 +13,7 @@
 const major = [0, 4, 7, 12], minor = [0, 3, 7, 12], seventh = [0, 4, 7, 10];
 const themes = {
   menu: {
-    bpm: 96, bass: 'r.......f...o...', arp: '0...1.2.3...2.1.',
+    bpm: 96, warm: true, bass: 'r.......f...o...', arp: '0...1.2.3...2.1.',
     bars: [
       [36, major, [76, 0, 79, 0, 84, 0, 83, 79]],
       [33, minor, [81, 0, 0, 76, 0, 0, 72, 0]],
@@ -59,7 +65,7 @@ const themes = {
     ],
   },
   boss: {
-    bpm: 152, bass: 'r.rrr...r.rrf.o.', arp: '0.02..1.0.02..3.',
+    bpm: 152, heavy: true, bass: 'r.rrr...r.rrf.o.', arp: '0.02..1.0.02..3.',
     bars: [
       [38, minor, [74, 0, 0, 74, 81, 0, 0, 0]],
       [39, major, [75, 0, 0, 75, 82, 0, 81, 0]],
@@ -71,12 +77,15 @@ const themes = {
       [33, seventh, [81, 0, 0, 76, 73, 0, 0, 0]],
     ],
   },
+  ...EXTRA_THEMES,
 };
 const hz = (midi) => 440 * 2 ** ((midi - 69) / 12);
-const varyPitch = new Set(['Pulse rifle', 'Scattergun', 'Needler', 'Rivet gun', 'Nailgun', 'Turret', 'Spit', 'Hit']);
+const varyPitch = new Set(['Pulse rifle', 'Scattergun', 'Needler', 'Rivet gun', 'Nailgun', 'Turret', 'Spit', 'Hit', ...EXTRA_VARY_PITCH]);
 
 export function createSound() {
-  let ac, out, noiseBuf, scale = 1, pitch = 1, muted = false, master = 1;
+  let ac, out, bus, noiseBuf, scale = 1, pitch = 1, muted = false, master = 1;
+  // intensity is the target the caller sets; mix is what the stems play, eased towards it a sixteenth at a time.
+  let intensity = 0, mix = 0, biomeId = null;
   let musicGain, timer, currentMode = 'off', musicVol = 0.35, musicMuted = false;
   let step = 0, nextTime = 0, musicPaused = false;
   const lastPlayed = new Map();
@@ -134,7 +143,7 @@ export function createSound() {
     src.start(t); src.stop(t + len + 0.02);
   }
   function note({ f, to = f, at = 0, vol = 0.2, ...options }) {
-    synth(out, ac.currentTime + at, { ...options, f: f * pitch, to: to * pitch, vol: vol * scale });
+    synth(bus, ac.currentTime + at, { ...options, f: f * pitch, to: to * pitch, vol: vol * scale });
   }
   const seq = (notes, step, extra = {}) => notes.forEach((f, k) => f && note({ f, at: k * step, len: step * 1.8, ...extra }));
   const chord = (fs, extra) => fs.forEach((f) => note({ f, ...extra }));
@@ -172,7 +181,6 @@ export function createSound() {
     'Ember hit': () => { note({ type: 'sine', f: 96, to: 60, len: 0.3, vol: 0.5 }); note({ type: 'noise', f: 400, len: 0.2, vol: 0.25 }); },
     'Night falls': () => { chord([110, 165], { type: 'sine', len: 1.6, vol: 0.2 }); seq([330, 311, 262, 247, 196], 0.2, { vol: 0.2 }); },
     Dawn: () => { chord([131, 196], { type: 'sine', len: 1.4, vol: 0.18 }); seq([262, 330, 392, 523, 659], 0.13, { vol: 0.2 }); },
-    Victory: () => { seq([523, 659, 784, 1047, 784, 1047, 1319], 0.12, { vol: 0.2 }); chord([131, 196, 262], { type: 'sine', at: 0.72, len: 1.2, vol: 0.2 }); },
     'Ember lost': () => { seq([196, 185, 165, 147, 131, 98], 0.2, { vol: 0.25 }); note({ type: 'noise', f: 200, len: 1.4, vol: 0.3 }); },
     Telegraph: () => {
       note({ f: 43, to: 139, attack: 0.56, len: 0.8, vol: 0.36 });
@@ -240,13 +248,14 @@ export function createSound() {
     },
     Pause: () => seq([659, 494], 0.055, { type: 'sine', attack: 0.004, vol: 0.12 }),
     Click: () => note({ type: 'square', f: 880, to: 660, attack: 0.003, len: 0.045, vol: 0.045 }),
+    ...extraEffects({ note, seq, chord }),
   };
 
   function playStep(theme, t, tick) {
     const i = step % 16;
     const [root, intervals, lead] = theme.bars[Math.floor(step / 16)];
     const bass = theme.bass[i], arp = theme.arp[i];
-    const warm = currentMode === 'menu', heavy = currentMode === 'boss';
+    const { warm, heavy, drums = true } = theme;
     if (bass !== '.') {
       const offset = bass === 'o' ? 12 : bass === 'f' ? 7 : 0;
       const len = tick * (warm ? 3.6 : theme.bass[i + 1] === '.' ? 1.8 : 0.95);
@@ -258,24 +267,43 @@ export function createSound() {
     }
     if (i % 2 === 0 && lead[i / 2]) {
       const len = tick * (lead[i / 2 + 1] ? 1.85 : 3.6);
-      synth(musicGain, t, { type: warm ? 'sine' : 'triangle', f: hz(lead[i / 2]),
+      synth(musicGain, t, { type: theme.lead ?? (warm ? 'sine' : 'triangle'), f: hz(lead[i / 2]),
         len, attack: 0.018, hold: len * 0.55, vol: 0.125 });
     }
+    // A bed holds its chord on a slow swell from each downbeat.
+    if (theme.pad && i === 0) {
+      for (const k of [1, 2, 3]) {
+        synth(musicGain, t, { type: 'sine', f: hz(root + 12 + intervals[k]), len: tick * 15.5, attack: tick * 3, hold: tick * 8, vol: 0.03 });
+      }
+    }
     // Backbeat, alternating hats, and a falling kick on the combat downbeats.
-    if (i % 8 === 4) {
-      synth(musicGain, t, { type: 'noise', f: 1350, len: 0.14, vol: warm ? 0.045 : 0.15 });
-    } else if (i % 2 === 0 || (heavy && i % 4 === 3)) {
-      synth(musicGain, t, { type: 'noise', f: 4600, len: 0.055, attack: 0.002,
-        vol: warm ? 0.03 : i % 4 === 2 ? 0.09 : 0.06 });
+    if (drums === true) {
+      if (i % 8 === 4) {
+        synth(musicGain, t, { type: 'noise', f: 1350, len: 0.14, vol: warm ? 0.045 : 0.15 });
+      } else if (i % 2 === 0 || (heavy && i % 4 === 3)) {
+        synth(musicGain, t, { type: 'noise', f: 4600, len: 0.055, attack: 0.002,
+          vol: warm ? 0.03 : i % 4 === 2 ? 0.09 : 0.06 });
+      }
+      if (theme.bpm >= 136 && (i % 8 === 0 || (heavy && i % 8 === 3))) {
+        synth(musicGain, t, { type: 'sine', f: 144, to: 42, len: 0.18, vol: heavy ? 0.25 : 0.15 });
+      }
+    } else if (drums === 'soft' && i % 8 === 0) {
+      synth(musicGain, t, { type: 'sine', f: 92, to: 40, len: 0.24, vol: 0.12 }); // a heartbeat
     }
-    if (theme.bpm >= 136 && (i % 8 === 0 || (heavy && i % 8 === 3))) {
-      synth(musicGain, t, { type: 'sine', f: 144, to: 42, len: 0.18, vol: heavy ? 0.25 : 0.15 });
-    }
+    mix = easeIntensity(mix, intensity);
+    for (const n of stemNotes(theme, step, tick, stemLevels(mix))) synth(musicGain, t, n);
+  }
+  // Day on a map with a bed plays the bed; every other mode is its own theme.
+  const playing = () => themes[currentMode === 'day' && biomeId ? `ambient_${biomeId}` : currentMode];
+  function restart() {
+    stopLoop();
+    step = 0;
+    syncMusic();
   }
 
   // The timer fills a short queue. The audio clock sets the actual note times.
   function schedule() {
-    const theme = themes[currentMode], tick = 15 / theme.bpm, now = ac.currentTime;
+    const theme = playing(), tick = 15 / theme.bpm, now = ac.currentTime;
     if (nextTime < now) nextTime = now; // never replay a backlog after a stall
     while (nextTime < now + 0.12) {
       playStep(theme, nextTime, tick);
@@ -326,10 +354,15 @@ export function createSound() {
     currentMode = mode;
     syncMusic();
   }
-  return {
+  const api = {
     names: Object.keys(SFX),
-    /** vol: 0 to 1, how loud this one is (distance from the camera, say). */
-    play(name, vol = 1) {
+    /** Every mode music() loops; 'victory', 'over' and 'off' are silence. */
+    themes: Object.keys(themes),
+    /**
+     * vol: 0 to 1, how loud this one is (distance from the camera, say).
+     * pan: -1 (left) to 1 (right), say from panFromWorld; 0 or no StereoPannerNode plays it centred.
+     */
+    play(name, vol = 1, pan = 0) {
       if (muted || !Number.isFinite(vol) || vol * master <= 0.03 || !Object.hasOwn(SFX, name)) return;
       if (!ac) {
         setup();
@@ -341,7 +374,35 @@ export function createSound() {
       lastPlayed.set(name, now);
       scale = Math.min(1, vol) * master;
       pitch = varyPitch.has(name) ? 0.97 + Math.random() * 0.06 : 1;
+      bus = out;
+      const p = cleanPan(pan);
+      if (p && typeof ac.createStereoPanner === 'function') {
+        bus = ac.createStereoPanner(); // one per burst, dropped with its last voice
+        bus.pan.value = p;
+        bus.connect(out);
+      }
       SFX[name]();
+    },
+    /** The end-of-match fanfare: Victory when won, else Defeat. */
+    stinger(won, vol = 1) {
+      api.play(stingerFor(won), vol);
+    },
+    /**
+     * How tense the music is, 0 to 1 (an Ember under 40%, a boss near): the sub-bass, percussion and
+     * counter-melody stems fade in as it rises. A finite number is clamped and set; returns the target.
+     */
+    intensity(v) {
+      if (Number.isFinite(v)) intensity = Math.max(0, Math.min(1, v));
+      return intensity;
+    },
+    /** Pick the map whose ambient bed plays by day (one of BIOMES); null for none. Anything else is ignored. */
+    biome(mapId) {
+      const next = mapId === null ? null : BIOMES.includes(mapId) ? mapId : biomeId;
+      if (next !== biomeId) {
+        biomeId = next;
+        if (currentMode === 'day') restart();
+      }
+      return biomeId;
     },
     /** The master volume, 0 to 1. Given a number in that range it is set, and remembered, first. */
     volume(v) {
@@ -384,4 +445,5 @@ export function createSound() {
     },
     stopMusic: () => music('off'),
   };
+  return api;
 }

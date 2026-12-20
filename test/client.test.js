@@ -282,3 +282,88 @@ test('Goldrush, Ember Unity, a hero\'s tempo and haste, and a tempered structure
   assert.ok(client.includes('unity: s.teams[h.team].unity > 0, goldrush: s.teams[h.team].goldrush > 0, tempo: h.tempo > 0, haste: h.haste > 0'), 'the hero is drawn with all four');
   assert.ok(client.includes('if (st.temper > 0)') && client.includes('art.tempered(x, y, now)') && art.includes('tempered(x, y, t = 0)'), 'a tempered structure wears its rim');
 });
+
+test('the client, hud.js and theater.js build their pages without parsing markup or running strings', () => {
+  for (const file of ['public/client.js', 'public/hud.js', 'public/theater.js']) {
+    const src = read(file);
+    for (const banned of ['innerHTML', 'outerHTML', 'insertAdjacentHTML', 'eval(', 'new Function']) assert.ok(!src.includes(banned), `${file} uses ${banned}`);
+  }
+});
+
+test('a move to another room starts the timeline and every predictor afresh', () => {
+  const reset = client.slice(client.indexOf('function resetNet() {'), client.indexOf('function connect() {'));
+  for (const fresh of ['timeline = createTimeline()', 'me = createPredictor()', 'gun = createGunPredictor()', 'builder = createBuildPredictor()', 'remover = createRemovePredictor()', 'spells = createFxPredictor()', 'trophySnap = null', 'dropBorn.clear()']) {
+    assert.ok(reset.includes(fresh), `resetNet does ${fresh}`);
+  }
+  assert.ok(client.includes('const moved = (next) => {') && client.includes('    resetNet();'), 'moving room resets');
+  for (const msg of ['roomJoined', 'leftRoom', 'kicked']) {
+    const handler = client.slice(client.indexOf(`m.t === '${msg}'`), client.indexOf('} else if', client.indexOf(`m.t === '${msg}'`)));
+    assert.ok(handler.includes('moved('), `${msg} moves us`);
+  }
+});
+
+test('removals, a Cog\'s Sentry and a shot\'s tick are predicted or sent as net.js and the server expect', () => {
+  assert.ok(client.includes('remover.order(seq, cx, cy, performance.now(), st)') && client.includes('remover.heard(m.s.structs, now, m.done[slot] ?? -1)'), 'a removal is hidden at once and brought back if refused');
+  assert.ok(client.includes('builder.overlay(s.structs).filter((st) => !remover.hides(st))'), 'the drawn structures are the server\'s with ours added and ours removed');
+  assert.ok(client.includes('builder.orderSentry(qSeq,'), 'a Sentry is drawn at once');
+  assert.ok(client.includes("sendInput({ shoot: true, aimTick: timeline.aimTick() })"), 'each volley says which tick we were drawing');
+  assert.ok(client.includes('hiddenFire.tick(ms, held, fireMult)'), 'a hidden tab still fires a held trigger');
+});
+
+test('the world is drawn with its map, zones, convoy, links, calls and the Solar Flare\'s weather', () => {
+  assert.ok(client.includes('ground(mood, terrainMap)') && client.includes('generateMap(s.map, s.mapSeed)'), 'the map\'s terrain');
+  for (const painter of ['art.grove(', 'art.hazard(', 'art.zone(', 'art.convoy(', 'art.conduit(', 'art.pingBeacon(', 'art.pingWheel(']) assert.ok(client.includes(painter), `draw calls ${painter}`);
+  assert.ok(client.includes("art.weather(s.solar ? 'solar_flare' : s.eclipse, W, H, now)"), 'a Solar Flare day has its weather');
+  assert.ok(client.includes('computeAdjacencies(s.structs)'), 'adjacency links from the sim\'s own rule');
+});
+
+test('the match insights, the trend chart, a blueprint\'s thumbnail and the map\'s air reach the page', () => {
+  assert.ok(client.includes("import { buildMatchInsights } from './analytics.js'") && client.includes('insights: buildMatchInsights(s, report, slot)'), 'the end screen is given the insights');
+  assert.ok(client.includes('if (prefs.shake) art.ambient(s.map, W, H, now)'), 'the map\'s air is drawn, and stilled with screen shake');
+  assert.equal((client.match(/art: \(c\) => createArt\(c\.getContext\('2d'\)\)/g) ?? []).length, 2, 'the blueprint cards and the end screen each get an art factory');
+  for (const cls of ['.trend', '.bpThumb', '.insights', '.grade', '.award']) assert.ok(page.includes(cls), `the stylesheet paints ${cls}`);
+});
+
+test('a dropped line goes back to its room, typing is not playing, and the small review fixes hold', () => {
+  assert.ok(client.includes('const was = room?.code;') && client.includes('...(was && { code: was, passcode: roomPass, playerName: playerName() })'), 'a reconnect names the room it fell out of, with its passcode');
+  assert.ok(client.includes("roomPass = m.room.locked ? roomTried : ''") && (client.match(/roomPass = '';/g) ?? []).length === 2, 'the passcode is kept only while in a locked room');
+  assert.ok(client.includes('if (slot >= 0 && !confirmed) unseat();'), 'a room that will not have us back sends us to hero select');
+  assert.ok(client.includes('if (slot >= 0 && !(stood && frozen)) killFeed.observe('), 'the kill feed reads our own running match only');
+  assert.ok(client.includes("on?.tagName === 'INPUT' && !/^(checkbox|radio|range|button|submit)$/.test(on.type)"), 'keys typed into a field are the field\'s');
+  assert.ok(client.includes('else myPicks = { ...myPicks, [i]: { kind, aspect } }') && client.includes('.filter(([i]) => !m.humans[i])'), 'a hero picked for the open match outlives its lobby messages');
+  assert.ok(client.includes('if (!bpStamp) return false;'), 'a long press with nothing armed is left to touch.js as a build press');
+  assert.ok(client.includes("const won = r.medal && r.medal !== 'none';"), 'no medal, no Medal sound');
+  assert.ok(client.includes('if (gp.navX || gp.navY || r.confirm) items[r.index]?.focus();'), 'an idle controller leaves the focus alone');
+  assert.ok(client.includes('if (sig !== tutorialSig) tutorialUI.update(r);'), 'the tutorial panel is rewritten only when it changes');
+  assert.ok(!client.includes('copyText'), 'hud.js does the copying and says how it went: the client does not copy a second time');
+});
+
+test('the music and sound follow the map, the danger and each boss, and world sounds are panned', () => {
+  assert.ok(client.includes('panFromWorld(o.x, cam.x,'), 'stereo pan from where the sound is');
+  assert.ok(client.includes('sound.biome(s?.map ?? null)') && client.includes('sound.intensity('), 'the map\'s bed and the stems');
+  assert.ok(client.includes('`boss_${boss.type}`'), 'each boss its leitmotif');
+  assert.ok(client.includes('sound.stinger(s.winner === team)'), 'a stinger at the end');
+});
+
+test('blueprints, the Replay Theater and scenarios are wired and counted for the trophies', () => {
+  assert.ok(client.includes("e.code === 'KeyK'") && page.includes('Blueprints (K)'), 'K opens the blueprint library');
+  assert.ok(client.includes("trophies.recordExternal('blueprint_stamp')") && client.includes('bpQueue.enqueue(plan.orders)'), 'a stamp queues its pieces and counts');
+  assert.ok(client.includes('createReplayPlayer(replay, { createGameFn: createGame, stepFn: step })'), 'a replay is played through the sim itself');
+  assert.ok(client.includes("trophies.recordExternal('replay_watch')"), 'watching one counts');
+  assert.ok(client.includes("trophies.recordExternal('scenario_medal', { medal: r.medal })") && client.includes('evaluateScenarioMedal(s.scenario, s)'), 'a medal counts');
+  assert.ok(client.includes("latest.sandbox === true") && client.includes("send({ t: 'sandboxCmd', cmd })"), 'the sandbox drawer shows only for a sandbox and sends its commands');
+  for (const ui of ['createRoomLobbyUI', 'createLeaderboardUI', 'createRosterUI', 'createBlueprintUI', 'createKillFeedUI', 'createSpectatorUI', 'createPostMatchUI', 'createProfileTransferUI', 'createReplayTheaterUI', 'createTutorialUI', 'createScenariosUI', 'createSandboxUI']) {
+    assert.ok(client.includes(`${ui}({`), `the client builds ${ui}`);
+  }
+});
+
+test('a controller and a thumb reach the new pieces: Sprint, the ping wheel, scores, blueprints and sheets', () => {
+  for (const wired of ['if (gp.sprint) sprint()', 'if (gp.blueprint)', 'pad?.pingWheel', 'aimWheel(pad.pingVec.dx, pad.pingVec.dy)', 'pad?.scoreboard', 'menuNav.apply(gp)']) assert.ok(client.includes(wired), `the controller: ${wired}`);
+  for (const gesture of ['onPingStart:', 'onPingMove:', 'onPingEnd:', 'onBlueprintStamp:', 'onScoreboard:']) assert.ok(client.includes(gesture), `the touch layer: ${gesture}`);
+});
+
+test('quick help is written from every table the expansion added', () => {
+  for (const table of ['ALL_HERO_IDS.map', 'HERO_ASPECTS[k]', 'Object.values(STRUCTS)', 'Object.values(RELICS)', 'Object.values(SYNERGIES)', 'BOSS_IDS.map', 'MAP_IDS.map', 'ECLIPSE_IDS.length', 'Object.values(SHRINES)', 'PINGS.map']) {
+    assert.ok(client.includes(table), `showHelp reads ${table}`);
+  }
+});

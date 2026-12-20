@@ -16,6 +16,11 @@
     --well: #0a0c18; /* sunken parts: bar tracks, quiet buttons */
     --scrim: rgba(10, 12, 24, 0.92); --scrim-light: rgba(10, 12, 24, 0.7);
     --shine: rgba(255, 255, 255, 0.45); --shade: rgba(0, 0, 0, 0.3);
+    --bronze: #d08a4e; --silver: #cfd8e6; --accent: #5ab0ff; --arcane: #c89bff; /* medals, links and pings, the uncanny (shrines, eclipses) */
+    --heat-low: #2f4fb0; --heat-high: #ff5d5d; /* the post-match heatmap's scale */
+    /* a blueprint's cells, one colour a structure */
+    --bp-wall: #9a8670; --bp-turret: #e0823f; --bp-spikes: #b9bccb; --bp-shield: #6fc3ff; --bp-frost: #a8f0ff;
+    --bp-mortar: #ff5f3a; --bp-relay: #d9b24a; --bp-jumppad: #9d7bff; --bp-empty: #151a2c;
     /* the spacing scale: every padding and gap is one of these, or 0 */
     --s2: 2px; --s4: 4px; --s8: 8px; --s12: 12px; --s16: 16px; --s24: 24px;
     --out: 4px; --in: 2px; /* outline and inlay thickness */
@@ -56,7 +61,7 @@
   .btn.primary:focus-visible { outline-offset: -6px; }
   .btn.primary:active:not(:disabled) { background: var(--gold); transform: translate(4px, 4px); box-shadow: none; }
   .bar { position: relative; height: 8px; background: var(--well); border: var(--in) solid var(--line); margin: var(--s2) 0; overflow: hidden; box-sizing: content-box; }
-  .bar > i { position: absolute; inset: 0 auto 0 0; background: var(--team); width: 100%; transition: width 0.15s; box-shadow: inset 0 2px 0 var(--shine), inset 0 -2px 0 var(--shade); }
+  .bar > i, .bar > .fill { position: absolute; inset: 0 auto 0 0; background: var(--team); width: 100%; transition: width 0.15s; box-shadow: inset 0 2px 0 var(--shine), inset 0 -2px 0 var(--shade); }
 
   /* ---- HUD: one grid, so no panel can sit on another. Only the panels take the mouse: a click on any empty cell,
      or on the wrapper round the banner and the draft, lands on the game canvas beneath. */
@@ -157,12 +162,17 @@
   #relicBar canvas.emp, #endRelics canvas.emp { box-sizing: content-box; border: var(--in) solid var(--gold); animation: glint 1.2s steps(1) infinite; }
   @media (prefers-reduced-motion: reduce) { #relicBar .syn, canvas.emp { animation: none; } }
 
-  #build { grid-area: build; justify-self: end; align-self: end; display: flex; gap: var(--s4); align-items: center; }
-  #scrap { color: var(--dim); margin-right: var(--s4); }
+  /* eight pieces in a 4 by 2 grid, the Scrap readout beside them spanning both rows. Each button is two lines at
+     line-height 1 (the name; then the key and the price), and the key cap has no top or bottom rim, so a button is
+     28px tall and the bar no larger than the old single row of five (see the breakpoint's comment) */
+  #build { grid-area: build; justify-self: end; align-self: end; display: grid; grid-template-columns: auto repeat(4, auto); gap: var(--s2); align-items: center; padding: var(--s2) var(--s4); }
+  #scrap { grid-column: 1; grid-row: 1 / 3; color: var(--dim); margin-right: var(--s2); }
   #scrap b { display: block; font-size: var(--m); line-height: 1.2; color: var(--gold); }
-  #build button[data-type] { display: grid; grid-template-columns: auto 1fr; column-gap: var(--s4); align-items: center; padding: var(--s2) var(--s4); }
+  #rm, #auto { grid-column: 6; grid-row: 1 / 3; align-self: stretch; }
+  body.touch.autobuild #auto { grid-column: 2 / -1; }
+  #build button[data-type] { display: grid; grid-template-columns: auto 1fr; column-gap: var(--s2); align-items: center; padding: 0 var(--s2); line-height: 1; }
   #build button[data-type] span { grid-column: 1 / -1; }
-  #build kbd { margin: 0; border-bottom-width: var(--in); padding: 0 var(--s2); line-height: 1; }
+  #build kbd { margin: 0; border-width: 0 var(--in); padding: 0 var(--s2); line-height: 1; }
   #build i { color: var(--gold); text-align: right; }
   #build .poor i { color: var(--bad); }
 
@@ -190,16 +200,17 @@
   /* the match's mode, in one bar over the teams: whoever starts the match picks it */
   #modes { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4) var(--s16); }
   #modes label { cursor: pointer; white-space: nowrap; }
-  #modes input { width: 16px; height: 16px; vertical-align: -3px; margin: 0 var(--s4) 0 0; accent-color: var(--gold); }
-  #modes select { font: inherit; color: var(--text); background: var(--well); border: var(--in) solid var(--edge); padding: var(--s2) var(--s4); max-width: 264px; } /* a locked Stake's line says what opens it, and is long: the list shows it whole */
+  #modes input[type="checkbox"] { width: 16px; height: 16px; vertical-align: -3px; margin: 0 var(--s4) 0 0; accent-color: var(--gold); }
+  #modes select, #playerName { font: inherit; color: var(--text); background: var(--well); border: var(--in) solid var(--edge); padding: var(--s2) var(--s4); max-width: 264px; } /* a locked Stake's line says what opens it, and is long: the list shows it whole */
   #modes em { color: var(--gold); }
+  #playerName { width: 152px; cursor: text; }
   #modeText:empty { display: none; }
   #record { display: flex; flex-wrap: wrap; gap: 0 var(--s24); }
   #tip, #career, #rank, #mvp, #modeText { color: var(--dim); font: 400 var(--s)/1.5 var(--plain); }
   #career b, #rank b, #mvp b { color: var(--gold); }
 
   /* end screen and scoreboard */
-  #select .sheet, #end .sheet, #achievements .sheet { max-height: calc(100vh - 32px); overflow: auto; } /* taller than a short window: the sheet scrolls, so its top is never out of reach */
+  #select .sheet, #end .sheet, #achievements .sheet, #lbSheet .sheet, #bpSheet .sheet, #scenarioSheet .sheet { max-height: calc(100vh - 32px); overflow: auto; } /* taller than a short window: the sheet scrolls, so its top is never out of reach */
   #bests, #endRelics, #endUnlocks { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s8) var(--s16); }
   #bests:empty, #endRelics:empty, #endUnlocks:empty { display: none; }
   #endUnlocks b { color: var(--gold); }
@@ -232,7 +243,7 @@
   #corner { position: fixed; top: var(--s8); right: var(--s8); display: flex; align-items: flex-start; gap: var(--s8); }
   #corner .panel { padding: var(--s4) var(--s8); }
   #achBtn { color: var(--gold); }
-  #scores:not([hidden]) ~ #corner, #end:not([hidden]) ~ #corner { display: none; } /* their sheets reach the corner it sits in */
+  #scores:not([hidden]) ~ #corner, #end:not([hidden]) ~ #corner, #lbSheet:not([hidden]) ~ #corner, #bpSheet:not([hidden]) ~ #corner, #scenarioSheet:not([hidden]) ~ #corner { display: none; } /* their sheets reach the corner it sits in */
   #pauseOverlay { background: var(--scrim-light); }
   #pauseOverlay .sheet { justify-items: center; text-align: center; }
 
@@ -273,6 +284,213 @@
   #help p b { color: var(--text); }
   .cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s4) var(--s24); }
 
+  /* ---- the menus hud.js and theater.js build (class .ui on each mount): their controls wear the house recipes */
+  .ui { display: grid; gap: var(--s8); align-content: start; min-width: 0; }
+  .ui h2 { font-size: var(--m); color: var(--text); }
+  .ui h3 { color: var(--gold); }
+  .ui p { color: var(--dim); }
+  .ui button { background: var(--well); border: var(--in) solid var(--edge); padding: var(--s4) var(--s8); text-shadow: var(--hard); cursor: pointer; white-space: nowrap; }
+  .ui button:hover:not(:disabled) { border-color: var(--dim); }
+  .ui button:focus-visible { outline: var(--in) solid var(--text); outline-offset: -2px; }
+  .ui button:active:not(:disabled) { background: var(--panel2); }
+  .ui button[aria-pressed="true"], .ui button.selected { border-color: var(--gold); background: var(--chosen); }
+  .ui button.primary, .ui button.pick, .ui button.join { font-weight: 700; color: var(--line); text-shadow: none; background: var(--gold); border-color: var(--line); }
+  .ui button.pick[aria-pressed="true"] { background: var(--good); }
+  .ui button.danger, .ui button.leave, .ui button.th-armed, .ui button[data-act="exit"] { border-color: var(--bad); color: var(--bad); }
+  .ui button.close, .ui button[data-act="close"] { margin-left: auto; }
+  .ui input:not([type="checkbox"]):not([type="range"]):not([type="file"]), .ui select, .ui textarea { font: inherit; color: var(--text); background: var(--well); border: var(--in) solid var(--edge); padding: var(--s2) var(--s4); min-width: 0; }
+  .ui input:focus-visible, .ui select:focus-visible, .ui textarea:focus-visible { outline: var(--in) solid var(--text); outline-offset: -2px; }
+  .ui input[type="checkbox"] { width: 16px; height: 16px; margin: 0; accent-color: var(--gold); vertical-align: -3px; }
+  .ui input[type="range"] { accent-color: var(--gold); width: 100%; margin: 0; }
+  .ui textarea { width: 100%; min-height: 64px; resize: vertical; font: 400 var(--s)/1.35 var(--plain); user-select: text; }
+  .ui ul, .ui ol, .ui dl, .ui dd { margin: 0; padding: 0; list-style: none; }
+  .ui table { font: 400 var(--s)/1.35 var(--pix); }
+  .ui .field { display: inline-flex; align-items: center; gap: var(--s4); }
+  .ui .fieldLabel, .ui .th-field > span { color: var(--dim); }
+  .ui .check { cursor: pointer; }
+  .ui .badge, .ui .tag { display: inline-block; background: var(--well); border: var(--in) solid var(--edge); color: var(--dim); padding: 0 var(--s4); white-space: nowrap; text-shadow: none; }
+  .ui .badge { border-color: var(--gold); color: var(--gold); }
+  .ui .badge.good, .ui .th-ok { border-color: var(--good); color: var(--good); }
+  .ui .badge.lock, .ui .bad, .ui .th-error { border-color: var(--bad); color: var(--bad); }
+  .ui .good { color: var(--good); }
+  .ui .status, .ui .note, .ui .th-status { color: var(--dim); font: 400 var(--s)/1.35 var(--plain); text-shadow: none; }
+  .ui .status.good, .ui .th-status.th-ok { color: var(--good); } .ui .status.bad, .ui .th-status.th-error { color: var(--bad); }
+  .ui .empty, .ui .th-empty, .ui .state td { color: var(--fallen); }
+
+  /* hero select: the roster (eight heroes, each with Aspects) above the teams, rooms below them */
+  .roster, .seatPicker { display: grid; gap: var(--s4); }
+  .seatRow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4); border-left: var(--out) solid var(--team); padding-left: var(--s8); }
+  .teamName { color: var(--team); font-weight: 700; min-width: 112px; text-shadow: var(--hard); }
+  .heroGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(216px, 1fr)); gap: var(--s8); }
+  .heroCard { display: grid; gap: var(--s4); align-content: start; background: var(--well); border: var(--in) solid var(--edge); padding: var(--s8); }
+  .heroCard.selected { border-color: var(--gold); box-shadow: inset 0 0 0 var(--in) var(--gold); }
+  .heroCard h3 { font: 700 var(--m)/1.2 var(--pix); color: var(--text); text-shadow: var(--hard); }
+  .heroCard .role { color: var(--team); }
+  .heroCard .stats, .heroCard .line, .heroCard .aspectDesc { color: var(--dim); font: 400 var(--s)/1.35 var(--plain); text-shadow: none; }
+  .heroCard .line b { color: var(--text); }
+  .heroSprite { justify-self: start; }
+  .heroSprite canvas { display: block; width: 52px; height: 62px; image-rendering: pixelated; }
+  .heroSprite.placeholder { width: 52px; height: 62px; display: grid; place-items: center; background: var(--panel2); font: 700 var(--l)/1 var(--pix); color: var(--team); }
+  .aspectSwitch { display: flex; flex-wrap: wrap; gap: var(--s4); }
+  .aspectSwitch button { padding: var(--s2) var(--s4); }
+  .roomLobby, .roomBrowser, .createRoom, .currentRoom { display: grid; gap: var(--s8); align-content: start; }
+  .roomLobby { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); background: var(--well); border: var(--in) solid var(--edge); padding: var(--s8); }
+  .roomLobby > .lobbyLinks { grid-column: 1 / -1; }
+  .roomTools, .joinPrompt, .share, .lobbyLinks, .mutatorBadges, .roomTags { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4) var(--s8); }
+  .roomSearch { flex: 1 1 120px; }
+  .roomList { display: grid; gap: var(--s4); max-height: 240px; overflow: auto; }
+  .roomRow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s2) var(--s8); align-items: center; background: var(--panel); border: var(--in) solid var(--edge); padding: var(--s4) var(--s8); }
+  .roomRow .roomHead, .roomRow .roomTags { grid-column: 1; }
+  .roomRow > button { grid-column: 2; grid-row: 1 / 3; }
+  .roomHead { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4) var(--s8); }
+  .roomName, .roomTitle { color: var(--text); overflow: hidden; text-overflow: ellipsis; }
+  .roomCode, .players { color: var(--gold); font-variant-numeric: tabular-nums; }
+  .roomInfo { color: var(--dim); }
+  .shareLink { flex: 1 1 160px; user-select: text; }
+  .mutatorList { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s2) var(--s8); }
+  .mutatorList dt { color: var(--dim); } .mutatorList dd { color: var(--text); }
+  .mutatorBar { display: flex; flex-wrap: wrap; gap: var(--s4) var(--s8); }
+  .promptTitle { color: var(--gold); }
+
+  /* the leaderboard, blueprint library and scenarios sheets sit above Settings, which opens them */
+  #lbSheet, #bpSheet, #scenarioSheet { z-index: 1; }
+  .boardHead, .bpHead, .th-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s8); }
+  .boardTabs, .sortToggle, .tabs { display: flex; flex-wrap: wrap; gap: var(--s4); }
+  .boardTable { white-space: nowrap; }
+  .boardTable .rank { color: var(--gold); }
+  .boardTable .player strong { color: var(--text); }
+  .boardTable .player .title { display: block; color: var(--dim); font-size: var(--s); }
+  .boardTable .medalCell { display: flex; gap: var(--s4); justify-content: flex-end; }
+  .medal { background: var(--well); border: var(--in) solid currentColor; padding: 0 var(--s4); }
+  .medal-gold, .th-medal-gold { color: var(--gold); } .medal-silver, .th-medal-silver { color: var(--silver); } .medal-bronze, .th-medal-bronze { color: var(--bronze); }
+  .th-medal-none { color: var(--fallen); }
+  .bpList { display: grid; gap: var(--s4); max-height: 40vh; overflow: auto; }
+  .bpCard { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4) var(--s8); background: var(--well); border: var(--in) solid var(--edge); padding: var(--s4) var(--s8); }
+  .bpCard .starter { border-color: var(--gold); color: var(--gold); } .bpCard .saved { border-color: var(--good); color: var(--good); }
+  .bpMeta, .bpDesc { color: var(--dim); font: 400 var(--s)/1.35 var(--plain); text-shadow: none; }
+  .bpTags { display: inline-flex; flex-wrap: wrap; gap: var(--s4); }
+  .bpDetail, .bpCapture, .bpTransfer, .bpManage { display: grid; gap: var(--s8); }
+  .bpActions, .bpManage { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4); }
+  .bpTitle { color: var(--gold); }
+  .bpPreview { overflow: auto; }
+  .bpGrid { display: grid; grid-template-columns: repeat(var(--bp-cols, 8), 16px); grid-auto-rows: 16px; gap: var(--s2); width: max-content; background: var(--line); padding: var(--s2); }
+  .bpCell { display: grid; place-items: center; font: 700 var(--s)/1 var(--pix); color: var(--line); text-shadow: none; }
+  .bpCell-wall { background: var(--bp-wall); } .bpCell-turret { background: var(--bp-turret); } .bpCell-spikes { background: var(--bp-spikes); }
+  .bpCell-shield { background: var(--bp-shield); } .bpCell-frost { background: var(--bp-frost); } .bpCell-mortar { background: var(--bp-mortar); }
+  .bpCell-relay { background: var(--bp-relay); } .bpCell-jumppad { background: var(--bp-jumppad); } .bpCell-empty { background: var(--bp-empty); }
+  .bpTier-2 { box-shadow: inset 0 0 0 var(--in) var(--gold); } .bpTier-3 { box-shadow: inset 0 0 0 var(--in) var(--bad); }
+  .bpAnchor { outline: var(--in) solid var(--text); outline-offset: -1px; }
+  .th-scenarios, .th-card-grid { display: grid; gap: var(--s8); }
+  .th-card-grid { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
+  .th-card { display: grid; gap: var(--s4); align-content: start; background: var(--well); border: var(--in) solid var(--edge); padding: var(--s8); }
+  .th-card-tutorial, .th-card-sandbox { border-color: var(--gold); }
+  .th-card.th-medal-gold { border-color: var(--gold); } .th-card.th-medal-silver { border-color: var(--silver); } .th-card.th-medal-bronze { border-color: var(--bronze); }
+  .th-card-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s4) var(--s8); }
+  .th-card-head h3 { color: var(--text); margin-right: auto; }
+  .th-desc, .th-rules, .th-record { color: var(--dim); font: 400 var(--s)/1.35 var(--plain); text-shadow: none; }
+  .th-rules li::before { content: "· "; }
+  .th-diff { padding: 0 var(--s4); border: var(--in) solid currentColor; }
+  .th-diff-medium { color: var(--good); } .th-diff-hard { color: var(--ember); } .th-diff-expert { color: var(--bad); }
+  .th-role { color: var(--dim); }
+  .th-targets { display: flex; flex-wrap: wrap; gap: var(--s4); }
+  .th-target { background: var(--well); border: var(--in) solid var(--edge); padding: 0 var(--s4); color: var(--fallen); }
+  .th-target-bronze.th-earned { border-color: var(--bronze); color: var(--bronze); } .th-target-silver.th-earned { border-color: var(--silver); color: var(--silver); } .th-target-gold.th-earned { border-color: var(--gold); color: var(--gold); }
+  .th-medal-badge { font-weight: 700; } .th-medal-count { color: var(--gold); }
+  .th-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4) var(--s8); }
+  .th-field { display: inline-flex; align-items: center; gap: var(--s4); }
+  .th-banner { border: var(--in) solid currentColor; padding: var(--s4) var(--s8); font-weight: 700; }
+
+  /* the end screen's tabs (Overview, Heatmap, Export, Profile) and the Codex's profile transfer */
+  .postMatch, .pane, .profileTransfer, .profileExport, .profileImport { display: grid; gap: var(--s8); align-content: start; }
+  .profileTransfer { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+  .tabs .tab { border-bottom-width: var(--out); }
+  .tabs .tab.selected, .tabs .tab[aria-selected="true"] { border-color: var(--gold); color: var(--gold); background: var(--chosen); }
+  .runStats { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: var(--s4) var(--s16); }
+  .runStats dt { color: var(--dim); } .runStats dd { color: var(--text); font-weight: 700; font-variant-numeric: tabular-nums; }
+  .sources { display: grid; gap: var(--s2); }
+  .srcRow { display: grid; grid-template-columns: 120px minmax(0, 1fr) 128px; gap: var(--s8); align-items: center; }
+  .srcLabel { color: var(--dim); } .srcValue { color: var(--text); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .src-gun { --team: var(--ember); } .src-ability { --team: var(--accent); } .src-relic { --team: var(--arcane); }
+  .src-struct { --team: var(--bp-turret); } .src-mitigated { --team: var(--shield); } .src-heal { --team: var(--good); }
+  .heatmap, .trend, .bpThumb { display: block; max-width: 100%; background: var(--map); outline: var(--in) solid var(--line); image-rendering: pixelated; }
+  .insights, .awards { display: grid; gap: var(--s4); }
+  .grade { display: inline-block; padding: 0 var(--s8); border: var(--in) solid currentColor; color: var(--gold); }
+  .grade-B { color: var(--good); } .grade-C { color: var(--dim); }
+  .award, .insight { color: var(--dim); } .award b { color: var(--text); } .award.mine b { color: var(--gold); }
+  .insight { font: 400 var(--s)/1.35 var(--plain); text-shadow: none; }
+  .heatFilters, .heatLegend { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4) var(--s8); }
+  .heat-bar { width: 96px; height: 8px; border: var(--in) solid var(--line); background: linear-gradient(90deg, var(--heat-low), var(--heat-high)); }
+  .heat-low, .heat-high, .heatNote, .shareSummary { color: var(--dim); }
+  .shareSummary { font: 400 var(--s)/1.35 var(--plain); user-select: text; }
+  #profileBox:empty, #postMatch:empty { display: none; }
+  #achievements > #profileBox { width: min(1120px, 100%); margin-top: var(--s8); }
+
+  /* docked panels: they leave the game in view. None takes the whole screen */
+  #theater { position: fixed; left: 50%; bottom: var(--s8); transform: translateX(-50%); width: min(760px, calc(100% - 16px)); max-height: 45vh; overflow: auto; padding: var(--s4) var(--s8); }
+  .th-theater { display: grid; gap: var(--s4); }
+  .th-transport, .th-camera, .th-speeds { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4); }
+  .th-transport button, .th-camera button { padding: var(--s2) var(--s8); }
+  .th-timecode { margin-left: auto; color: var(--gold); font-variant-numeric: tabular-nums; }
+  .th-follow-label { color: var(--text); min-width: 120px; text-align: center; }
+  .th-scrubber { position: relative; padding: var(--s8) 0 var(--s4); }
+  .th-markers { position: absolute; inset: 0 0 auto; height: 8px; pointer-events: none; }
+  .th-marker { position: absolute; top: 0; width: 4px; height: 8px; margin-left: -2px; background: var(--dim); }
+  .th-marker-wave { --mark: var(--dim); } .th-marker-boss { --mark: var(--bad); } .th-marker-ember { --mark: var(--ember); }
+  .th-marker-capture { --mark: var(--gold); } .th-marker-eclipse { --mark: var(--arcane); } .th-marker-end { --mark: var(--text); }
+  .th-marker[class*="th-marker-"] { background: var(--mark); }
+  .th-panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--s8); }
+  .th-stats { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s2) var(--s8); }
+  .th-stats dt { color: var(--dim); } .th-stats dd { color: var(--text); font-variant-numeric: tabular-nums; }
+  .th-sparks { display: grid; gap: var(--s2); }
+  .th-spark { display: grid; grid-template-columns: 72px 96px auto; gap: var(--s4); align-items: center; }
+  .th-spark-label { color: var(--dim); } .th-spark-value { color: var(--text); font-variant-numeric: tabular-nums; }
+  .th-spark-canvas { width: 96px; height: 24px; background: var(--map); image-rendering: pixelated; }
+  .th-highlight-box, .th-library, .th-import { display: grid; gap: var(--s4); }
+  .th-highlights, .th-library-list { display: grid; gap: var(--s2); max-height: 160px; overflow: auto; }
+  .th-highlight { border-left: var(--out) solid var(--mark, var(--dim)); padding-left: var(--s8); }
+  .th-highlight button { padding: var(--s2) var(--s4); }
+  .th-library-row { display: grid; gap: var(--s2); background: var(--well); border: var(--in) solid var(--edge); padding: var(--s4) var(--s8); }
+  .th-library-title { color: var(--text); } .th-library-meta { color: var(--dim); font: 400 var(--s)/1.35 var(--plain); }
+  #tutorialPanel { position: fixed; left: var(--s8); top: 50%; transform: translateY(-50%); width: min(240px, calc(100% - 16px)); max-height: 60vh; overflow: auto; padding: var(--s4) var(--s8); }
+  .th-tutorial, .th-objective-box { display: grid; gap: var(--s4); }
+  .th-count { color: var(--gold); margin-left: auto; }
+  .th-progress { position: relative; height: 4px; background: var(--well); border: var(--in) solid var(--line); box-sizing: content-box; }
+  .th-progress-fill { position: absolute; inset: 0 auto 0 0; background: var(--gold); width: 0; transition: width 0.15s; }
+  .th-steps { display: grid; gap: var(--s2); }
+  .th-step { display: grid; grid-template-columns: 12px minmax(0, 1fr); gap: 0 var(--s4); color: var(--fallen); }
+  .th-step > :not(.th-badge) { grid-column: 2; }
+  .th-badge { grid-row: 1 / 3; width: 8px; height: 8px; margin-top: var(--s2); background: var(--well); border: var(--in) solid currentColor; }
+  .th-step.th-active { color: var(--text); } .th-step.th-active .th-badge { background: var(--gold); }
+  .th-step.th-done { color: var(--good); } .th-step.th-done .th-badge { background: var(--good); }
+  .th-step-objective { display: none; } .th-step.th-active .th-step-objective { display: block; color: var(--dim); font: 400 var(--s)/1.35 var(--plain); }
+  .th-objective-title { color: var(--gold); } .th-objective, .th-hint { color: var(--dim); font: 400 var(--s)/1.35 var(--plain); text-shadow: none; }
+  #sandboxDrawer { position: fixed; right: var(--s8); top: 50%; transform: translateY(-50%); width: min(260px, calc(100% - 16px)); max-height: 70vh; overflow: auto; padding: var(--s4) var(--s8); }
+  .th-sandbox, .th-drawer-body, .th-group { display: grid; gap: var(--s4); }
+  .th-sandbox .th-head h2 { margin-right: auto; }
+  .th-sandbox button, .th-sandbox .th-select { padding: var(--s2) var(--s4); }
+  .th-number { width: 56px; }
+  .th-group h3 { border-bottom: var(--in) solid var(--edge); }
+  /* the kill feed: text straight on the world under the corner, as #hint is: no panel, and it takes no clicks */
+  #killFeed { position: fixed; top: 48px; right: var(--s8); width: min(240px, calc(100% - 16px)); pointer-events: none; }
+  .killFeed { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--s2); justify-items: end; text-align: right; text-shadow: var(--rim); }
+  .killFeed:empty { display: none; }
+  .kf { display: flex; gap: var(--s4); align-items: baseline; color: var(--text); transition: opacity 0.4s; }
+  .kf .tag { color: var(--line); background: var(--accent); padding: 0 var(--s4); text-shadow: none; }
+  .kf.kf-fading { opacity: 0.35; }
+  .kf-pvp .text, .kf[class*="team-"] .text { color: var(--team); }
+  .kf-boss .text, .kf-ember .text { color: var(--bad); } .kf-core .text, .kf-streak .text, .kf-convoy .text { color: var(--gold); }
+  .kf-shrine .text, .kf-eclipse .text { color: var(--arcane); } .kf-ping .text { color: var(--accent); } .kf-kill .text { color: var(--dim); }
+  #spectatorBar { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 16px); padding: var(--s4) var(--s8); }
+  .spectator, .specStrip { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4) var(--s8); }
+  .specHead { display: flex; gap: var(--s4); align-items: baseline; }
+  .specLabel { color: var(--dim); } .specTarget { color: var(--gold); }
+  .specTeam { display: grid; grid-template-columns: auto auto; gap: 0 var(--s4); align-items: center; width: 136px; border-left: var(--out) solid var(--team); padding-left: var(--s4); }
+  .specTeam .bar { grid-column: 1 / -1; height: 4px; margin: 0; }
+  .specName { color: var(--team); }
+  .specEmber, .specScrap, .specHeroes, .specUlt { color: var(--dim); font-variant-numeric: tabular-nums; }
+  .specBuffs { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--s2); }
+  .specControls { display: flex; gap: var(--s4); }
+
   /* ---- touch: shown once a touch screen is detected (body.touch) */
   .touchonly { display: none; }
   body.touch .touchonly { display: block; }
@@ -280,7 +498,7 @@
   body.touch .key, body.touch #build .btn { padding: var(--s16) var(--s12); touch-action: manipulation; } /* big enough for a thumb */
   body.touch #sprint { padding: var(--s16) var(--s8); touch-action: manipulation; } /* as tall as the panel's keys leave room for */
   #rm.on { border-color: var(--bad); color: var(--bad); }
-  /* Auto-build style: one button in place of the five build buttons and Remove */
+  /* Auto-build style: one button in place of the eight build buttons and Remove */
   #auto { display: none; }
   body.touch.autobuild #auto { display: block; }
   body.touch.autobuild #build button[data-type], body.touch.autobuild #rm { display: none; }
@@ -298,25 +516,29 @@
   body.touch #minimap { grid-area: 4 / 1 / 5 / 2; }
   /* a phone on its side is short: shrink the HUD and the screens to fit */
   @media (max-height: 520px) {
-    #hud, #corner, .overlay .sheet { zoom: 0.6; } .overlay { place-items: start center; }
-    #select .sheet, #end .sheet, #achievements .sheet { max-height: none; } /* the overlay scrolls here, from the top */
+    #hud, #corner, .overlay .sheet, #killFeed, #spectatorBar, #tutorialPanel, #sandboxDrawer, #theater { zoom: 0.6; } .overlay { place-items: start center; }
+    #select .sheet, #end .sheet, #achievements .sheet, #lbSheet .sheet, #bpSheet .sheet, #scenarioSheet .sheet { max-height: none; } /* the overlay scrolls here, from the top */
     /* a trophy's toast is cut down to its name, well clear of the hero in the middle of the screen */
     #achToast { top: 104px; width: 208px; grid-template-columns: 32px minmax(0, 1fr); gap: 0 var(--s8); padding: var(--s4) var(--s8); }
     #achToast canvas { width: 32px; height: 32px; } #achToast small { display: none; } #achToast b { font-size: var(--s); }
   }
 
-  /* the one desktop breakpoint. One row along the bottom needs me + 2 x (build + gap) + 2 x edge: with the widest
-     player panel (Anvil's, 507px) and the build bar of five pieces at a four-figure Scrap count (377px) that is
-     507 + 2 x (377 + 8) + 16 = 1293px; narrower than that, the build bar sits in a row of its own above the player panel.
-     Measured at 1366 by 768 with both at their widest, the HUD's panels and the corner's three buttons cover 11.84%.
-     The Sprint strip shares the health bar's row and is held to its 16px, so the player panel is still 507 by 56px and
-     neither figure moved: measured before and after it, the same area to the pixel */
-  @media (max-width: 1292px) { #hud { grid-template-rows: auto minmax(0, 1fr) auto auto; grid-template-areas: "top top top" "squad mid ." ". . build" "me me me"; } #me { justify-self: center; } }
+  /* the one desktop breakpoint. One row along the bottom needs me + 2 x (build + gap) + 2 x edge. The build bar of eight
+     pieces in a 4 by 2 grid, worked out from Silkscreen's own advance widths at 12px (names 400, keys 700) and the 16px
+     Scrap count at four figures, is 303 by 70px: columns of max(name, key + 2 + price) + 8 (Wall/Frost 50, Turret/Mortar
+     62, Spikes/Relay 56, Shield/Jump 54.5), three 2px gaps, the Scrap readout 54 + 4, padding and rim 16; two rows of
+     28px, a 2px gap, padding and rim 12. That is 21,210px², where the old single row of five measured 377 by 56px
+     (21,112px²), and the same sum gives the old row 388px, so the real bar is likely a little smaller than worked out.
+     With the widest player panel (Anvil's, 507px): 507 + 2 x (303 + 8) + 16 = 1145px; narrower than that, the build
+     bar sits in a row of its own above the player panel. COMPUTED, NOT MEASURED in a browser: measure the bar and the
+     HUD's cover again (it was 11.97% at 1366 by 768 with the old bar at its fullest) and move this if it differs.
+     The Sprint strip shares the health bar's row and is held to its 16px, so the player panel is still 507 by 56px */
+  @media (max-width: 1144px) { #hud { grid-template-rows: auto minmax(0, 1fr) auto auto; grid-template-areas: "top top top" "squad mid ." ". . build" "me me me"; } #me { justify-self: center; } }
   /* stack the post-run chart and source bars before the side-by-side layout cramps either column */
   @media (max-width: 900px) { #endBreakdown { grid-template-columns: minmax(0, 1fr); } }
   /* a narrow window: no room for the squad or the map, and the hero select scrolls */
   @media (max-width: 760px) { #squad, #minimap { display: none; } .ember { width: 64px; } .join canvas { width: 26px; height: 31px; } #teams h3.row { white-space: normal; } .src { grid-template-columns: minmax(0, 1fr); } }
-  /* in a match the corner's row (301px) would reach the top panel in a narrow window, so under the same breakpoint its
+  /* in a match the corner's row (301px) would reach the top panel in a narrow window, so under 1292px its
      buttons stack down the right edge, which no panel uses (on touch the build bar does, and the top panel is out of the way on the left) */
   @media (max-width: 1292px) { #hud:not([hidden]) ~ #corner { flex-direction: column; align-items: flex-end; } body.touch #hud:not([hidden]) ~ #corner { flex-direction: row; } }
 </style>
@@ -357,10 +579,17 @@
     <button class="btn" data-type="spikes"><span>Spikes</span><kbd>3</kbd><i class="num"></i></button>
     <button class="btn" data-type="shield"><span>Shield</span><kbd>4</kbd><i class="num"></i></button>
     <button class="btn" data-type="frost"><span>Frost</span><kbd>5</kbd><i class="num"></i></button>
+    <button class="btn" data-type="mortar"><span>Mortar</span><kbd>6</kbd><i class="num"></i></button>
+    <button class="btn" data-type="relay"><span>Relay</span><kbd>7</kbd><i class="num"></i></button>
+    <button class="btn" data-type="jumppad"><span>Jump</span><kbd>8</kbd><i class="num"></i></button>
     <button id="rm" class="btn touchonly">Remove</button>
     <button id="auto" class="btn primary touchonly">Auto-build</button>
   </div>
 </div>
+<aside id="tutorialPanel" class="panel ui" aria-label="Tutorial" hidden></aside>
+<aside id="sandboxDrawer" class="panel ui" aria-label="Sandbox commands" hidden></aside>
+<div id="killFeed" aria-label="Kill feed"></div>
+<div id="spectatorBar" class="panel ui" aria-label="Spectating" hidden></div>
 <div id="stick" class="stick" hidden><i></i></div>
 <div id="rotate">Turn your phone sideways to play</div>
 
@@ -375,12 +604,16 @@
       <label title="Co-op against the AI alone: every player defends Team Amber's Ember, for as many nights as it lasts."><input type="checkbox" id="citadel"> Citadel</label>
       <label title="Today's match, the same for everyone who plays it. The day turns at midnight UTC."><input type="checkbox" id="daily"> Daily Run <em id="dailyInfo" class="num"></em></label>
       <label>Ember Stake <select id="stake"></select></label>
+      <label>Map <select id="mapPick"></select></label>
+      <label>Name <input id="playerName" type="text" maxlength="16" autocomplete="nickname" placeholder="Name"></label>
     </div>
     <p id="modeText"></p>
     <div id="record"><p id="rank"></p><p id="career" hidden></p></div>
+    <div id="roster" class="ui"></div>
     <div id="teams">Connecting…</div>
     <p id="note"></p>
-    <p id="touchtip" class="touchonly">Drag anywhere to move. Your hero aims, fires and scavenges wrecks by itself. Tap Q and R for your ability and ultimate, and Shift to sprint. To build, drag Wall, Turret, Spikes, Shield or Frost onto the ground.</p>
+    <div id="roomLobby" class="ui"></div>
+    <p id="touchtip" class="touchonly">Drag anywhere to move. Your hero aims, fires and scavenges wrecks by itself. Tap Q and R for your ability and ultimate, and Shift to sprint. To build, drag Wall, Turret, Spikes, Shield, Frost, Mortar, Relay or Jump onto the ground.</p>
     <div id="controls">
       <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move</span>
       <span><kbd>Shift</kbd> sprint</span>
@@ -389,13 +622,15 @@
       <span><kbd>R</kbd> ultimate</span>
       <span>Stand near a wreck (or <kbd>F</kbd>) to auto-scavenge</span>
       <span><kbd>N</kbd> start night early</span>
-      <span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><kbd>4</kbd><kbd>5</kbd> build: click places, again upgrades to Tier 2, then Tier 3, right-click removes</span>
+      <span><kbd>1</kbd>…<kbd>8</kbd> pick a structure (<kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><kbd>4</kbd><kbd>5</kbd><kbd>6</kbd><kbd>7</kbd><kbd>8</kbd>: Wall, Turret, Spikes, Shield, Frost, Mortar, Relay, Jump Pad): click places, again upgrades to Tier 2, then Tier 3, right-click removes</span>
       <span><kbd>B</kbd> Relic draft</span>
       <span>hold <kbd>Tab</kbd> scoreboard</span>
-      <span><kbd>Z</kbd><kbd>X</kbd><kbd>C</kbd> call your bots: defend, Core, raid</span>
+      <span><kbd>Z</kbd><kbd>X</kbd><kbd>C</kbd><kbd>V</kbd><kbd>G</kbd><kbd>H</kbd> call the bots: defend, Core, raid, build, heal, boss</span>
+      <span>hold <kbd>Alt</kbd> (or drag with the middle mouse button) for the ping wheel</span>
       <span><kbd>T</kbd> auto-fire</span>
       <span><kbd>M</kbd> sound</span>
       <span><kbd>U</kbd> trophies</span>
+      <span><kbd>K</kbd> blueprints</span>
       <span><kbd>P</kbd> pause, playing alone</span>
       <span><kbd>?</kbd> quick help</span>
       <span>A gamepad works too</span>
@@ -415,6 +650,7 @@
       <canvas id="endChart" width="360" height="120" role="img" aria-label="The match wave by wave: your damage a second and your team's, the Scrap earned, and your Ember's health"></canvas>
       <div id="endSources"></div>
     </div>
+    <div id="postMatch" class="ui"></div>
     <div id="endScores"></div>
   </div>
 </section>
@@ -426,8 +662,11 @@
     <div class="row"><button id="resumeBtn" class="btn primary">Resume</button><button id="pauseLeaveBtn" class="btn warn">Leave match</button></div>
   </div>
 </section>
+<section id="lbSheet" class="overlay" aria-label="Leaderboards" hidden><div class="sheet panel medium"><div id="lbBox" class="ui"></div></div></section>
+<section id="bpSheet" class="overlay" aria-label="Blueprint library" hidden><div class="sheet panel medium"><div id="bpBox" class="ui"></div></div></section>
+<section id="scenarioSheet" class="overlay" aria-label="Scenarios" hidden><div class="sheet panel medium"><div id="scenarioBox" class="ui"></div></div></section>
 <div id="corner">
-  <button id="achBtn" class="panel" title="Your trophies (U)">Trophies 0/40</button>
+  <button id="achBtn" class="panel" title="Your trophies (U)">Trophies 0/64</button>
   <button id="pauseBtn" class="panel" title="Pause the match (P). Only while you are the one player in it." hidden>Pause</button>
   <button id="gear" class="panel">Settings</button>
 </div>
@@ -437,7 +676,7 @@
     <div class="touchonly">
       <p>Build style</p>
       <div class="choices">
-        <button class="btn" data-build="drag">Drag to place<small>Drag Wall, Turret, Spikes, Shield or Frost onto the ground</small></button>
+        <button class="btn" data-build="drag">Drag to place<small>Drag any of the eight pieces onto the ground</small></button>
         <button class="btn" data-build="auto">Auto-build<small>One button builds the next piece of a ready-made base</small></button>
       </div>
     </div>
@@ -451,13 +690,15 @@
     <button id="contrastSet" class="btn"></button>
     <button id="fireSet" class="btn"></button>
     <button id="ringsSet" class="btn"></button>
+    <div class="row"><button id="openBlueprints" class="btn">Blueprints (K)</button><button id="openTheater" class="btn">Replay Theater</button><button id="openScenarios" class="btn">Scenarios</button><button id="openLeaderboard" class="btn">Leaderboards</button></div>
     <button id="helpOpen" class="btn">Quick help</button>
     <button id="leaveBtn" class="btn warn" hidden>Leave match</button>
     <button id="settingsDone" class="btn primary">Done</button>
   </div>
 </section>
 <section id="help" class="overlay" aria-labelledby="helpTitle" hidden><div class="sheet panel medium"></div></section>
-<section id="achievements" class="overlay" aria-label="Trophy Codex" hidden><div class="sheet panel"></div></section>
+<section id="achievements" class="overlay" aria-label="Trophy Codex" hidden><div class="sheet panel"></div><div id="profileBox" class="ui panel"></div></section>
+<div id="theater" class="panel" hidden><div id="theaterBox" class="ui"></div></div>
 <div id="achToast" class="panel" role="status" aria-live="polite"></div>
 <div id="offline" hidden>Connection lost. Reconnecting…</div>
 <script>

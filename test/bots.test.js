@@ -329,6 +329,19 @@ test('the Patch bot goes to a hurt teammate', () => {
   assert.ok(heading(botInput(g, patch.i), patch, mate) > 0.9);
 });
 
+test('Patch breaks a tie between equally injured, equidistant patients by position in either slot order', () => {
+  const g = quiet(), patch = place(g.heroes[PATCH], MID.x, MID.y);
+  const a = g.heroes[ANVIL], b = g.heroes[DART];
+  a.hp = a.max / 2;
+  b.hp = b.max / 2;
+  for (const sign of [1, -1]) {
+    place(a, MID.x + sign * 200, MID.y);
+    place(b, MID.x - sign * 200, MID.y);
+    const patient = S.nearerMid(a, b) ? a : b;
+    assert.ok(heading(botInput(g, patch.i), patch, patient) > 0.99);
+  }
+});
+
 test('a raider turns for home at half health', () => {
   const g = quiet();
   g.wave = 1;
@@ -635,6 +648,7 @@ test('a ping from a player sends the team\'s roaming bots to defend home, to the
   assert.ok(to(cog, em) > 0.9, 'with no Core standing the call changes nothing: the Cog is off home to build');
 
   const dart = place(g.heroes[AMBER + DART], target.x, target.y - 500), guard = place(g.heroes[(target === g.teams[1].ember ? 1 : 2) * S.TEAM_SIZE + ANVIL], dart.x + 300, dart.y);
+  for (const o of g.heroes) if (o.team === guard.team && o !== guard) place(o, 300, 300); // one rival, not its whole team, which it would back away from
   call(null);
   assert.ok(to(dart, em) < 0.5, 'a Dart raiding far from home, with a rival in sight, stays in the fight');
   call('defend');
@@ -797,5 +811,241 @@ test('bots dodge an imminent Sovereign blink from landing reach and Forge Aegis 
     assert.equal(botInput(g2, forge.i).r, true, `${type} burst counts toward Aegis`);
     boss.x = MID.x + outDist;
     assert.equal(botInput(g2, forge.i).r, false, `${type} outside burst reach does not trigger Aegis`);
+  }
+});
+
+/** A quiet match with some heroes swapped for others (slot: { kind, aspect }), on a map of choice. */
+function kit(heroChoices, opts = {}) {
+  const g = S.createGame(1, { heroChoices, ...opts });
+  g.timer = 1e9;
+  g.wrecks = [];
+  return g;
+}
+
+test('a Cinder bot walls off a foe in reach and saves Supernova for a burning pack', () => {
+  const g = kit({ [AMBER + ANVIL]: { kind: 'cinder' } }), def = S.HEROES.cinder;
+  const cinder = place(g.heroes[AMBER + ANVIL], MID.x, MID.y);
+  assert.equal(cinder.kind, 'cinder');
+  const e = S.spawnEnemy(g, 'breaker', 1, MID.x + def.gun.range - 30, MID.y);
+  let input = botInput(g, cinder.i);
+  assert.ok(input.fire && input.q && !input.r, 'flames and a Flame Wall for a foe in reach, nothing burning to detonate');
+  e.burn = { owner: cinder.i, ttl: 1 };
+  assert.ok(!botInput(g, cinder.i).r, 'one burning AI enemy is not worth the nova');
+  const pack = [e, S.spawnEnemy(g, 'breaker', 1, e.x, MID.y + 40), S.spawnEnemy(g, 'breaker', 1, e.x, MID.y - 40)];
+  for (const o of pack) o.burn = { owner: cinder.i, ttl: 1 };
+  assert.ok(botInput(g, cinder.i).r, 'three burning within Supernova\'s reach: detonate them');
+  for (const o of pack) o.x = MID.x + def.q.range + 60;
+  input = botInput(g, cinder.i);
+  assert.ok(!input.q && input.r, 'past the wall\'s reach but still burning inside the nova\'s');
+  for (const o of pack) o.x = MID.x + def.r.r + 40;
+  assert.ok(!botInput(g, cinder.i).r, 'and not once they are out of reach');
+  const rival = place(g.heroes[AZURE + DART], MID.x + 200, MID.y);
+  rival.burn = { owner: cinder.i, ttl: 1 };
+  assert.ok(botInput(g, cinder.i).r, 'a burning rival hero is worth it alone');
+});
+
+test('a bot steps sideways out of a rival Prism\'s marked Orbital Beam lane, and ignores its own team\'s', () => {
+  const g = kit({ [AZURE + DART]: { kind: 'prism' }, [AMBER + DART]: { kind: 'prism' } });
+  const medic = place(g.heroes[AMBER + PATCH], MID.x, MID.y);
+  const prism = place(g.heroes[AZURE + DART], MID.x - 300, MID.y);
+  g.zones = [{ kind: 'orbital', owner: prism.i, team: prism.team, x: prism.x, y: prism.y + 10, aim: 0, ttl: 0.5 }];
+  let input = botInput(g, medic.i);
+  assert.ok(Math.abs(input.my) > 0.99 && input.my < 0, 'out of the lane, on the side it already leans to: ' + JSON.stringify(input));
+  assert.ok(input.sprint, 'at a sprint');
+  const mate = g.heroes[AMBER + DART];
+  g.zones = [{ kind: 'orbital', owner: mate.i, team: mate.team, x: MID.x - 300, y: MID.y + 10, aim: 0, ttl: 0.5 }];
+  input = botInput(g, medic.i);
+  assert.ok(!(Math.abs(input.my) > 0.99 && input.my < 0 && input.sprint), 'a teammate\'s beam cannot hurt it');
+  g.zones = [{ kind: 'orbital', owner: prism.i, team: prism.team, x: prism.x, y: prism.y + 200, aim: 0, ttl: 0.5 }];
+  input = botInput(g, medic.i);
+  assert.ok(!(Math.abs(input.my) > 0.99 && input.my < 0 && input.sprint), 'nor does a lane that misses it');
+});
+
+test('a Prism bot blinks away from a foe on top of it and lays its Orbital Beam on what it shoots', () => {
+  const g = kit({ [AMBER + DART]: { kind: 'prism' } }), def = S.HEROES.prism;
+  const prism = place(g.heroes[AMBER + DART], MID.x, MID.y);
+  const e = S.spawnEnemy(g, 'breaker', 1, MID.x + 100, MID.y);
+  let input = botInput(g, prism.i);
+  assert.ok(input.q && input.mx < -0.99, 'a foe within arm\'s length: Decoy Blink, away from it');
+  assert.ok(input.fire && input.r, 'and the beam on its target');
+  e.x = MID.x + def.gun.range - 40;
+  input = botInput(g, prism.i);
+  assert.ok(!input.q && input.fire && input.r, 'at range: no blink, the rail and the beam');
+  e.x = MID.x + def.gun.range + 300;
+  input = botInput(g, prism.i);
+  assert.ok(!input.q && !input.r && !input.fire, 'nothing in reach, nothing spent');
+});
+
+test('a Bramble bot sets a Snare Mine for a foe in reach and raises Thorn Dome against a crowd or fire coming its way', () => {
+  const g = kit({ [AMBER + PATCH]: { kind: 'bramble' } }), def = S.HEROES.bramble;
+  const bramble = place(g.heroes[AMBER + PATCH], MID.x, MID.y);
+  S.spawnEnemy(g, 'skitter', 1, MID.x + def.q.range, MID.y);
+  let input = botInput(g, bramble.i);
+  assert.ok(input.q && !input.r, 'one foe in reach: a mine, no dome');
+  for (const dy of [-60, 60]) S.spawnEnemy(g, 'skitter', 1, MID.x + 150, MID.y + dy);
+  assert.ok(botInput(g, bramble.i).r, 'three about it: the dome');
+  g.enemies.length = 0;
+  const shot = { id: 9001, team: 1, owner: AZURE + DART, x: MID.x + 200, y: MID.y, vx: -800, vy: 0, dmg: 5, ttl: 1 };
+  g.shots.push(shot);
+  input = botInput(g, bramble.i);
+  assert.ok(input.r && !input.q, 'a rival shot coming at it: the dome, and no foe for a mine');
+  shot.vx = 800;
+  assert.ok(!botInput(g, bramble.i).r, 'one flying away is no threat');
+});
+
+test('bots play an alternate Aspect by its own numbers', () => {
+  const g = kit({ [AMBER + DART]: { kind: 'dart', aspect: 1 }, [AMBER + ANVIL]: { kind: 'anvil', aspect: 1 } });
+  const dart = place(g.heroes[AMBER + DART], MID.x, MID.y), plain = S.HEROES.dart.gun.range, reach = S.heroDef(dart).gun.range;
+  assert.ok(dart.aspect === 1 && reach > plain, 'the Outrider outranges the Runner');
+  S.spawnEnemy(g, 'breaker', 1, MID.x + (plain + reach) / 2, MID.y);
+  assert.ok(botInput(g, dart.i).fire, 'it shoots past the Runner\'s reach');
+  delete dart.aspect;
+  assert.ok(!botInput(g, dart.i).fire, 'which the Runner does not');
+  const anvil = g.heroes[AMBER + ANVIL], ram = S.heroDef(anvil);
+  assert.ok(anvil.aspect === 1 && ram.q.lunge > S.HEROES.anvil.q.lunge && anvil.max === ram.hp, 'a Battering Ram lunges further, on its own health');
+});
+
+test('the new calls: heal brings the medic to the caller, build the Cog to the spot, boss every bot to the boss', () => {
+  const g = quiet();
+  g.wave = 1;
+  const caller = place(g.heroes[AMBER + ANVIL], MID.x, MID.y);
+  const patch = place(g.heroes[AMBER + PATCH], MID.x - 600, MID.y), cog = place(g.heroes[AMBER + COG], MID.x, MID.y + 600);
+  const to = (h, p) => heading(botInput(g, h.i), h, p);
+  g.teams[0].ping = { kind: 'heal', ttl: 5, by: caller.i };
+  assert.ok(to(patch, caller) > 0.95, 'called to heal, the medic comes to the caller');
+  const spot = { x: MID.x + 300, y: MID.y };
+  g.teams[0].ping = { kind: 'build', ttl: 5, by: caller.i, pingPos: spot, ...spot };
+  assert.ok(to(cog, spot) > 0.95, 'called to build at a spot, the Cog goes there');
+  const boss = S.spawnEnemy(g, 'colossus', 1, MID.x + 500, MID.y + 300);
+  g.teams[0].ping = { kind: 'boss', ttl: 5, by: caller.i };
+  for (const h of [patch, cog]) assert.ok(to(h, boss) > 0.95, `called to the boss, the ${h.kind} goes`);
+  delete g.teams[0].ping;
+  assert.ok(to(cog, g.teams[0].ember) > 0.95, 'and without the call the Cog leaves it be and goes home to build');
+});
+
+test('bots clear a Caldera vent before it erupts, and a hurt bot on the Spire heals in a grove no rival contests', () => {
+  const g = kit({}, { map: 'caldera' });
+  const dart = place(g.heroes[AMBER + DART], MID.x, MID.y);
+  g.hazards = [{ kind: 'vent', phase: 'telegraph', ventId: 0, x: MID.x + 30, y: MID.y, r: 70 }];
+  let input = botInput(g, dart.i);
+  assert.ok(input.mx < -0.99 && input.sprint, 'on a waking vent: sprint straight off it');
+  g.hazards[0].x = MID.x + 200;
+  assert.ok(!botInput(g, dart.i).sprint, 'one well clear changes nothing');
+
+  const s = kit({}, { map: 'spire' }), grove = S.mapTerrain(s).groves[0];
+  const cog = place(s.heroes[AMBER + COG], grove.x - 300, grove.y);
+  cog.hp = cog.max * 0.2;
+  assert.ok(heading(botInput(s, cog.i), cog, grove) > 0.95, 'hurt, it makes for the grove');
+  place(s.heroes[AZURE + DART], grove.x, grove.y);
+  place(s.heroes[AMBER + ANVIL], grove.x + 20, grove.y);
+  assert.ok(heading(botInput(s, cog.i), cog, grove) < 0, 'a contested grove heals nobody: it goes home instead');
+  cog.hp = cog.max;
+  s.heroes[AZURE + DART].alive = false;
+  input = botInput(s, cog.i);
+  assert.ok(heading(input, cog, grove) < 0.95, 'and unhurt it has no call to go');
+});
+
+test('Cinder drafts for close-range survival while Prism intercepts the convoy and both answer a raid call', () => {
+  const g = kit({ [ANVIL]: { kind: 'cinder' }, [DART]: { kind: 'prism' } });
+  g.wave = 3;
+  const cinder = g.heroes[ANVIL], prism = g.heroes[DART];
+  cinder.draft = { choices: ['rapidbolt', 'thorns', 'capacitor'], rerolls: 1 };
+  assert.equal(botInput(g, cinder.i).pick, 1);
+  assert.equal(botInput(g, cinder.i).mx, 0);
+  assert.equal(botInput(g, prism.i).mx, 0);
+  g.convoy = { x: prism.x + 750, y: prism.y, ttl: 25 };
+  assert.ok(heading(botInput(g, prism.i), prism, g.convoy) > 0.99);
+  place(cinder, prism.x, prism.y); // the escort moves to a point just ahead of its marksman
+  g.teams[0].ping = { kind: 'raid', by: COG, ttl: 3 };
+  for (const h of [cinder, prism]) {
+    const input = botInput(g, h.i);
+    assert.ok(g.teams.slice(1).some(t => heading(input, h, t.ember) > 0.99));
+  }
+});
+
+test('raiders run down a passing convoy and shoot its cargo', () => {
+  const g = quiet();
+  g.wave = 3;
+  const dart = place(g.heroes[AMBER + DART], MID.x, MID.y);
+  g.convoy = { id: 9001, x: MID.x + 700, y: MID.y, age: 0, hp: 720, max: 720, ttl: 30 };
+  assert.ok(heading(botInput(g, dart.i), dart, g.convoy) > 0.95, 'a raider makes for the convoy');
+  g.convoy.x = MID.x + 400;
+  const input = botInput(g, dart.i);
+  assert.ok(input.fire && Math.abs(input.aim) < 0.01, 'and shoots the cargo once it is in reach');
+  assert.deepEqual([input.mx, input.my], [0, 0], 'from the edge of its range');
+  const cog = place(g.heroes[AMBER + COG], MID.x, MID.y + 40);
+  assert.ok(heading(botInput(g, cog.i), cog, g.convoy) < 0.5, 'a Cog with a base to build leaves the convoy to the raiders');
+});
+
+test('bots shoot Hexers and Sappers ahead of a weaker Breaker, and step clear of a Sapper\'s fuse', () => {
+  const g = quiet(), dart = place(g.heroes[AMBER + DART], MID.x, MID.y);
+  const breaker = S.spawnEnemy(g, 'breaker', 1, MID.x + 200, MID.y);
+  breaker.hp = 80;
+  const hexer = S.spawnEnemy(g, 'hexer', 1, MID.x, MID.y + 200);
+  assert.ok(hexer.hp > breaker.hp && Math.abs(botInput(g, dart.i).aim - Math.PI / 2) < 0.01, 'the Hexer, healthier though it is');
+  g.enemies.splice(g.enemies.indexOf(hexer), 1);
+  const sapper = S.spawnEnemy(g, 'sapper', 1, MID.x, MID.y - 250);
+  assert.ok(Math.abs(botInput(g, dart.i).aim + Math.PI / 2) < 0.01, 'the Sapper, before it reaches anyone');
+  place(sapper, MID.x + 60, MID.y);
+  const input = botInput(g, dart.i);
+  assert.ok(input.mx < -0.99 && input.sprint, 'and away from one about to blow');
+});
+
+test('bot difficulty: Casual aims loosely, holds fire at times and saves Scrap; Veteran leads a moving target; Standard aims straight', () => {
+  const g = quiet(), dart = place(g.heroes[AMBER + DART], MID.x, MID.y);
+  const e = S.spawnEnemy(g, 'breaker', 1, MID.x + 300, MID.y + 100);
+  const straight = Math.atan2(e.y - dart.y, e.x - dart.x);
+  assert.equal(botInput(g, dart.i).aim, straight, 'the default is Standard');
+  assert.equal(botInput(g, dart.i, true, 'standard').aim, straight);
+  const vet = botInput(g, dart.i, true, 'veteran');
+  assert.ok(vet.fire && Math.abs(vet.aim - straight) > 1e-3 && Math.abs(vet.aim - straight) < 0.4, 'a Veteran aims ahead of it');
+  let held = 0, off = 0;
+  for (let k = 0; k < 40; k++) {
+    g.t = k * 0.05;
+    const casual = botInput(g, dart.i, true, 'casual');
+    if (!casual.fire) held++;
+    if (Math.abs(casual.aim - straight) > 1e-3) off++;
+  }
+  assert.ok(held > 0 && held < 40 && off > 0, `a Casual bot holds fire ${held} of 40 times and aims off ${off}`);
+  g.botDifficulty = 'veteran';
+  assert.deepEqual(botInput(g, dart.i), botInput(g, dart.i, true, 'veteran'), 'the match\'s own setting is the default');
+  assert.equal(botInput(g, dart.i, true, 'nonsense').aim, botInput(g, dart.i, true, 'standard').aim, 'an unknown tier plays as Standard');
+
+  const h = quiet(), em = h.teams[0].ember, cog = place(h.heroes[AMBER + COG], em.x, em.y);
+  const piece = nextPiece(h, cog);
+  h.teams[0].scrap = S.buildCost('cog', piece.type, cog) + 2;
+  assert.ok(botInput(h, cog.i, true, 'standard').build, 'with just enough Scrap a Standard Cog builds');
+  assert.equal(botInput(h, cog.i, true, 'casual').build, null, 'a Casual one keeps a little back');
+});
+
+test('in Phantom Fog a visible Spitter cannot pin short-range defenders just beyond half their gun range', () => {
+  const jade = 2 * S.TEAM_SIZE;
+  const g = S.createGame(712, { map: 'ruin', heroChoices: { [jade + ANVIL]: { kind: 'cinder' } } });
+  g.phase = 'night';
+  g.eclipse = 'phantom_fog';
+  const cinder = place(g.heroes[jade + ANVIL], 895, 2124);
+  const patch = place(g.heroes[jade + PATCH], 890, 2245);
+  const spitter = S.spawnEnemy(g, 'spitter', 2, 980, 2026);
+  for (const h of [cinder, patch]) {
+    assert.ok(gap(h, spitter) > S.heroDef(h).gun.range / 2);
+    assert.equal(botInput(g, h.i).fire, true);
+  }
+  place(spitter, patch.x, patch.y - 280);
+  assert.equal(botInput(g, patch.i).fire, false, 'beyond the fog sight limit');
+});
+
+test('bot-only play stays deterministic with the new heroes, Aspects, maps and Eclipses', () => {
+  const heroChoices = { 0: { kind: 'cinder' }, 1: { kind: 'prism', aspect: 1 }, 7: { kind: 'bramble' }, 11: { kind: 'dart', aspect: 1 }, 12: { kind: 'cinder', aspect: 1 } };
+  for (const [map, eclipse] of [['caldera', 'twin_moon'], ['spire', 'phantom_fog'], ['ruin', 'solar_flare']]) {
+    const run = () => {
+      const g = Object.assign(S.createGame(5, { map, heroChoices }), { onlyEclipse: eclipse, wave: 2, timer: 1 });
+      let seen = null;
+      play(g, 15, { each: () => void (seen ??= g.eclipse) });
+      assertSane(g);
+      return [seen, JSON.stringify(g)];
+    };
+    const [a, b] = [run(), run()];
+    assert.equal(a[0], eclipse, `${map}: the night falls under ${eclipse}`);
+    assert.equal(a[1], b[1], `${map} under ${eclipse} replays exactly`);
   }
 });

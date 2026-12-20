@@ -1,13 +1,28 @@
 // Blends two server snapshots so motion looks smooth between the 30 Hz updates.
 
 const TELEPORT = 200; // further than this in one update means a respawn, not a walk: do not smear it across the map
+const TELEPORT2 = TELEPORT * TELEPORT;
+const indexes = new WeakMap();
+
+function indexBy(list, key) {
+  let map = indexes.get(list);
+  if (!map) {
+    map = new Map();
+    for (const o of list) map.set(o[key], o);
+    indexes.set(list, map);
+  }
+  return map;
+}
 
 function blend(prev, next, t, key) {
-  const old = new Map(prev.map((o) => [o[key], o]));
+  if (!prev.length || !next.length) return next;
+  const old = indexBy(prev, key);
   return next.map((n) => {
     const p = old.get(n[key]);
-    if (!p || Math.hypot(n.x - p.x, n.y - p.y) > TELEPORT) return n;
-    const o = { ...n, x: p.x + (n.x - p.x) * t, y: p.y + (n.y - p.y) * t };
+    if (!p) return n;
+    const dx = n.x - p.x, dy = n.y - p.y;
+    if (dx * dx + dy * dy > TELEPORT2) return n;
+    const o = { ...n, x: p.x + dx * t, y: p.y + dy * t };
     if (n.aim !== undefined) o.aim = p.aim + Math.atan2(Math.sin(n.aim - p.aim), Math.cos(n.aim - p.aim)) * t; // the short way round
     return o;
   });
