@@ -3,6 +3,7 @@
 // Sprites are painted once on their own little canvas, outlined, and cached.
 import { TEAMS, WORLD, CELL, ARENA, STRUCTS, CORE_DEF, inArena, clamp } from './sim.js';
 import * as sim from './sim.js'; // for a table that may not be there yet (SHRINE_DEF): a missing name read this way is undefined, not an error
+import { bindArt, clearExtra, terrain, aspectTrim, createExtraArt, EXTRA_RELIC_ICONS, EXTRA_HERO_ART, EXTRA_HERO_WIDE, EXTRA_ENEMY_ART } from './art-extra.js';
 
 export const PX = 0.5; // art pixels per world unit
 export const TILE = CELL * PX;
@@ -30,6 +31,7 @@ export function setPalette(contrast) {
   marked = contrast === true;
   TEAMS.forEach((T, k) => (T.color = (marked ? CONTRAST : PLAIN)[k]));
   cache.clear(); // sprites are painted once in their team's colour
+  clearExtra();
 }
 
 const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
@@ -53,7 +55,9 @@ const wrap = (v, m) => ((v % m) + m) % m;
 const scatterX = (k) => (0.5 + k * 0.7548776662466927) % 1, scatterY = (k) => (0.5 + k * 0.5698402909980532) % 1;
 const POWER_COL = { rush: '#5ad1ff', fury: ALARM, mend: GOOD, surge: VIOLET, goldrush: GOLD, unity: '#ffe9a8' }; // Fury is --bad and Mend is --good, as in the HUD
 // A burst's colour when it is not its team's. Heal stays a lighter tint of --good; down is --bad; scrap is --gold.
-const FX_COL = { heal: '#7dffa8', down: ALARM, blast: HOT, scrap: GOLD, ult: WHITE, arc: ICE, relic: GOLD, streak: GOLD, brood: '#b9f27c', blink: VIOLET, sprint: ICE, scrapdrop: GOLD, goldrush: GOLD, unity: GOLD };
+const FX_COL = { heal: '#7dffa8', down: ALARM, blast: HOT, scrap: GOLD, ult: WHITE, arc: ICE, relic: GOLD, streak: GOLD, brood: '#b9f27c', blink: VIOLET, sprint: ICE, scrapdrop: GOLD, goldrush: GOLD, unity: GOLD,
+  // the expansion's: fire is hot, the void violet, ice ice, the earth brown, whoever's they are
+  flame: HOT, nova: HOT, mortar: HOT, eruption: HOT, ventTelegraph: HOT, shatter: ICE, snare: '#5f8f4a', reflect: '#7dbb55', leech: '#d9423f', hex: VIOLET, beam: VIOLET, split: VIOLET, burrow: '#8a5a34', jump: ICE, convoy: GOLD };
 // popText's letters, 3 x 5: one digit a row, top to bottom, its bits the three pixels (4 left, 2 middle, 1 right).
 const FONT = {
   0: '75557', 1: '26227', 2: '71747', 3: '71717', 4: '55711', 5: '74717', 6: '74757', 7: '71111', 8: '75757', 9: '75717',
@@ -100,12 +104,13 @@ function white(c) {
   }
   return w;
 }
+bindArt({ INK, STEEL, SKIN, GOLD, ALARM, GOOD, ICE, HOT, VIOLET, WHITE, EMERALD, MAGENTA, PX, lit, mix, hash, sprite, newCanvas, pen, scatterX, scatterY, wrap });
 
-/** A hero, 26 x 31. f: 0 standing, 1 or 2 mid-stride. */
-export function heroSprite(kind, team, f = 0) {
-  const T = TEAMS[team].color;
-  return sprite(kind + team + f, 26, 31, (s) => {
-    const cx = 13, wide = kind === 'anvil' ? 8 : kind === 'dart' ? 5.5 : kind === 'forge' ? 7 : 6.5;
+/** A hero, 26 x 31. f: 0 standing, 1 or 2 mid-stride. aspect 1: its alternate aspect, which wears gear of its own (aspectTrim). */
+export function heroSprite(kind, team, f = 0, aspect = 0) {
+  const T = TEAMS[team].color, alt = aspect === 1;
+  return sprite(kind + team + f + (alt ? 'alt' : ''), 26, 31, (s) => {
+    const cx = 13, wide = kind === 'anvil' ? 8 : kind === 'dart' ? 5.5 : kind === 'forge' ? 7 : EXTRA_HERO_WIDE[kind] ?? 6.5;
     const cloth = kind === 'patch' ? '#e9edf2' : T, trousers = '#3d4660';
     [0, 1].forEach((k) => { const up = f === k + 1 ? 1 : 0; s.R(cx - 5 + k * 6, 22, 4, 6 - up, lit(trousers, k ? -0.25 : 0)); s.R(cx - 5 + k * 6, 27 - up, 4, 3, '#272c40'); });
     s.R(cx - wide - 2, 14, 3, 7, lit(cloth, 0.05)); s.R(cx + wide - 1, 14, 3, 7, lit(cloth, -0.35));
@@ -130,11 +135,13 @@ export function heroSprite(kind, team, f = 0) {
       s.R(cx - 4, 13, 8, 9, '#8a5a34'); s.R(cx - 4, 13, 8, 1, '#b07a48'); s.R(cx - 1, 16, 2, 2, '#f3d06a');
       s.R(cx + 6, 9, 2, 10, '#6b4428'); s.R(cx + 4, 6, 6, 4, STEEL); s.R(cx + 4, 6, 6, 1, lit(STEEL, 0.45));
       s.ball(cx, 7.5, 6, 6, '#4b536e'); s.R(cx - 4, 7, 8, 3, INK); s.R(cx - 3, 8, 6, 1, '#ffb35a');
-    } else {
+    } else if (Object.hasOwn(EXTRA_HERO_ART, kind)) EXTRA_HERO_ART[kind](s, cx, T);
+    else {
       s.R(cx - 3, 13, 6, 8, lit(T, -0.3)); s.R(cx - 2, 15, 4, 2, '#f3d06a'); s.R(cx - 8, 12, 3, 9, '#8a5a34'); s.R(cx - 8, 12, 3, 1, '#b07a48');
       s.ball(cx, 8, 5.5, 5.5, SKIN); s.E(cx, 4.6, 6.4, 3.6, lit('#e8e2d0', -0.25)); s.E(cx - 0.6, 4, 5.4, 2.8, '#e8e2d0'); s.R(cx - 7, 6, 14, 1, lit('#e8e2d0', -0.35));
       s.R(cx - 4, 8, 3, 2, INK); s.R(cx + 1, 8, 3, 2, INK); s.R(cx - 3, 8, 1, 1, '#9fe6ff'); s.R(cx + 2, 8, 1, 1, '#9fe6ff'); s.R(cx - 1, 9, 2, 1, STEEL);
     }
+    if (alt) aspectTrim(s, kind, team, wide, cx);
   });
 }
 
@@ -143,9 +150,13 @@ export function heroSprite(kind, team, f = 0) {
  * the sprite, the right eye being its mirror image; art.eyes reads the same numbers, so the two cannot drift apart.
  */
 const BOSS = { matriarch: { w: 44, h: 38, eye: [17, 30, 3] }, sovereign: { w: 36, h: 44, eye: [14, 10, 2] } };
+for (const [type, d] of Object.entries(EXTRA_ENEMY_ART)) if (d.boss) BOSS[type] = d; // the Leviathan and the Void Weaver
+/** How many times its sprite's size a big enemy is drawn: twice, or one and a half for a Twin Moon's lesser boss (e.mini). */
+const bigScale = (e) => (e.mini ? 1.5 : 2);
 const isBig = (type) => type === 'colossus' || Object.hasOwn(BOSS, type);
 
 function enemySprite(type, f, stunned) {
+  if (Object.hasOwn(EXTRA_ENEMY_ART, type)) { const d = EXTRA_ENEMY_ART[type]; return sprite(type + f + stunned, d.w, d.h, (s) => d.draw(s, f, stunned)); }
   if (type === 'matriarch') return sprite('ma' + f + stunned, BOSS.matriarch.w, BOSS.matriarch.h, (s) => { // the Hive Matriarch: a brood-queen seen from above, head towards us
     const P = stunned ? '#7fa8ff' : '#5a3c6e', D = stunned ? '#5d7fd0' : '#3e264f', leg = stunned ? '#4a66b0' : '#4c5230', bone = '#e3d9b0', sac = '#b9f27c';
     // Three jointed legs a side, each [hip, knee, foot] as it is on the left: the back pair reach back, the front pair
@@ -273,6 +284,7 @@ const RELIC_ICONS = {
     s.ball(8, 3.5, 3, 2.5, ICE); s.R(2, 3, 2, 1, ICE); s.R(1, 5, 1, 1, WHITE); s.R(12, 2, 2, 1, ICE); s.R(14, 4, 1, 1, WHITE);
   },
 };
+Object.assign(RELIC_ICONS, EXTRA_RELIC_ICONS);
 /** A relic's icon, 16 x 16, outlined and cached like every sprite. An id with no picture of its own gets a gold star. */
 export function relicIcon(id) {
   const draw = Object.hasOwn(RELIC_ICONS, id) ? RELIC_ICONS[id] : null;
@@ -370,6 +382,43 @@ const TROPHY_ICONS = {
     rows(s, 6, STEEL, [[3, 10], [3, 10], [4, 8], [5, 6]]); s.R(3, 6, 10, 1, lit(STEEL, 0.45)); s.R(11, 7, 2, 1, lit(STEEL, -0.3)); s.R(9, 8, 3, 1, lit(STEEL, -0.3));
     s.R(7, 10, 2, 2, lit(STEEL, -0.25)); s.R(4, 12, 8, 2, STEEL); s.R(4, 12, 8, 1, lit(STEEL, 0.4)); s.R(7, 7, 2, 1, ALARM);
   },
+  map(s) { // a map folded in three, a dashed route on it to a red cross
+    const P = '#e9dcb4';
+    s.R(2, 3, 4, 10, P); s.R(6, 2, 4, 10, lit(P, -0.15)); s.R(10, 3, 4, 10, P); s.R(6, 2, 1, 10, lit(P, -0.35)); s.R(10, 3, 1, 10, lit(P, -0.35));
+    for (const [x, y] of [[3, 11], [4, 9], [6, 8], [8, 7], [9, 5]]) s.R(x, y, 1, 1, '#8a5a34');
+    s.R(11, 4, 1, 1, ALARM); s.R(13, 4, 1, 1, ALARM); s.R(12, 5, 1, 1, ALARM); s.R(11, 6, 1, 1, ALARM); s.R(13, 6, 1, 1, ALARM); s.R(3, 4, 2, 2, '#5ab0ff');
+  },
+  convoy(s) { // an armoured wagon on two wheels, a gold chest on top
+    s.R(2, 6, 12, 5, '#4b536e'); s.R(2, 6, 12, 1, lit('#4b536e', 0.4)); s.R(4, 7, 3, 3, '#6b7390'); s.R(9, 7, 3, 3, '#6b7390');
+    s.R(5, 3, 6, 3, '#b07a48'); s.R(5, 4, 6, 1, GOLD); s.R(7, 4, 2, 2, GOLD);
+    for (const x of [4, 11]) { s.E(x, 12, 2, 2, '#272c40'); s.R(x, 12, 1, 1, '#b07a48'); }
+  },
+  blueprint(s) { // a sheet of blueprint, a grid on it and a tower drawn in white
+    s.R(2, 2, 12, 12, '#2d5fa8'); s.R(2, 2, 12, 1, lit('#2d5fa8', 0.35)); for (let k = 4; k < 14; k += 3) { s.R(2, k, 12, 1, lit('#2d5fa8', 0.15)); s.R(k, 2, 1, 12, lit('#2d5fa8', 0.15)); }
+    s.R(6, 5, 4, 1, WHITE); s.R(6, 5, 1, 7, WHITE); s.R(9, 5, 1, 7, WHITE); s.R(5, 11, 6, 1, WHITE); s.R(7, 7, 2, 2, '#bfe9ff'); s.R(12, 12, 2, 2, '#ecf3ff');
+  },
+  replay(s) { // a reel of film turning, an arrow round it
+    s.E(7.5, 7.5, 5.5, 5.5, '#4b536e'); s.E(7.5, 7.5, 4, 4, '#8794ab'); s.E(7.5, 7.5, 1.2, 1.2, INK);
+    for (const [x, y] of [[7, 4], [10, 7], [7, 10], [4, 7]]) s.R(x, y, 2, 2, INK);
+    s.R(11, 1, 3, 1, GOLD); s.R(13, 1, 1, 3, GOLD); s.R(12, 2, 1, 1, GOLD); s.R(2, 12, 3, 1, GOLD); s.R(2, 10, 1, 3, GOLD);
+  },
+  medal(s) { // a gold medal on a ribbon of red and blue
+    s.R(4, 1, 3, 6, '#ff5a4f'); s.R(9, 1, 3, 6, '#5ab0ff'); s.R(6, 5, 4, 2, lit(GOLD, -0.3));
+    s.ball(7.5, 10, 4, 4, GOLD); s.R(7, 8, 2, 4, lit(GOLD, -0.35)); s.R(6, 8, 1, 3, '#fff4b8');
+  },
+  prism(s) { // a prism of glass, a beam going in white and out in colours
+    rows(s, 3, '#bfe9ff', [[7, 2], [7, 2], [6, 4], [6, 4], [5, 6], [5, 6], [4, 8], [4, 8], [3, 10]]); s.R(7, 4, 1, 6, WHITE); s.R(3, 11, 10, 1, lit('#bfe9ff', -0.3));
+    s.R(0, 7, 5, 1, WHITE); s.R(11, 6, 4, 1, ALARM); s.R(11, 7, 4, 1, GOLD); s.R(11, 8, 4, 1, EMERALD); s.R(11, 9, 4, 1, '#5ab0ff'); s.R(11, 10, 4, 1, VIOLET);
+  },
+  flame(s) { // one tall flame, blue at its root
+    rows(s, 1, ALARM, [[8, 1], [7, 2], [7, 3], [6, 4], [6, 4], [5, 6], [5, 6], [4, 7], [4, 8], [4, 8], [4, 8], [5, 6], [6, 4]]);
+    rows(s, 6, HOT, [[7, 2], [7, 2], [6, 4], [6, 4], [6, 4], [6, 4], [7, 2]]); s.R(7, 9, 2, 3, '#fff4b8'); s.R(6, 13, 4, 1, '#5ab0ff');
+  },
+  bramble(s) { // a thorned vine curling up, two leaves on it
+    for (const [x, y] of [[3, 13], [4, 12], [5, 11], [6, 10], [6, 9], [7, 8], [8, 7], [9, 6], [9, 5], [10, 4], [11, 3]]) s.R(x, y, 2, 1, '#6b4428');
+    for (const [x, y] of [[4, 11], [7, 9], [10, 5], [9, 7]]) s.R(x, y, 1, 1, '#dfe6f0');
+    s.R(9, 9, 3, 2, '#7dbb55'); s.R(10, 8, 3, 1, '#5f8f4a'); s.R(3, 7, 3, 2, '#7dbb55'); s.R(2, 6, 3, 1, '#5f8f4a'); s.R(12, 2, 2, 2, '#e66199');
+  },
 };
 export const ACHIEVEMENT_ICONS = Object.keys(TROPHY_ICONS);
 /** A trophy's icon, 16 x 16 and outlined, painted once. An id nobody has drawn gets the trophy cup. */
@@ -404,7 +453,8 @@ const dropSprite = () => sprite('scrapdrop', 24, 22, (s) => {
 const grounds = [];
 const HEARTH = 26, BRICKS = 31, DAIS = 30; // art pixels: the flagstones' edge, the brick ring's, the dais's
 const RUNES = [[[0, -1], [0, 0], [0, 1], [1, -1]], [[-1, -1], [0, 0], [1, 1], [1, -1]], [[0, -1], [-1, 0], [1, 0], [0, 1]]];
-export function ground(mood) {
+export function ground(mood, mapState) {
+  if (mapState) return terrain(ground(mood), mood, mapState); // a map's terrain, painted over the mood's ground and kept
   if (grounds[mood]) return grounds[mood];
   const M = MOODS[mood], w = WORLD.w * PX, h = WORLD.h * PX, c = newCanvas(w, h), x = c.getContext('2d'), img = x.createImageData(w, h), d = img.data;
   const stone = mix(M.warm, M.det, 0.3), mortar = mix(M.warm, M.det, 0.75), foam = mix(M.water, M.hi, 0.55);
@@ -519,7 +569,7 @@ export function createArt(g) {
     for (let k = 0; k < n * turn; k += gap) { const a = a0 + (k / n) * Math.PI * 2; S.R(x + Math.cos(a) * r - thick / 2, y + Math.sin(a) * r - thick / 2, thick, thick, col); }
   }
   function gun(kind, x, y, aim) {
-    const len = kind === 'dart' ? 15 : kind === 'anvil' ? 10 : 9, thick = kind === 'anvil' ? 4 : 3, hy = y - 11;
+    const len = kind === 'prism' ? 17 : kind === 'dart' ? 15 : kind === 'anvil' ? 10 : 9, thick = kind === 'anvil' ? 4 : 3, hy = y - 11;
     const ca = Math.cos(aim), sa = Math.sin(aim);
     for (let k = 5; k < len; k++) S.R(x + ca * k - thick / 2, hy + sa * k - thick / 2, thick, thick, INK);
     for (let k = 5; k < len - 1; k++) S.R(x + ca * k - 0.5, hy + sa * k - 1, thick - 2, 1, k > len - 4 ? '#c3ccdb' : STEEL);
@@ -551,8 +601,18 @@ export function createArt(g) {
       S.R(cx, cy, 1, 1, col); S.R(cx + dx, cy, 1, 1, col); S.R(cx + dx * 2, cy, 1, 1, col); S.R(cx, cy + dy, 1, 1, col); S.R(cx, cy + dy * 2, 1, 1, col);
     }
   }
+  /** A soft additive glow, for fire. */
+  function glow(x, y, r, col, a) {
+    const gr = g.createRadialGradient(x, y, 0, x, y, r);
+    gr.addColorStop(0, col); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.globalAlpha = a; g.globalCompositeOperation = 'lighter'; g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2);
+    g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
+  }
+  const extra = createExtraArt({ g, S, ring, meter, shadow, glow, pip, star, put, heroSprite });
   return {
-    S, meter, ring, pip,
+    ...extra, // the expansion's painters: mortar, relay, jumppad, hazard, zone, conduit, convoy, merchant, grove, pingWheel, pingBeacon, heatmap,
+    // ambient (a biome's air over the view), blueprintPreview (a blueprint card's thumbnail) and analyticsChart (the end screen's trend)
+    S, meter, ring, pip, glow,
     /**
      * x, y: where the hero's feet are. h is the hero from the snapshot. flash: it was hit this frame. sprint: it is
      * sprinting (h.sprint says so too). dir: the way it runs, for the streaks it leaves; the way it aims, if not given.
@@ -604,12 +664,13 @@ export function createArt(g) {
       if (up) gun(h.kind, x, y, aim);
       // The sprite goes down in two pieces, so that a hero standing still can breathe: every 0.9 s the body sinks one
       // art pixel onto legs that stay where they are. Heroes are out of step with each other by their slot.
-      const c = heroSprite(h.kind, h.team, walking ? 1 + (Math.floor(t / 180) % 2) : 0), sx = Math.round(x - c.width / 2), sy = Math.round(y + 1 - c.height);
+      const c = heroSprite(h.kind, h.team, walking ? 1 + (Math.floor(t / 180) % 2) : 0, h.aspect), sx = Math.round(x - c.width / 2), sy = Math.round(y + 1 - c.height);
       const breath = walking ? 0 : Math.floor((t + (h.i | 0) * 333) / 900) % 2;
       const body = (img) => { g.drawImage(img, 0, 23, 26, 8, sx, sy + 23, 26, 8); g.drawImage(img, 0, 0, 26, 23, sx, sy + breath, 26, 23); };
       body(c);
       if (flash) { g.globalAlpha = 0.85; body(white(c)); g.globalAlpha = 1; struck(x, y - 14, 12, 14); }
       if (!up) gun(h.kind, x, y, aim);
+      extra.heroStatus(h, x, y, t);
       if (h.stun > 0) for (let k = 0; k < 3; k++) { const a = t / 200 + k * 2.1; S.R(x + Math.cos(a) * 9 - 1, y - 30 + Math.sin(a) * 3, 2, 2, '#9fd0ff'); }
       meter(x - 9, y - 36, 18, h.hp / h.max, T);
       pip(h.team, x - 15, y - 35);
@@ -628,12 +689,14 @@ export function createArt(g) {
      * Frenzied a crown of flame inside a beating red ring, Frost a crown of ice and shards that hang about it.
      */
     enemy(e, x, y, t, shieldMax = e.shield, opts) {
-      const f = Math.floor(t / 150 + e.id) % 2, big = isBig(e.type), c = enemySprite(e.type, f, e.stun > 0), scale = big ? 2 : 1;
+      const f = Math.floor(t / 150 + e.id) % 2, big = isBig(e.type), c = enemySprite(e.type, f, e.stun > 0), scale = big ? bigScale(e) : 1;
       const H = c.height * scale, R = (c.width * scale) / 2, mid = y + 2 - H / 2, beat = Math.floor(t / 160) % 2, id = e.id | 0;
       shadow(x, y, (c.width * scale) / 2.4);
       if (e.frost > 0) { g.globalAlpha = 0.85; ring(x, y, R * 0.7, ICE, { gap: 3, a0: -t / 700 }); g.globalAlpha = 1; } // slowed by a Frost Pylon: frost on the ground under it
       if (e.elite === 'frenzied') { g.globalAlpha = beat ? 1 : 0.6; ring(x, mid, R + 2 + beat, ALARM, { gap: 4, a0: t / 260, thick: scale + 1 }); g.globalAlpha = 1; }
+      if (e.mirage) g.globalAlpha = 0.5; // a Void Weaver's mirage is a ghost of it
       put(c, x, y + 2, scale);
+      g.globalAlpha = 1;
       if (opts?.flash) { g.globalAlpha = 0.85; put(white(c), x, y + 2, scale); g.globalAlpha = 1; struck(x, mid, R + 1, H / 2 + 1); }
       if (e.elite === 'plated') {
         for (const side of [-1, 1]) { // a gold plate on each shoulder, lit along its top
@@ -687,6 +750,7 @@ export function createArt(g) {
           if (pass) S.R(px, py, scale, scale, d === 0 || d === len - 1 ? ALARM : HOT); else S.R(px - 1, py - 1, scale + 2, scale + 2, INK);
         }
       }
+      extra.enemyOver(e, x, y, t, mid, H, R, scale);
       if (e.elite === 'plated' || e.elite === 'frenzied' || e.elite === 'frost') put(crownSprite(e.elite, e.elite === 'frenzied' ? Math.floor(t / 120) % 2 : 0), x, y - H - (big ? 8 : 6), scale);
       if (e.hp < e.max) meter(x - 9 * scale, y - H - 3, 18 * scale, e.hp / e.max, '#e58cff', big ? 3 : 2);
       if (e.shield) meter(x - 9 * scale, y - H - (big ? 7 : 6), 18 * scale, e.shield / shieldMax, '#bfe9ff', 2); // an Ash Storm's shield, over the health it guards
@@ -694,8 +758,13 @@ export function createArt(g) {
     /** Eyes that show through the dark: --gold, as the sprite's own are. */
     eyes(e, x, y) {
       if (Object.hasOwn(BOSS, e.type)) { // a boss's are where its sprite has them: the sprite stands on y + 2, twice its size
-        const { w, h, eye: [ex, ey, ew] } = BOSS[e.type];
-        for (const px of [ex, w - ex - ew]) S.R(x + (px - w / 2) * 2, y + 2 - (h - ey) * 2, ew * 2, 4, GOLD);
+        const { w, h, eye: [ex, ey, ew] } = BOSS[e.type], z = bigScale(e);
+        for (const px of [ex, w - ex - ew]) S.R(x + (px - w / 2) * z, y + 2 - (h - ey) * z, ew * z, 2 * z, GOLD);
+        return;
+      }
+      if (Object.hasOwn(EXTRA_ENEMY_ART, e.type)) { // the new ones' are where their sprites have them, as a boss's are
+        const { w, h, eye: [ex, ey] } = EXTRA_ENEMY_ART[e.type], off = w / 2 - ex, up = h - 2 - ey;
+        S.R(x - off, y - up, 2, 2, GOLD); S.R(x + off - 2, y - up, 2, 2, GOLD);
         return;
       }
       const big = e.type === 'colossus' ? 2 : 1, w = (e.type === 'skitter' ? 3 : 4) * big, up = (e.type === 'skitter' ? 3 : e.type === 'spitter' ? 22 : 6) * big;
@@ -825,6 +894,7 @@ export function createArt(g) {
      * hammer hanging over it. col: the colour of whoever is making an offering, for the band and the forge's glow.
      */
     shrine(sh, x, y, col = GOLD, t = 0) {
+      if ((sh.kind ?? sh.type) === 'merchant_anvil') return extra.merchant(x, y, col, t);
       shadow(x, y + 6, 12);
       if ((sh.kind ?? sh.type) === 'blood_altar') {
         const O = '#2b2436', f = Math.floor(t / 110), tall = 8 + (f % 3);
@@ -945,7 +1015,8 @@ export function createArt(g) {
     },
     /** A burst that grows and fades: f is the effect from the snapshot, r its radius in art pixels. */
     fx(f, x, y, r) {
-      const p = clamp(1 - f.ttl / 0.45, 0, 1), kind = f.kind, id = f.id | 0;
+      const FX_DUR = { ventTelegraph: 2, hex: 1.2, burrow: 1.1, beam: 1.1, eruption: 0.5, flame: 0.18 };
+      const p = clamp(1 - f.ttl / (FX_DUR[f.kind] ?? 0.45), 0, 1), kind = f.kind, id = f.id | 0;
       const col = FX_COL[kind] ?? TEAMS[f.team]?.color ?? (kind === 'shrine' ? GOLD : '#e58cff'); // an AI enemy's (team -1) is theirs; a shrine nobody's team took pays in gold
       const rad = r * (kind === 'dash' ? 1 : 0.3 + 0.7 * p) * (kind === 'fall' ? 1.6 : 1);
       g.globalAlpha = 1 - p;
@@ -1016,7 +1087,7 @@ export function createArt(g) {
         g.globalAlpha = 1 - p;
         ring(x, y, rad * 0.6, WHITE, { gap: 2 });
         for (let k = 0; k < 6; k++) { const px = x + (scatterX(k + id) - 0.5) * rad * 1.5, py = y - p * 14 - scatterY(k + id) * 8; S.R(px, py, 2, 2, col); S.R(px, py, 1, 1, WHITE); }
-      }
+      } else extra.fxMore(f, x, y, rad, r, p, col);
       g.globalAlpha = 1;
     },
     /**
@@ -1063,7 +1134,7 @@ export function createArt(g) {
           g.globalAlpha = k % 2 ? 0.85 : 0.55;
           S.R(px, py, size, size, k % 3 ? HOT : GOLD); if (k % 5 === 0) S.R(px, py + 2, 1, 1, ALARM);
         }
-      }
+      } else extra.weatherMore(eclipse, W, H, t);
       g.globalAlpha = 1;
     },
     /** The flash at a gun's mouth, (x, y), for the frame or two after it fires: a white heart with four points, and a cone thrown along aim. */
@@ -1122,13 +1193,6 @@ export function createArt(g) {
       g.globalAlpha = Math.min(1, k * 2.5);
       S.R(x - 1, y - 1, size, size, p.col);
       g.globalAlpha = 1;
-    },
-    /** A soft additive glow, for fire. */
-    glow(x, y, r, col, a) {
-      const gr = g.createRadialGradient(x, y, 0, x, y, r);
-      gr.addColorStop(0, col); gr.addColorStop(1, 'rgba(0,0,0,0)');
-      g.globalAlpha = a; g.globalCompositeOperation = 'lighter'; g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2);
-      g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
     },
   };
 }

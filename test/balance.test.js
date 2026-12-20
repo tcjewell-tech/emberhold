@@ -48,8 +48,8 @@ const LIMIT = 3600; // seconds of match time after which a match counts as unfin
  * shorter than that can be missed; ashSnapBytes: the same on Ash Storm nights alone, when every AI enemy carries a shield (0: none fell).
  * cores: how many Cores each team took.
  */
-function playMatch({ seed, endless = false, eclipse }) {
-  const g = Object.assign(S.createGame(seed), { endless });
+function playMatch({ seed, endless = false, eclipse, opts }) {
+  const g = Object.assign(S.createGame(seed, opts), { endless });
   if (eclipse) g.onlyEclipse = eclipse; // every Eclipse night of this match falls under this one
   let last = -1, ups = 0, maxSnapBytes = 0, ashSnapBytes = 0; // last: when only one Ember was left
   const cores = S.TEAMS.map(() => 0);
@@ -66,7 +66,7 @@ function playMatch({ seed, endless = false, eclipse }) {
   }
   return {
     seed, endless, over: g.phase === 'over', winner: g.winner, minutes: g.t / 60, wave: g.wave, alone: last < 0 ? 0 : (g.t - last) / 60, ups, maxSnapBytes, ashSnapBytes, cores,
-    heroes: g.heroes.map((h) => ({ kind: h.kind, team: h.team, ...h.stats })),
+    heroes: g.heroes.map((h) => ({ kind: h.kind, aspect: h.aspect ?? 0, team: h.team, ...h.stats })),
   };
 }
 
@@ -93,9 +93,9 @@ function playAll(jobs) {
  * Per-hero averages over all matches, each beside the lineup's average. counts(r, h) picks whose numbers go in:
  * every team's by default, or (endless mode's report) only the team that was last standing.
  */
-function summarise(results, counts = () => true) {
+function summarise(results, counts = () => true, roster = S.HERO_IDS) {
   const n = results.length, minutes = results.reduce((t, r) => t + r.minutes, 0);
-  const heroes = S.HERO_IDS.map((kind) => {
+  const heroes = roster.map((kind) => {
     const sum = { dmg: 0, heal: 0, kills: 0, pvp: 0, deaths: 0 };
     let played = 0, mins = 0; // heroes of this kind counted, and the minutes they played
     for (const r of results) {
@@ -136,6 +136,7 @@ const kb = (bytes) => `${(bytes / 1000).toFixed(1)} KB`;
 /** Two lines both reports end their heading with: the Cores each team took, and how large the snapshots got. */
 const extras = (sum) => [
   `Cores taken: ${S.TEAMS.map((T, k) => `${T.name} ${sum.cores[k]}`).join(', ')}`,
+  `maxSnapBytes: ${sum.maxSnapBytes}`,
   `Largest snapshot: ${kb(sum.snap)} in an average match, ${kb(sum.maxSnapBytes)} in any${sum.ashSnapBytes ? `; ${kb(sum.ashSnapBytes)} on an Ash Storm night` : ''}`,
 ];
 
@@ -180,7 +181,46 @@ const between = (v, [lo, hi]) => v >= lo && v <= hi;
 const seedsFrom = (first, n) => Array.from({ length: n }, (_, k) => first + k);
 const anySeed = (arg) => Math.floor(+arg) || 1 + Math.floor(Math.random() * 1e6);
 
+// Give each lineup one game in each base on every map. Cycling four maps
+// against three bases also samples both aspects equally across the run.
+function expandedJobs() {
+  const squads = [
+    ['cinder', 'prism', 'patch', 'cog', 'forge'],
+    ['anvil', 'dart', 'bramble', 'cog', 'forge'],
+    ['anvil', 'prism', 'patch', 'cog', 'bramble'],
+  ];
+  return Array.from({ length: S.MAP_IDS.length * squads.length }, (_, round) => {
+    const map = S.MAP_IDS[round % S.MAP_IDS.length];
+    const heroChoices = {};
+    for (let team = 0; team < S.TEAMS.length; team++) {
+      const lineup = squads[(team + round) % squads.length];
+      lineup.forEach((kind, i) => {
+        heroChoices[team * S.TEAM_SIZE + i] = { kind, aspect: (round + i) % 2 };
+      });
+    }
+    return { seed: 711 + round, opts: { map, heroChoices } };
+  });
+}
+
+async function expandedRoster(t) {
+  const results = await playAll(expandedJobs());
+  const sum = summarise(results, () => true, S.ALL_HERO_IDS);
+  t.diagnostic(report(sum, results.map(r => r.seed)));
+  assert.equal(sum.unfinished, 0);
+  assert.ok(sum.maxSnapBytes < 90000, 'expanded maxSnapBytes ' + sum.maxSnapBytes);
+  for (const hero of sum.heroes) {
+    const samples = results.flatMap(r => r.heroes.filter(h => h.kind === hero.kind));
+    assert.ok(samples.length >= results.length);
+    assert.equal(samples.filter(h => h.aspect === 1).length, samples.length / 2);
+    // Check for broken weapons and repeated deaths across the mixed teams.
+    assert.ok(samples.every(h => h.dmg > 0 && Number.isFinite(h.dmg)));
+    assert.ok(Math.abs(hero.dpmVs) < 0.45, hero.name + ' damage per minute ' + hero.dpm);
+    assert.ok(hero.deaths <= 3.5 && hero.deathsVs < 1.5, hero.name + ' deaths ' + hero.deaths);
+  }
+}
+
 if (!isMainThread) parentPort.on('message', (job) => parentPort.postMessage(playMatch(job)));
+else if (process.argv[2] === 'expanded') test('expanded roster and alternate aspects', expandedRoster);
 else {
   // No argument: the quick sample of both modes (npm test). A match count: the full run of normal matches. "endless": endless mode alone.
   // --eclipse=<id>, anywhere on the line: every Eclipse night of every match falls under that one, so a rule that comes up one night in twelve can be judged.
@@ -197,6 +237,10 @@ else {
   const endlessSeeds = mode === 'full' ? [] : seedsFrom(mode === 'quick' ? ENDLESS.firstSeed : anySeed(arg3), mode === 'quick' ? ENDLESS.matches : Math.max(1, +arg2 || 12));
   const played = await playAll([...seeds.map((seed) => ({ seed, eclipse })), ...endlessSeeds.map((seed) => ({ seed, endless: true, eclipse }))]);
   const sum = summarise(played.filter((r) => !r.endless)), longRuns = played.filter((r) => r.endless);
+  if (mode === 'quick') test('expanded roster and alternate aspects', expandedRoster);
+  test('sampled snapshots stay below 90 KB', () => {
+    for (const r of played) assert.ok(r.maxSnapBytes < 90000, 'seed ' + r.seed + ' maxSnapBytes ' + r.maxSnapBytes);
+  });
   if (n) console.log(report(sum, seeds, eclipse));
   if (mode === 'full') console.log(`Repeat this exact run with: node test/balance.test.js ${n} ${seeds[0]}${also}\n`);
 

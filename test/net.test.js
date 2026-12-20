@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createTimeline, createPredictor, createGunPredictor, createBuildPredictor, createFxPredictor } from '../public/net.js';
+import { createTimeline, createPredictor, createGunPredictor, createBuildPredictor, createFxPredictor, createRemovePredictor, createHiddenFireClock } from '../public/net.js';
 
 // ---------------------------------------------------------------- timeline
 
@@ -375,4 +375,133 @@ test('an upgrade order is paid for by the upgraded structure, not by the one it 
   b.place({ ...wall(7, 5), tier: 2, seq: 32 }, 400);
   b.heard([built(7, 5)], 500, 32);
   assert.deepEqual([b.list().length, b.cost()], [0, 0], 'tried and still not upgraded: refused');
+});
+
+test('own-hero predictor handles repeated identical acks and empty build/fx queues stay no-ops', () => {
+  const me = createPredictor();
+  me.place({ x: 0, y: 0 });
+  me.x = 10; me.sent(1);
+  me.x = 20; me.sent(2);
+  me.x = 30; me.sent(3);
+  me.heard(2, { x: 25, y: 0 });
+  me.settle(1); // glides +5 so me.x = 35 and sent[ack=2].x = 25
+  assert.equal(me.x, 35);
+  me.heard(2, { x: 25, y: 0 }); // same ack again on the next snapshot: zero residual error
+  me.settle(1);
+  assert.equal(me.x, 35);
+
+  const b = createBuildPredictor(1000), fx = createFxPredictor(1000);
+  b.heard([built(1, 1)], 100, 1);
+  b.shown([built(1, 1)]);
+  fx.step(FRAME);
+  fx.heard([{ id: 1, kind: 'ring', owner: 0 }], 0, 100);
+  assert.deepEqual([b.list().length, fx.list().length, fx.hides(1)], [0, 0, false]);
+});
+
+// ---------------------------------------------------------------- removals, Sentries, aim tick, hidden fire
+
+const ours = (id, cx, cy, more) => ({ id, type: 'wall', team: 0, cx, cy, ...more });
+
+test('a removed structure is hidden at once and stays hidden until the drawn world has lost it too', () => {
+  const rm = createRemovePredictor(1000), st = ours(40, 3, 3);
+  rm.order(5, 3, 3, 0, st);
+  assert.equal(rm.hides(st), true, 'gone from the picture the moment the order goes out');
+  assert.equal(rm.hides(ours(41, 4, 3)), false, 'and nothing else');
+  rm.heard([st], 50, 4);
+  assert.equal(rm.pending(), 1, 'the server has not come to it yet');
+  rm.heard([], 120, 5);
+  rm.shown([st]);
+  assert.equal(rm.hides(st), true, 'removed on the server, but the drawn world still has it: keep it hidden');
+  rm.shown([]);
+  assert.equal(rm.pending(), 0, 'the drawn world has caught up');
+  assert.equal(rm.hides(st), false);
+});
+
+test('a refused or unanswered removal brings the structure back, and an empty queue is a no-op', () => {
+  const rm = createRemovePredictor(1000), a = ours(1, 1, 1), b = ours(2, 2, 1);
+  rm.heard([a], 0, 9);
+  rm.shown([a]);
+  rm.order(7, 9, 9, 0, undefined);
+  assert.equal(rm.pending(), 0, 'nothing of ours in that cell: nothing to hide');
+  rm.order(7, 1, 1, 0, a);
+  rm.order(8, 2, 1, 0, b);
+  rm.heard([a, b], 100, 7);
+  assert.deepEqual([rm.hides(a), rm.hides(b)], [false, true], 'input 7 is done and its Wall still stands: refused');
+  rm.heard([a, b], 1001, 7);
+  assert.equal(rm.hides(b), false, 'a second without an answer: shown again');
+  rm.order(9, 1, 1, 2000, a);
+  rm.heard([], 2100, 9);
+  rm.heard([ours(77, 1, 1)], 2200, 9);
+  assert.equal(rm.hides(ours(77, 1, 1)), false, 'a new structure built in the same cell is not hidden');
+  rm.order(10, 2, 1, 3000, { type: 'wall', team: 0, cx: 2, cy: 1 });
+  assert.equal(rm.hides({ type: 'wall', team: 0, cx: 2, cy: 1 }), true, 'without ids it matches by cell, team and type');
+  rm.clear();
+  assert.equal(rm.pending(), 0);
+});
+
+test('a Cog Sentry is drawn at once, handed over to the server\'s timed Turret, and dropped if refused', () => {
+  const b = createBuildPredictor(1000);
+  b.orderSentry(4, 100, 100, 0, 20, 100, 0);
+  assert.equal(b.sentryList().length, 1);
+  assert.equal(b.hasSentryAt(110, 100, 0), true);
+  assert.equal(b.hasSentryAt(110, 100, 1), false, 'not a rival\'s');
+  assert.equal(b.cost(), 0, 'a Sentry costs no Scrap');
+  const turret = { type: 'turret', team: 0, x: 116, y: 108, ttl: 19.9, cx: 4, cy: 4 };
+  assert.deepEqual(b.overlay([]).map((o) => o.sentry), [true], 'overlay adds the stand-in');
+  b.heard([{ ...turret, ttl: 0 }, { ...turret, team: 1 }], 50, 3);
+  assert.equal(b.sentryList()[0].paid, false, 'a built Turret of ours or a rival\'s Sentry is not the answer');
+  b.heard([turret], 100, 4);
+  assert.equal(b.sentryList()[0].paid, true);
+  assert.equal(b.overlay([turret]).length, 1, 'the real one is drawn, not both');
+  b.shown([turret]);
+  assert.equal(b.sentryList().length, 0, 'handed over');
+
+  b.orderSentry(6, 300, 300, 0, 20, 100, 200);
+  b.heard([], 300, 6);
+  assert.equal(b.sentryList().length, 0, 'the Q was acted on and no Sentry stands: no room, so it goes');
+  b.orderSentry(7, 300, 300, 0, 20, 100, 400);
+  b.heard([], 1401, 6);
+  assert.equal(b.sentryList().length, 0, 'or a second passes with no answer');
+  const structs = [turret];
+  assert.equal(b.overlay(structs), structs, 'nothing ordered: the same array back, no copy');
+});
+
+test('builds and Sentries share one predictor without either disturbing the other', () => {
+  const b = createBuildPredictor(1000);
+  b.place({ ...wall(2, 2), seq: 1 }, 0);
+  b.orderSentry(2, 500, 500, 0, 20, 100, 0);
+  b.heard([built(2, 2)], 100, 1);
+  assert.deepEqual([b.list().length, b.cost(), b.sentryList().length], [1, 0, 1]);
+  assert.deepEqual(b.overlay([]).map((o) => o.type), ['wall', 'turret']);
+});
+
+test('the timeline says which tick it is drawing and how far that sits behind the server', () => {
+  const tl = createTimeline();
+  tl.arrive(1000, 1000);
+  tl.at(1070);
+  assert.equal(tl.renderTick(), Math.floor((1070 - 0 - 70) / (1000 / 60)));
+  assert.equal(tl.aimTick(), tl.renderTick());
+  assert.equal(tl.lagTicks(66), 6, '100 ms of drawing behind is 6 ticks');
+  assert.equal(tl.lagTicks(0), 0, 'never negative');
+  assert.equal(tl.lagTicks(10000), 12, 'and capped at 12');
+  assert.equal(tl.lagTicks(NaN), 0);
+});
+
+test('the hidden-tab fire clock keeps the gun\'s beat and never bursts after a long gap', () => {
+  const clock = createHiddenFireClock({ rate: 4 });
+  let volleys = 0;
+  for (let k = 0; k < 200; k++) volleys += clock.tick(); // 10 s of 50 ms ticks
+  assert.ok(volleys === 40 || volleys === 41, `10 s at 4 a second: ${volleys}`);
+  assert.equal(clock.tick(60000), 3, 'a minute in the background owes at most three volleys');
+  assert.equal(clock.tick(50), 0, 'and the rest is dropped, not banked');
+  assert.equal(clock.tick(1000, false), 0, 'released: nothing');
+  assert.equal(clock.tick(10), 1, 'pressed again: fires at once, as the sim does');
+  clock.reset();
+  assert.equal(clock.tick(0), 1, 'reset leaves it ready');
+  const fast = createHiddenFireClock({ rate: 4, max: 99 });
+  let doubled = 0;
+  for (let k = 0; k < 200; k++) doubled += fast.tick(50, true, 2);
+  assert.ok(doubled === 80 || doubled === 81, `twice as fast under a multiplier: ${doubled}`);
+  fast.setRate(0);
+  assert.equal(fast.tick(1000), 0, 'no rate, no shots');
 });
