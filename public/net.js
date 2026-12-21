@@ -117,11 +117,12 @@ export function createGunPredictor(patience = 1000) {
     step(dt, now, from, gun, mult, blocked, random = Math.random) {
       cd = Math.max(-dt, cd - dt); // the sim's own cooldown rule, so the two keep the same beat
       const fired = from !== null && cd <= 0;
-      if (fired) {
-        cd += 1 / (gun.rate * mult);
+      if (fired) cd += 1 / (gun.rate * mult);
+      if (fired && !gun.cone) {
         for (let p = 0; p < gun.pellets; p++) {
           const a = from.aim + (random() - 0.5) * gun.spread; // the server rolls its own spread: ours only looks the part
-          shots.push({ x: from.x, y: from.y, vx: Math.cos(a) * gun.speed, vy: Math.sin(a) * gun.speed, ttl: gun.range / gun.speed, team: from.team });
+          shots.push({ x: from.x, y: from.y, vx: Math.cos(a) * gun.speed, vy: Math.sin(a) * gun.speed,
+            ttl: gun.range / gun.speed, team: from.team, pierce: gun.pierce ?? 0, bounces: gun.bounces ?? 0 });
           owed.push(now + patience);
         }
       }

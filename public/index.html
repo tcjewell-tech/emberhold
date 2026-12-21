@@ -346,6 +346,10 @@
   .roomName, .roomTitle { color: var(--text); overflow: hidden; text-overflow: ellipsis; }
   .roomCode, .players { color: var(--gold); font-variant-numeric: tabular-nums; }
   .roomInfo { color: var(--dim); }
+  .roomMembers { display: grid; gap: var(--s2); margin: 0; padding: 0; list-style: none; }
+  .roomMember { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4) var(--s8); }
+  .memberName { color: var(--text); overflow: hidden; text-overflow: ellipsis; } .memberSeat { color: var(--dim); }
+  .roomMember > .kick { margin-left: auto; }
   .shareLink { flex: 1 1 160px; user-select: text; }
   .mutatorList { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s2) var(--s8); }
   .mutatorList dt { color: var(--dim); } .mutatorList dd { color: var(--text); }
@@ -541,6 +545,8 @@
   /* in a match the corner's row (301px) would reach the top panel in a narrow window, so under 1292px its
      buttons stack down the right edge, which no panel uses (on touch the build bar does, and the top panel is out of the way on the left) */
   @media (max-width: 1292px) { #hud:not([hidden]) ~ #corner { flex-direction: column; align-items: flex-end; } body.touch #hud:not([hidden]) ~ #corner { flex-direction: row; } }
+  /* the stacked corner then runs down past the kill feed's top: the feed starts below its three buttons (on touch the corner stays a row) */
+  @media (max-width: 1292px) { body:not(.touch) #hud:not([hidden]) ~ #killFeed { top: 120px; } }
 </style>
 </head>
 <body>
@@ -605,7 +611,7 @@
       <label title="Today's match, the same for everyone who plays it. The day turns at midnight UTC."><input type="checkbox" id="daily"> Daily Run <em id="dailyInfo" class="num"></em></label>
       <label>Ember Stake <select id="stake"></select></label>
       <label>Map <select id="mapPick"></select></label>
-      <label>Name <input id="playerName" type="text" maxlength="16" autocomplete="nickname" placeholder="Name"></label>
+      <label>Name <input id="playerName" type="text" maxlength="24" autocomplete="nickname" placeholder="Name"></label>
     </div>
     <p id="modeText"></p>
     <div id="record"><p id="rank"></p><p id="career" hidden></p></div>

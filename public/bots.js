@@ -1,6 +1,6 @@
 // Bot heroes. botInput() looks at the match and returns the same input object a human
 // client sends, so bots play by exactly the rules players do. It keeps no memory.
-import { TEAM_SIZE, heroDef, visible, nearerMid, mapTerrain, inArena, RELIC_IDS, STRUCTS, ENEMIES, ELITES, SYNERGIES, hasRelic, TEAMS, ARENA, CELL, EMBER_R, SCAV_RANGE, SCAV_TIME, CORE_DEF, SHRINE_DEF, ECLIPSES, volatileBlast, coreContestants, canBuild, buildCost, post, structAt, nearest, nearestHostile, enemyDmg, dist2, sovereignStep } from './sim.js';
+import { TEAM_SIZE, heroDef, visible, nearerMid, mapTerrain, inArena, RELIC_IDS, STRUCTS, ENEMIES, ELITES, SYNERGIES, hasRelic, TEAMS, ARENA, CELL, EMBER_R, scavRange, SCAV_TIME, CORE_DEF, SHRINES, SHRINE_DEF, ECLIPSES, volatileBlast, coreContestants, canBuild, buildCost, post, structAt, nearest, nearestHostile, enemyDmg, dist2, sovereignStep } from './sim.js';
 
 import { BOT_DIFFICULTIES } from './rooms.js';
 import { nearestGrove, groveStatus, terrainRaycast, terrainBlocked } from './maps.js';
@@ -311,6 +311,7 @@ export function botInput(s, i, spend = true, difficulty = s.botDifficulty ?? 'st
   if (h.draft) out.pick = draftPick(s, h);
   if (!h.alive) return out;
   const def = heroDef(h), gun = def.gun, em = s.teams[h.team].ember;
+  const shrine = s.shrine?.kind === 'merchant_anvil' && s.teams[h.team].scrap < SHRINES.merchant_anvil.costs.repair ? null : s.shrine;
   const night = s.phase === 'night';
   const ping = s.teams[h.team].ping;
   const rally = ping?.kind === 'boss' && nearest(s.enemies, h.x, h.y, Infinity, e => !e.dead && !e.mirage && ENEMIES[e.type].boss);
@@ -423,7 +424,12 @@ export function botInput(s, i, spend = true, difficulty = s.botDifficulty ?? 'st
   const escort = s.convoy && ((h.kind === 'forge' || h.kind === 'patch') && dartMate || h.kind === 'cog' && !nextPiece(s, h, reserve));
   const convoy = roam && (raider || h.kind === 'prism' || escort) && !call && s.convoy && (!s.core || gap(h, s.convoy) <= gun.range) &&
     gap(h, s.convoy) < def.speed * (s.convoy.ttl ?? 30);
-  if (grove && gap(h, grove) < 550 && !groveStatus(grove, s.heroes).contested) {
+  // Don't stop for Mend or a grove while exposed. Spitters can still hit
+  // Cinder just beyond flamethrower range, so back out of their reach too.
+  if (h.kind === 'cinder' && defend && hurt && !h.shield && foe && foeD < Math.max(gun.range, ENEMIES[foe.type]?.range ?? 0)) {
+    goal = away(h, foe);
+    stopAt = 0;
+  } else if (grove && gap(h, grove) < 550 && !groveStatus(grove, s.heroes).contested) {
     goal = grove;
     stopAt = grove.r * 0.55;
     transit = true;
@@ -454,7 +460,7 @@ export function botInput(s, i, spend = true, difficulty = s.botDifficulty ?? 'st
   } else if (hurt && defend && medic) {
     goal = medic; // badly hurt in a fight: fall back to the medic rather than trade shots
     stopAt = heroDef(medic).q.r * 0.6;
-  } else if (roam && !call && s.wave >= 2 && h.kind === 'forge' && dartMate && (s.core || s.shrine) &&
+  } else if (roam && !call && s.wave >= 2 && h.kind === 'forge' && dartMate && (s.core || shrine) &&
       gap(dartMate, em) > LEASH) {
     // Keep a field on a committed raider, moving into a contested objective together.
     goal = dartMate;
@@ -481,8 +487,8 @@ export function botInput(s, i, spend = true, difficulty = s.botDifficulty ?? 'st
       // that held then would walk in alone to be outnumbered; without it, it fights them from its gun's range as anyone does.
       const lost = ring.lead >= 0 && ring.lead !== h.team && ring.n[ring.lead] >= 2 && !mateNearCore(2.5);
       hold = h.kind === 'anvil' && !lost;
-    } else if (s.shrine && raider && call !== 'raid' && em.hp > em.max * 0.5 && h.hp >= h.max * 0.65) {
-      goal = s.shrine;
+    } else if (shrine && raider && call !== 'raid' && em.hp > em.max * 0.5 && h.hp >= h.max * 0.65) {
+      goal = shrine;
       stopAt = SHRINE_DEF.radius * 0.6;
       transit = h.kind === 'anvil' || foeD >= gun.range * 0.45; // Dart draws back when a rival closes in
     } else if (rival) {
@@ -497,7 +503,7 @@ export function botInput(s, i, spend = true, difficulty = s.botDifficulty ?? 'st
       }
     } else if ((wreck = pickWreck(s, h, em, h.kind === 'dart' ? Infinity : 900))) {
       goal = wreck;
-      stopAt = SCAV_RANGE - 15 + (hasRelic(h, 'scrap_magnet') ? 80 : 0);
+      stopAt = scavRange(h) - 15;
     }
   }
 

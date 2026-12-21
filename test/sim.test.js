@@ -3009,6 +3009,20 @@ test('Leviathan loses protection with each destroyed gun, Weaver splits once and
   assert.ok(h.hp < h.max);
 });
 
+test('a sandbox convoy ordered at night moves and retires with its escorts before dawn', () => {
+  const g = S.createGame(7, { sandbox: true });
+  S.startNight(g);
+  assert.equal(S.applySandboxCommand(g, 0, 'spawn_convoy').ok, true);
+  const { x, y, ttl } = g.convoy;
+  S.step(g);
+  assert.ok(gap(g.convoy, { x, y }) > 0);
+  approx(g.convoy.ttl, ttl - DT);
+  g.convoy.age = ttl - DT / 2;
+  S.step(g);
+  assert.equal(g.phase, 'night');
+  assert.ok(!g.convoy && !g.enemies.some(e => e.escort));
+});
+
 test('merchant spends only on an eligible offer, convoy pays once and escorts retire', () => {
   const g = arena(), h = place(g.heroes[1], MID.x, MID.y);
   h.relics = ['cryo_core'];
@@ -3178,9 +3192,28 @@ test('Phantom Fog shortens targeting and Twin Moon adds two smaller simultaneous
   S.step(twin);
   const mini = twin.enemies[0], boss = S.spawnEnemy(twin, 'colossus', 0, MID.x, MID.y);
   assert.equal(mini.max, Math.round(boss.max * S.ECLIPSES.twin_moon.bossHp));
+  const wire = JSON.parse(S.snapshot(twin));
+  assert.equal(wire.enemies[0].mini, true);
+  assert.ok(!('mini' in wire.enemies[1]));
   const offset = S.ENEMIES.colossus.r + 1;
   assert.equal(S.shotHit(twin, { x: mini.x + offset, y: mini.y, team: 0 }), null);
   assert.equal(S.shotHit(twin, { x: boss.x + offset, y: boss.y, team: 0 }).e, boss);
+  const h = twin.heroes[PATCH], start = twin.teams[0].scrap;
+  h.relics = ['bounty_hunter'];
+  hit(twin, h, mini, 1e5);
+  assert.equal(twin.teams[0].scrap - start, S.ENEMIES.colossus.bounty);
+});
+
+test('mini Colossi can drop nothing, a common pickup or Unity on their reduced odds', () => {
+  // First rolls are .364, .238 and .288. The two drops roll .404 and .076 for Unity.
+  for (const [seed, expected] of [[68, 'none'], [15, 'common'], [12, 'unity']]) {
+    const g = arena(), mini = S.spawnEnemy(g, 'colossus', 0, MID.x, MID.y);
+    mini.mini = true;
+    g.seed = seed;
+    hit(g, g.heroes[PATCH], mini, 1e5);
+    const drop = g.pickups[0];
+    assert.equal(!drop ? 'none' : drop.kind === 'unity' ? 'unity' : 'common', expected);
+  }
 });
 
 test('Cryo Core sets up Shatter Storm and the ricochet credits its secondary damage to relics', () => {
@@ -3238,6 +3271,15 @@ test('Berserker, Adrenaline and Chrono Shard stack with the Time Warp haste and 
   assert.equal(h.warp, 3);
   approx(S.heroSpeed(h, g), speed * 1.2 * 1.25);
   assert.equal(S.heroFireMult(h, g), 1.25, 'fully healed by Second Wind, haste only');
+});
+
+test('scavRange includes the normal and empowered Scrap Magnet bonus', () => {
+  const h = arena().heroes[PATCH];
+  assert.equal(S.scavRange(h), S.SCAV_RANGE);
+  h.relics.push('scrap_magnet');
+  assert.equal(S.scavRange(h), S.SCAV_RANGE + 80);
+  h.empowered.push('scrap_magnet');
+  assert.equal(S.scavRange(h), S.SCAV_RANGE + 100);
 });
 
 test('Bounty Hunter pays on elite and boss kills, Scrap Magnet reaches drops and Greed Engine boosts them', () => {

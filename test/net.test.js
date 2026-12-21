@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { HEROES } from '../public/sim.js';
 import { createTimeline, createPredictor, createGunPredictor, createBuildPredictor, createFxPredictor, createRemovePredictor, createHiddenFireClock } from '../public/net.js';
 
 // ---------------------------------------------------------------- timeline
@@ -152,6 +153,25 @@ test('a held trigger fires a stand-in shot at once, then at the gun\'s own rate'
   const idle = createGunPredictor();
   assert.equal(idle.step(FRAME, 0, null, GUN, 1, never), false, 'no trigger, no shot');
   assert.equal(idle.shots.length, 0);
+});
+
+test('Cinder fires on cooldown without predicting a projectile or hiding an unrelated shot', () => {
+  const gun = createGunPredictor(), flame = HEROES.cinder.gun;
+  assert.equal(gun.step(FRAME, 0, FROM, flame, 1, never), true);
+  assert.equal(gun.step(FRAME, 17, FROM, flame, 1, never), false);
+  assert.equal(gun.step(1 / flame.rate, 200, FROM, flame, 1, never), true);
+  assert.deepEqual(gun.shots, []);
+  gun.heard([mine(1)], 3, 1, 210);
+  assert.equal(gun.hides(1), false);
+});
+
+test('the collision callback sees Prism pierce and Bramble bounces on the first frame', () => {
+  for (const [row, pierce, bounces] of [[HEROES.prism.gun, 2, 0], [HEROES.bramble.gun, 0, 2], [GUN, 0, 0]]) {
+    const gun = createGunPredictor();
+    let seen;
+    gun.step(FRAME, 0, FROM, row, 1, sh => { seen = [sh.pierce, sh.bounces]; return false; });
+    assert.deepEqual(seen, [pierce, bounces]);
+  }
 });
 
 test('a scattergun fires every pellet, fanned across its spread', () => {

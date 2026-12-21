@@ -367,3 +367,52 @@ test('quick help is written from every table the expansion added', () => {
     assert.ok(client.includes(table), `showHelp reads ${table}`);
   }
 });
+
+test('the review fixes of the client wave hold: rooms, prediction, sight, drawing and the end screen', () => {
+  const has = (text, why) => assert.ok(client.includes(text), why);
+  // Rooms: only what changed goes to the server, so it can clear a Citadel; the browser is filled on connect; a guest's pick waits for the join; a kick names either kind of member.
+  has("send({ t: 'roomConfig', mutators: patch })", 'a mutator change sends only the patch');
+  assert.ok(!client.includes('...room?.mutators, ...patch'), 'not the whole set laid under it');
+  has("ws.onopen = () => send({ t: 'listRooms' })", 'the room list is asked for on every connect');
+  has('if (room && (room.host || slot === i)) send({ t: \'selectHero\'', 'only a host, or a member for their own seat, sends selectHero');
+  has("Number.isInteger(target) ? { t: 'kick', slot: target } : { t: 'kick', targetId: target?.targetId }", 'a kick by slot or by member id');
+  // A new room starts the tutorial panel and the adjacency links afresh.
+  const reset = client.slice(client.indexOf('function resetNet()'), client.indexOf('function connect()'));
+  for (const piece of ['tutorialProgress = {}', 'tutorialShut = false', "linkMemo = { key: '', list: [] }"]) assert.ok(reset.includes(piece), `resetNet: ${piece}`);
+  has('const k = `${s.mapSeed}:${s.sv}:${s.structs.length}`', 'the links are keyed by the map too');
+  // Our own steps: the frame's dt for Glacier ice, and a root holds us as a stun does.
+  has('moveHero(latest, me, mx * v, my * v, dt)', 'the prediction walks with dt');
+  has('h.stun > 0 || h.root > 0 ? 0', 'a root stops the predicted walk');
+  // Abilities and shots: a Machinist's Sentry, Prism's blink (held by a root), pierce counts and bounces.
+  assert.ok(!client.includes("h.kind === 'cog' && h.aspect !== 1"), "a Machinist's Sentry is predicted too");
+  has("prism: 'blink'", "Prism's Q is drawn at once");
+  has("MOVING_Q.has(h.kind) && h.root > 0", 'a rooted hero predicts no moving Q');
+  has('blink(latest, me, mx, my, d.q.dist)', "Prism's blink moves the predicted hero");
+  has('(sh.pierce || 0) + (canPierce ? 1 : 0)', 'a rail pierces as many as the gun says');
+  has("(sh.bounces || 0) + (ricochet ? 1 : 0)", 'a chakram bounces');
+  // Scavenging, Auto-fire and the boss bar.
+  has('scavRange(h) ** 2', "auto-scavenge reaches as far as the sim's own scavRange");
+  assert.ok(!/\bSCAV_RANGE\b/.test(client), 'no fixed reach left');
+  const target = client.slice(client.indexOf('function targetInRange('), client.indexOf('function sendInput('));
+  assert.ok(target.indexOf('s.pvp === false') > 0 && target.indexOf('s.pvp === false') < target.indexOf('s.structs.some'), 'Auto-fire ignores rival structures and Embers with PvP off');
+  has('ENEMIES[e.type]?.boss && !e.mini', "a Twin Moon's mini-Colossi do not take the boss bar");
+  assert.ok(!/const enemyShieldMax = /.test(client), "the sim's own enemyShieldMax, not a copy");
+  // Sight: the sim's own visible(), only while we play.
+  has('visible(s, eye, o, r)', "rivals are hidden by the sim's own sight test");
+  has('ECLIPSES.phantom_fog.minimap', "the Fog's minimap radius");
+  has("if (!own || own.out || theater || s.phase === 'over') return null", 'spectating, a replay and the end screen see everything');
+  // Structures: the clock for the moving pieces, and a Jump Pad flat on the ground.
+  has("FLAT_STRUCTS = new Set(['spikes', 'jumppad'])", 'a Jump Pad is drawn flat');
+  has('art[st.type](st, x, y, now)', 'every structure painter is given the clock');
+  // The end screen: the hero's id for the share line, and one chart, not two.
+  has('hero: latest.heroes[slot]?.kind', 'the share summary is given the hero id formatShareSummary reads');
+  has("$('endBreakdown').hidden = true", 'the old chart steps aside for the Overview');
+});
+
+test('the kill feed clears the stacked corner, and a name is as long as the server keeps', () => {
+  const narrow = page.match(/@media \(max-width: 1292px\) \{[^\n]*#killFeed \{ top: (\d+)px; \}/);
+  assert.ok(narrow, 'under 1292px the kill feed is moved down');
+  assert.ok(Number(narrow[1]) >= 120, 'below the three stacked corner buttons');
+  assert.ok(narrow[0].includes('body:not(.touch) #hud:not([hidden]) ~ #killFeed'), 'only in a match, and not on touch, where the corner stays a row');
+  assert.ok(page.includes('id="playerName" type="text" maxlength="24"'), 'the name box takes the 24 letters the server keeps');
+});
