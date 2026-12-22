@@ -2,8 +2,33 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Emberhold</title>
+<meta name="description" content="Three-team 16-bit PvPvE wave-defense hero shooter. Guard your Ember, draft Relics, and outlast the Eclipse.">
+<meta name="theme-color" content="#1e2740">
+<meta name="application-name" content="Emberhold">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Emberhold">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" type="image/png" sizes="32x32" href="/assets/icon-32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="/assets/icon-16.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+<link rel="apple-touch-icon" sizes="167x167" href="/assets/icon-167.png">
+<link rel="apple-touch-icon" sizes="152x152" href="/assets/icon-152.png">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Emberhold">
+<meta property="og:description" content="Three-team 16-bit PvPvE wave-defense hero shooter. Guard your Ember, draft Relics, and outlast the Eclipse.">
+<meta property="og:image" content="/assets/art-social-og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Emberhold">
+<meta name="twitter:description" content="Three-team 16-bit PvPvE wave-defense hero shooter. Guard your Ember, draft Relics, and outlast the Eclipse.">
+<meta name="twitter:image" content="/assets/art-social-og.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap">
 <style>
@@ -184,6 +209,13 @@
   .sheet h1 { font-size: var(--l); line-height: 1.1; letter-spacing: 0.04em; color: var(--ember); text-shadow: var(--drop); }
   .sheet h2 { font-size: var(--m); color: var(--text); }
   .sheet > header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s16); }
+  .heroBanner { position: relative; overflow: hidden; border: var(--out) solid var(--line); box-shadow: inset 0 0 0 var(--in) var(--edge), var(--drop); background: var(--well); min-height: 148px; display: flex; align-items: flex-end; }
+  .heroBanner picture { position: absolute; inset: 0; display: block; pointer-events: none; }
+  .heroBanner picture img { width: 100%; height: 100%; object-fit: cover; object-position: center 40%; display: block; image-rendering: pixelated; }
+  .heroBanner::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to top, var(--scrim-light), transparent 72%); pointer-events: none; }
+  .heroBanner header { position: relative; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4) var(--s12); width: 100%; padding: var(--s12) var(--s16); }
+  .heroBanner h2 { text-shadow: var(--hard); }
+  .brandIcon { display: block; image-rendering: pixelated; flex: none; }
 
   /* hero select: each hero described once across the top, then a row of join buttons for each team */
   #teams { display: grid; grid-template-columns: auto repeat(5, minmax(0, 1fr)); gap: var(--s8) var(--s12); }
@@ -506,7 +538,11 @@
   .stick { position: fixed; width: 110px; height: 110px; margin: -55px 0 0 -55px; border: var(--out) solid var(--text); outline: 3px solid var(--line); box-shadow: inset 0 0 0 3px var(--line); border-radius: 50%; pointer-events: none; opacity: 0.35; }
   .stick i { position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px; border-radius: 50%; background: var(--text); border: 3px solid var(--line); }
   #rotate { display: none; }
-  @media (orientation: portrait) { body.touch #rotate { display: grid; position: fixed; inset: 0; z-index: 9; place-items: center; background: var(--bg); font: 700 var(--m) var(--pix); text-align: center; padding: var(--s24); } }
+  .rotateBg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
+  .rotateBg img { width: 100%; height: 100%; object-fit: cover; display: block; image-rendering: pixelated; }
+  .rotateCard { position: relative; z-index: 1; display: grid; justify-items: center; gap: var(--s8); padding: var(--s16) var(--s24); }
+  .rotateCard b { font-size: var(--m); color: var(--ember); }
+  @media (orientation: portrait) { body.touch #rotate { display: grid; position: fixed; inset: 0; z-index: 9; place-items: center; background: var(--bg); font: 700 var(--m) var(--pix); text-align: center; padding: var(--s24); overflow: hidden; } }
   /* the thumbs own the bottom corners: phase top left, the build bar under the corner's buttons on the right (its
      margin clears them: they are outside the grid), no squad, the minimap and the player panel along the bottom */
   body.touch #hud { grid-template-rows: auto auto minmax(0, 1fr) auto; grid-template-areas: "top top top" "build build build" "mid mid mid" ". me ."; }
@@ -521,6 +557,7 @@
     /* a trophy's toast is cut down to its name, well clear of the hero in the middle of the screen */
     #achToast { top: 104px; width: 208px; grid-template-columns: 32px minmax(0, 1fr); gap: 0 var(--s8); padding: var(--s4) var(--s8); }
     #achToast canvas { width: 32px; height: 32px; } #achToast small { display: none; } #achToast b { font-size: var(--s); }
+    .heroBanner { min-height: 92px; }
   }
 
   /* the one desktop breakpoint. One row along the bottom needs me + 2 x (build + gap) + 2 x edge. The build bar of eight
@@ -537,7 +574,7 @@
   /* stack the post-run chart and source bars before the side-by-side layout cramps either column */
   @media (max-width: 900px) { #endBreakdown { grid-template-columns: minmax(0, 1fr); } }
   /* a narrow window: no room for the squad or the map, and the hero select scrolls */
-  @media (max-width: 760px) { #squad, #minimap { display: none; } .ember { width: 64px; } .join canvas { width: 26px; height: 31px; } #teams h3.row { white-space: normal; } .src { grid-template-columns: minmax(0, 1fr); } }
+  @media (max-width: 760px) { #squad, #minimap { display: none; } .ember { width: 64px; } .join canvas { width: 26px; height: 31px; } #teams h3.row { white-space: normal; } .src { grid-template-columns: minmax(0, 1fr); } .heroBanner { min-height: 112px; } }
   /* in a match the corner's row (301px) would reach the top panel in a narrow window, so under 1292px its
      buttons stack down the right edge, which no panel uses (on touch the build bar does, and the top panel is out of the way on the left) */
   @media (max-width: 1292px) { #hud:not([hidden]) ~ #corner { flex-direction: column; align-items: flex-end; } body.touch #hud:not([hidden]) ~ #corner { flex-direction: row; } }
@@ -591,13 +628,31 @@
 <div id="killFeed" aria-label="Kill feed"></div>
 <div id="spectatorBar" class="panel ui" aria-label="Spectating" hidden></div>
 <div id="stick" class="stick" hidden><i></i></div>
-<div id="rotate">Turn your phone sideways to play</div>
+<div id="rotate">
+  <picture class="rotateBg">
+    <source srcset="/assets/art-mobile-splash.webp" type="image/webp">
+    <img src="/assets/art-mobile-splash.png" alt="" aria-hidden="true">
+  </picture>
+  <div class="rotateCard panel">
+    <img class="brandIcon" src="/assets/icon-48.png" width="48" height="48" alt="">
+    <b>Emberhold</b>
+    <span>Turn your phone sideways to play</span>
+  </div>
+</div>
 
 <div id="scores" class="overlay" hidden><div class="sheet panel"></div></div>
 
 <section id="select" class="overlay" aria-labelledby="selectTitle">
   <main class="sheet">
-    <header><h1>Emberhold</h1><h2 id="selectTitle">Choose your hero and team</h2></header>
+    <div class="heroBanner">
+      <picture>
+        <source media="(max-width: 760px)" srcset="/assets/art-mobile-banner.webp" type="image/webp">
+        <source media="(max-width: 760px)" srcset="/assets/art-mobile-banner.png" type="image/png">
+        <source srcset="/assets/art-desktop-banner.webp" type="image/webp">
+        <img src="/assets/art-desktop-banner.png" alt="Emberhold Frostfall arena key art">
+      </picture>
+      <header><img class="brandIcon" src="/assets/icon-48.png" width="36" height="36" alt=""><h1>Emberhold</h1><h2 id="selectTitle">Choose your hero and team</h2></header>
+    </div>
     <p id="tip">Three teams each guard an Ember. AI enemies attack every night; rival heroes can attack any time. The last Ember standing wins. Bots play every hero nobody picks. From the second dawn you draft a Relic (Day 1 has none: the first comes after Night 1), and a draft you miss waits for you rather than being lost. Two that match make a Duo Synergy.</p>
     <div id="modes">
       <label title="Play on until every Ember has fallen. Each night is harder than the last."><input type="checkbox" id="endless"> Endless mode</label>
