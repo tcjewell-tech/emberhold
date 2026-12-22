@@ -374,3 +374,38 @@ test('quick help is written from every table the expansion added', () => {
     assert.ok(client.includes(table), `showHelp reads ${table}`);
   }
 });
+
+test('icons, manifest, social metadata, banners and splash art exist with declared sizes', () => {
+  const pngDims = (buf) => {
+    assert.deepEqual([...buf.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10], 'PNG signature');
+    return `${buf.readUInt32BE(16)}x${buf.readUInt32BE(20)}`;
+  };
+  const assetPath = (urlPath) => new URL(`../public${urlPath}`, import.meta.url);
+  for (const token of ['manifest.webmanifest', 'favicon.ico', 'favicon.svg', 'apple-touch-icon.png', 'og:image', 'twitter:image', 'art-desktop-banner.webp', 'art-mobile-banner.webp', 'art-mobile-splash.webp']) {
+    assert.ok(page.includes(token), `index.html references ${token}`);
+  }
+  const refs = new Set([...page.matchAll(/(?:href|src|srcset|content)="(\/(?:assets\/[\w-]+\.(?:png|webp|svg|ico)|favicon\.(?:ico|svg)|apple-touch-icon\.png|manifest\.webmanifest))"/g)].map((m) => m[1]));
+  assert.ok(refs.size >= 10, 'found icon and art references in index.html');
+  for (const ref of refs) assert.ok(existsSync(assetPath(ref)), `missing referenced asset public${ref}`);
+
+  const manifest = JSON.parse(read('public/manifest.webmanifest'));
+  assert.ok(manifest.icons.some((i) => i.purpose === 'any') && manifest.icons.some((i) => i.purpose === 'maskable'), 'manifest has any and maskable icons');
+  assert.ok(manifest.screenshots.some((s) => s.form_factor === 'wide') && manifest.screenshots.some((s) => s.form_factor === 'narrow'), 'manifest has wide and narrow screenshots');
+  for (const item of [...manifest.icons, ...manifest.screenshots]) {
+    const file = assetPath(item.src);
+    assert.ok(existsSync(file), `manifest asset missing: ${item.src}`);
+    assert.equal(pngDims(readFileSync(file)), item.sizes, `${item.src} dimensions match manifest`);
+  }
+
+  const ico = readFileSync(assetPath('/favicon.ico'));
+  assert.equal(ico.readUInt16LE(0), 0, 'ICO reserved');
+  assert.equal(ico.readUInt16LE(2), 1, 'ICO type');
+  assert.equal(ico.readUInt16LE(4), 3, 'ICO has 3 entries');
+  const icoSizes = [];
+  for (let i = 0; i < 3; i++) {
+    const base = 6 + i * 16, size = ico.readUInt32LE(base + 8), offset = ico.readUInt32LE(base + 12);
+    icoSizes.push(pngDims(ico.subarray(offset, offset + size)));
+  }
+  assert.deepEqual(icoSizes, ['16x16', '32x32', '48x48'], 'favicon.ico holds 16, 32 and 48 PNGs');
+  assert.ok(client.includes("meta[name=\"theme-color\"]"), 'wear() updates theme-color meta');
+});

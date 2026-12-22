@@ -2230,6 +2230,7 @@ function wear(k) {
   if (k === mood) return;
   mood = k;
   for (const v of ['panel', 'panel2', 'edge']) document.documentElement.style.setProperty(`--${v}`, MOODS[k][v]);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', MOODS[k].panel);
 }
 
 /** Night: darken the screen, with pools of light round Embers, heroes, Turrets and shots. */
