@@ -14,6 +14,7 @@
     --fallen: #8a94ab; --chosen: #3a3210; --map: #151a2c; --alarm: #8a1626; --shield: #bfe9ff;
     --line: #0a0c18; /* the one outline colour: every border, hard shadow and text outline */
     --well: #0a0c18; /* sunken parts: bar tracks, quiet buttons */
+    --film: #000000; /* the films' own letterbox black */
     --scrim: rgba(10, 12, 24, 0.92); --scrim-light: rgba(10, 12, 24, 0.7);
     --shine: rgba(255, 255, 255, 0.45); --shade: rgba(0, 0, 0, 0.3);
     --bronze: #d08a4e; --silver: #cfd8e6; --accent: #5ab0ff; --arcane: #c89bff; /* medals, links and pings, the uncanny (shrines, eclipses) */
@@ -237,6 +238,12 @@
   #scores { background: var(--scrim-light); pointer-events: none; }
   #again { font-size: var(--m); } /* at the head of the sheet: its foot may be a scroll away */
   #offline { position: fixed; top: 0; left: 0; right: 0; padding: var(--s8); text-align: center; background: var(--alarm); border-bottom: var(--out) solid var(--line); text-shadow: var(--hard); }
+
+  /* a film over the whole window; the browser keeps an open dialog above everything else */
+  #film { width: 100vw; height: 100dvh; max-width: none; max-height: none; padding: 0; border: 0; background: var(--film); }
+  #film video { display: block; width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; }
+  #filmPlay { position: absolute; inset: 0; margin: auto; width: max-content; height: max-content; font-size: var(--m); }
+  #filmSkip { position: absolute; right: var(--s16); bottom: var(--s16); }
 
   /* settings and quick help */
   /* the corner: trophies, the solo pause and settings, outside the grid in the one corner no panel uses */
@@ -609,6 +616,7 @@
     </div>
     <p id="modeText"></p>
     <div id="record"><p id="rank"></p><p id="career" hidden></p></div>
+    <div class="row"><b>Films</b><button class="btn" data-film="sundering">The Sundering</button><button class="btn" data-film="nightfall">Nightfall</button><button class="btn" data-film="last-ember">The Last Ember</button></div>
     <div id="roster" class="ui"></div>
     <div id="teams">Connecting…</div>
     <p id="note"></p>
@@ -699,6 +707,7 @@
 <section id="help" class="overlay" aria-labelledby="helpTitle" hidden><div class="sheet panel medium"></div></section>
 <section id="achievements" class="overlay" aria-label="Trophy Codex" hidden><div class="sheet panel"></div><div id="profileBox" class="ui panel"></div></section>
 <div id="theater" class="panel" hidden><div id="theaterBox" class="ui"></div></div>
+<dialog id="film" aria-label="Film"><video id="filmVideo" playsinline></video><button id="filmPlay" class="btn primary" hidden>Watch the opening</button><button id="filmSkip" class="btn">Skip (Esc)</button></dialog>
 <div id="achToast" class="panel" role="status" aria-live="polite"></div>
 <div id="offline" hidden>Connection lost. Reconnecting…</div>
 <script>

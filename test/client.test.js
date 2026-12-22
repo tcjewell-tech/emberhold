@@ -2,7 +2,7 @@
 // an import the modules do not export, a page element the script expects and the page lacks.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
@@ -28,6 +28,13 @@ test('every page element client.js asks for by id exists in index.html', () => {
   const ids = new Set([...client.matchAll(/\$\('([\w-]+)'\)/g)].map((m) => m[1]));
   assert.ok(ids.size > 10, 'found the lookups');
   for (const id of ids) assert.ok(page.includes(`id="${id}"`), `index.html has no element with id "${id}"`);
+});
+
+test('every film the client plays or the page offers is in public/', () => {
+  const ids = [...client.matchAll(/firstFilm\('([\w-]+)'/g), ...page.matchAll(/data-film="([\w-]+)"/g)].map((m) => m[1]);
+  assert.equal(new Set(ids).size, 3);
+  assert.equal(ids.length, 6, 'each plays by itself once and can be watched again');
+  for (const id of ids) assert.ok(existsSync(new URL(`../public/${id}.mp4`, import.meta.url)), id);
 });
 
 test('the preview configs start the real server', () => {
@@ -127,7 +134,7 @@ test('the page has the trophy, pause, mode and end-screen pieces, and the client
   for (const call of ['telemetry.observe(trophySnap, m.s, slot)', 'trophies.observe(trophySnap, m.s, slot, { orders: builder.list(), pinged: localPinged })']) {
     assert.ok(gated.includes(call) && client.split(call).length === 2, `${call} is made once, for a confirmed seat`);
   }
-  const join = client.match(/send\(\{ t: 'join', slot: i, key,([^}]+)\}\)/)[1];
+  const join = client.match(/takeSeat\(\{ t: 'join', slot: i, key,([^}]+)\}\)/)[1];
   for (const opt of ['endless', 'citadel', 'stake', 'daily']) assert.ok(join.includes(`${opt}:`) && server.includes(opt), `the join order carries ${opt}, and the server reads it`);
 });
 
