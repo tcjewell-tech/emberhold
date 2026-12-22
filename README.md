@@ -1,10 +1,12 @@
 # Emberhold
 
+![Emberhold key art](public/assets/art-desktop-banner.png)
+
 Three teams (Amber, Azure, Jade) each guard an Ember. AI enemies attack every Ember each
 night; rival heroes can attack at any time. The last Ember standing wins. Bots play every
 hero nobody picks, and bot teammates build a base with your team's Scrap, as you can too.
 Each dawn your hero drafts a Relic, so no two matches play the same. A match is played on one
-of four maps, in the open match every server has or in a room of your own.
+of four maps, in the open match every server has or in a room of your own. Emberhold can also be installed as a web app on mobile and desktop (with adaptive icons, splash art, and a manifest).
 
 The story behind it all (where the Ember came from, who the five heroes are and why three
 teams fight over one fire) is in [the lore](lore/README.md).
@@ -627,8 +629,8 @@ authoritative match a room (`public/rooms.js` holds the room rules, profiles and
 `public/client.js` only sends input and draws, with its sheets in `public/hud.js` and
 `public/theater.js`;
 `public/net.js` keeps the picture smooth and your own hero responsive over a slow connection;
-`public/art.js` draws the pixel art and `public/sound.js` makes the sound effects and the music,
-both in code with no image or audio files; `public/achievements.js` keeps the trophies,
+`public/art.js` draws the in-game pixel art and `public/sound.js` makes the sound effects and the music,
+both in code with no in-game sprite or audio files (app icons, manifest, social preview, and desktop/mobile key art live in `public/` and `public/assets/`); `public/achievements.js` keeps the trophies,
 `public/gamepad.js` reads a controller and `public/telemetry.js` gathers the end screen's chart;
 `public/pings.js`, `public/blueprints.js`, `public/replay.js` and `public/scenarios.js` hold the ping
 wheel and kill feed, the blueprints, the replay format and the scenarios. Each match wears one of three colour moods (Frostfall, Thaw, Dusk).
