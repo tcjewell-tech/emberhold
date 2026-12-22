@@ -1,0 +1,70 @@
+<template>
+  <style>
+    #root { position: relative; width: 1920px; height: 1080px; overflow: hidden; background: #000; }
+    #root canvas { display: block; width: 1920px; height: 1080px; image-rendering: pixelated; }
+  </style>
+  <div id="root" data-composition-id="last-ember" data-width="1920" data-height="1080" data-duration="56">
+    <canvas id="last-ember-screen" width="480" height="270" data-layout-allow-overflow></canvas>
+  </div>
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+  <script src="assets/art/art.js"></script>
+  <script src="px.js"></script>
+  <script>
+// The Last Ember: the battle closes. The Sovereign falls, two fires go home, and it all starts again.
+(() => {
+  const P = PX, { art, W, H, ramp, ease, lerp, clamp } = P;
+  const AMBER = [255, 179, 71], AZURE = [90, 176, 255], JADE = [79, 214, 156], HOT = [255, 246, 214], VIOLET = [170, 90, 255];
+  const ash = P.motes(120, 4), fires = P.motes(80, 6), big = P.motes(180, 13), rag = P.motes(150, 31), run = P.motes(110, 41), run2 = P.motes(110, 43), r = P.rng(9), SKY = Array.from({ length: 110 }, () => [r() * W, r() * 90, r()]);
+  const beat = (t, fps, n) => Math.floor(t * fps) % n, flash = (t, at, len) => (t >= at ? 1 - ramp(t, at, at + len) : 0);
+  const moon = (x, y, s) => { P.glow(x, y, s * 3.4, [150, 24, 34], 0.7); P.disc(x, y, s, [186, 38, 42]); for (const [u, v, q] of [[-0.35, -0.25, 0.24], [0.3, 0.2, 0.3], [-0.1, 0.5, 0.18], [0.4, -0.42, 0.13]]) P.disc(x + u * s, y + v * s, q * s, [146, 24, 36]); };
+  const field = (t, x = 40) => { P.view(art.p_field, x, 42); P.shade([0.62, 0.32, 0.5]); moon(W / 2, 74, 40); };
+
+  function sovereign(t) { // it steps through its own ash
+    field(t, 40 + 6 * Math.sin(t * 0.4)); const steps = [3.2, 5, 6.8], n = steps.filter((s) => t >= s).length, at = steps[n - 1] ?? 0, next = steps[n] ?? 99, X = [240, 214, 262, 240][n], s = [0.42, 0.68, 1, 1.38][n], y = [186, 196, 214, 250][n], out = ramp(t, next - 0.3, next), into = n ? 1 - ramp(t, at, at + 0.3) : 1 - ramp(t, 0.8, 2);
+    P.glow(X, y - 80 * s, 110 * s, VIOLET, 0.35); P.rect(X - 26 * s, y - 2, 52 * s, 4, [16, 8, 26], 0.6); P.blit(art.s_sovereign[t >= 7.3 ? 1 : 0], X, y + Math.round(2 * Math.sin(t * 1.8)), { scale: s, dissolve: Math.max(out, into), mul: [0.86, 0.72, 0.95] });
+    for (const a of steps) { const q = t - a; if (q >= 0 && q < 1.1) { P.ring(X, y, q * 230, VIOLET, 3, 0.26, 1 - q / 1.1); P.ring(X, y, Math.max(0, q - 0.12) * 230, [230, 190, 255], 1.5, 0.26, 1 - q / 1.1); rag.burst(q, X, y - 60 * s, 130 * s, 1, [[210, 180, 235], [120, 90, 150], [60, 44, 84]], 40, 20); P.shake(t, 5 * (1 - ramp(q, 0, 0.4))); } }
+    if (t >= 7.3) { P.glow(X + 34 * s * 0.8, y - 118 * s, 34, VIOLET, 0.7 + 0.2 * Math.sin(t * 14)); for (const [s, x, a] of [['COME', 92, 7.5], ['HOME.', 392, 8]]) P.text(s, x + Math.round(Math.sin(t * 31)), 140, { size: 40, c: [226, 190, 255], n: Math.floor((t - a) * 14), back: [48, 10, 72] }); }
+    ash.snow(t, [150, 120, 146], -16, 26, 0.85); if (t > 9.8) { P.wobble(t, 5 * ramp(t, 9.8, 11), 0, H, 0.16, 16); } P.fade(ramp(t, 0, 1.6)); P.fade(1 - 0.55 * ramp(t, 10, 11), [255, 60, 60]);
+  }
+  function shot(t) { // one line of light
+    if (t < 12.6) { const q = t - 11, sl = (1 - ramp(q, 0, 0.2)) ** 2; P.view(art.c_dart, 20 - 300 * sl + 10 * q, -20); for (let j = 0; j < 10; j++) P.rect((((j * 131 - t * 1000) % 700) + 700) % 700 - 110, 26 + (j * 67) % 204, 100, 1, [140, 220, 255], 0.5); const c = ramp(t, 11.5, 12.6); P.glow(455, 118, 30 + 90 * c, [110, 220, 255], 0.3 + 0.7 * c); if (c > 0.2) for (let i = 0; i < 9; i++) { const a = i * 0.7 + 1, d = 80 * (1 - ((t * 1.8 + i * 0.13) % 1)); P.line(455 + Math.cos(a) * d, 118 + Math.sin(a) * d, 455 + Math.cos(a) * d * 0.8, 118 + Math.sin(a) * d * 0.8, HOT); } P.shake(t, 6 * (1 - ramp(q, 0, 0.25)) + 2 * c); P.flare(flash(t, 11, 0.18), [255, 255, 255]); return; }
+    field(t, 58); const torn = t >= 15.1, X = 356, y = 226, q = t - 15.1; P.glow(X, y - 80, 110, torn ? [255, 200, 110] : VIOLET, torn ? 0.8 * (1 - ramp(q, 1, 2.3)) : 0.35); P.rect(X - 34, y - 2, 70, 4, [16, 8, 26], 0.6);
+    P.blit(art.s_sovereign[torn ? 2 : 1], X + (torn ? 0 : Math.round(2 * Math.sin(t * 60))), y - (torn ? q * 5 : 0), { flip: !torn, scale: 1.12, dissolve: torn ? ramp(q, 0.7, 2.1) : 0, mul: [0.95, 0.8, 1], tint: [255, 240, 200], mix: torn ? 0 : 0.35 * ramp(t, 12.6, 15) });
+    P.blit(art.s_heroes[torn ? 1 : 6], 74, 226, { scale: 1.12, mul: torn ? [0.9, 0.8, 0.9] : [1, 1.1, 1.3] });
+    if (!torn) { const gx = 114, gy = 193, w = 4 + 2.5 * Math.sin(t * 70); P.glow(gx, gy, 44, [120, 220, 255], 0.9); const hy = y - 92; for (let x = gx; x < X; x++) { const my = Math.round(lerp(gy, hy, (x - gx) / (X - gx))); for (let v = -18; v <= 18; v++) { const a = Math.abs(v); P.dot(x, my + v, a < 2 ? [255, 255, 255] : a < w ? [190, 240, 255] : [90, 200, 255], 1, a < w ? 0.96 : 0.5 - a / 36); } } P.glow(X - 8, hy, 80, [150, 230, 255], 0.9); big.burst((t * 1.6) % 0.6, X - 8, hy, 190, 0.6, [[255, 255, 255], [140, 230, 255], VIOLET], 60, 10); P.shake(t, 3.5); P.flare(flash(t, 12.6, 0.2), [230, 250, 255]); }
+    else { rag.burst(q, X, y - 80, 150, 2.3, [[255, 236, 190], [170, 140, 200], [80, 60, 110]], 6, 34); big.burst(q - 0.5, X, y - 70, 70, 1.8, [[220, 200, 240], [130, 104, 160], [70, 52, 96]], -10, 30); for (const d of [0, 0.15]) if (q > d) P.ring(X, y - 60, (q - d) * 330, [255, 230, 170], 4, 0.8, 1 - ramp(q, 0.2, 0.9)); P.shake(t, 9 * (1 - ramp(q, 0, 0.8))); P.flare(flash(t, 15.1, 0.55), [255, 255, 246]); }
+    ash.snow(t, [150, 120, 146], -16, 26, 0.7 * (1 - ramp(q, 0, 2))); P.fade(1 - ramp(t, 17.1, 17.5));
+  }
+  function rivers(t) { // the last one calls them in
+    const k = ease(ramp(t, 17.5, 28.2)), hz = 66, cy = lerp(1290, 700, k); for (let y = 0; y < hz + 2; y += 2) P.rect(0, y, W, 2, [lerp(12, 74, y / hz), lerp(10, 40, y / hz), lerp(36, 82, y / hz)].map(Math.round)); for (const [x, y, z] of SKY) if (y < hz - 6) P.dot(x, y, [210, 214, 255], 1, 0.4 + 0.5 * Math.abs(Math.sin(t + z * 40)));
+    const at = P.mode7(art.p_map, 511, cy, 0, lerp(170, 112, k), hz, 300, undefined, [74, 40, 82]), N = [511, 125], grow = ease(ramp(t, 25, 28)); P.shade([0.8, 0.76, 0.86]);
+    for (const [x, y, c, off, m, d] of [[801, 700, AZURE, 19.3, run, 1], [221, 700, JADE, 20.7, run2, -1]]) { const p = at(x, y); if (t < off + 1 && p) { const s = p[2] * 1.15, die = ramp(t, off, off + 0.8); P.glow(p[0], p[1] - 10, 70 * s * (1 - die), c, 0.7); P.blit(art.s_flame[beat(t + x, 11, 6)], p[0], p[1] + 3, { sx: s * (1 - die * 0.5), sy: s * (1 - die), dye: c }); fires.embers(t, p[0], p[1] - 6, 20, 60 + 60 * die, [[190, 190, 200], [120, 116, 134], [70, 66, 84]]); }
+      const s0 = off + 1.1; if (t > s0) { const head = ease(ramp(t, s0, 25.2)); const path = (q) => { const u = q * head, mx = x + (N[0] - x) * u + d * 80 * Math.sin(u * Math.PI) * (1 - u) + 34 * Math.sin(u * 11) * (1 - u), my = y + (N[1] - y) * u; return at(mx, my); }; for (let i = 0; i < 90; i++) { const a = path(i / 90), b = path((i + 1) / 90); if (a && b) { const w = Math.max(1, Math.round(a[2] * 7)); P.line(a[0], a[1], b[0], b[1], c, w, 0.75); if (w > 2) P.line(a[0], a[1], b[0], b[1], HOT, Math.max(1, w >> 1), 0.6); } } m.flow(t, path, c, 9); const h = path(1); if (h && head < 1) P.glow(h[0], h[1], 34, c, 0.9); } }
+    const p = at(...N); if (p) { const s = Math.max(0.42, p[2] * 1.3) * (1 + 0.9 * grow); P.rect(p[0] - 3 - 9 * grow, 0, 6 + 18 * grow, p[1], [255, 214, 120], 0.3 + 0.25 * grow); P.glow(p[0], p[1] - 14, 70 + 130 * grow, [255, 180, 70], 0.75); P.blit((grow > 0.02 ? art.s_blaze : art.s_flame)[beat(t, 11, 6)], p[0], p[1] + 3, { scale: grow > 0.02 ? s * 0.42 : s }); fires.embers(t, p[0], p[1] - 10, 40, 60 + 90 * grow); if (t >= 25.2) { P.ring(p[0], p[1], (t - 25.2) * 190, [255, 230, 160], 3, 0.3, 1 - ramp(t, 25.4, 26.6)); P.shake(t, 4 * (1 - ramp(t, 25.2, 25.7))); } }
+    P.fade(ramp(t, 17.5, 18.3)); P.fade(1 - ramp(t, 27.4, 28.5), [255, 246, 214]);
+  }
+  function dawn(t) { // for one morning
+    const q = t - 28.5, cy = Math.round(lerp(30, 14, ease(ramp(q, 0.8, 7)))), cx = 42; P.view(art.p_dawn, cx, cy); const x = 282 - cx, y = 121 - cy, br = 1 + 0.03 * Math.sin(t * 3); for (let i = 0; i < 14; i++) { const a = i * 0.449 + t * 0.06, c = Math.cos(a), s = Math.sin(a); for (let d = 40; d < 300; d += 2) if (y - 50 + s * d < 205 - cy) P.dot(x + c * d, y - 50 + s * d, [255, 226, 150], 2, 0.13 * (1 - d / 300)); }
+    P.glow(x, y - 46, 170, [200, 128, 44], 0.55 * br, 1.4); P.blit(art.s_blaze[beat(t, 10, 6)], x, y + 3, { scale: 0.6 }); P.glow(x, y - 30, 46, [255, 230, 160], 0.35 * br);
+    fires.embers(t, x, y - 10, 90, 170, [[255, 250, 200], [255, 206, 96], [240, 140, 50]], 0.7); run.embers(t + 9, x, y + 20, 260, 170, [[255, 240, 180], [255, 200, 90], [220, 130, 60]], 0.4);
+    [[0, 108], [1, 172], [2, 238], [3, 306], [4, 366]].forEach(([f, px], i) => { const py = [248, 242, 250, 242, 247][i] - cy; for (let j = 0; j < 20; j++) P.rect(px - 12 + (px - W / 2) * j * 0.012, py - 2 + j, 26 + j * 0.3, 1, [70, 50, 104], 0.4 - j * 0.018); P.blit(art.s_backs[f], px, py - (beat(t + i * 0.31, 1.3, 2) ? 1 : 0), { mul: [1.04, 0.95, 0.92] }); });
+    ash.snow(t, [255, 236, 196], -8, 12, 0.5); P.fade(ramp(q, 0, 1.4), [255, 246, 214]); P.fade(1 - ramp(t, 37.8, 38.5));
+  }
+  function wren(t) { // somebody young
+    const q = t - 38.5, cx = lerp(20, 50, ease(q / 10)), cy = 42; P.view(art.p_block, cx, cy); const ax = 376 - cx, ay = 156 - cy, up = t >= 46.7, f = t < 42.4 ? 0 : up ? 2 : 1, tense = ramp(t, 46.8, 48.8), swing = t >= 48.68;
+    P.glow(ax, ay - 34, 150, [190, 116, 40], 0.6 + 0.08 * Math.sin(t * 7) + 0.25 * tense, 1.3); P.blit(art.s_blaze[beat(t, 10, 6)], ax, ay + 4, { scale: 0.52 + 0.05 * tense }); fires.embers(t, ax, ay - 8, 50, 130, [[255, 250, 200], [255, 206, 96], [240, 140, 50]]);
+    const px = 236 - cx + (up ? 12 : 0), py = 270 - cy; P.rect(px - 24, py - 2, 50, 4, [30, 20, 50], 0.5); P.blit(art.s_wren[swing ? 1 : f], px + (swing ? 14 : up ? Math.round(tense * Math.sin(t * 50)) : 0), py - (!up && beat(t, 1.3, 2) ? 1 : 0), { mul: [1.05, 0.98, 0.95] }); if (t >= 42.4 && t < 43.2) { const g = 1 - ramp(t, 42.4, 43.2); P.glow(px + 44, py - 92, 24, HOT, g); P.line(px + 44 - 14 * g, py - 92, px + 44 + 14 * g, py - 92, HOT); P.line(px + 44, py - 92 - 14 * g, px + 44, py - 92 + 14 * g, HOT); }
+    ash.snow(t, [255, 240, 214], -8, 14, 0.6); P.shake(t, 2 * tense); P.fade(ramp(q, 0, 0.9)); P.fade(1 - 0.3 * tense, [255, 246, 214]);
+  }
+  function ring(t) { // one clear note, and three lights
+    const q = t - 48.8, k = ease(ramp(q, 0.2, 2)); P.clear([255 * (1 - k), 252 * (1 - k), 240 * (1 - k)]); const x = 326, y = 114, go = ease(ramp(q, 0.1, 2.3)); for (const d of [0, 0.4, 0.8]) if (q > d) P.ring(x + (W / 2 - x) * go, y + 10, (q - d) * 230, [255, 214, 130], 3, 1, 1 - ramp(q - d, 0.3, 1.6));
+    [[AMBER, 0, -1], [AZURE, 1, 0.45], [JADE, -1, 0.45]].forEach(([c, u, v]) => { for (let j = 0; j < 12; j++) { const g = Math.max(0, go - j * 0.02), px = lerp(x, W / 2 + u * 66, g), py = lerp(y, 128 + v * 40, g); if (!j) { P.glow(px, py, 60, c, 0.8 * k); P.disc(px, py, 6, c); P.disc(px, py, 3, HOT); } else P.disc(px, py, 5 - j * 0.38, c, 0.5 - j * 0.04); } });
+  }
+  function day(t) { const q = t - 51.2; [[AMBER, 0, -1], [AZURE, 1, 0.45], [JADE, -1, 0.45]].forEach(([c, u, v]) => { const px = W / 2 + u * 66 * (1 + 1.1 * ease(ramp(q, 0, 1.2))), py = 128 + v * 40 - (u ? 0 : 20 * ease(ramp(q, 0, 1.2))); P.glow(px, py, 58, c, 0.65 + 0.1 * Math.sin(t * 6 + u)); P.blit(art.s_flame[beat(t + u, 10, 6)], px, py + 14, { scale: 0.5 * ease(ramp(q, 0, 0.7)), dye: u ? c : undefined }); }); P.title('DAY 1', W / 2, 160, { size: 56, k: ramp(q, 0.3, 0.9), shine: ramp(q, 1, 2.4) * 1.2 - 0.1 }); P.fade(1 - ramp(t, 54.7, 55.8)); }
+  P.film('last-ember', 56, ['p_field', 'p_map', 'p_dawn', 'p_block', 'c_dart', 's_sovereign', 's_heroes', 's_flame', 's_blaze', 's_backs', 's_wren'], (t) => {
+    P.clear(); (t < 11 ? sovereign : t < 17.5 ? shot : t < 28.5 ? rivers : t < 38.5 ? dawn : t < 48.8 ? wren : t < 51.2 ? ring : day)(t); P.bars();
+    P.captions([[1.4, 4.8, 'The last night. The last Ember.'], [15.4, 17.4, 'There was only ever the coat.'], [18.3, 22.3, 'Two fires fall.'], [22.6, 27.4, 'The last one calls them in.'], [29.6, 37.7, 'For one morning,', 'the star is whole.'], [39.6, 46.6, 'And then somebody young', 'must pick up the hammer.']], t);
+  });
+})();
+  </script>
+</template>

@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <title>Emberhold: the cinematics</title>
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+    <style>
+      html, body { margin: 0; background: #000; }
+      #main { position: relative; width: 1920px; height: 1080px; overflow: hidden; background: #000; }
+    </style>
+  </head>
+  <body>
+    <div id="main" data-composition-id="main" data-start="0" data-duration="147.1" data-width="1920" data-height="1080">
+      <div id="sundering" class="clip" data-composition-id="sundering" data-composition-src="compositions/sundering.html" data-start="0" data-duration="51.5" data-track-index="0" data-track-kind="graphics"></div>
+      <div id="nightfall" class="clip" data-composition-id="nightfall" data-composition-src="compositions/nightfall.html" data-start="51.5" data-duration="39.6" data-track-index="0" data-track-kind="graphics"></div>
+      <div id="last-ember" class="clip" data-composition-id="last-ember" data-composition-src="compositions/last-ember.html" data-start="91.1" data-duration="56" data-track-index="0" data-track-kind="graphics"></div>
+      <audio id="score-sundering" class="clip" src="assets/audio/sundering.mp3" data-start="0" data-duration="51.5" data-track-index="1" data-volume="0.28"></audio>
+      <audio id="score-nightfall" class="clip" src="assets/audio/nightfall.mp3" data-start="51.5" data-duration="39.6" data-track-index="1" data-volume="0.28"></audio>
+      <audio id="score-last-ember" class="clip" src="assets/audio/last-ember.mp3" data-start="91.1" data-duration="56" data-track-index="1" data-volume="0.28"></audio>
+    </div>
+    <script>
+      window.__timelines = window.__timelines || {};
+      window.__timelines.main = gsap.timeline({ paused: true });
+    </script>
+  </body>
+</html>
