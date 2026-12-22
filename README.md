@@ -371,6 +371,14 @@ What the game says in sound it also says in a short badge under the banner: "Emb
 "Core active", "Shrine active" and "Boss" with their names, "Eclipse dusk" with the Eclipse's
 name, and "Elite AI enemies in this wave".
 
+## Films
+
+Three short films tell the story, each playing by itself once: **The Sundering** on your first
+visit, **Nightfall** before your first match (the match waits for it) and **The Last Ember** after
+your first win. Escape or **Skip** ends one. The **Films** row on the hero select screen plays them
+again. None starts by itself if your system asks for reduced motion, or when a shared link takes you
+to a room. Their sources are in [`cinematics/`](cinematics/README.md).
+
 ## Music and feedback
 
 A chiptune score follows the match: one tune on hero select, others for day, night, an Eclipse and
@@ -630,7 +638,7 @@ authoritative match a room (`public/rooms.js` holds the room rules, profiles and
 `public/theater.js`;
 `public/net.js` keeps the picture smooth and your own hero responsive over a slow connection;
 `public/art.js` draws the in-game pixel art and `public/sound.js` makes the sound effects and the music,
-both in code with no in-game sprite or audio files (app icons, manifest, social preview, and desktop/mobile key art live in `public/` and `public/assets/`); `public/achievements.js` keeps the trophies,
+both in code with no in-game sprite or audio files (the three films, app icons, manifest, social preview, and desktop/mobile key art live in `public/` and `public/assets/`); `public/achievements.js` keeps the trophies,
 `public/gamepad.js` reads a controller and `public/telemetry.js` gathers the end screen's chart;
 `public/pings.js`, `public/blueprints.js`, `public/replay.js` and `public/scenarios.js` hold the ping
 wheel and kill feed, the blueprints, the replay format and the scenarios. Each match wears one of three colour moods (Frostfall, Thaw, Dusk).

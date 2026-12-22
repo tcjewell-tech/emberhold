@@ -77,6 +77,21 @@ test('serves the game page and nothing outside public/', async (t) => {
   assert.equal((await fetch(`http://127.0.0.1:${port}/sim.js`, { method: 'POST' })).status, 404);
 });
 
+test('a film is served whole or by byte range, as Safari asks for it', async (t) => {
+  const { port } = await withServer(t);
+  const get = (range) => fetch(`http://127.0.0.1:${port}/nightfall.mp4`, { headers: range ? { range } : {} });
+  const whole = await get(), body = Buffer.from(await whole.arrayBuffer()), size = body.length;
+  assert.equal(whole.status, 200);
+  assert.equal(whole.headers.get('content-type'), 'video/mp4');
+  for (const [range, start, end] of [['bytes=0-1', 0, 1], ['bytes=100-', 100, size - 1], ['bytes=-10', size - 10, size - 1], [`bytes=5-${size + 9}`, 5, size - 1]]) {
+    const part = await get(range);
+    assert.equal(part.status, 206, range);
+    assert.equal(part.headers.get('content-range'), `bytes ${start}-${end}/${size}`);
+    assert.ok(body.subarray(start, end + 1).equals(Buffer.from(await part.arrayBuffer())), range);
+  }
+  assert.equal((await get(`bytes=${size}-`)).status, 416);
+});
+
 test('static files send an ETag and answer 304 when the client already has the same version', async (t) => {
   const { port } = await withServer(t);
   const first = await fetch(`http://127.0.0.1:${port}/sim.js`);

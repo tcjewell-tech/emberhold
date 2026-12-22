@@ -29,6 +29,7 @@ const MIME = {
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
   '.webmanifest': 'application/manifest+json; charset=utf-8',
+  '.mp4': 'video/mp4',
 };
 const TICK = 1 / 60;
 const SLOTS = TEAMS.length * TEAM_SIZE;
@@ -241,13 +242,23 @@ export async function startServer({
     }
     // Only literal filenames directly in public/ or image assets inside public/assets/ are served.
     const name = path === '/' ? 'index.html' : path.slice(1);
-    if (req.method !== 'GET' || !/^(?:[\w-]+\.(?:html|js|css|webmanifest|ico|png|svg|webp)|assets\/[\w-]+\.(?:png|webp|svg|ico))$/.test(name)) return res.writeHead(404).end();
+    if (req.method !== 'GET' || !/^(?:[\w-]+\.(?:html|js|css|webmanifest|ico|png|svg|webp|mp4)|assets\/[\w-]+\.(?:png|webp|svg|ico))$/.test(name)) return res.writeHead(404).end();
     try {
       const { etag, body } = await loadPublic(name);
       if (req.headers['if-none-match']?.split(',').some((t) => t.trim() === etag)) {
         return res.writeHead(304, { etag, 'cache-control': 'no-cache' }).end();
       }
-      res.writeHead(200, { 'content-type': MIME[extname(name)], etag, 'cache-control': 'no-cache' }).end(body);
+      const head = { 'content-type': MIME[extname(name)], etag, 'cache-control': 'no-cache' };
+      if (extname(name) === '.mp4') { // Safari plays a video only from a server that answers byte ranges
+        head['accept-ranges'] = 'bytes';
+        const [, from, to] = /^bytes=(\d*)-(\d*)$/.exec(req.headers['if-range'] ? '' : req.headers.range ?? '') ?? [];
+        if (from || to) {
+          const start = from ? Number(from) : Math.max(0, body.length - Number(to)), end = from && to ? Math.min(Number(to), body.length - 1) : body.length - 1;
+          if (start > end) return res.writeHead(416, { 'content-range': `bytes */${body.length}` }).end();
+          return res.writeHead(206, { ...head, 'content-range': `bytes ${start}-${end}/${body.length}` }).end(body.subarray(start, end + 1));
+        }
+      }
+      res.writeHead(200, head).end(body);
     } catch {
       res.writeHead(404).end();
     }

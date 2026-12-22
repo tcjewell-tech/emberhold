@@ -392,7 +392,7 @@ function renderSelect() {
       join.disabled = state !== 'Open';
       join.setAttribute('aria-label', `${HEROES[kind].name}, Team ${T.name}, ${state.toLowerCase()}`);
       join.append(portrait(kind, team, 0, aspect), el('em', '', state));
-      join.onclick = () => send({ t: 'join', slot: i, key, endless: $('endless').checked, citadel: $('citadel').checked, stake: Number($('stake').value) || 0, daily: $('daily').checked ? today() : '', kind: choiceOf(i).kind, aspect: choiceOf(i).aspect, map: $('mapPick').value, playerName: playerName() });
+      join.onclick = () => takeSeat({ t: 'join', slot: i, key, endless: $('endless').checked, citadel: $('citadel').checked, stake: Number($('stake').value) || 0, daily: $('daily').checked ? today() : '', kind: choiceOf(i).kind, aspect: choiceOf(i).aspect, map: $('mapPick').value, playerName: playerName() });
       cells.push(join);
     }
   });
@@ -804,11 +804,13 @@ function onState(s) {
     const report = telemetry.buildReport();
     postUI.update(report, { team, slot, won: s.winner === team, wave: s.wave, hero: defAt(slot).name, insights: buildMatchInsights(s, report, slot) }); // the grade, the awards and what happened, at the head of the Overview
     if (played && SCENARIO_IDS.includes(s.scenario) && !medalDone) scenarioMedal(s);
+    if (played && s.winner === team) setTimeout(() => slot >= 0 && latest?.phase === 'over' && firstFilm('last-ember'), 2500); // once the fanfare has rung out
     $('endScores').replaceChildren(scoreTable(s));
     setBuild(null);
     showCareer();
   }
   $('end').hidden = s.phase !== 'over';
+  if (s.phase !== 'over') $('film').close(); // a rematch has begun under the film
   seen.phase = s.phase;
   seen.wave = s.wave;
 }
@@ -1286,6 +1288,7 @@ function toggleBlueprints(open = $('bpSheet').hidden) {
 }
 
 addEventListener('keydown', (e) => {
+  if ($('film').open) return; // the dialog has its own keys: Escape, Tab, Enter
   const modal = modalOpen(), on = e.target;
   if (e.code === 'Escape') return void back();
   // Typing a name, a passcode, a wave number or a search is not playing: the keys are the field's (a tick box or a slider keeps the game's).
@@ -1374,6 +1377,7 @@ canvas.addEventListener('contextmenu', (e) => e.preventDefault());
  * Building takes the cell 100 units ahead of the hero, the way it aims: follow puts the cursor there, so the ghost shows it.
  */
 function padPress(gp, padReroll = false) {
+  if ($('film').open) return void ((gp.confirm || gp.back || gp.pause) && $('film').close()); // A, B or Start skips a film
   const draftOpen = slot >= 0 && !modalOpen() && !$('draft').hidden;
   if (modalOpen()) return void padMenu(gp); // the D-pad walks the open sheet's buttons, A presses, B closes
   if (gp.cancel) return void (draftOpen ? toggleDraft() : back()); // B
@@ -1864,6 +1868,56 @@ function showBreakdown() {
 }
 
 $('again').onclick = () => send({ t: 'restart' });
+
+// ---------------------------------------------------------------- films
+// Each plays by itself once, where its story belongs: the Sundering on the first visit, Nightfall before the first
+// match (the seat is taken after it, so it costs no match time), the Last Ember over the first win's end screen.
+
+const filmsSeen = new Set();
+try { for (const id of JSON.parse(localStorage.getItem('emberhold-films') || '[]')) filmsSeen.add(id); } catch { /* none seen */ }
+let filmDone = null;
+/** Play a film over everything, then call done, however it ended: watched, skipped or failed to load. */
+function playFilm(id, done = null) {
+  const v = $('filmVideo');
+  filmDone = done;
+  filmsSeen.add(id);
+  try { localStorage.setItem('emberhold-films', JSON.stringify([...filmsSeen])); } catch { /* not remembered */ }
+  v.src = `${id}.mp4`;
+  v.volume = sound.volume();
+  v.muted = sound.muted();
+  $('filmPlay').hidden = true;
+  $('film').showModal();
+  sound.pauseMusic(true);
+  v.play().catch((err) => { // a browser plays no sound before the first click on the page: ask for one
+    if (err.name !== 'NotAllowedError') return;
+    $('filmPlay').hidden = false;
+    $('filmPlay').focus();
+  });
+}
+/** Play a film nobody has seen in this browser, else go straight on. Nor does one start by itself where the system asks for less motion. */
+function firstFilm(id, done = null) {
+  if (filmsSeen.has(id) || matchMedia('(prefers-reduced-motion: reduce)').matches) done?.();
+  else playFilm(id, done);
+}
+/** Join the match; the first one ever is opened by Nightfall, unless it is already running or friends are waiting in a room. */
+function takeSeat(join) {
+  if (room || lobby.running) send(join);
+  else firstFilm('nightfall', () => send(join));
+}
+$('filmVideo').onended = $('filmVideo').onerror = $('filmSkip').onclick = () => $('film').close();
+$('filmPlay').onclick = () => {
+  $('filmPlay').hidden = true;
+  $('filmVideo').play();
+};
+$('film').onclose = () => {
+  $('filmVideo').removeAttribute('src');
+  $('filmVideo').load(); // stops the sound and the download
+  sound.pauseMusic(false);
+  const done = filmDone;
+  filmDone = null;
+  done?.();
+};
+for (const b of document.querySelectorAll('[data-film]')) b.onclick = () => playFilm(b.dataset.film);
 
 // ---------------------------------------------------------------- the expansion's menus: rooms, leaderboards, blueprints, replays, scenarios
 
@@ -2477,6 +2531,7 @@ function frame(now) {
   if (slot >= 0 && (mouse.left || mouse.right)) order(); // the hero may have walked a new cell under a held cursor
 }
 
+if (!roomParam) firstFilm('sundering'); // a shared link goes straight to the friends' room
 connect();
 requestAnimationFrame(frame);
 /** The music follows the match: the menu's on hero select, then the day's, the night's, an Eclipse's or a boss's (any of the three), and none over the end's fanfare. */
