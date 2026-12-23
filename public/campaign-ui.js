@@ -651,6 +651,11 @@ export function createWarTableUI({ container, store, art, callbacks = {} } = {})
     clear(missions);
     show(missions, !selected);
     if (selected) return;
+    if (actId === 'tales' && slot()) {
+      const li = el('li');
+      li.append(packSwitch());
+      missions.append(li);
+    }
     for (const r of missionRows(store, actId)) {
       const li = el('li', `campMission${r.locked ? ' locked' : ''}${r.done ? ' done' : ''}${r.next ? ' next' : ''}`);
       const open = btn(`${r.number}. ${r.title}`, does(() => choose(r.id)), 'campMissionBtn');
@@ -719,6 +724,17 @@ export function createWarTableUI({ container, store, art, callbacks = {} } = {})
     call(callbacks.onLaunch, { ...message, passcode: pick.coop ? pick.passcode.slice(0, PASSCODE_MAX) : '' });
   }
 
+  /** The Traveler's Pack is the save's own switch. A tale is told only with it on, so on an open tale it is `fixed`. */
+  function packSwitch(fixed = false) {
+    const on = slot().travelerPack, box = el('div', 'campPack');
+    const pack = tickBox('Traveler\'s Pack: let the travelers\' heroes and works onto the island', on, (yes) => { armed = -1; store.configure({ travelerPack: yes }); refresh(); });
+    pack.box.disabled = fixed;
+    box.append(el('h4', '', 'Travelers\' Tales'), pack.wrap, el('p', 'note', on
+      ? 'Told as the boats tell it. Cinder, Prism and Bramble may take a mantle, and the Record marks the run as a tale.'
+      : 'Off: the vigil as the Salvage Record has it. The five of the story, and nothing the Record does not name.'));
+    return box;
+  }
+
   function renderBriefing() {
     clear(drawer);
     const v = selected ? briefingView(store, selected) : null;
@@ -733,7 +749,11 @@ export function createWarTableUI({ container, store, art, callbacks = {} } = {})
       if (v.region.lore) place.append(el('p', 'campRegionLore', v.region.lore));
       drawer.append(place);
     }
-    if (v.locked) return void drawer.append(el('p', 'empty', v.hint));
+    if (v.locked) {
+      drawer.append(el('p', 'empty', v.hint));
+      if (v.tale && slot()) drawer.append(packSwitch());
+      return;
+    }
     const talk = el('div', 'campDialogue');
     for (const line of v.lines) talk.append(dialogueRow(line));
     if (v.lines.length) drawer.append(talk);
@@ -745,14 +765,7 @@ export function createWarTableUI({ container, store, art, callbacks = {} } = {})
     const s = slot(), setup = el('div', 'campSetup');
     const diff = el('div', 'campDiffBox');
     diff.append(el('h4', '', 'Difficulty'), difficultyPicker(s.difficulty, (id) => { armed = -1; store.configure({ difficulty: id }); refresh(); }));
-    // The Traveler's Pack is the save's own switch. A tale is told only with it on, so there it cannot be put off.
-    const pack = tickBox('Traveler\'s Pack: let the travelers\' heroes and works onto the island', s.travelerPack || v.tale, (on) => { armed = -1; store.configure({ travelerPack: on }); refresh(); });
-    pack.box.disabled = v.tale;
-    const packBox = el('div', 'campPack');
-    packBox.append(el('h4', '', 'Travelers\' Tales'), pack.wrap, el('p', 'note', s.travelerPack || v.tale
-      ? 'Told as the boats tell it. Cinder, Prism and Bramble may take a mantle, and the Record marks the run as a tale.'
-      : 'Off: the vigil as the Salvage Record has it. The five of the story, and nothing the Record does not name.'));
-    setup.append(mantlePicker(v), diff, partyPicker(), packBox);
+    setup.append(mantlePicker(v), diff, partyPicker(), packSwitch(v.tale));
     drawer.append(setup);
     const go = btn(v.ready ? (pick.coop ? 'Open the room and set out' : 'Set out') : 'Not yet written', launch, 'primary campLaunch');
     go.disabled = !v.ready;
@@ -1073,6 +1086,7 @@ export function createDebriefUI({ container, callbacks = {} } = {}) {
     if (isHost && v.canRetry) row.append(btn('Retry Checkpoint', () => call(callbacks.onAction, 'retryCheckpoint'), 'primary'));
     row.append(btn('War Table', () => call(callbacks.onLeave)));
     root.append(row);
+    if (v.canRetry) root.append(el('p', 'note', 'Each retry mends the fire, and the Tide comes back weaker.'));
     if (!isHost) root.append(el('p', 'note', 'The host chooses what comes next.'));
   }
 

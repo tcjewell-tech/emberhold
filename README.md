@@ -167,6 +167,9 @@ Silver or better puts the mission's Relics in the **Relic Vault**; you carry one
 up to three with upgrades. The **Salvage Record** Codex holds 12 documents, the Remembrances (whose
 each Relic was) and the Traveler's Journal.
 
+After a defeat, **Retry Checkpoint** starts the lost part again with the Ember (or the cradle) at full
+health. Each retry also takes a tenth off the health and damage of the Tide, down to half.
+
 There are 3 save slots, kept in your browser. **Export profile** in the trophy Codex carries them in
 its `EHP1.` line, and **Import profile** merges them in.
 

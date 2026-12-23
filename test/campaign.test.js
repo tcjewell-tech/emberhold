@@ -412,6 +412,31 @@ test('a checkpoint is taken at each phase, kept off the wire, and put back in th
   assert.equal(restoreCheckpoint(createGame(1)), false);
 });
 
+test('a retry is easier than the try that was lost: the fire comes back whole, and the Tide a tenth weaker each time, down to half', (t) => {
+  const nights = (cradle) => ({ phases: [{ id: 'a', label: 'A', objectives: [wait('one', 1)] }, { id: 'b', label: 'B', ...cradle, objectives: [wait('two', 60)] }] });
+  const foe = (s) => { spawnEnemy(s, 'skitter', 2, 1800, 1800); return s.enemies.at(-1).max; };
+  stage(t, nights());
+  const s = launch({ difficulty: 'iron_vow' }), { ember } = s.teams[2], hp = foe(s), dmg = enemyDmg(s, 'skitter');
+  ember.hp = ember.max * 0.4; // the checkpoint of the second phase keeps it hurt
+  run(s, 1.2);
+  assert.equal(wire(s).checkpointPhase, 1);
+  for (const [n, share] of [[1, 0.9], [2, 0.8], [3, 0.7], [4, 0.6], [5, 0.5], [6, 0.5]]) {
+    assert.ok(restoreCheckpoint(s));
+    const T = s.teams[2];
+    assert.equal(T.ember.hp, T.ember.max, `retry ${n}: a whole Ember`);
+    assert.ok(Math.abs(foe(s) / hp - share) < 0.02, `retry ${n}: health ${foe(s) / hp}`);
+    assert.ok(Math.abs(enemyDmg(s, 'skitter') / dmg - share) < 1e-9, `retry ${n}: damage`);
+  }
+
+  stage(t, nights({ cradle: { from: 'well', to: 'rise', hp: 1000, speed: 20 } }));
+  const c = launch();
+  run(c, 1.2);
+  c.campaign.cradle.hp = 200;
+  createCheckpoint(c);
+  assert.ok(restoreCheckpoint(c));
+  assert.equal(c.campaign.cradle.hp, c.campaign.cradle.max, 'and a whole cradle');
+});
+
 test('the same seed, launch and inputs give the same mission, and a replay repeats its actions', (t) => {
   stage(t, { phases: [{ id: 'a', label: 'A', cutscene: { id: 'x', ttl: 5 }, objectives: [wait('one', 3)] }, { id: 'b', label: 'B', begin: 'night', objectives: [wait('two', 20)] }] });
   const opts = { campaign: { ...sanitizeCampaignLaunch({ missionId: STAGE, difficulty: 'iron_vow', upgrades: ['frost_kale'], relicVault: ['thorns'] }) } };

@@ -989,7 +989,8 @@ const TYRANTS = ['colossus', 'matriarch', 'sovereign', 'leviathan', 'void_weaver
  *
  * art: createArt's kit (cradle, beacon, portrait, pointer, popText and S are used; a kit without one skips that part).
  * s: the snapshot. cam: the view, either { ox, oy, w, h } (the art pixel at its top left corner, and its size) or
- * { x, y, w, h } (the world point at its middle). Returns what it drew: [{ kind: 'beacon'|'cradle'|'pointer'|'boss', id }].
+ * { x, y, w, h } (the world point at its middle), and labels, if given, tells { top, bottom } in art pixels of what the page
+ * shows over the head of the view: the name card goes under it where the two would meet. Returns what it drew: [{ kind: 'beacon'|'cradle'|'pointer'|'boss', id }].
  */
 export function drawCampaignWorldOverlay(art, s, cam, now = 0) {
   const c = s?.campaign, drew = [];
@@ -1023,7 +1024,9 @@ export function drawCampaignWorldOverlay(art, s, cam, now = 0) {
   // A Tyrant that has taken no hurt yet is still arriving: its name across the head of the view.
   const boss = (Array.isArray(s.enemies) ? s.enemies : []).find((e) => e && TYRANTS.includes(e.type) && !e.mirage && !e.mini && e.max > 0 && e.hp >= e.max);
   if (boss) {
-    const who = SPEAKERS[boss.type], top = Math.round(h * 0.18), g = art.S;
+    const who = SPEAKERS[boss.type], g = art.S, page = cam?.labels?.();
+    let top = Math.round(h * 0.18);
+    if (page && page.top < top + 29 && page.bottom > top - 3) top = Math.ceil(page.bottom) + 7; // the card is 32 high, from top - 3
     if (g?.R) { for (let j = 0; j < 26; j += 2) g.R(0, top + j, w, 1, OUTLINE); g.R(0, top - 1, w, 1, ALARM); g.R(0, top + 26, w, 1, ALARM); }
     art.portrait?.(boss.type, Math.round(w / 2) - 100, top - 3, 32, { tone: 'fierce', t });
     art.popText?.(w / 2 + 10, top + 4, who.name, GOLD, true);

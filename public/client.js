@@ -2755,7 +2755,7 @@ function draw(s, now) {
       art.popText(x - Math.cos(a) * 22, y - Math.sin(a) * 16 - 2, label, col); // its name, just inside the arrow
     }
   }
-  if (s.campaign) drawCampaignWorldOverlay(art, s, { ox, oy, w: W, h: H }, now); // a mission's own marks: the chain cradle (art.cradle), its beacons (art.beacon), an arrow to whichever is out of sight
+  if (s.campaign) drawCampaignWorldOverlay(art, s, { ox, oy, w: W, h: H, labels: () => ({ top: document.querySelector('.mid').getBoundingClientRect().top / zoom, bottom: $('badges').getBoundingClientRect().bottom / zoom }) }, now); // a mission's own marks: the chain cradle (art.cradle), its beacons (art.beacon), an arrow to whichever is out of sight
   if (touch.used && slot >= 0 && me.known) art.ring(X(me.x), Y(me.y), heroDef(s.heroes[slot]).gun.range * PX, 'rgba(255,255,255,0.4)', { gap: 4 }); // how far the automatic gun reaches
   // The numbers of the fight, each rising 14 art pixels over its life and fading over the last third of it.
   for (let k = popTexts.length - 1; k >= 0; k--) {

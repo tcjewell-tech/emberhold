@@ -854,9 +854,11 @@ export function campaignStepHook(s, dt = 1 / 60, helpers) {
 
 // ---------------------------------------------------------------- what sim.js calls (each only while s.campaign is set)
 
+/** A checkpoint keeps a bad start as it was, so each retry takes a tenth off the Tide, down to half. A snapshot has no `rt`. */
+const ease = s => Math.max(0.5, 1 - 0.1 * (s.campaign.rt?.retries ?? 0));
 /** How hard tonight is, in place of the night's number. */
 export const campaignLevel = s => s.campaign.level;
-export const campaignEnemyDmg = s => difficultyOf(s.campaign).enemyDmg;
+export const campaignEnemyDmg = s => difficultyOf(s.campaign).enemyDmg * ease(s);
 export const campaignScrap = (s, T) => (s.teams[s.campaign.team] === T ? difficultyOf(s.campaign).scrap : 1);
 
 /** The sim says something happened. Kept until the end of the tick. Events: see the spec. */
@@ -869,7 +871,7 @@ export function campaignFx(s, on, team, owner) {
 }
 
 /** The difficulty's share of an AI enemy's health; def is its row of ENEMIES. */
-export const campaignEnemyHp = (s, def) => difficultyOf(s.campaign)[def.boss ? 'bossHp' : 'enemyHp'];
+export const campaignEnemyHp = (s, def) => difficultyOf(s.campaign)[def.boss ? 'bossHp' : 'enemyHp'] * ease(s);
 
 /** The cradle, when it is what this AI enemy goes for: always, but for a hero right beside it. */
 export function campaignPrey(s, e) {
@@ -1009,7 +1011,8 @@ export function createCheckpoint(s) {
 
 /**
  * Puts the match back to its checkpoint, in the same object. Ids and s.sv go on from where they are, never back: a
- * client tells things apart by id, and sim.js's caches by s.sv. The hero relics, Scrap and clock are the checkpoint's.
+ * client tells things apart by id, and sim.js's caches by s.sv. The hero relics, Scrap and clock are the checkpoint's; the
+ * cradle, or with none the Ember, comes back whole.
  */
 export function restoreCheckpoint(s) {
   const kept = checkpoints.get(s);
@@ -1018,6 +1021,8 @@ export function restoreCheckpoint(s) {
   for (const k of Object.keys(s)) delete s[k];
   Object.assign(s, back, { sv: Math.max(sv, back.sv) + 1, nextId: Math.max(nextId, back.nextId) });
   s.campaign.rt.retries = retries;
+  const fire = s.campaign.cradle ?? s.teams[s.campaign.team].ember;
+  fire.hp = fire.max;
   return true;
 }
 
