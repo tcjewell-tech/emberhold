@@ -609,6 +609,9 @@
   .campObj.missed { color: var(--bad); }
   .campObj.optional:not(.done):not(.missed) { color: var(--dim); }
   .campObjTally { font-variant-numeric: tabular-nums; }
+  /* a story scene holds the match still and has the screen: its black bars would cut these panels. A trophy's toast is timed, so it stays, over the bars */
+  body.scene :is(#hud, #corner, #campaignHud, #killFeed) { visibility: hidden; }
+  body.scene #achToast { z-index: 41; }
   /* the mission's strip: one narrow column on the right edge. Only its buttons take the mouse */
   #campaignHud { position: fixed; right: var(--s8); top: 50%; transform: translateY(-50%); width: min(216px, calc(100% - 16px)); pointer-events: none; }
   .campHud { grid-template-columns: minmax(0, 1fr); gap: var(--s4); }
@@ -668,7 +671,7 @@
   body.touch #build { align-self: start; margin-top: var(--s24); }
   body.touch #squad { display: none; }
   body.touch #minimap { grid-area: 4 / 1 / 5 / 2; }
-  /* a mission: its goals and horn go under the build bar; who is speaking goes on the left, low enough to clear a scene's top bar */
+  /* a mission: its goals and horn go under the build bar; who is speaking goes on the left, under the kill feed */
   body.touch #campaignHud { top: 232px; transform: none; }
   body.touch .campComms { position: fixed; left: var(--s8); top: 184px; width: 216px; }
   body.touch #achToast { top: 232px; } /* a trophy's toast too goes under the build bar */

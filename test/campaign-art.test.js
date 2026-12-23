@@ -357,7 +357,7 @@ test('the world overlay names a Tyrant that is still unhurt, draws nothing outsi
   for (const e of [{ ...boss, hp: 899 }, { ...boss, mirage: 3 }, { ...boss, mini: true }, { ...boss, type: 'brute' }, { ...boss, max: 0 }]) {
     assert.deepEqual(art.drawCampaignWorldOverlay(spyKit(), { campaign: {}, enemies: [e] }, { x: 0, y: 0, w: 480, h: 270 }, 0), [], JSON.stringify(e));
   }
-  for (const s of [null, undefined, {}, { campaign: null }, { campaign: 'x' }, { enemies: [boss] }]) {
+  for (const s of [null, undefined, {}, { campaign: null }, { campaign: 'x' }, { enemies: [boss] }, { campaign: { cutscene: { title: 'The Colossus' } }, enemies: [boss] }]) { // a scene names its Tyrant itself
     const quiet = spyKit();
     assert.deepEqual(art.drawCampaignWorldOverlay(quiet, s, { x: 0, y: 0, w: 480, h: 270 }, 0), []);
     assert.equal(quiet.calls.length, 0);
