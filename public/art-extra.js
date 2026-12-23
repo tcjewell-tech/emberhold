@@ -433,6 +433,28 @@ const convoySprite = (f) => sprite('convoy' + f, 44, 30, (s) => {
   s.R(1, 15, 3, 3, STEEL); s.R(0, 16, 1, 1, STEEL); // a ram on the front
 });
 
+// ------------------------------------------------------------------------------------------------ the lore fragments
+
+const LORE_PALE = '#ffe9a8', PARCH = '#e9dcb4', PARCH_CURL = '#b08a58';
+/**
+ * A lore fragment lying on the map, 14 x 16 and outlined: a parchment scroll between two rolls with ink on it and a crimson
+ * seal (arcane false), or a dark tablet of the void cut with glowing runes and footed in gold (arcane true: from fog or the Core).
+ */
+const loreSprite = (arcane) => sprite(arcane ? 'lore-tablet' : 'lore-scroll', 14, 16, (s) => {
+  if (arcane) {
+    const SL = '#3e2a5c';
+    rows(s, 1, SL, [[4, 6], [3, 8], [2, 10]]); s.R(2, 4, 10, 10, SL); s.R(2, 4, 1, 10, lit(SL, 0.35)); s.R(11, 4, 1, 10, lit(SL, -0.35)); s.R(4, 1, 6, 1, lit(SL, 0.4));
+    for (const [x, y] of [[4, 5], [8, 5], [6, 9]]) { s.R(x, y, 2, 1, VIOLET); s.R(x, y - 1, 1, 3, VIOLET); s.R(x, y, 1, 1, '#ecd0ff'); } // three runes
+    s.R(4, 12, 6, 1, lit(VIOLET, -0.3)); s.R(1, 14, 12, 1, GOLD); s.R(1, 14, 3, 1, lit(GOLD, 0.5)); // a line of script, and the gold foot
+    return;
+  }
+  const D = lit(PARCH_CURL, -0.4);
+  s.R(2, 3, 10, 10, PARCH); s.R(2, 3, 1, 10, lit(PARCH, 0.35)); s.R(11, 4, 1, 9, lit(PARCH, -0.2)); // the sheet
+  for (const y of [1, 12]) { s.R(1, y, 12, 3, PARCH_CURL); s.R(1, y, 12, 1, lit(PARCH_CURL, 0.35)); s.R(1, y + 2, 12, 1, D); s.R(1, y, 1, 3, D); s.R(12, y, 1, 3, D); } // the rolls, dark at their ends
+  s.R(4, 5, 6, 1, INK); s.R(4, 7, 4, 1, '#8a5a34'); s.R(4, 9, 3, 1, INK); // the writing
+  s.R(8, 9, 3, 2, '#c0303a'); s.R(8, 9, 1, 1, '#ff6a6a'); s.R(9, 11, 1, 1, GOLD); // the seal
+});
+
 // ------------------------------------------------------------------------------------------------ the painters
 
 const PING_COL = { defend: AZURE, core: '#ffd84d', raid: '#ff5d5d', build: '#ff9a4d', heal: '#5fe07f', boss: '#c47dff' };
@@ -775,6 +797,24 @@ export function createExtraArt(kit) {
       if (Math.floor(t / 200) % 5 === 0) star(x + 2, y - 26);
     },
 
+    /**
+     * A lore fragment lying where it fell (p from the snapshot: src says where it came from, ttl how long it has left; it
+     * blinks in its last five seconds): its shadow, a glow in its source's colour (violet from fog or the Core, gold from a
+     * convoy, a boss or a shrine, pale gold from anywhere else), the scroll or tablet bobbing over it, sparks going round
+     * it and motes rising off it.
+     */
+    lore(p, x, y, t = 0) {
+      if (p.ttl < 5 && Math.floor(t / 150) % 2) return;
+      const src = p.src, arcane = src === 'fog' || src === 'core', col = arcane ? VIOLET : src === 'convoy' || src === 'boss' || src === 'shrine' ? GOLD : LORE_PALE;
+      const id = p.id | 0, gy = y - 12 + Math.round(Math.sin(t / 260 + id) * 2), spr = loreSprite(arcane);
+      shadow(x, y, 6);
+      glow(x, gy, 18, col, 0.5);
+      g.drawImage(spr, Math.round(x - spr.width / 2), Math.round(gy - spr.height / 2));
+      for (let k = 0; k < 4; k++) { const a = t / 420 + (k * TAU) / 4, px = x + Math.cos(a) * 11, py = gy + Math.sin(a) * 5; S.R(px - 1, py - 1, 3, 3, INK); S.R(px, py, 1, 1, k % 2 ? col : WHITE); }
+      for (let k = 0; k < 3; k++) { const u = (t / 900 + k / 3) % 1, px = x + (scatterX(k + id) - 0.5) * 12, py = gy - 6 - u * 14; alpha(1 - u, () => S.R(px, py, 1, 1, k % 2 ? VIOLET : GOLD)); }
+      g.globalAlpha = 1;
+    },
+
     /** The Merchant's Anvil: a bronze anvil under a pair of scales, coins going round it, its band in col. */
     merchant(x, y, col = GOLD, t = 0) {
       const bronze = '#c08a4a', tilt = Math.round(Math.sin(t / 500) * 2), f = Math.floor(t / 110);
@@ -1061,6 +1101,16 @@ export function createExtraArt(kit) {
         case 'shatter': for (let k = 0; k < 10; k++) { const a = (k / 10) * TAU + id * 0.3, ca = Math.cos(a), sa = Math.sin(a), far = rad * (0.3 + 0.8 * p); for (let d = 0; d < 4; d++) S.R(x + ca * (far + d) - sa * (d < 2 ? 1 : 0), y + sa * (far + d) + ca * (d < 2 ? 1 : 0), 1, 1, d === 3 ? WHITE : ICE); } break;
         case 'snare': for (let k = 0; k < 6; k++) { const a = (k / 6) * TAU + id, far = rad * (1 - p * 0.7); let px = x + Math.cos(a) * far, py = y + Math.sin(a) * far; for (let d = 0; d < 8; d++) { const b = a + Math.PI + Math.sin(d * 0.8) * 0.6; px += Math.cos(b) * far / 9; py += Math.sin(b) * far / 9; S.R(px, py, 2, 1, d % 3 ? MOSS : BARK); if (d === 4) S.R(px, py - 1, 1, 1, '#dfe6f0'); } } break;
         case 'split': for (const side of [-1, 1]) { const ox = x + side * rad * 0.6 * p; ring(ox, y, rad * 0.4, '#ecd0ff', { gap: 2 }); S.R(ox - 1, y - 1, 2, 2, VIOLET); } break;
+        case 'lore': { // a fragment taken: a white ring and a gold one inside the burst's, and scraps of parchment and runes rising out of it
+          ring(x, y, rad * 0.6, WHITE, { gap: 2 }); ring(x, y, rad * 0.4, GOLD, { gap: 3 });
+          for (let k = 0; k < 7; k++) {
+            const px = x + (scatterX(k + id) - 0.5) * rad * 1.6, py = y + rad * 0.3 - p * 20 - scatterY(k + id) * rad * 0.8;
+            S.R(px - 1, py - 1, 3, 3, INK);
+            if (k % 3 === 0) { S.R(px - 1, py, 3, 1, PARCH); S.R(px, py, 1, 1, INK); } // a scrap of parchment with a word on it
+            else { const c = k % 3 === 1 ? GOLD : VIOLET; S.R(px - 1, py, 3, 1, c); S.R(px, py - 1, 1, 3, c); S.R(px, py, 1, 1, WHITE); } // a rune
+          }
+          break;
+        }
         case 'capture': for (let k = 0; k < 6; k++) { const u = ((p + k / 6) % 1); S.R(x - 2 + (k % 3) * 2, y - u * 30, 1, 3, k % 2 ? WHITE : col); } break;
         case 'fix': for (let k = 0; k < 5; k++) { const a = scatterX(k + id) * TAU, far = rad * 0.5 + p * 6; S.R(x + Math.cos(a) * far, y + Math.sin(a) * far - p * 6, 1, 1, k % 2 ? GOLD : WHITE); } break;
         case 'ult': for (let k = 0; k < 12; k++) { const a = (k / 12) * TAU, ca = Math.cos(a), sa = Math.sin(a); S.R(x + ca * rad * 1.15, y + sa * rad * 1.15, k % 3 ? 1 : 2, k % 3 ? 1 : 2, k % 3 ? col : WHITE); } break;

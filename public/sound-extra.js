@@ -406,6 +406,12 @@ export function extraEffects({ note, seq, chord }) {
       seq([784, 988, 1175, 1568], 0.06, { type: 'square', attack: 0.002, vol: 0.07 });
       chord([1568, 1976, 2349], { type: 'sine', at: 0.24, attack: 0.01, hold: 0.2, len: 0.7, vol: 0.08 });
     },
+    // A page turns, then a glassy Dadd9 arpeggio rises over an open fifth.
+    Lore: () => {
+      note({ type: 'noise', f: 3200, to: 2200, attack: 0.012, len: 0.14, vol: 0.11 });
+      chord([294, 440], { type: 'triangle', at: 0.04, attack: 0.04, hold: 0.14, len: 0.64, vol: 0.055 });
+      seq([0, 587, 740, 880, 1319], 0.085, { type: 'sine', attack: 0.006, len: 0.36, vol: 0.09 });
+    },
     // The match is won: a brass call and a held major chord over a drum roll.
     Victory: () => {
       roll(8, 0.04, { vol: 0.12 });

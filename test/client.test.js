@@ -428,6 +428,27 @@ test('the kill feed clears the stacked corner, and a name is as long as the serv
   assert.ok(page.includes('id="playerName" type="text" maxlength="24"'), 'the name box takes the 24 letters the server keeps');
 });
 
+test('lore fragments are drawn, heard and mapped, and the Codex reads the Chronicles the store keeps', async () => {
+  const { LORE_FRAGMENT_DEF } = await import('../public/sim.js');
+  const { LORE_CATEGORIES } = await import('../public/achievements.js');
+  assert.ok(LORE_FRAGMENT_DEF && LORE_CATEGORIES.length > 0, 'the sim and the store export what the client reads');
+  const draw = client.slice(client.indexOf('function draw('), client.indexOf('function draw(') + 40000);
+  assert.ok(draw.includes('s.lore ?? []') && draw.includes('art.lore(p, X(p.x), Y(p.y), now)'), 'draw paints each fragment in view');
+  const minimap = client.slice(client.indexOf('function minimap()'), client.indexOf('function minimap()') + 2000);
+  assert.ok(minimap.includes('for (const p of s.lore ?? []) dot('), 'the minimap marks each fragment');
+  assert.ok(client.includes("lore: 'Lore'") && /\blore: \{[^}]*jolt: 0[^}]*\}/.test(client), 'a fragment taken has its sound and its sparks, with no jolt');
+  assert.ok(client.includes("boom('lore', f)") && client.includes("popText(f.x, f.y - 44, 'LORE', GOLD, true, 1000)"), 'hear() throws the sparks, and calls out our own pickup');
+  const gated = client.slice(client.indexOf('if (slot >= 0 && confirmed)'), client.indexOf('hear(m.s);'));
+  assert.ok(gated.includes('trophies.consumeLore()') && client.split('trophies.consumeLore()').length === 2, 'discoveries are read once, for a confirmed seat');
+  const codex = client.slice(client.indexOf('function showCodex('), client.indexOf("$('achBtn').onclick"));
+  for (const piece of ['codexView', 'LORE_CATEGORIES.map', 'LORE_CATEGORY_LABELS[id]', 't.loreCount', 't.loreTotal', "'loreGrid'", 'loreCard', "'loreBody'"]) assert.ok(codex.includes(piece), `showCodex has ${piece}`);
+  const help = client.slice(client.indexOf('function showHelp('), client.indexOf("$('helpOpen').onclick"));
+  assert.ok(help.includes('LORE_FRAGMENT_DEF.spawnDelay') && help.includes('LORE_FRAGMENT_DEF.ttl'), 'quick help is written from LORE_FRAGMENT_DEF');
+  const css = page.slice(page.indexOf('<style>'), page.indexOf('</style>'));
+  for (const rule of ['.loreGrid {', '.loreCard {', '.loreCard.done', '.loreCard.secret', '.loreBody {']) assert.ok(css.includes(rule), `index.html styles ${rule}`);
+  assert.ok(page.includes('Trophies 0/89'), 'the trophy button counts all 89');
+});
+
 test('icons, manifest, social metadata, banners and splash art exist with declared sizes', () => {
   const pngDims = (buf) => {
     assert.deepEqual([...buf.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10], 'PNG signature');

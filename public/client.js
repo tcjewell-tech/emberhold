@@ -8,7 +8,7 @@ import { PX, TILE, MOODS, GOLD, ALARM, PIPS, setPalette, ground, heroSprite, rel
 import { createSound, panFromWorld } from './sound.js';
 import { createTouch } from './touch.js';
 import { botInput, nextPiece } from './bots.js';
-import { ACHIEVEMENT_CATEGORIES, CATEGORY_LABELS, STAKE_THRESHOLDS, unlockedStakes, selectedTitle, createAchievementStore } from './achievements.js';
+import { ACHIEVEMENT_CATEGORIES, CATEGORY_LABELS, LORE_CATEGORIES, LORE_CATEGORY_LABELS, STAKE_THRESHOLDS, unlockedStakes, selectedTitle, createAchievementStore } from './achievements.js';
 import { createGamepad, createMenuNavigator } from './gamepad.js';
 import { createRunTelemetry } from './telemetry.js';
 import { buildMatchInsights } from './analytics.js';
@@ -46,7 +46,7 @@ const lightMask = Object.assign(document.createElement('canvas'), { width: 256, 
 }
 
 const VIEW = { w: 704, h: 440 }; // the most art pixels any screen shows, so a big monitor is no advantage
-const FX_SOUND = { ring: 'Shockwave', dash: 'Dash', heal: 'Mend', down: 'Hero down', scrap: 'Scavenge', ult: 'Ultimate', pop: 'Hit', blast: 'Hit', power: 'Power-up', capture: 'Power-up', fix: 'Build', arc: 'Arc', relic: 'Relic', streak: 'Streak', shrine: 'Shrine', blink: 'Blink', sprint: 'Sprint', scrapdrop: 'ScrapDrop', goldrush: 'Goldrush', unity: 'Unity', flame: 'Flame', nova: 'Nova', orbital: 'Orbital', snare: 'Snare', reflect: 'Reflect', shatter: 'Shatter', mortar: 'Mortar', jump: 'JumpPad', eruption: 'Eruption', ventTelegraph: 'Telegraph', hex: 'Hex', burrow: 'Burrow', leech: 'Leech', beam: 'Beam', split: 'Split', convoy: 'Convoy' };
+const FX_SOUND = { ring: 'Shockwave', dash: 'Dash', heal: 'Mend', down: 'Hero down', scrap: 'Scavenge', ult: 'Ultimate', pop: 'Hit', blast: 'Hit', power: 'Power-up', capture: 'Power-up', fix: 'Build', arc: 'Arc', relic: 'Relic', streak: 'Streak', shrine: 'Shrine', blink: 'Blink', sprint: 'Sprint', scrapdrop: 'ScrapDrop', goldrush: 'Goldrush', unity: 'Unity', flame: 'Flame', nova: 'Nova', orbital: 'Orbital', snare: 'Snare', reflect: 'Reflect', shatter: 'Shatter', mortar: 'Mortar', jump: 'JumpPad', eruption: 'Eruption', ventTelegraph: 'Telegraph', hex: 'Hex', burrow: 'Burrow', leech: 'Leech', beam: 'Beam', split: 'Split', convoy: 'Convoy', lore: 'Lore' };
 // What each boss winds up to: the countdown its enemy carries, how far the blow reaches (world units; 90 is the brood's burst, as sim.js draws it), and the colour of the warning on the ground.
 // The Leviathan's guns fire without a wind-up (no field); the Void Weaver's beam carries its charge as a negative `age`, and has no ring (reach 0).
 const WINDUP = { colossus: ['slam', ENEMIES.colossus.slam.r, ALARM], matriarch: ['brood', 90, '#b9f27c'], sovereign: ['blink', ENEMIES.sovereign.blink.r, '#c47dff'], leviathan: [null, 0, ALARM], void_weaver: ['beam', 0, '#c47dff'] };
@@ -116,7 +116,7 @@ let paused = false, frozen = false; // paused: our own match stands still (a pla
 let skipCount = 0, skipNeed = 0; // how many seated players voted to skip the rest of the day, and how many are needed
 // Trophies: the last snapshot the store was shown, whether we called the bots since, those unlocked in this match, and the toasts waiting their turn.
 const runUnlocks = [], toasts = [];
-let trophySnap = null, localPinged = false, codexTab = 'all', toasting = false, eraseUntil = 0, toastHideTimer = 0, toastNextTimer = 0;
+let trophySnap = null, localPinged = false, codexTab = 'all', codexView = 'trophies', loreTab = 'all', toasting = false, eraseUntil = 0, eraseTimer = 0, toastHideTimer = 0, toastNextTimer = 0;
 const heard = { id: 0, phase: '', hp: 0, hitAt: 0, aegis: [] }, strides = new Map();
 // The big moments throw sparks and jolt the camera. Both are for show only: they live here, not in the match.
 // n sparks start `spread` world units out from the point (lifted `lift`), fly at up to `speed`, rise at `up` and last `life` s;
@@ -130,6 +130,7 @@ const BOOM = {
   scrapdrop: { n: 10, speed: 110, life: 0.5, jolt: 0, size: 2, spread: 8, lift: 4, up: 60, cols: [GOLD, '#ffffff'] }, // a Scrap drop landing: a few chips of gold, and no jolt
   goldrush: { n: 16, speed: 140, life: 0.7, jolt: 0, size: 2, spread: 10, lift: 8, up: 70, cols: [GOLD, '#fff2a8'] }, // a Goldrush gem taken: a shower of gold, no jolt
   unity: { n: 18, speed: 60, life: 0.9, jolt: 0, size: 2, spread: 40, lift: 16, up: 80, cols: ['#ffb347', '#ffffff'] }, // Ember Unity: embers rise round whoever took it
+  lore: { n: 14, speed: 120, life: 0.7, jolt: 0, size: 2, spread: 10, lift: 8, up: 75, cols: [GOLD, '#c47dff', '#ffffff'] }, // a Lore Fragment read: gold and violet motes, no jolt
 };
 const sparks = [];
 let shake = 0;
@@ -279,6 +280,13 @@ function connect() {
         }
         telemetry.observe(trophySnap, m.s, slot);
         award(trophies.observe(trophySnap, m.s, slot, { orders: builder.list(), pinged: localPinged }));
+        const discovered = trophies.consumeLore(); // Chronicles entries this snapshot opened: a badge each, and the Codex rewritten if it is open
+        if (discovered.length) {
+          for (const entry of discovered) badge(`Lore: ${entry.title}`, 4000);
+          const hadLoreFx = (m.s.fx ?? []).some((f) => f.id > heard.id && f.kind === 'lore' && f.owner === slot); // hear() sounds a fragment we picked up
+          if (!hadLoreFx) sound.play('Lore', 0.75); // an entry found by watching, not by a fragment
+          if (!$('achievements').hidden) showCodex(true);
+        }
         localPinged = false; // the store remembers a call for the rest of the match
         trophySnap = m.s;
       }
@@ -668,6 +676,8 @@ function hear(s) {
       else if (f.kind === 'down') later(() => boom('down', f, [TEAMS[f.team].color]));
       else if (f.kind === 'scrapdrop') later(() => boom('scrapdrop', f));
       else if (f.kind === 'goldrush' || f.kind === 'unity') later(() => boom(f.kind, f));
+      else if (f.kind === 'lore') later(() => boom('lore', f));
+      if (f.kind === 'lore' && f.owner === slot) popText(f.x, f.y - 44, 'LORE', GOLD, true, 1000);
       if (f.kind === 'goldrush' && f.team === team) badge(`Goldrush: +${Math.round((POWERUPS.goldrush.mult - 1) * 100)}% Scrap!`, 4000);
       if (f.kind === 'unity' && f.team === team) badge('Ember Unity active!', 4000);
     }
@@ -1112,6 +1122,7 @@ function minimap() {
   for (const st of s.structs) dot(st, 2, `${TEAMS[st.team].color}99`);
   for (const w of s.wrecks) dot(w, w.drop ? 3 : 2, w.drop ? GOLD : '#a8744f'); // a Scrap drop shows larger, in gold
   for (const p of s.pickups) dot(p, 3, '#ffffff');
+  for (const p of s.lore ?? []) dot(p, 4, '#c89bff'); // Lore Fragments, in violet
   if (s.core) dot(s.core, 6, GOLD);
   if (s.shrine) dot(s.shrine, 6, '#e8718f');
   if (s.convoy) dot(s.convoy, 5, '#d9cdb8');
@@ -1760,6 +1771,9 @@ function showHelp(open) {
     line('Tier 2', `costs its price again, for ${TIER2} times both. A Frost Pylon's cold then makes AI enemies Brittle.`),
     line('Tier 3', `costs ${third} times its price, for ${TIER3} times what it was at first, and a power of its own: a Wall hurts an AI enemy that strikes it for ${STRUCTS.wall.thorns}; a Turret reaches 40 further; Spikes slow the AI enemies on them as a Frost Pylon does; a Shield Generator's shield lingers 2 s longer; a Frost Pylon's cold makes AI enemies Deep Brittle.`),
     line('Right-click recycles', 'a structure for 100% of its Scrap within 3 s, then 75% tapering to 60% over 60 s (scaled by health).'),
+    el('h3', '', 'Lore Fragments & Chronicles'),
+    line('A glowing scroll or rune tablet', `is a Lore Fragment: walk over it to read it. One lies somewhere on the map from ${LORE_FRAGMENT_DEF.spawnDelay} s into each day, and others are left by wrecks and Scrap drops, Convoys, bosses, Shrines, Core captures and the Phantom Fog. Each lies for ${LORE_FRAGMENT_DEF.ttl} s, at most ${LORE_FRAGMENT_DEF.maxActive} at once, and shows as a violet dot on the map.`),
+    line('Chronicles.', 'Every fragment read, and every entry found just by playing (a Relic or Duo Synergy taken; the hero, Eclipse, bosses and specialists of a night survived), is kept in the Codex (U) under Chronicles, by shelf.'),
     el('h3', '', `Eclipses (${ECLIPSE_IDS.length}), every third night; the Solar Flare comes by day`),
     cols(...Object.values(ECLIPSES).map((E) => line(`${E.name}.`, `${E.text}.`))),
     el('h3', '', 'Keys'),
@@ -1839,6 +1853,7 @@ function showRun() {
 function newRun() {
   trophySnap = null;
   localPinged = false;
+  trophies.resetRun();
   runUnlocks.length = 0;
   showRun();
 }
@@ -1873,9 +1888,22 @@ function toast() {
  * The Trophy Codex: how far along, the title worn, the Ember Stakes opened, the nearest goals, and every trophy by
  * category. Written afresh from the store each time. Closing it disarms the reset button.
  */
+const LORE_HOW = {
+  maps: 'Finish a match or read a map fragment on this arena',
+  shrines: 'Activate this shrine or collect its fragment',
+  convoy: 'Destroy an Armored Convoy or collect its fragment',
+  heroes: 'Survive a night or finish a match as this hero',
+  relics: 'Draft this Relic during a match',
+  synergies: 'Awaken this Duo Synergy during a match',
+  bosses: 'Survive a Boss night against it or collect its fragment',
+  specialists: 'Survive a night in which this enemy appears',
+  eclipses: 'Survive this Eclipse night',
+  field_notes: 'Recover Lore Fragments from wrecks, Scrap drops or the arena',
+};
+
 function showCodex(open) {
   $('achievements').hidden = !open;
-  eraseUntil = open ? eraseUntil : 0;
+  if (!open) { eraseUntil = 0; clearTimeout(eraseTimer); }
   if (!open) return;
   const t = trophies.snapshot();
   const bar = (frac) => {
@@ -1904,7 +1932,7 @@ function showCodex(open) {
   });
   // Erasing takes two clicks within four seconds: the first only arms the button, which then says what the second will do.
   const armed = performance.now() < eraseUntil;
-  const erase = button(armed ? 'Click again to erase every trophy' : 'Reset progress', armed ? 'warn' : '', () => {
+  const erase = button(armed ? 'Click again to erase trophies and lore' : 'Reset progress', armed ? 'warn' : '', () => {
     if (armed && performance.now() < eraseUntil) {
       trophies.reset();
       runUnlocks.length = 0;
@@ -1915,14 +1943,49 @@ function showCodex(open) {
       $('achToast').classList.remove('show');
       showRun();
     }
+    clearTimeout(eraseTimer);
     eraseUntil = armed ? 0 : performance.now() + 4000;
     showTrophies();
-    if (!armed) setTimeout(() => $('achievements').hidden || showCodex(true), 4100); // not clicked again: the button goes back to what it said
+    if (!armed) eraseTimer = setTimeout(() => !$('achievements').hidden && codexView === 'trophies' && showCodex(true), 4100); // not clicked again: the button goes back to what it said
   });
   const title = (T) => Object.assign(button(T.unlocked ? T.name : `${T.name} (${T.at})`, T.id === t.titleId ? 'on' : '', () => trophies.selectTitle(T.id) && showTrophies()), { disabled: !T.unlocked, title: T.unlocked ? 'Wear this title' : `Opens at ${T.at} trophies` });
   const stake = (S, k) => Object.assign(el('b', k <= t.unlockedStake ? 'open' : '', S.name.split(' · ')[0]), { title: k <= t.unlockedStake ? `${S.name}: ${S.text}` : `${S.name}: opens at ${stakeLock(k)}` });
-  $('achievements').firstElementChild.replaceChildren(
+  // The Codex has two books: the trophies, and the Chronicles (the lore read in matches and found by playing).
+  const view = (id, text) => button(text, codexView === id ? 'on' : '', () => {
+    codexView = id;
+    eraseUntil = 0;
+    clearTimeout(eraseTimer);
+    showCodex(true);
+  });
+  const head = [
     row('row ends', el('h2', '', 'Trophy Codex'), el('b', 'num', `${t.unlockedCount} / ${t.total} Unlocked · ${Math.round((t.unlockedCount / t.total) * 100)}%`), button('Close', 'primary', () => showCodex(false))), // Close up here: on a phone the foot of the sheet is a long scroll away
+    row('row', view('trophies', `Trophies ${t.unlockedCount}/${t.total}`), view('lore', `Chronicles ${t.loreCount}/${t.loreTotal}`)),
+  ];
+  if (codexView === 'lore') {
+    // An entry read shows its text and attribution; a secret not yet found only its hint; any other, how to uncover it.
+    const loreCard = (e) => {
+      const box = el('div', `loreCard${e.unlocked ? ' done' : e.hidden ? ' secret' : ''}`);
+      box.append(trophyIcon(e.icon), el('b', '', e.title));
+      if (e.unlocked) box.append(el('p', 'loreBody', e.body), el('em', '', e.source));
+      else if (e.hidden) box.append(el('small', '', e.body), el('em', '', 'Secret'));
+      else box.append(el('em', '', LORE_HOW[e.group] ?? 'Explore matches to uncover'));
+      return box;
+    };
+    const shelf = (id, label, entries) => button(`${label} ${entries.filter((e) => e.unlocked).length}/${entries.length}`, loreTab === id ? 'on' : '', () => {
+      loreTab = id;
+      showCodex(true);
+    });
+    $('achievements').firstElementChild.replaceChildren(
+      ...head,
+      bar(t.loreCount / t.loreTotal),
+      el('b', 'num', `${t.loreCount} / ${t.loreTotal} Lore Collected · ${Math.round((t.loreCount / t.loreTotal) * 100)}%`),
+      row('row', shelf('all', 'All', t.lore), ...LORE_CATEGORIES.map((id) => shelf(id, LORE_CATEGORY_LABELS[id], t.lore.filter((e) => e.category === id)))),
+      row('loreGrid', ...t.lore.filter((e) => loreTab === 'all' || e.category === loreTab).map(loreCard)),
+    );
+    return;
+  }
+  $('achievements').firstElementChild.replaceChildren(
+    ...head,
     bar(t.unlockedCount / t.total),
     row('row', el('h3', '', 'Title'), ...t.titles.map(title)),
     row('row stakes', el('h3', '', 'Ember Stakes'), ...STAKES.map(stake)),
@@ -2259,7 +2322,7 @@ const postUI = createPostMatchUI({
     onExportReplay: () => send({ t: 'getReplay' }),
   },
 });
-createProfileTransferUI({ container: $('profileBox'), store: profile, onImported: () => showCodex(true) });
+createProfileTransferUI({ container: $('profileBox'), store: profile, onImported: () => showTrophies() });
 // The campaign: the War Table (the saves, the island, the briefing), a mission's strip over the match, its debrief, and its cutscenes.
 const makeCampaignArt = (c) => createCampaignArt(c.getContext('2d'));
 const campaignRoom = () => (room?.campaign && room.maxPlayers > 1 ? room : null); // a crew's room has a code to share; a mission played alone shows none
@@ -2604,6 +2667,7 @@ function draw(s, now) {
   for (const [a, b, kind] of conduits(s)) if (inView(a, 60) || inView(b, 60)) art.conduit(X(a.cx * CELL) + TILE / 2, Y(a.cy * CELL) + TILE / 2, X(b.cx * CELL) + TILE / 2, Y(b.cy * CELL) + TILE / 2, kind, now); // adjacency synergies
   if (s.convoy && inView(s.convoy, 80)) stand(s.convoy.y, () => art.convoy(s.convoy, X(s.convoy.x), Y(s.convoy.y), now));
   for (const p of s.pickups) if (inView(p)) stand(p.y, () => art.pickup(p, X(p.x), Y(p.y), now));
+  for (const p of s.lore ?? []) if (inView(p)) stand(p.y, () => art.lore(p, X(p.x), Y(p.y), now));
   let scavengers = null;
   for (const h of s.heroes) if (h.alive && h.scav > 0) (scavengers ??= new Map()).set(h.scavId, h);
   for (const w of s.wrecks) {
