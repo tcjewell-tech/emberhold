@@ -1021,9 +1021,9 @@ export function drawCampaignWorldOverlay(art, s, cam, now = 0) {
     art.popText?.(px - Math.cos(a) * 22, py - Math.sin(a) * 16 - 2, p.label, p.col);
     drew.push({ kind: 'pointer', id: p.id });
   }
-  // A Tyrant that has taken no hurt yet is still arriving: its name across the head of the view.
+  // A Tyrant that has taken no hurt yet is still arriving: its name across the head of the view, but not under a scene, which has a title of its own.
   const boss = (Array.isArray(s.enemies) ? s.enemies : []).find((e) => e && TYRANTS.includes(e.type) && !e.mirage && !e.mini && e.max > 0 && e.hp >= e.max);
-  if (boss) {
+  if (boss && !c.cutscene) {
     const who = SPEAKERS[boss.type], g = art.S, left = w / 2 - 104, right = w / 2 + 14 + who.name.length * 4; // the portrait to the end of the name (a letter is 8 wide), and 4 to spare
     let top = Math.round(h * 0.18);
     for (const p of (cam?.panels?.() ?? []).sort((a, b) => a.top - b.top)) {

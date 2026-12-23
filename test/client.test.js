@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CAMPAIGN_NOTES } from '../public/campaign-ui.js';
+import { CUTSCENE_CSS } from '../public/campaign-cutscene.js';
 import { existsSync, readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -442,6 +443,13 @@ test('on a touch screen the mission strip leaves the build bar clear: goals unde
   assert.ok(page.includes('#campaignHud:not([hidden]) ~ #killFeed .killFeed, body.touch .killFeed { justify-items: start; text-align: left; }'), 'its lines start at the left edge');
   const short = page.slice(page.indexOf('@media (max-height: 520px) {'));
   assert.ok(short.slice(0, 1200).includes('.campHud .campObj.optional { display: none; }'), 'a phone on its side has no room for the bonus goals');
+});
+
+test('a story scene has the screen: the match\'s panels go while it plays, and a trophy toast stays over its bars', () => {
+  assert.ok(client.includes("document.body.classList.toggle('scene', Boolean(mission?.cutscene));"), 'the page knows when a scene plays, and when it is over');
+  assert.match(page, /body\.scene :is\(#hud, #corner, #campaignHud, #killFeed\) \{ visibility: hidden; \}/);
+  const over = Number(page.match(/body\.scene #achToast \{ z-index: (\d+); \}/)?.[1]), bars = Number(CUTSCENE_CSS.match(/z-index: (\d+)/)[1]);
+  assert.ok(over > bars, 'the toast is over the bars');
 });
 
 test('on a touch screen a trophy toast comes in under the build bar, on a tablet and on a phone', () => {

@@ -2914,6 +2914,7 @@ setInterval(() => {
   campaignHudUI.update(mission, { isHost: hosting(), slot, room: campaignRoom(), baseUrl: location.href });
   $('campaignHud').hidden = !mission || Boolean(mission.outcome);
   cutsceneUI.update(mission?.cutscene, { isHost: hosting(), now: performance.now() });
+  document.body.classList.toggle('scene', Boolean(mission?.cutscene));
   if (!$('campaignHub').hidden) warTableUI.update({ now: performance.now() }); // the island's lights
   if (!latest || slot < 0) return;
   hud();
