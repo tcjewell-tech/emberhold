@@ -343,13 +343,17 @@ test('the world overlay names a Tyrant that is still unhurt, draws nothing outsi
   assert.deepEqual(drew, [{ kind: 'boss', id: 'colossus' }]);
   assert.deepEqual(kit.calls.filter((c) => c[0] === 'portrait').map((c) => [c[1], c[5].tone]), [['colossus', 'fierce']]);
   assert.deepEqual(kit.calls.filter((c) => c[0] === 'popText').map((c) => c[3]), [SPEAKERS.colossus.name, SPEAKERS.colossus.title]);
-  const nameAt = (labels) => {
+  const nameAt = (panels, type = 'colossus') => {
     const k = spyKit();
-    art.drawCampaignWorldOverlay(k, { campaign: {}, enemies: [boss] }, { x: 1800, y: 1800, w: 480, h: 384, labels: labels && (() => labels) }, 0);
+    art.drawCampaignWorldOverlay(k, { campaign: {}, enemies: [{ ...boss, type }] }, { x: 1800, y: 1800, w: 480, h: 384, panels: panels && (() => panels) }, 0);
     return k.calls.find((c) => c[0] === 'popText')[2];
   };
-  assert.equal(nameAt({ top: 116, bottom: 140 }), nameAt(), 'labels lower down the page, as on a phone, leave the card where it is');
-  assert.ok(nameAt({ top: 33, bottom: 75 }) - 7 > 75, 'labels at its own height push the card, portrait and all, under them');
+  const labels = (top, bottom) => ({ left: 0, right: 480, top, bottom }), bar = (left) => ({ left, right: 470, top: 56, bottom: 132 });
+  assert.equal(nameAt([bar(380), labels(140, 187)]), nameAt(), 'on a wide touch screen the build bar stands beside the card and the labels lower down: it stays');
+  assert.ok(nameAt([labels(33, 75)]) - 7 > 75, 'labels at its own height push the card, portrait and all, under them');
+  assert.ok(nameAt([labels(140, 187), bar(292)]) - 7 > 187, 'a build bar over its right half does too, and then so do the labels under the bar');
+  assert.equal(nameAt([bar(310)]), nameAt(), 'a short name ends before this build bar');
+  assert.ok(nameAt([bar(310)], 'matriarch') - 7 > 132, 'a long one does not');
   for (const e of [{ ...boss, hp: 899 }, { ...boss, mirage: 3 }, { ...boss, mini: true }, { ...boss, type: 'brute' }, { ...boss, max: 0 }]) {
     assert.deepEqual(art.drawCampaignWorldOverlay(spyKit(), { campaign: {}, enemies: [e] }, { x: 0, y: 0, w: 480, h: 270 }, 0), [], JSON.stringify(e));
   }
