@@ -1,0 +1,33 @@
+---
+paths:
+  - "public/client.js"
+  - "public/index.html"
+  - "public/hud.js"
+  - "public/art*.js"
+  - "public/sound*.js"
+  - "public/touch.js"
+  - "public/gamepad.js"
+  - "public/telemetry.js"
+  - "public/analytics.js"
+---
+
+# Client, look and sound
+
+- **Art.** Everything is painted in art pixels (`PX` per world unit) on a small canvas scaled up by a whole number. Sprites and audio are procedural: no sprite or audio files in the game. Icons and key art in `public/` and `public/assets/` are the exception.
+- **Hearing.** `hear` plays sounds from what changed between snapshots, using ids on shots and effects; the same differences set off sparks and camera jolts (`BOOM`).
+- **Local only.** Sparks, shake, alarm and Screen shake setting live in the client, never in the state. Shake is off by default under reduced motion.
+- **Mood** is `s.mood`, fixed at `createGame` (`s.seed` is the RNG state and changes constantly).
+- **Kill feed** empties on another match, told by `mapSeed`, wave or clock going back, never `s.seed`. Feed it only this seat's match, not paused repeats.
+- **Touch.** `touch.js` makes the same input as the keyboard, so the sim and server cannot tell. On touch, aim and fire come from `botInput` (with `spend` false). Gestures are DOM-free machines, tested in `test/touch.test.js`. A blueprint long-press with none armed is an ordinary build press, begun late.
+- **Settings** live in the client and `localStorage`, never the state. High contrast (`setPalette`) changes `TEAMS` colours in `sim.js` (no rule reads them), empties the sprite cache and adds a team shape.
+- **FOV** presets snap to whole device pixels and the camera rounds so scrolling stays crisp without odd-size jitter.
+- **Gamepad.** `poll` returns held values and rising edges; `pad` is null when idle so keys and mouse are untouched. With a sheet open, presses stop at `padPress`. `createMenuNavigator` steps sheet focus; the hero select screen is not covered.
+- **End screen.** The snapshot's `matchStats` is authoritative; without it the structure share is an estimate. Only `client.js` calls `analytics.js` and hands results to `hud.js`.
+- **Trophies and telemetry** are fed only for a `confirmed` seat with a `trophySnap` (null after join, close, refusal, new match), so a bot's work never counts as the player's.
+- **DOM builders** (`hud.js`, `theater.js`) keep formatting in pure functions that tests call.
+- **HUD grid.** `#hud` is one CSS grid so panels cannot overlap; only panels take the mouse. `#corner` sits outside the grid and after `#scores` and `#end` in the page (a sibling rule hides it under them).
+- **HUD budget:** 12% of 1366x768 for panels plus corner. Measured 11.84% with five build buttons; the bar now has eight and it has not been measured again, nor the desktop breakpoint (worked out in a stylesheet comment). Measure after adding to the player panel or build bar.
+- **Stylesheet rules** (tested): no colour outside `:root`, spacing from the scale, one `!important`.
+- **Music** is queued ahead on the audio clock so a late timer does not bend tempo. All output goes through a soft limiter.
+- **No `innerHTML`**, `outerHTML`, `insertAdjacentHTML`, `eval` or `new Function` in `client.js`, `hud.js` or `theater.js` (tested).
+- **Not tested.** Nothing runs the browser client automatically. Check drawing, HUD, lobby, ping wheel, kill feed, theater, scenarios and post-match tabs by playing.

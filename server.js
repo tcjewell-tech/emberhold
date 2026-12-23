@@ -20,7 +20,16 @@ import { createReplayRecorder, exportReplay } from './public/replay.js';
 import { evaluateScenarioMedal } from './public/scenarios.js';
 
 const PUBLIC = join(import.meta.dirname, 'public');
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
+};
 const TICK = 1 / 60;
 const SLOTS = TEAMS.length * TEAM_SIZE;
 const VOLLEYS = 3; // shoot orders a seat may have waiting: enough for a jittery line to bunch a fast gun's, no more
@@ -230,9 +239,9 @@ export async function startServer({
       const body = path === '/api/rooms' ? { rooms: publicRooms() } : boardView(q.get('board') ?? '', q.has('limit') ? Number(q.get('limit')) : undefined);
       return res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify(body));
     }
-    // public/ is flat, and only a literal file name is ever served, so no path can climb out of it.
+    // Only literal filenames directly in public/ or image assets inside public/assets/ are served.
     const name = path === '/' ? 'index.html' : path.slice(1);
-    if (req.method !== 'GET' || !/^[\w-]+\.(html|js|css)$/.test(name)) return res.writeHead(404).end();
+    if (req.method !== 'GET' || !/^(?:[\w-]+\.(?:html|js|css|webmanifest|ico|png|svg|webp)|assets\/[\w-]+\.(?:png|webp|svg|ico))$/.test(name)) return res.writeHead(404).end();
     try {
       const { etag, body } = await loadPublic(name);
       if (req.headers['if-none-match']?.split(',').some((t) => t.trim() === etag)) {

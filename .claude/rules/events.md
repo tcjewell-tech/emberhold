@@ -1,0 +1,47 @@
+---
+paths:
+  - "public/sim.js"
+  - "public/content.js"
+  - "public/lore.js"
+---
+
+# Match events
+
+## Eclipses
+- `startNight` picks with the seeded RNG, never the one in `s.lastEclipse`. `s.onlyEclipse` is set only by the balance harness (`--eclipse=<id>`); the server never sets it.
+- Read a multiplier with `eclipsed(s, key)`. Anything that is not a multiplier goes in `ECLIPSE_HOOKS` by the moment it happens.
+- Volatile bursts hurt other AI enemies only partly and no Ember: chains happen only through enemies already hurt, so a wave does not clear itself. A chain is a queue drained in the first burst's call, so length costs no stack.
+- A death inside a chain pays plain bounty: `hurtEnemy` adds Eclipse extra Scrap only while `chain` is empty. `owner` cannot tell them apart (Turret and Spikes kills are also `owner: -1`).
+- Ash shield grows faster per level than the Volatile blast, because it is measured against enemy health (which grows) and the blast against hero health (which does not). Table values are first-night values.
+- Any new AI damage to a structure must multiply by `eclipsed(s, 'structDmg')`.
+- `upcomingEclipse` draws from `s.mapSeed` and the wave, not the match RNG, so `startDay` can ask about the coming night (for the Solar Flare day before it, `s.solar`).
+
+## The Core
+- Appears on every other day from the second, mid-arena (in front of the Ember in a Citadel), one a day; `startNight` removes it.
+- `coreContestants(s)` is the one test of who is in the ring. Both `updateCore` and the client's ring colour use it.
+- A team alone fills it, after running down a rival's progress. Contested, the team with more heroes still has it, more slowly. A tie holds it. Empty drains it.
+- At dusk a team that leads with its own progress half way or more gets half the reward; never for leading over a rival's progress.
+- Bots turn for home before dusk, so the dusk half is for players. The ring is wide so a gun hero has room to move inside it.
+
+## Relics, drafts, elites
+- No draft on day 1. Under the Relic cap a draft; at the cap a Mastery Draft.
+- A draft is never taken for a hero. It stays open, and one dealt meanwhile is queued (`h.pendingDrafts`; `h.pendingCaps` stays off the wire).
+- A rule reads a Relic through `hasRelic`, `relicBonus` (multiplier) or `relicFlat` (amount), a Duo through `hasDuo`. New-table Relic numbers sit in `stats`, read with `stat()`. That way empowerment (Cursed Forge) scales them.
+- `relicMult` in `client.js` repeats some of these sums for prediction and must agree (a test checks).
+
+## Shrines
+- Days without a Core, from the third. Fills only while one team is in the ring.
+- Merchant's Anvil takes the first `ok` quote of `evaluateMerchantOffer`; with none it holds progress full and asks again.
+
+## Bosses
+- Every fifth night, one of `BOSS_IDS` in order, per standing team. `ENEMIES[type].boss` is the one test of a boss.
+- Each carries its countdown in the snapshot; the client's `WINDUP` table draws the warning.
+
+## Endless and Citadel
+- Endless ends only when no Ember is left, and difficulty climbs at half pace.
+- Modes come from `join`; `begin` in `server.js` cleans them. Citadel: only team 0, the server refuses other seats. Daily: seed is the client's UTC day. Stakes: rules read `s.stake >= n`, so each includes those below. Which Stakes a player may pick is checked only in the client.
+
+## Lore Fragments
+- `s.lore` is left out of the snapshot when empty.
+- Every place and chance is `loreHash(s.mapSeed, salt)`, never `rand(s)`, so fragments take nothing from the match RNG and a seeded match plays as it did without them.
+- A pickup's `lore` effect carries the taker's slot and a `tag` `<src>` or `<src>:<ref>`; the achievement store reads that tag.

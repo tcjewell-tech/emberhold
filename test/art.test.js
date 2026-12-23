@@ -251,7 +251,7 @@ test('every trophy has an icon of its own, and an unknown one gets the cup', asy
   t.after(() => delete globalThis.document);
   const { ACHIEVEMENT_ICONS, achievementIcon, setPalette } = await import('../public/art.js');
   setPalette(false); // empties the sprite cache, so every icon below is painted here
-  assert.deepEqual(ACHIEVEMENT_ICONS, ['sword', 'wall', 'crown', 'coin', 'gem', 'target', 'skull', 'shield', 'heart', 'fort', 'core', 'moon', 'flag', 'fire', 'star', 'trophy', 'lock', 'relic', 'boss', 'shrine', 'map', 'convoy', 'blueprint', 'replay', 'medal', 'prism', 'flame', 'bramble']);
+  assert.deepEqual(ACHIEVEMENT_ICONS, ['sword', 'wall', 'crown', 'coin', 'gem', 'target', 'skull', 'shield', 'heart', 'fort', 'core', 'moon', 'flag', 'fire', 'star', 'trophy', 'lock', 'relic', 'boss', 'shrine', 'map', 'convoy', 'blueprint', 'replay', 'medal', 'prism', 'flame', 'bramble', 'scroll', 'book']);
   const cup = achievementIcon('trophy');
   for (const id of [...ACHIEVEMENT_ICONS, 'no such trophy', 'toString', undefined]) {
     const before = made.length, icon = achievementIcon(id), fresh = made.length > before;
@@ -600,9 +600,9 @@ test('the expansion: every hero, aspect and status, every structure at every tie
   setPalette(true); setPalette(false); // which empties the terrain too, and it can be painted again
   assert.ok(ground(0, { id: 'ruin', seed: 7 }));
 
-  // The 36 bursts the sim adds, at any point in their life.
-  const KINDS = ['arc', 'beam', 'blast', 'brood', 'burrow', 'capture', 'convoy', 'dash', 'down', 'eruption', 'fall', 'fix', 'flame', 'goldrush', 'heal', 'hex', 'jump', 'leech', 'mortar', 'nova', 'orbital', 'pop', 'power', 'reflect', 'relic', 'ring', 'scrap', 'scrapdrop', 'shatter', 'shrine', 'snare', 'split', 'sprint', 'streak', 'ult', 'unity'];
-  assert.equal(KINDS.length, 36);
+  // The 37 bursts the sim adds, at any point in their life.
+  const KINDS = ['arc', 'beam', 'blast', 'brood', 'burrow', 'capture', 'convoy', 'dash', 'down', 'eruption', 'fall', 'fix', 'flame', 'goldrush', 'heal', 'hex', 'jump', 'leech', 'lore', 'mortar', 'nova', 'orbital', 'pop', 'power', 'reflect', 'relic', 'ring', 'scrap', 'scrapdrop', 'shatter', 'shrine', 'snare', 'split', 'sprint', 'streak', 'ult', 'unity'];
+  assert.equal(KINDS.length, 37);
   const sim = await import('node:fs/promises').then((fs) => fs.readFile(new URL('../public/sim.js', import.meta.url), 'utf8'));
   const emitted = new Set([...sim.matchAll(/addFx\(s, '(\w+)'/g)].map((m) => m[1]));
   for (const kind of emitted) assert.ok(KINDS.includes(kind), `the sim adds a ${kind} burst this test does not draw`);
@@ -611,6 +611,20 @@ test('the expansion: every hero, aspect and status, every structure at every tie
     for (const ttl of [1.1, 0.45, 0.3, 0.01, 0]) for (const team of [-1, 0, 2]) assert.ok(fills(() => art.fx({ kind, team, ttl, r: 40, id: 3, aim: 0.7 }, 50, 50, 20)) > 0, `${kind} at ${ttl}`);
     if (!['ring', 'dash', 'pop', 'blast', 'fall'].includes(kind)) assert.ok(fills(() => art.fx({ kind, team: 0, ttl: 0.2, r: 40, id: 3, aim: 0.7 }, 50, 50, 20)) > ring, `the ${kind} burst is more than a ring`);
   }
+
+  // A lore fragment from every source, bobbing and blinking out in its last five seconds, and the burst when one is taken.
+  for (const src of ['map', 'wreck', 'drop', 'convoy', 'boss', 'shrine', 'core', 'fog', 'unknown']) for (const time of [0, 140, 777, 98765]) {
+    drew(`a lore fragment from ${src} at ${time} ms`, () => art.lore({ id: 5, src, ttl: 30 }, 80, 80, time));
+    assert.equal(ctx.globalAlpha, 1, `a ${src} fragment leaves the alpha as it found it`);
+  }
+  const fragment = (src, ttl, time) => fills(() => art.lore({ id: 5, src, ttl }, 80, 80, time));
+  assert.equal(fragment('map', 3, 150), 0, 'a fragment about to go blinks out');
+  assert.ok(fragment('map', 3, 0) > 0, 'and back in');
+  assert.ok(fragment('map', 30, 150) > 0, 'but not while it has time left');
+  assert.equal(fragment('map', 30, 150), fragment('drop', 30, 150), 'the plain sources look alike');
+  assert.equal(ctx.globalAlpha, 1);
+  assert.ok(fills(() => art.fx({ kind: 'lore', team: 0, ttl: 0.2, r: 40, id: 3 }, 50, 50, 20)) > ring, 'taking a fragment is more than a ring');
+  assert.equal(ctx.globalAlpha, 1, 'and the burst leaves the alpha as it found it');
 
   // Hazards, zones, conduits, the Convoy, the Merchant's Anvil, a grove, pings and the heatmap.
   for (const time of [0, 777, 98765]) {

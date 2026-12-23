@@ -2,7 +2,7 @@
 // an import the modules do not export, a page element the script expects and the page lacks.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
@@ -366,4 +366,60 @@ test('quick help is written from every table the expansion added', () => {
   for (const table of ['ALL_HERO_IDS.map', 'HERO_ASPECTS[k]', 'Object.values(STRUCTS)', 'Object.values(RELICS)', 'Object.values(SYNERGIES)', 'BOSS_IDS.map', 'MAP_IDS.map', 'ECLIPSE_IDS.length', 'Object.values(SHRINES)', 'PINGS.map']) {
     assert.ok(client.includes(table), `showHelp reads ${table}`);
   }
+});
+
+test('lore fragments are drawn, heard and mapped, and the Codex reads the Chronicles the store keeps', async () => {
+  const { LORE_FRAGMENT_DEF } = await import('../public/sim.js');
+  const { LORE_CATEGORIES } = await import('../public/achievements.js');
+  assert.ok(LORE_FRAGMENT_DEF && LORE_CATEGORIES.length > 0, 'the sim and the store export what the client reads');
+  const draw = client.slice(client.indexOf('function draw('), client.indexOf('function draw(') + 40000);
+  assert.ok(draw.includes('s.lore ?? []') && draw.includes('art.lore(p, X(p.x), Y(p.y), now)'), 'draw paints each fragment in view');
+  const minimap = client.slice(client.indexOf('function minimap()'), client.indexOf('function minimap()') + 2000);
+  assert.ok(minimap.includes('for (const p of s.lore ?? []) dot('), 'the minimap marks each fragment');
+  assert.ok(client.includes("lore: 'Lore'") && /\blore: \{[^}]*jolt: 0[^}]*\}/.test(client), 'a fragment taken has its sound and its sparks, with no jolt');
+  assert.ok(client.includes("boom('lore', f)") && client.includes("popText(f.x, f.y - 44, 'LORE', GOLD, true, 1000)"), 'hear() throws the sparks, and calls out our own pickup');
+  const gated = client.slice(client.indexOf('if (slot >= 0 && confirmed)'), client.indexOf('hear(m.s);'));
+  assert.ok(gated.includes('trophies.consumeLore()') && client.split('trophies.consumeLore()').length === 2, 'discoveries are read once, for a confirmed seat');
+  const codex = client.slice(client.indexOf('function showCodex('), client.indexOf("$('achBtn').onclick"));
+  for (const piece of ['codexView', 'LORE_CATEGORIES.map', 'LORE_CATEGORY_LABELS[id]', 't.loreCount', 't.loreTotal', "'loreGrid'", 'loreCard', "'loreBody'"]) assert.ok(codex.includes(piece), `showCodex has ${piece}`);
+  const help = client.slice(client.indexOf('function showHelp('), client.indexOf("$('helpOpen').onclick"));
+  assert.ok(help.includes('LORE_FRAGMENT_DEF.spawnDelay') && help.includes('LORE_FRAGMENT_DEF.ttl'), 'quick help is written from LORE_FRAGMENT_DEF');
+  const css = page.slice(page.indexOf('<style>'), page.indexOf('</style>'));
+  for (const rule of ['.loreGrid {', '.loreCard {', '.loreCard.done', '.loreCard.secret', '.loreBody {']) assert.ok(css.includes(rule), `index.html styles ${rule}`);
+  assert.ok(page.includes('Trophies 0/81'), 'the trophy button counts all 81');
+});
+
+test('icons, manifest, social metadata, banners and splash art exist with declared sizes', () => {
+  const pngDims = (buf) => {
+    assert.deepEqual([...buf.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10], 'PNG signature');
+    return `${buf.readUInt32BE(16)}x${buf.readUInt32BE(20)}`;
+  };
+  const assetPath = (urlPath) => new URL(`../public${urlPath}`, import.meta.url);
+  for (const token of ['manifest.webmanifest', 'favicon.ico', 'favicon.svg', 'apple-touch-icon.png', 'og:image', 'twitter:image', 'art-desktop-banner.webp', 'art-mobile-banner.webp', 'art-mobile-splash.webp']) {
+    assert.ok(page.includes(token), `index.html references ${token}`);
+  }
+  const refs = new Set([...page.matchAll(/(?:href|src|srcset|content)="(\/(?:assets\/[\w-]+\.(?:png|webp|svg|ico)|favicon\.(?:ico|svg)|apple-touch-icon\.png|manifest\.webmanifest))"/g)].map((m) => m[1]));
+  assert.ok(refs.size >= 10, 'found icon and art references in index.html');
+  for (const ref of refs) assert.ok(existsSync(assetPath(ref)), `missing referenced asset public${ref}`);
+
+  const manifest = JSON.parse(read('public/manifest.webmanifest'));
+  assert.ok(manifest.icons.some((i) => i.purpose === 'any') && manifest.icons.some((i) => i.purpose === 'maskable'), 'manifest has any and maskable icons');
+  assert.ok(manifest.screenshots.some((s) => s.form_factor === 'wide') && manifest.screenshots.some((s) => s.form_factor === 'narrow'), 'manifest has wide and narrow screenshots');
+  for (const item of [...manifest.icons, ...manifest.screenshots]) {
+    const file = assetPath(item.src);
+    assert.ok(existsSync(file), `manifest asset missing: ${item.src}`);
+    assert.equal(pngDims(readFileSync(file)), item.sizes, `${item.src} dimensions match manifest`);
+  }
+
+  const ico = readFileSync(assetPath('/favicon.ico'));
+  assert.equal(ico.readUInt16LE(0), 0, 'ICO reserved');
+  assert.equal(ico.readUInt16LE(2), 1, 'ICO type');
+  assert.equal(ico.readUInt16LE(4), 3, 'ICO has 3 entries');
+  const icoSizes = [];
+  for (let i = 0; i < 3; i++) {
+    const base = 6 + i * 16, size = ico.readUInt32LE(base + 8), offset = ico.readUInt32LE(base + 12);
+    icoSizes.push(pngDims(ico.subarray(offset, offset + size)));
+  }
+  assert.deepEqual(icoSizes, ['16x16', '32x32', '48x48'], 'favicon.ico holds 16, 32 and 48 PNGs');
+  assert.ok(client.includes("meta[name=\"theme-color\"]"), 'wear() updates theme-color meta');
 });

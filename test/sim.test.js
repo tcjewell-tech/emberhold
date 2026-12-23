@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as S from '../public/sim.js';
+import { loreHash } from '../public/lore.js';
 import { terrainBlockingCells } from '../public/maps.js';
 import * as rooms from '../public/rooms.js';
 
@@ -3300,4 +3301,218 @@ test('match stats retain the most recent 64 deaths in compact chronological orde
   assert.equal(deaths[0][0], MID.x + 5);
   assert.deepEqual(deaths.at(-1), [MID.x + 68, MID.y, 0, PATCH, 1.15]);
   assert.deepEqual(JSON.parse(S.snapshot(g)).matchStats.deaths, deaths);
+});
+
+// ---------------------------------------------------------------- lore fragments
+
+test('ambient lore waits 16 seconds, coexists with objectives and resets at dawn without consuming a draw', () => {
+  for (const map of S.MAP_IDS) {
+    const g = S.createGame(83, { map }), seed = g.seed, first = g.nextId;
+    assert.ok(!('lore' in g || 'loreSpawned' in g));
+    g.timer = g.dayLength - S.LORE_FRAGMENT_DEF.spawnDelay + 2 * DT;
+    S.step(g);
+    assert.ok(!('lore' in g || 'loreSpawned' in g));
+    assert.equal(g.nextId, first);
+    const copy = structuredClone(g);
+    S.step(g);
+    S.step(copy);
+    assert.equal(g.seed, seed);
+    assert.deepEqual(g.lore, copy.lore);
+    assert.equal(g.loreSpawned, true);
+    const [p] = g.lore;
+    assert.deepEqual(p, { id: first, x: p.x, y: p.y, src: 'map', ttl: 75 - DT, ref: map });
+    assert.ok(S.inArena(p.x, p.y, 120));
+    assert.ok(g.teams.every(t => gap(p, t.ember) >= S.LORE_FRAGMENT_DEF.minEmberDist));
+    assert.ok(!terrainBlockingCells(S.mapTerrain(g)).some(c => c.cx === S.cellOf(p.x) && c.cy === S.cellOf(p.y)));
+    S.step(g);
+    assert.equal(g.lore.length, 1);
+    for (const wave of [1, 2]) {
+      g.wave = wave;
+      S.startDay(g);
+      assert.ok(!('loreSpawned' in g));
+      g.timer = g.dayLength - S.LORE_FRAGMENT_DEF.spawnDelay;
+      S.step(g);
+      assert.ok(wave === 1 ? g.core : g.shrine);
+      assert.equal(g.lore.length, wave + 1);
+      assert.ok(gap(g.lore.at(-1), p) > 0);
+    }
+  }
+});
+
+test('Phantom Fog adds two distinct fragments at dusk, leaving the wave RNG untouched', () => {
+  const g = arena(42);
+  g.wave = 2;
+  g.onlyEclipse = 'phantom_fog';
+  const clear = structuredClone(g), repeat = structuredClone(g);
+  clear.onlyEclipse = 'blood_moon';
+  for (const state of [g, clear, repeat]) S.startNight(state);
+  assert.equal(g.seed, clear.seed);
+  assert.deepEqual(g.spawn, clear.spawn);
+  assert.ok(!('lore' in clear));
+  assert.deepEqual(g.lore, repeat.lore);
+  assert.equal(g.lore.length, 2);
+  assert.ok(gap(...g.lore) > 0);
+  assert.ok(g.lore.every(p => p.src === 'fog' && p.ttl === 75 && !('ref' in p) && S.inArena(p.x, p.y, 120)));
+});
+
+test('scavenging uses separate deterministic wreck and drop odds and places the fragment toward mid', () => {
+  for (const drop of [false, true]) {
+    const outcomes = new Set();
+    for (let id = 30; id < 48; id++) {
+      const g = arena(1), seed = g.seed;
+      g.wave = 1;
+      g.nextId = id + 1;
+      const w = { id, x: S.ARENA.x, y: MID.y, scrap: 10, drop };
+      g.wrecks.push(w);
+      const h = place(g.heroes[DART], w.x, w.y - 40);
+      h.scavId = id;
+      h.scav = S.SCAV_TIME - DT;
+      S.step(g, { [h.i]: { use: true } });
+      assert.equal(g.seed, seed);
+      assert.equal(g.wrecks.length, 0);
+      const expected = loreHash(g.mapSeed, id * 17 + g.wave * 131) < (drop ? 0.5 : 0.35);
+      outcomes.add(expected);
+      assert.equal('lore' in g, expected);
+      if (!expected) continue;
+      assert.equal(g.lore[0].src, drop ? 'drop' : 'wreck');
+      approx(g.lore[0].x, w.x);
+      approx(g.lore[0].y, w.y + 28 - 240 * DT); // one tick of pull back toward the scavenger
+    }
+    assert.equal(outcomes.size, 2);
+  }
+});
+
+test('only a full Core capture and a completed shrine leave fragments, with no extra Scrap or RNG draw', () => {
+  for (const dusk of [true, false]) {
+    const g = arena(), seed = g.seed;
+    place(g.heroes[DART], MID.x + 110, MID.y);
+    g.core = { x: MID.x, y: MID.y, team: 0, prog: S.CORE_DEF.captureTime - DT / 2 };
+    const before = g.teams[0].scrap;
+    if (dusk) S.startNight(g);
+    else S.step(g);
+    assert.equal(g.core, null);
+    assert.equal(g.seed, seed);
+    assert.equal(g.teams[0].scrap - before, Math.round(S.CORE_DEF.scrapReward * (dusk ? S.CORE_DEF.dusk : 1)));
+    if (dusk) assert.ok(!('lore' in g));
+    else assert.deepEqual(g.lore, [{ id: g.nextId - 1, x: MID.x, y: MID.y, src: 'core', ttl: 75 - DT }]);
+  }
+  const g = arena(), h = shrineAtMid(g, 'merchant_anvil', S.SHRINE_DEF.channelTime);
+  g.teams[0].scrap = 0;
+  S.step(g);
+  assert.ok(g.shrine && !g.lore);
+  h.relics = ['pierce'];
+  g.teams[0].scrap = 40;
+  S.step(g);
+  assert.equal(g.shrine, null);
+  assert.ok(g.fx.some(f => f.kind === 'lore' && f.tag === 'shrine:merchant_anvil' && f.owner === h.i));
+});
+
+test('a fragment inside a Ruin pillar moves deterministically to nearby open ground', () => {
+  const g = S.createGame(29, { map: 'ruin' }), seed = g.seed;
+  const cells = terrainBlockingCells(S.mapTerrain(g));
+  const x = (cells[0].cx + 0.5) * S.CELL, y = (cells[0].cy + 0.5) * S.CELL;
+  g.core = { x, y, team: 0, prog: S.CORE_DEF.captureTime };
+  place(g.heroes[DART], x, y - 125);
+  const repeat = structuredClone(g);
+  S.step(g);
+  S.step(repeat);
+  const [p] = g.lore;
+  assert.deepEqual(g.lore, repeat.lore);
+  assert.equal(g.seed, seed);
+  assert.ok(S.inArena(p.x, p.y, 24) && gap(p, { x, y }) <= 2 * S.CELL);
+  assert.ok(!cells.some(c => c.cx === S.cellOf(p.x) && c.cy === S.cellOf(p.y)));
+});
+
+test('a destroyed convoy and real bosses leave lore, mirages do not, and a fifth fragment evicts the oldest', () => {
+  const g = arena(), h = g.heroes[DART];
+  g.wave = 3;
+  g.timer = g.dayLength - S.CONVOY_DEF.spawnDelay;
+  S.step(g);
+  const c = g.convoy;
+  hit(g, h, c, 800);
+  assert.ok(!g.convoy);
+  assert.equal(g.lore[0].src, 'convoy');
+  assert.equal(gap(g.lore[0], c), 0);
+  const first = g.lore[0].id;
+  const fake = S.spawnEnemy(g, 'void_weaver', 0, MID.x, MID.y);
+  fake.mirage = S.ENEMIES.void_weaver.split.ttl;
+  fake.stun = 1;
+  hit(g, h, fake, 10000);
+  assert.ok(fake.dead);
+  assert.equal(g.lore.length, 1);
+  for (const type of S.BOSS_IDS) {
+    const boss = S.spawnEnemy(g, type, 0, MID.x, MID.y);
+    boss.stun = 1;
+    hit(g, h, boss, 10000);
+    const p = g.lore.at(-1);
+    assert.equal(p.src, 'boss');
+    assert.equal(p.ref, type);
+    assert.equal(gap(p, boss), 0);
+    assert.ok(g.lore.length <= 4);
+  }
+  assert.equal(g.lore.length, 4);
+  assert.ok(!g.lore.some(p => p.id === first));
+  assert.deepEqual(g.lore.map(p => p.ref), S.BOSS_IDS.slice(-4));
+});
+
+test('lore reach stacks Swiftstep and Scrap Magnet independently of power-ups, and expires without an FX', () => {
+  const g = arena(), h = place(g.heroes[PATCH], MID.x, MID.y);
+  const p = { id: g.nextId++, x: h.x + 220, y: h.y, src: 'drop', ttl: 1 };
+  g.lore = [p];
+  g.pickups.push({ id: g.nextId++, kind: 'rush', x: p.x, y: p.y, ttl: 1 });
+  for (const relics of [[], ['swiftstep'], ['scrap_magnet']]) {
+    h.relics = relics;
+    S.step(g);
+    assert.equal(gap(p, h), 220);
+  }
+  h.relics = ['swiftstep', 'scrap_magnet'];
+  S.step(g);
+  assert.equal(gap(p, h), 220 - 240 * DT);
+  assert.equal(gap(g.pickups[0], h), 220);
+  p.ttl = DT;
+  place(h, p.x, p.y);
+  S.step(g);
+  assert.ok(!('lore' in g));
+  assert.ok(!g.fx.some(f => f.kind === 'lore'));
+});
+
+test('lore collection ignores downed heroes and resolves equal distances by position in either slot order', () => {
+  for (const [near, far] of [[DART, JADE], [JADE, DART]]) {
+    const g = arena(), seed = g.seed;
+    const winner = place(g.heroes[near], MID.x, MID.y + 28);
+    place(g.heroes[far], MID.x, MID.y - 28);
+    Object.assign(place(g.heroes[PATCH], MID.x, MID.y), { alive: false, hp: 0, respawn: 2 });
+    g.lore = [{ id: g.nextId++, x: MID.x, y: MID.y, src: 'wreck', ttl: 1 }];
+    S.step(g);
+    assert.ok(!('lore' in g));
+    assert.equal(g.seed, seed);
+    assert.equal(g.pickups.length, 0);
+    assert.equal(g.fx.length, 1);
+    const [f] = g.fx;
+    assert.equal(f.kind, 'lore');
+    assert.equal(f.owner, winner.i);
+    assert.equal(f.team, winner.team);
+    assert.equal(f.tag, 'wreck');
+    assert.equal(f.r, 38);
+    assert.equal(f.y, MID.y + 240 * DT);
+  }
+});
+
+test('active lore and tagged collection FX survive the rounded snapshot and JSON state round trip', () => {
+  const g = S.createGame(42), h = g.heroes[ANVIL];
+  g.lore = [
+    { id: g.nextId++, x: MID.x + 0.126, y: MID.y + 0.234, src: 'boss', ttl: 9.876, ref: 'void_weaver' },
+    { id: g.nextId++, x: h.x, y: h.y, src: 'map', ttl: 30, ref: g.map },
+  ];
+  g.loreSpawned = true;
+  S.step(g);
+  const wire = S.snapshot(g);
+  assert.equal(wire, JSON.stringify({ ...g, spawn: undefined, pending: g.spawn.length },
+    (_, v) => typeof v === 'number' ? Math.round(v * 100) / 100 : v));
+  const state = JSON.parse(wire);
+  assert.equal(state.lore.length, 1);
+  assert.equal(state.lore[0].x, MID.x + 0.13);
+  assert.equal(state.fx[0].tag, `map:${g.map}`);
+  assert.equal(state.fx[0].owner, 0);
+  assert.equal(S.snapshot(JSON.parse(JSON.stringify(g))), wire);
 });

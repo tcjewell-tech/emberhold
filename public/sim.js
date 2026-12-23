@@ -7,10 +7,12 @@ import {
   EXTRA_SHRINES, evaluateMerchantOffer, CONVOY_DEF, convoyWindow, convoyPosition, EXTRA_PINGS,
 } from './content.js';
 import { MAP_IDS, MAPS, generateMap, terrainBlockingCells, onIce, mapVisionRange, stepMapHazards } from './maps.js';
+import { LORE_FRAGMENT_DEF, LORE_FRAGMENT_SOURCES, loreHash } from './lore.js';
 import { sanitizeMutators } from './rooms.js';
 import { SCENARIO_IDS, createScenarioGame, scenarioStepHook, applySandboxCommand as sandboxCommand } from './scenarios.js';
 
 export { EXTRA_HERO_IDS, computeAdjacencies, CONVOY_DEF, MAP_IDS, MAPS, SCENARIO_IDS };
+export { LORE_FRAGMENT_DEF, LORE_FRAGMENT_SOURCES };
 export { HERO_ASPECTS, aspectOf, ADJACENCY_SYNERGIES } from './content.js';
 export { SCENARIOS } from './scenarios.js';
 export { MUTATOR_DEFAULTS, BOT_DIFFICULTIES, sanitizeMutators } from './rooms.js';
@@ -459,9 +461,10 @@ export function snapshot(s) {
     })),
     wrecks: s.wrecks.map((w) => ({ id: w.id, x: r2(w.x), y: r2(w.y), scrap: w.scrap, ...(w.drop && { drop: true }) })),
     pickups: s.pickups.map((p) => ({ id: p.id, kind: p.kind, x: r2(p.x), y: r2(p.y), ttl: r2(p.ttl) })),
-    fx: s.fx.map((f) => ({ id: f.id, kind: f.kind, x: r2(f.x), y: r2(f.y), r: r2(f.r), team: f.team, ttl: r2(f.ttl), owner: f.owner, aim: f.aim == null ? undefined : r2(f.aim) })),
+    fx: s.fx.map((f) => ({ id: f.id, kind: f.kind, x: r2(f.x), y: r2(f.y), r: r2(f.r), team: f.team, ttl: r2(f.ttl), owner: f.owner, aim: f.aim == null ? undefined : r2(f.aim), tag: f.tag })),
     sandbox: s.sandbox, scenario: s.scenario, scenarioProgress: rounded(s.scenarioProgress), disabledStructs: s.disabledStructs,
     hazards: rounded(s.hazards), zones: rounded(s.zones), convoy: rounded(s.convoy), solar: s.solar,
+    lore: rounded(s.lore), loreSpawned: s.loreSpawned,
     pending: s.spawn.length,
   });
 }
@@ -769,6 +772,7 @@ function hurtEnemy(s, e, dmg, team, owner, source) {
   e.dead = true;
   if (e.type === 'sapper') explodeSapper(s, e);
   if (e.mirage) return dealt;
+  if (ENEMIES[e.type].boss) spawnLore(s, e.x, e.y, 'boss', e.type);
   const h = s.heroes[owner], elite = ELITES[e.elite];
   const prize = ENEMIES[e.type].boss ? 'bossScrap' : elite ? 'eliteScrap' : null;
   const bonus = prize ? Math.round(stat(h, 'bounty_hunter', prize)) : 0;
@@ -1538,6 +1542,11 @@ function updateHero(s, h, raw, dt) {
       h.stats.scrap += scrap;
       h.scav = h.scavId = 0;
       addFx(s, 'scrap', wreck.x, wreck.y, 30, h.team);
+      const chance = wreck.drop ? LORE_FRAGMENT_DEF.dropChance : LORE_FRAGMENT_DEF.wreckChance;
+      if (loreHash(s.mapSeed, wreck.id * 17 + s.wave * 131) < chance) {
+        const [dx, dy] = push(wreck, ARENA, 28);
+        spawnLore(s, wreck.x + dx, wreck.y + dy, wreck.drop ? 'drop' : 'wreck');
+      }
     }
   }
 
@@ -2432,6 +2441,7 @@ export function startNight(s) {
   if (s.convoy) retireConvoy(s);
   const eclipse = upcomingEclipse(s, s.wave);
   if (eclipse) s.eclipse = s.lastEclipse = eclipse;
+  if (s.eclipse === 'phantom_fog') spawnAmbientLore(s, 'fog', 2);
   if (s.map === 'caldera') s.dusk = s.t;
   const boss = s.wave % 5 === 0 ? bossForWave(s.wave) : null;
   const list = pack(level(s), boss, eclipsed(s, 'breakers'), (s.citadel ? 1.3 : 1) * s.waveScale, s.wave);
@@ -2465,6 +2475,7 @@ export function startDay(s) {
   delete s.hazards;
   delete s.dusk;
   delete s.convoySpawned;
+  delete s.loreSpawned;
   if (upcomingEclipse(s, s.wave + 1) === 'solar_flare') s.solar = true;
   else delete s.solar;
   s.eclipse = null;
@@ -2517,6 +2528,7 @@ function payCore(s, k, share = 1) {
   T.ember.hp = Math.min(T.ember.max, T.ember.hp + Math.round(D.emberHeal * share));
   for (const h of s.heroes) if (h.alive && h.team === k) Object.assign(h, { ult: Math.min(100, h.ult + D.ultGrant * share), rush: share < 1 ? h.rush : Math.max(h.rush, D.rush) });
   addFx(s, 'capture', s.core.x, s.core.y, D.radius, k);
+  if (share === 1) spawnLore(s, s.core.x, s.core.y, 'core');
   s.core = null;
 }
 
@@ -2580,6 +2592,7 @@ function updateShrine(s, dt) {
     }
   }
   addFx(s, 'shrine', sh.x, sh.y, D.radius, k);
+  spawnLore(s, sh.x, sh.y, 'shrine', sh.kind);
   s.shrine = null;
 }
 
@@ -2612,6 +2625,7 @@ function hurtConvoy(s, dmg, team, owner) {
   const recipient = h ?? nearest(s.heroes, c.x, c.y, Infinity, o => o.team === team && !o.out);
   if (recipient && CONVOY_DEF.relicChest) dealDraft(s, recipient, 8);
   addFx(s, 'convoy', c.x, c.y, 100, team);
+  spawnLore(s, c.x, c.y, 'convoy');
   retireConvoy(s);
 }
 
@@ -2674,6 +2688,69 @@ function dropScrap(s) {
   }
 }
 
+function lorePoint(s, x, y) {
+  const point = { x, y };
+  keepIn(point, 24);
+  if (!pillar(s, point.x, point.y)) return point;
+  const start = loreHash(s.mapSeed, s.nextId) * 2 * Math.PI;
+  for (let r = CELL / 2; r <= 4 * CELL; r += CELL / 2) {
+    for (let i = 0; i < 16; i++) {
+      const a = start + i * Math.PI / 8;
+      const nx = point.x + r * Math.cos(a), ny = point.y + r * Math.sin(a);
+      if (inArena(nx, ny, 24) && !pillar(s, nx, ny)) return { x: nx, y: ny };
+    }
+  }
+  return { x: ARENA.x, y: ARENA.y }; // The Core clearing is always open.
+}
+
+function spawnLore(s, x, y, src, ref) {
+  const point = lorePoint(s, x, y);
+  s.lore ??= [];
+  while (s.lore.length >= LORE_FRAGMENT_DEF.maxActive) s.lore.shift();
+  s.lore.push({ id: s.nextId++, ...point, src, ttl: LORE_FRAGMENT_DEF.ttl, ...(ref && { ref }) });
+}
+
+function spawnAmbientLore(s, src, count, ref) {
+  // Give each wave and source its own sequence of angle/radius pairs.
+  const attempts = 64;
+  const base = (s.wave * LORE_FRAGMENT_SOURCES.length + LORE_FRAGMENT_SOURCES.indexOf(src)) * attempts * 2;
+  for (let i = 0; i < attempts && count > 0; i++) {
+    const a = loreHash(s.mapSeed, base + 2 * i) * 2 * Math.PI;
+    const r = Math.sqrt(loreHash(s.mapSeed, base + 2 * i + 1)) * (ARENA.r - 120);
+    const x = ARENA.x + r * Math.cos(a), y = ARENA.y + r * Math.sin(a);
+    if (pillar(s, x, y) || blocks(structAt(s, cellOf(x), cellOf(y)))) continue;
+    if (nearLivingEmber(s, x, y, LORE_FRAGMENT_DEF.minEmberDist, -1)) continue;
+    spawnLore(s, x, y, src, ref);
+    count--;
+  }
+}
+
+// Power-ups and fragments move alike, but only fragments respond to Scrap Magnet.
+function pullPickup(s, p, dt, lore = false) {
+  p.ttl -= dt;
+  if (p.ttl <= 0) return null;
+  const radius = lore ? LORE_FRAGMENT_DEF.magnetR : PICKUP_MAGNET_R;
+  let h = null, best = Infinity;
+  for (const o of s.heroes) {
+    if (!o.alive) continue;
+    const d = dist2(o.x, o.y, p.x, p.y);
+    if (d > best || d === best && h && !nearerMid(o, h)) continue;
+    const reach = radius + (hasRelic(o, 'swiftstep') ? relicFlat(o, 'swiftstep', 50) : 0)
+      + (lore ? stat(o, 'scrap_magnet', 'scrapReach') : 0);
+    if (d <= reach ** 2) {
+      h = o;
+      best = d;
+    }
+  }
+  if (!h) return null;
+  const pull = Math.min(1, 240 * dt / (Math.sqrt(best) || 1));
+  p.x += (h.x - p.x) * pull;
+  p.y += (h.y - p.y) * pull;
+  if (dist2(h.x, h.y, p.x, p.y) >= (lore ? LORE_FRAGMENT_DEF.pickupR ** 2 : PICKUP_R2)) return null;
+  p.ttl = 0;
+  return h;
+}
+
 function compact(list, keep) {
   let w = 0;
   for (let r = 0; r < list.length; r++) {
@@ -2719,6 +2796,10 @@ export function step(s, inputs, dt = 1 / 60) {
 
   if (s.phase === 'day') {
     const elapsed = s.dayLength - s.timer;
+    if (!s.loreSpawned && elapsed + 1e-9 >= LORE_FRAGMENT_DEF.spawnDelay) {
+      spawnAmbientLore(s, 'map', 1, s.map);
+      s.loreSpawned = true;
+    }
     if (isSolar(s)) ECLIPSE_HOOKS.solar_flare.day(s, elapsed, dt);
     if (s.wave >= CONVOY_DEF.minWave || s.convoy) updateConvoy(s, elapsed, dt);
   }
@@ -2741,23 +2822,8 @@ export function step(s, inputs, dt = 1 / 60) {
   compact(s.shots, alive);
   compact(s.wrecks, alive);
   for (const p of s.pickups) {
-    p.ttl -= dt;
-    if (p.ttl <= 0) continue;
-    let h = null, best = Infinity;
-    for (const o of s.heroes) {
-      if (!o.alive) continue;
-      const d = dist2(o.x, o.y, p.x, p.y);
-      if ((d < best || (d === best && h && nearerMid(o, h))) && d <= (PICKUP_MAGNET_R + (hasRelic(o, 'swiftstep') ? relicFlat(o, 'swiftstep', 50) : 0)) ** 2) {
-        h = o;
-        best = d;
-      }
-    }
+    const h = pullPickup(s, p, dt);
     if (!h) continue;
-    const pull = Math.min(1, 240 * dt / (Math.sqrt(best) || 1));
-    p.x += (h.x - p.x) * pull;
-    p.y += (h.y - p.y) * pull;
-    if (dist2(h.x, h.y, p.x, p.y) >= PICKUP_R2) continue;
-    p.ttl = 0;
     const T = s.teams[h.team];
     if (p.kind === 'goldrush') {
       T.goldrush = Math.min(45, T.goldrush + POWERUPS.goldrush.time);
@@ -2783,6 +2849,16 @@ export function step(s, inputs, dt = 1 / 60) {
     addFx(s, 'power', p.x, p.y, 34, h.team);
   }
   compact(s.pickups, hasTtl);
+  if (s.lore?.length) {
+    for (const p of s.lore) {
+      const h = pullPickup(s, p, dt, true);
+      if (!h) continue;
+      const f = addFx(s, 'lore', p.x, p.y, 38, h.team, h.i);
+      f.tag = p.ref ? `${p.src}:${p.ref}` : p.src;
+    }
+    compact(s.lore, hasTtl);
+    if (!s.lore.length) delete s.lore;
+  }
   for (const f of s.fx) f.ttl -= dt;
   compact(s.fx, hasTtl);
 

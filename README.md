@@ -1,10 +1,12 @@
 # Emberhold
 
+![Emberhold key art](public/assets/art-desktop-banner.png)
+
 Three teams (Amber, Azure, Jade) each guard an Ember. AI enemies attack every Ember each
 night; rival heroes can attack at any time. The last Ember standing wins. Bots play every
 hero nobody picks, and bot teammates build a base with your team's Scrap, as you can too.
 Each dawn your hero drafts a Relic, so no two matches play the same. A match is played on one
-of four maps, in the open match every server has or in a room of your own.
+of four maps, in the open match every server has or in a room of your own. Emberhold can also be installed as a web app on mobile and desktop (with adaptive icons, splash art, and a manifest).
 
 ## Heroes
 
@@ -397,23 +399,35 @@ wave.
 
 ## Trophies, titles and the Codex
 
-There are 64 trophies, kept on that computer, in six categories: First Steps, Combat, World +
+There are 81 trophies, kept on that computer, in seven categories: First Steps, Combat, World +
 Siege, Heroes, Maps + Mastery (the maps, the new structures, scenario medals, Blueprints and
-replays), and Endless + Secrets, whose four secrets show only a hint until they are unlocked. One unlocked slides in at the side of the screen, and the end screen lists the ones
+replays), Chronicles (the lore you have read), and Endless + Secrets. Seven trophies are secret and show only a hint until they are unlocked. One unlocked slides in at the side of the screen, and the end screen lists the ones
 that match unlocked. **Trophies** (top right, or U, on hero select too) opens the Codex: how far
 along you are, the three trophies nearest to done, every trophy by category with its progress,
 and the Ember Stakes you have opened.
 
-Trophies open titles, at 0, 1, 5, 10, 15, 20, 30, 48 and all 64: Spark, Kindled, Ember Guard,
-Siegebreaker, Eclipse Walker, Warden of Ash, Ashen Sovereign, Flame Architect, Grand Emberlord. Pick any that is open in the
+Trophies open titles, at 0, 1, 5, 10, 15, 20, 30, 48, 64 and all 81: Spark, Kindled, Ember Guard,
+Siegebreaker, Eclipse Walker, Warden of Ash, Ashen Sovereign, Flame Architect, Grand Archivist, Grand Emberlord. Pick any that is open in the
 Codex; it shows on hero select and beside your hero's name in a match (in full in its tooltip).
-**Reset progress** erases every trophy, on a second click within four seconds. **Export profile**
-writes your progress (trophies, title and Daily Run best) as one line of text to copy; **Import
+**Reset progress** erases every trophy and Chronicle entry, on a second click within four seconds. **Export profile**
+writes your progress (trophies, Chronicles, title and Daily Run best) as one line of text to copy; **Import
 profile** on another browser merges it in, keeping the earlier unlock and the higher count of each.
 An import cannot be undone.
 
 Only what your own hero does while you are in its seat counts: not what a bot did there before
 you joined, and nothing while the connection is down.
+
+### Lore Fragments and the Chronicles
+
+A glowing scroll (or a rune tablet, from the Phantom Fog or a Core) on the ground is a **Lore Fragment**:
+walk over it to read it. One lies somewhere on the map from 16 seconds into each day; more are left
+by wrecks and Scrap drops you scavenge, a Convoy destroyed, a boss killed, a shrine's offering, a
+whole Core capture and a Phantom Fog night. Each lies for 75 seconds, at most four at once, and
+shows as a violet dot on the minimap. Other entries are found just by playing: a Relic or Duo
+Synergy taken, and the hero, the Eclipse, the bosses and the specialists of a night you survive.
+Each find shows a badge (`Lore: <title>`). The 72 entries, one of them secret, are kept with your
+trophies; switch the Codex to **Chronicles** to read them by shelf (World + Shrines, Heroes,
+Relics + Synergies, Bestiary, Eclipses, Field Notes + Origins). An entry not yet found says where to look.
 
 ## Blueprints
 
@@ -624,8 +638,8 @@ authoritative match a room (`public/rooms.js` holds the room rules, profiles and
 `public/client.js` only sends input and draws, with its sheets in `public/hud.js` and
 `public/theater.js`;
 `public/net.js` keeps the picture smooth and your own hero responsive over a slow connection;
-`public/art.js` draws the pixel art and `public/sound.js` makes the sound effects and the music,
-both in code with no image or audio files; `public/achievements.js` keeps the trophies,
+`public/art.js` draws the in-game pixel art and `public/sound.js` makes the sound effects and the music,
+both in code with no in-game sprite or audio files (app icons, manifest, social preview, and desktop/mobile key art live in `public/` and `public/assets/`); `public/achievements.js` keeps the trophies and `public/lore.js` the Chronicles,
 `public/gamepad.js` reads a controller and `public/telemetry.js` gathers the end screen's chart;
 `public/pings.js`, `public/blueprints.js`, `public/replay.js` and `public/scenarios.js` hold the ping
 wheel and kill feed, the blueprints, the replay format and the scenarios. Each match wears one of three colour moods (Frostfall, Thaw, Dusk).

@@ -1169,3 +1169,29 @@ test('guesses are counted for the address a trusted proxy names, and codes that 
   assert.deepEqual(await reasons(liarAgain, guesses(room, 1)), ['slow_down'], 'a made-up header buys no new allowance');
   await Promise.all([owner, liar, liarAgain].map((c) => c.close()));
 });
+
+test('serves icons, manifest and art assets with proper MIME types and blocks unsafe paths under assets/', async (t) => {
+  const { port } = await withServer(t);
+  const cases = [
+    ['/favicon.ico', /image\/x-icon/],
+    ['/favicon.svg', /image\/svg\+xml/],
+    ['/apple-touch-icon.png', /image\/png/],
+    ['/manifest.webmanifest', /application\/manifest\+json/],
+    ['/assets/icon-192.png', /image\/png/],
+    ['/assets/art-desktop-banner.webp', /image\/webp/],
+    ['/assets/art-mobile-splash.png', /image\/png/],
+  ];
+  for (const [path, mime] of cases) {
+    const res = await fetch(`http://127.0.0.1:${port}${path}`);
+    assert.equal(res.status, 200, path);
+    assert.match(res.headers.get('content-type') ?? '', mime, path);
+    const etag = res.headers.get('etag');
+    assert.match(etag ?? '', /^W\/"\d+-\d+"$/, path);
+    assert.equal((await fetch(`http://127.0.0.1:${port}${path}`, { headers: { 'if-none-match': etag } })).status, 304, `${path} 304`);
+  }
+  const rawStatus = (path) => new Promise((resolve, reject) =>
+    http.get({ port, host: '127.0.0.1', path }, (res) => (res.resume(), resolve(res.statusCode))).on('error', reject));
+  for (const bad of ['/assets/../sim.js', '/assets/%2e%2e/sim.js', '/assets/evil.js', '/assets/index.html', '/assets/sub/icon-192.png']) {
+    assert.equal(await rawStatus(bad), 404, bad);
+  }
+});

@@ -423,7 +423,7 @@ const GAMEPLAY = [
   'Flame', 'Nova', 'Orbital', 'Snare', 'Reflect', 'Shatter', 'Mortar', 'JumpPad', 'Relay', 'Adjacency',
   'Sapper', 'Hex', 'Burrow', 'Leech', 'Beam', 'Split', 'Convoy', 'Eruption',
 ];
-const UI = ['Ping', 'PingUrgent', 'Blueprint', 'Medal', 'Victory', 'Defeat', 'ScenarioStart', 'ReplayScrub'];
+const UI = ['Ping', 'PingUrgent', 'Blueprint', 'Medal', 'Lore', 'Victory', 'Defeat', 'ScenarioStart', 'ReplayScrub'];
 const BOSSES = ['boss_colossus', 'boss_matriarch', 'boss_sovereign', 'boss_leviathan', 'boss_void_weaver'];
 const BEDS = ['ambient_glacier', 'ambient_ruin', 'ambient_caldera', 'ambient_spire'];
 // The voice each stem is played on, told apart from the base band's.
@@ -446,6 +446,22 @@ test('every new gun, gameplay and UI effect synthesizes audio and all noise reus
   assert.ok(sources.filter((s) => s.buffer).length > 10);
   for (const s of sources.filter((s) => s.buffer)) assert.equal(s.buffer, buffers[0]);
   assert.equal(timers.size, 0, 'no effect starts a loop');
+});
+
+test('Lore rustles with shared noise and plays an ascending sine arpeggio', (t) => {
+  const { sources, buffers } = mockAudio(t);
+  createSound().play('Lore');
+  const page = sources.find((s) => s.buffer);
+  assert.ok(page);
+  assert.equal(page.buffer, buffers[0]);
+  assert.equal(page.output.type, 'bandpass');
+  assert.notEqual(page.output.frequency.end, page.output.frequency.value);
+  const chimes = sources.filter((s) => s.type === 'sine').sort((a, b) => a.time - b.time);
+  assert.ok(chimes.length >= 3);
+  for (let i = 1; i < chimes.length; i++) {
+    assert.ok(chimes[i].time > chimes[i - 1].time);
+    assert.ok(chimes[i].frequency.value > chimes[i - 1].frequency.value);
+  }
 });
 
 test('new guns get the per-shot pitch variation, and an urgent ping sits higher than a plain one', (t) => {

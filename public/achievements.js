@@ -4,16 +4,20 @@
 // browser's localStorage and nowhere else: the server never hears of it.
 import { ENEMIES, ECLIPSE_IDS, BOSS_IDS, MAP_IDS, SCAV_RANGE, hasRelic, heroSynergies, computeAdjacencies } from './sim.js';
 import { encodeProfile, decodeProfile } from './rooms.js';
+import { LORE_ENTRIES, LORE_IDS, LORE_CATEGORIES, LORE_CATEGORY_LABELS, LORE_GROUPS, LORE_BY_ID, loreIdFor, nextUnseenFieldNote } from './lore.js';
+
+export { LORE_CATEGORIES, LORE_CATEGORY_LABELS }; // so the client takes the Codex's shelves from here, beside the trophies'
 
 const PICKUP_R = 26; // sim.js keeps its own to itself
 const NEW_STRUCTS = ['mortar', 'relay', 'jumppad'];
 const MEDALS = ['bronze', 'silver', 'gold'];
+const SPECIALIST_IDS = ['leech', 'sapper', 'hexer', 'burrower']; // the AI enemies with a Bestiary entry of their own
 const DAILY_KEY = 'emberhold-daily'; // the client's own record of the Daily Run, { date, best }
 // A boss bursts wider than anything else, at twice its radius. 60 stands in for a boss this build's ENEMIES does not list; a Breaker bursts at 40.
 const BOSS_POP = Math.min(60, ...BOSS_IDS.map((id) => (ENEMIES[id]?.r ?? Infinity) * 2));
 
-export const ACHIEVEMENT_CATEGORIES = ['first_steps', 'combat', 'world', 'heroes', 'mastery_worlds', 'endless_secret'];
-export const CATEGORY_LABELS = { first_steps: 'First Steps', combat: 'Combat', world: 'World + Siege', heroes: 'Heroes', mastery_worlds: 'Maps + Mastery', endless_secret: 'Endless + Secrets' };
+export const ACHIEVEMENT_CATEGORIES = ['first_steps', 'combat', 'world', 'heroes', 'mastery_worlds', 'lore', 'endless_secret'];
+export const CATEGORY_LABELS = { first_steps: 'First Steps', combat: 'Combat', world: 'World + Siege', heroes: 'Heroes', mastery_worlds: 'Maps + Mastery', lore: 'Chronicles', endless_secret: 'Endless + Secrets' };
 
 /** Titles a player may wear, each opened by a number of trophies (`at`). In order: the last one open is the grandest. */
 export const TITLES = [
@@ -25,7 +29,8 @@ export const TITLES = [
   { id: 'warden_of_ash', name: 'Warden of Ash', at: 20 },
   { id: 'ashen_sovereign', name: 'Ashen Sovereign', at: 30 },
   { id: 'flame_architect', name: 'Flame Architect', at: 48 },
-  { id: 'grand_emberlord', name: 'Grand Emberlord', at: 64 },
+  { id: 'grand_archivist', name: 'Grand Archivist', at: 64 },
+  { id: 'grand_emberlord', name: 'Grand Emberlord', at: 81 },
 ];
 
 /** The trophies that open each Ember Stake, by its number (0 is the standard game, I is open from the start). */
@@ -96,6 +101,21 @@ export const ACHIEVEMENTS = [
   A('blueprint_architect', 'Blueprint Architect', 'Stamp a saved or starter base Blueprint.', 'mastery_worlds', 'blueprint', 1),
   A('historian', 'Historian', 'Watch a match replay in Theater mode.', 'mastery_worlds', 'replay', 1),
 
+  A('first_chronicle', 'Torn Page', 'Discover your first lore entry.', 'lore', 'scroll', 1),
+  A('lore_seeker', 'Ash Archivist', 'Collect 10 lore entries in the Codex.', 'lore', 'scroll', 10),
+  A('lore_scholar', 'Keeper of the Codex', 'Collect 25 lore entries in the Codex.', 'lore', 'book', 25),
+  A('lore_complete', 'Living Chronicle', 'Collect every lore entry in the Codex.', 'lore', 'book', LORE_IDS.length),
+  A('biome_chronicles', 'Atlas of Embers', 'Collect the arena lore for all four maps: Glacier Basin, Sunken Ruin, Cinder Caldera and Overgrown Spire.', 'lore', 'map', LORE_GROUPS.maps.length),
+  A('wreck_logs', 'Field Notes', 'Recover 5 lore fragments from wrecks or falling Scrap drops.', 'lore', 'scroll', 5),
+  A('convoy_manifest', "Smuggler's Manifest", 'Recover the Smuggler\'s Manifest lore from an Armored Convoy.', 'lore', 'convoy', 1),
+  A('shrine_apocrypha', 'Shrine Apocrypha', 'Uncover the lore of all three Shrines: Blood Altar, Cursed Forge and Merchant\'s Anvil.', 'lore', 'shrine', LORE_GROUPS.shrines.length),
+  A('relic_curator', 'Reliquary Curator', 'Unlock the lore entries for all 24 Dawn Relics.', 'lore', 'relic', LORE_GROUPS.relics.length),
+  A('duo_inscriptions', 'Bound in Ash', 'Unlock the lore entries for all 10 Duo Synergies.', 'lore', 'star', LORE_GROUPS.synergies.length),
+  A('bestiary_ash', 'Bestiary of Ash', 'Collect the lore for all five Bosses and all four specialist enemies: Leech, Sapper, Hexer and Burrower.', 'lore', 'boss', LORE_GROUPS.bestiary.length),
+  A('eclipse_almanac', 'Eclipse Almanac', 'Collect the chronicle entry for all seven Eclipses.', 'lore', 'moon', LORE_GROUPS.eclipses.length),
+  A('hero_dossiers', 'Faces of the Flame', 'Unlock the lore dossiers for all eight heroes.', 'lore', 'crown', LORE_GROUPS.heroes.length),
+  A('field_expedition', 'Expedition Log', 'Collect 3 lore fragments in a single match and survive to dawn.', 'lore', 'flag', 3),
+
   A('night_owl', 'Night Owl', 'Reach Night 10 in Endless mode with your Ember standing.', 'endless_secret', 'star', 10),
   A('eternal_flame', 'Eternal Flame', 'Reach Night 15 in Endless mode with your Ember standing.', 'endless_secret', 'fire', 15),
   A('citadel_defender', 'Citadel Bastion', 'Reach Night 10 in Citadel mode with your Ember standing.', 'endless_secret', 'shield', 10),
@@ -103,11 +123,16 @@ export const ACHIEVEMENTS = [
   A('unscathed_ember', 'Unscathed Hearth', 'Win a normal match with your Ember at three quarters of its health or more.', 'endless_secret', 'shield', 1, 'Win a normal match without letting your Ember lose a quarter of its flame.'),
   A('against_all_odds', 'From Dying Coals', 'Win a match after your Ember fell below a quarter of its health.', 'endless_secret', 'fire', 1, 'Win a match after your Ember burned below a quarter health.'),
   A('over_empowered', 'Masterwork', 'Empower a Relic during a match.', 'endless_secret', 'relic', 1, 'Empower a Relic during a match.'),
-  A('emberlord', 'Emberlord', 'Unlock every other trophy.', 'endless_secret', 'trophy', 63, 'Master every trial in the Codex.'),
+  A('whispers_in_fog', 'Whispers in the Fog', 'Recover a lore fragment during a Phantom Fog Eclipse.', 'endless_secret', 'moon', 1, 'Read what can only be found when sight fails.'),
+  A('cinder_ledger', 'Scorched Ledger', 'Discover a lore entry while playing on Ember Stake III or higher.', 'endless_secret', 'fire', 1, 'Some pages only surface when the fire burns fierce.'),
+  A('first_ember_echo', 'Echo of the First Ember', 'Uncover the hidden First Ember entry.', 'endless_secret', 'core', 1, 'Seek the oldest memory beneath the Core.'),
+  A('emberlord', 'Emberlord', 'Unlock every other trophy.', 'endless_secret', 'trophy', 80, 'Master every trial in the Codex.'),
 ];
 const BY_ID = new Map(ACHIEVEMENTS.map((a) => [a.id, a]));
 
 const win = (kind) => (c) => +(c.won && c.kind === kind);
+const groupCount = (seen, ids) => ids.filter((id) => seen.includes(id)).length;
+const loreCount = (c) => c.stats.loreSeen.length;
 /**
  * How far along each trophy is, read from `c`: the store's lifetime `stats`, this match's `run`, and what the
  * snapshot just seen showed (won, dawn and the rest: see observe). A trophy unlocks when its number reaches its target.
@@ -170,6 +195,23 @@ const VALUE = {
   stake_climber: (c) => +(c.stats.maxStakeCleared >= 1),
   unscathed_ember: (c) => +(c.won && c.standing && !c.endless && c.ember >= 0.75),
   against_all_odds: (c) => +(c.won && c.standing && c.run.emberLow), // standing: in Endless the winner's Ember has always fallen, which would make this a gift
+  first_chronicle: loreCount,
+  lore_seeker: loreCount,
+  lore_scholar: loreCount,
+  lore_complete: loreCount,
+  biome_chronicles: (c) => groupCount(c.stats.loreSeen, LORE_GROUPS.maps),
+  wreck_logs: (c) => c.stats.wreckLore,
+  convoy_manifest: (c) => +c.stats.loreSeen.includes('lore_convoy_manifest'),
+  shrine_apocrypha: (c) => groupCount(c.stats.loreSeen, LORE_GROUPS.shrines),
+  relic_curator: (c) => groupCount(c.stats.loreSeen, LORE_GROUPS.relics),
+  duo_inscriptions: (c) => groupCount(c.stats.loreSeen, LORE_GROUPS.synergies),
+  bestiary_ash: (c) => groupCount(c.stats.loreSeen, LORE_GROUPS.bestiary),
+  eclipse_almanac: (c) => groupCount(c.stats.loreSeen, LORE_GROUPS.eclipses),
+  hero_dossiers: (c) => groupCount(c.stats.loreSeen, LORE_GROUPS.heroes),
+  field_expedition: (c) => (c.dawn ? c.run.fragments : Math.min(2, c.run.fragments)), // the third counts only once the night is survived
+  whispers_in_fog: (c) => +c.fogLore,
+  cinder_ledger: (c) => +c.stakeLore,
+  first_ember_echo: (c) => +c.stats.loreSeen.includes('lore_origin_first_ember'),
   emberlord: (c) => c.others(), // the last of the list, so it counts the ones unlocked by this same snapshot
 };
 
@@ -184,8 +226,10 @@ export function selectedTitle(store) {
 
 const KEY = 'emberhold-achievements-v1';
 const SAVE_EVERY = 2000; // ms between writes while only counts are moving: a medic's healing changes with every snapshot
-const blank = () => ({ unlocked: {}, progress: {}, stats: { kills: 0, scrap: 0, built: 0, upgraded: 0, tier3Built: 0, dropsScavenged: 0, powerups: 0, relics: 0, synergies: 0, maxStakeCleared: 0, scenarioMedals: 0, scenarioGolds: 0, blueprintStamps: 0, replaysWatched: 0, eclipsesSeen: [], bossesSeen: [], mapsSeen: [], newStructs: [] }, title: null, resetAt: 0 });
-const LISTS = { eclipsesSeen: ECLIPSE_IDS, bossesSeen: BOSS_IDS, mapsSeen: MAP_IDS, newStructs: NEW_STRUCTS };
+const blank = () => ({ unlocked: {}, progress: {}, stats: { kills: 0, scrap: 0, built: 0, upgraded: 0, tier3Built: 0, dropsScavenged: 0, powerups: 0, relics: 0, synergies: 0, maxStakeCleared: 0, scenarioMedals: 0, scenarioGolds: 0, blueprintStamps: 0, replaysWatched: 0, wreckLore: 0, eclipsesSeen: [], bossesSeen: [], mapsSeen: [], newStructs: [], loreSeen: [] }, title: null, resetAt: 0 });
+const LISTS = { eclipsesSeen: ECLIPSE_IDS, bossesSeen: BOSS_IDS, mapsSeen: MAP_IDS, newStructs: NEW_STRUCTS, loreSeen: LORE_IDS };
+/** The lore trophies that read nothing but the lifetime stats, so an imported profile's lore can settle them. */
+const LORE_STAT_TROPHIES = ['first_chronicle', 'lore_seeker', 'lore_scholar', 'lore_complete', 'biome_chronicles', 'wreck_logs', 'convoy_manifest', 'shrine_apocrypha', 'relic_curator', 'duo_inscriptions', 'bestiary_ash', 'eclipse_almanac', 'hero_dossiers', 'first_ember_echo'];
 /** The trophies won outside a match (recordExternal), by the event that counts towards them and the stat it adds to. */
 const EXTERNAL = {
   scenario_medal: (p) => (MEDALS.includes(p?.medal) ? { scenarioMedals: 1, ...(p.medal === 'gold' && { scenarioGolds: 1 }) } : null),
@@ -235,15 +279,20 @@ export function createAchievementStore(storage) {
   if (storage === undefined) try { storage = globalThis.localStorage; } catch { /* not allowed to look: do without */ }
   const read = () => { try { return storage.getItem(KEY); } catch { return null; } };
   let unsaved = false, savedAt = -Infinity;
+  const foundAt = new Map(); // when this tab discovered each lore entry, so a cross-tab reset keeps only post-reset finds
   function mergeFromDisk(disk) {
     if (disk.resetAt > data.resetAt) {
-      // Another tab reset more recently: drop pre-reset progress/stats, keeping only unlocks earned strictly after that reset.
+      // Another tab reset more recently: drop pre-reset progress/stats, keeping only unlocks and lore earned strictly after that reset.
       const kept = {};
       for (const a of ACHIEVEMENTS) {
         const ts = data.unlocked[a.id];
         if (ts > disk.resetAt) kept[a.id] = ts;
       }
+      const keptLore = data.stats.loreSeen.filter((id) => (foundAt.get(id) ?? 0) > disk.resetAt);
       data = disk;
+      for (const id of keptLore) if (!data.stats.loreSeen.includes(id)) data.stats.loreSeen.push(id);
+      for (const [id, ts] of foundAt) if (ts <= disk.resetAt) foundAt.delete(id);
+      recentLore = recentLore.filter((e) => data.stats.loreSeen.includes(e.id));
       for (const a of ACHIEVEMENTS) {
         if (kept[a.id] && (!data.unlocked[a.id] || kept[a.id] < data.unlocked[a.id])) {
           data.unlocked[a.id] = kept[a.id];
@@ -275,8 +324,9 @@ export function createAchievementStore(storage) {
     unsaved = false;
     savedAt = now;
   }
-  const newRun = (slot = -1) => ({ slot, t: 0, mood: null, wave: null, lastKills: 0, lastPvp: 0, lastHeal: 0, lastDeaths: 0, kills: 0, pvp: 0, heal: 0, relics: 0, sprints: 0, streak: 0, streakBase: 0, pinged: false, emberLow: false, bossFell: false, bosses: [], fallen: [], night: null, duel: false });
+  const newRun = (slot = -1) => ({ slot, t: 0, mood: null, wave: null, lastKills: 0, lastPvp: 0, lastHeal: 0, lastDeaths: 0, kills: 0, pvp: 0, heal: 0, relics: 0, sprints: 0, streak: 0, streakBase: 0, pinged: false, emberLow: false, bossFell: false, bosses: [], fallen: [], night: null, duel: false, fragments: 0, specialists: [] });
   let data = restore(read()), run = newRun();
+  let recentLore = []; // lore discovered since the client last asked (consumeLore), for its toasts
   const others = () => countOf(data.unlocked) - (data.unlocked.emberlord ? 1 : 0);
 
   /** Moves each trophy (of `only`, if given) up to value(id) and unlocks those at their target. Returns what unlocked and whether anything moved. */
@@ -317,6 +367,17 @@ export function createAchievementStore(storage) {
   }
 
   /** One trophy as the Codex shows it. A secret one not yet unlocked gives away only its hint. */
+  /** One lore entry as the Codex shows it. A secret one not yet found gives away only its hint. */
+  function loreCard(e) {
+    const unlocked = data.stats.loreSeen.includes(e.id), hidden = e.secret === true && !unlocked;
+    return {
+      id: e.id, category: e.category, group: e.group, secret: e.secret === true, unlocked, hidden,
+      title: hidden ? '???' : e.title,
+      icon: hidden ? 'lock' : e.icon,
+      source: hidden ? '' : e.source,
+      body: unlocked ? e.body : (hidden ? e.hint : ''),
+    };
+  }
   function card(a) {
     const at = data.unlocked[a.id] ?? 0, hidden = a.secret === true && !at;
     return {
@@ -337,10 +398,18 @@ export function createAchievementStore(storage) {
         unlocked: { ...data.unlocked }, progress: Object.fromEntries(cards.map((c) => [c.id, c.progress])), total: ACHIEVEMENTS.length, unlockedCount,
         titles: TITLES.map((t) => ({ ...t, unlocked: t.at <= unlockedCount })), titleId: title.id, titleName: title.name, nextUp: nextUp(), cards,
         unlockedStake: unlockedStakes(data),
+        loreCount: data.stats.loreSeen.length, loreTotal: LORE_IDS.length, lore: LORE_ENTRIES.map(loreCard),
       };
     },
     resetRun() {
       run = newRun();
+      recentLore = [];
+    },
+    /** The lore entries discovered since the last call, as { id, title, category, icon, secret }, in the order found; the list is emptied. */
+    consumeLore() {
+      const out = recentLore;
+      recentLore = [];
+      return out;
     },
     /**
      * A trophy earned outside a match: 'scenario_medal' ({ medal: 'bronze' | 'silver' | 'gold' }), 'blueprint_stamp' or
@@ -384,7 +453,7 @@ export function createAchievementStore(storage) {
       if (raw) mergeFromDisk(restore(raw));
       const before = new Set(Object.keys(data.unlocked));
       mergeFromDisk(incoming);
-      settle((id) => VALUE[id]({ stats: data.stats, others }), now, ['emberlord']);
+      settle((id) => VALUE[id]({ stats: data.stats, others }), now, [...LORE_STAT_TROPHIES, 'emberlord']);
       const dailyBest = mergeDaily(res.data.dailyBest);
       save(now);
       return { ok: true, unlocked: Object.keys(data.unlocked).filter((id) => !before.has(id)), title: selectedTitle(data).id, dailyBest };
@@ -404,6 +473,8 @@ export function createAchievementStore(storage) {
       const at = Math.max(count(now), data.resetAt + 1, diskReset + 1);
       data = { ...blank(), resetAt: at };
       run = newRun();
+      recentLore = [];
+      foundAt.clear();
       unsaved = false;
       try { storage.setItem(KEY, JSON.stringify(data)); } catch { /* nothing was kept */ }
     },
@@ -439,6 +510,20 @@ export function createAchievementStore(storage) {
       const fresh = cont ? (next.fx ?? []).filter((f) => f.id >= prev.nextId) : []; // effects new since the last snapshot
       const built = (list, o) => list.some((st) => st.cx === o.cx && st.cy === o.cy && st.team === me.team && st.type === o.type && (st.tier ?? 1) === (o.tier ?? 1));
       const duos = heroSynergies(me).length;
+      // Lore: an entry is found once, ever. newLore is this snapshot's finds; recentLore waits for the client's toasts.
+      const newLore = [];
+      let fragPicked = 0, fogLore = false;
+      const discover = (id) => {
+        if (!id || !LORE_BY_ID.has(id) || stats.loreSeen.includes(id)) return;
+        const e = LORE_BY_ID.get(id);
+        stats.loreSeen.push(id);
+        foundAt.set(id, now);
+        dirty = true;
+        newLore.push(id);
+        recentLore.push({ id, title: e.title, category: e.category, icon: e.icon, secret: e.secret === true });
+      };
+      const fieldNote = () => nextUnseenFieldNote(stats.loreSeen);
+      const unseenOr = (id) => (id && !stats.loreSeen.includes(id) ? id : fieldNote());
 
       add(stats, 'kills', gain('kills'));
       add(stats, 'scrap', gain('scrap'));
@@ -459,19 +544,46 @@ export function createAchievementStore(storage) {
           add(stats, 'dropsScavenged', (prev.wrecks ?? []).filter((w) => w.drop && near(w) && !(next.wrecks ?? []).some((n) => n.id === w.id)).length);
         }
         add(run, 'relics', size(me.relics) - size(was.relics)); // the ones a bot in this seat already held are not ours
+        // Relics and Duos picked while we play open their entries; those the bot in this seat held before us do not.
+        for (const id of me.relics ?? []) if (!(was.relics ?? []).includes(id)) discover(loreIdFor('relic', id));
+        const hadDuos = heroSynergies(was);
+        for (const id of heroSynergies(me)) if (!hadDuos.includes(id)) discover(loreIdFor('duo', id));
         const curStreak = count(me.streak), prevStreak = count(was.streak);
         if (curStreak < run.streakBase || curStreak < prevStreak) run.streakBase = 0;
         if (curStreak > prevStreak) run.streak = Math.max(run.streak, curStreak - run.streakBase);
       }
       // A power-up's burst names the team that took it, not the hero: it is ours when it went off where we stand.
       add(run, 'sprints', fresh.filter((f) => f.kind === 'sprint' && f.owner === slot).length);
+      // A lore fragment picked up by our own hero (its burst carries our slot as owner); its tag says where it lay.
+      for (const f of fresh) {
+        if (f.kind !== 'lore' || f.owner !== slot) continue;
+        run.fragments++;
+        fragPicked++;
+        const [src, ref] = String(f.tag ?? '').split(':');
+        if (src === 'wreck' || src === 'drop') {
+          add(stats, 'wreckLore', 1);
+          discover(fieldNote() ?? loreIdFor('map', next.map));
+        } else if (src === 'convoy') discover(unseenOr('lore_convoy_manifest'));
+        else if (src === 'boss') discover(unseenOr(loreIdFor('boss', ref)));
+        else if (src === 'shrine') discover(unseenOr(loreIdFor('shrine', ref)));
+        else if (src === 'map') discover(unseenOr(loreIdFor('map', ref || next.map)));
+        else if (src === 'core') discover(unseenOr('lore_origin_first_ember'));
+        else if (src === 'fog') discover(unseenOr('lore_eclipse_phantom_fog'));
+        else discover(fieldNote());
+        if (next.eclipse === 'phantom_fog') fogLore = true;
+      }
       add(stats, 'powerups', fresh.filter((f) => ['power', 'goldrush', 'unity'].includes(f.kind) && f.team === me.team && me.alive && Math.hypot(f.x - me.x, f.y - me.y) < PICKUP_R + 40).length);
       if (meta.pinged !== undefined) {
         if (meta.pinged) run.pinged = true;
       } else if (T.ping) run.pinged = true; // bots never call, so a call on our team is a player's
       if (T.alive && T.ember.hp < T.ember.max * 0.25) run.emberLow = true;
-      if (cont && prev.phase !== 'night' && next.phase === 'night') Object.assign(run, { night: { deaths: was.stats.deaths }, bossFell: false, bosses: [], fallen: [] }); // dusk: record deaths before night's first tick
-      if (next.phase === 'night') for (const e of next.enemies ?? []) if (BOSS_IDS.includes(e.type) && !run.bosses.includes(e.type)) run.bosses.push(e.type);
+      if (cont && prev.phase !== 'night' && next.phase === 'night') Object.assign(run, { night: { deaths: was.stats.deaths }, bossFell: false, bosses: [], fallen: [], specialists: [] }); // dusk: record deaths before night's first tick
+      if (next.phase === 'night') {
+        for (const e of next.enemies ?? []) {
+          if (BOSS_IDS.includes(e.type) && !run.bosses.includes(e.type)) run.bosses.push(e.type);
+          if (SPECIALIST_IDS.includes(e.type) && !run.specialists.includes(e.type)) run.specialists.push(e.type);
+        }
+      }
       if (fresh.some((f) => f.kind === 'pop' && f.r >= BOSS_POP)) run.bossFell = true; // only a boss bursts that wide
       // Which boss fell: one gone from the field with a boss-wide burst where it stood.
       if (cont) for (const e of prev.enemies ?? []) {
@@ -485,23 +597,40 @@ export function createAchievementStore(storage) {
           stats[k].push(id);
           dirty = true;
         }
+        // A night survived opens the entries of what it threw at us, and of the hero who held.
+        discover(loreIdFor('eclipse', prev.eclipse));
+        for (const b of run.bosses) discover(loreIdFor('boss', b));
+        for (const sp of run.specialists) discover(loreIdFor('enemy', sp));
+        discover(loreIdFor('hero', me.kind));
       }
       // The most held at once, over every match: kept for trophies to come.
       add(stats, 'relics', size(me.relics) - stats.relics);
       add(stats, 'synergies', duos - stats.synergies);
       const over = cont && prev.phase !== 'over' && next.phase === 'over', won = over && next.winner === me.team;
       if (over && MAP_IDS.includes(next.map) && !stats.mapsSeen.includes(next.map)) { stats.mapsSeen.push(next.map); dirty = true; }
+      if (over) {
+        discover(loreIdFor('map', next.map));
+        discover(loreIdFor('hero', me.kind));
+      }
       const teamLinks = (s) => computeAdjacencies(s.structs ?? []).links.filter((l) => l.team === me.team).length;
       // A Stake is cleared by a normal win, or by Night 10 of a match with no such end falling while we watch with our
       // Ember standing: joining a match already past it clears nothing.
       const long = next.endless === true || next.citadel === true;
-      if (long ? cont && T.alive && prev.wave < 10 && next.wave >= 10 : won) add(stats, 'maxStakeCleared', stakeOf(next.stake) - stats.maxStakeCleared);
+      const night10 = long && cont && T.alive && prev.wave < 10 && next.wave >= 10;
+      if (long ? night10 : won) add(stats, 'maxStakeCleared', stakeOf(next.stake) - stats.maxStakeCleared);
+      const captured = next.phase === 'day' && fresh.some((f) => f.kind === 'capture' && f.team === me.team);
+      const shrined = fresh.some((f) => f.kind === 'shrine' && f.team === me.team);
+      const convoy = fresh.some((f) => f.kind === 'convoy' && f.team === me.team); // the convoy's arrival carries team -1
+      if (shrined && prev?.shrine?.kind) discover(loreIdFor('shrine', prev.shrine.kind));
+      if (convoy) discover('lore_convoy_manifest');
+      // The hidden origin: the whole Core taken while carrying an Empowered Relic, or Night 10 of a long match reached alive.
+      if ((captured && size(me.empowered) > 0) || night10) discover('lore_origin_first_ember');
+      const stakeLore = stakeOf(next.stake) >= 3 && (newLore.length > 0 || fragPicked > 0);
 
       const c = {
         stats, run, dawn, won, kind: me.kind, endless: next.endless === true, standing: T.alive, ember: T.ember.hp / T.ember.max,
         deathless: dawn && run.night !== null && next.wave >= 2 && me.stats.deaths === run.night.deaths,
-        captured: next.phase === 'day' && fresh.some((f) => f.kind === 'capture' && f.team === me.team),
-        shrined: fresh.some((f) => f.kind === 'shrine' && f.team === me.team),
+        captured, shrined,
         awakened: cont && duos > heroSynergies(was).length, // one a bot in this seat already had is not ours
         tier2: next.structs.filter((st) => st.team === me.team && (st.tier ?? 1) >= 2).length,
         endlessNight: next.endless && T.alive ? next.wave : 0,
@@ -512,7 +641,7 @@ export function createAchievementStore(storage) {
         empowered: cont && size(me.empowered) > size(was.empowered),
         duos, aspect: me.aspect, map: next.map, veteran: next.botDifficulty === 'veteran',
         night5: cont && T.alive && prev.wave < 5 && next.wave >= 5,
-        convoy: fresh.some((f) => f.kind === 'convoy' && f.team === me.team), // the convoy's arrival carries team -1
+        convoy, fogLore, stakeLore,
         merchant: prev?.shrine?.kind === 'merchant_anvil' && fresh.some((f) => f.kind === 'shrine' && f.team === me.team),
         linked: !data.unlocked.adjacency_craft && cont && teamLinks(next) > teamLinks(prev),
         others,
@@ -520,9 +649,9 @@ export function createAchievementStore(storage) {
 
       const { earned, dirty: moved } = settle((id) => VALUE[id](c), now);
       dirty ||= moved;
-      if (cont && prev.phase === 'night' && next.phase === 'day') Object.assign(run, { night: null, bossFell: false, bosses: [], fallen: [] }); // the night is over, after the trophies have read it
+      if (cont && prev.phase === 'night' && next.phase === 'day') Object.assign(run, { night: null, bossFell: false, bosses: [], fallen: [], specialists: [] }); // the night is over, after the trophies have read it
       unsaved ||= dirty;
-      if (unsaved && (earned.length || now - savedAt >= SAVE_EVERY)) save(now);
+      if (unsaved && (earned.length || newLore.length || now - savedAt >= SAVE_EVERY)) save(now); // a lore find is written at once, as an unlock is
       return earned;
     },
   };
