@@ -837,3 +837,31 @@ test('profile transfer: export, a checked paste, and an import that asks once', 
   confirm.click();
   assert.equal(byClass(failing.root, 'profileCheck')[0].textContent, hud.profileErrorMessage('nothing'));
 });
+
+test('room lobby: every member is listed, seated or not, and a host kicks by slot or by id', () => {
+  const members = [
+    { id: 1, playerName: 'Hostess', host: true, slot: 0 },
+    { id: 2, playerName: 'Seated', host: false, slot: 7 },
+    { id: 3, playerName: 'Browsing', host: false, slot: null },
+  ];
+  assert.deepEqual(hud.roomMembers({ members }).map((m) => [m.name, m.where, m.target]),
+    [['Hostess', `Team ${TEAMS[0].name}`, 0], ['Seated', `Team ${TEAMS[1].name}`, 7], ['Browsing', 'Choosing a hero', { targetId: 3 }]]);
+  assert.deepEqual(hud.roomMembers({ seats: [{ slot: 4, playerName: 'Old', host: false }] }).map((m) => m.target), [4], 'an older server\'s seats still kick by slot');
+  assert.deepEqual(hud.roomMembers(null), []);
+
+  const cb = { onKick: spy() };
+  const ui = hud.createRoomLobbyUI({ callbacks: cb, baseUrl: 'http://localhost:3000/' });
+  const room = { code: 'abcd', name: 'Ours', players: 3, maxPlayers: 10, mutators: {}, members };
+  ui.update(room, false);
+  assert.equal(byClass(ui.root, 'roomMember').length, 3, 'the unseated member is listed too');
+  assert.equal(byClass(ui.root, 'kick').length, 0, 'a guest kicks nobody');
+  ui.update(room, true);
+  const rows = byClass(ui.root, 'roomMember');
+  assert.equal(button(rows[0], 'Kick'), undefined, 'not the host');
+  button(rows[1], 'Kick').click();
+  button(rows[2], 'Kick').click();
+  assert.deepEqual(cb.onKick.calls, [[7], [{ targetId: 3 }]]);
+  const quiet = mutations;
+  ui.update(room, true);
+  assert.equal(mutations, quiet, 'an unchanged member list leaves the page alone');
+});

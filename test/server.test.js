@@ -8,8 +8,8 @@ import { mkdtemp, rm, readFile, readdir, writeFile } from 'node:fs/promises';
 import WS from 'ws';
 import { startServer } from '../server.js';
 import { createUnpacker } from '../public/net.js';
-import { createGame, dailySeed, canBuild, CELL, HEROES, TEAM_SIZE, ARENA, WORLD, PINGS } from '../public/sim.js';
-import { parseReplay } from '../public/replay.js';
+import { createGame, step, dailySeed, canBuild, CELL, HEROES, TEAM_SIZE, ARENA, WORLD, PINGS } from '../public/sim.js';
+import { parseReplay, createReplayPlayer } from '../public/replay.js';
 
 const AMBER_DART = 1, AZURE_DART = TEAM_SIZE + 1;
 
@@ -544,6 +544,19 @@ test('a full server turns newcomers away; a flooding connection is cut off', asy
   await a.close();
 });
 
+test('a full address is refused until a connection closes, independently of the server limit', async (t) => {
+  const { port } = await withServer(t, { maxPerIp: 1, trustProxy: true });
+  const a = await connect(port), other = await connect(port, { 'cf-connecting-ip': '192.0.2.1' });
+  await other.first(isLobby);
+  const extra = new WebSocket(`ws://127.0.0.1:${port}`);
+  const closed = await new Promise(resolve => extra.addEventListener('close', resolve));
+  assert.deepEqual([closed.code, closed.reason], [1013, 'full']);
+  await a.close();
+  const replacement = await connect(port);
+  await replacement.first(isLobby);
+  await Promise.all([replacement.close(), other.close()]);
+});
+
 test('the simulated-lag option holds messages back each way and keeps their order', async (t) => {
   const { port } = await withServer(t, { lag: 200, jitter: 30 });
   const a = await connect(port);
@@ -611,23 +624,37 @@ test('Citadel rejects other teams before and after creation and keeps the daily 
   } });
   const a = await connect(port), b = await connect(port);
   const mode = { citadel: true, daily: '2026-12-18', stake: 5, endless: true };
+  const expected = { ...mode, endless: false };
   b.send({ t: 'join', slot: AZURE_DART, ...mode });
   assert.equal((await b.next((m) => m.t === 'denied')).why, 'out');
   assert.deepEqual(seeds, []);
   a.send({ t: 'join', slot: AMBER_DART, ...mode });
   const lobby = await a.next((m) => isLobby(m) && m.running);
   assert.deepEqual(lobby.out, [false, true, true]);
-  for (const key in mode) assert.equal(lobby[key], mode[key]);
+  for (const key in expected) assert.equal(lobby[key], expected[key]);
   b.send({ t: 'join', slot: AZURE_DART, citadel: false });
   assert.equal((await b.next((m) => m.t === 'denied')).why, 'out');
   game.teams[0].ember.hp = 0;
   await a.next((m) => isState(m) && m.s.phase === 'over');
   a.send({ t: 'restart' });
   const fresh = await a.next((m) => isState(m) && m.s.phase === 'day');
-  for (const key in mode) assert.equal(fresh.s[key], mode[key]);
+  for (const key in expected) assert.equal(fresh.s[key], expected[key]);
   assert.deepEqual(seeds, [dailySeed(mode.daily), dailySeed(mode.daily)]);
   assert.equal(fresh.paused, false);
   assert.equal(fresh.s.teams[1].alive, false);
+});
+
+test('Citadel takes precedence over Endless in MAIN, including a mutator request', async t => {
+  const { port } = await withServer(t);
+  const a = await connect(port);
+  for (const flags of [{ endless: true }, { mutators: { endless: true } }]) {
+    a.send({ t: 'join', slot: 0, citadel: true, ...flags });
+    const { s } = await a.next(isState);
+    assert.deepEqual([s.citadel, s.endless], [true, false]);
+    a.send({ t: 'leave' });
+    await a.next(m => m.t === 'left');
+  }
+  await a.close();
 });
 
 test('malformed daily, stake and Citadel options fall back to standard mode', async (t) => {
@@ -850,7 +877,7 @@ test('a passcode keeps strangers out of a room, and no passcode or key is ever s
   for (const c of [host, guest, stranger, watcher, late]) assert.deepEqual(leaks(c.inbox.filter((m) => !isState(m))), [], 'nothing secret was sent');
   assert.deepEqual(leaks(api.body), []);
 
-  // Guessing is slow: five wrong passcodes a heartbeat for a room from one address (the stranger's above was the
+  // Guessing is slow: five wrong passcodes a window for a room from one address (the stranger's above was the
   // first), then nothing is even tried, and a new connection is no new allowance.
   const from = watcher.inbox.length, refused = () => watcher.inbox.slice(from).filter(isDenied);
   const six = watcher.next(() => refused().length === 6, 'six refusals');
@@ -921,6 +948,91 @@ test('only the host configures or kicks; the crown passes on when the host leave
   host.send({ t: 'roomConfig', public: true });
   assert.equal((await host.next(isDenied)).reason, 'not_host', 'MAIN has no host');
   await Promise.all([host.close(), guest.close(), third.close()]);
+});
+
+test('room limits count scenarios and release an empty unstarted room on disconnect', async t => {
+  const { port } = await withServer(t, { maxRoomsPerIp: 1, grace: 60 });
+  const a = await connect(port), b = await connect(port);
+  a.send({ t: 'createRoom', key: 'a', public: true });
+  const { code } = (await a.next(isRoomJoined)).room;
+  const tutorial = { t: 'startScenario', id: 'tutorial', key: 'b' };
+  b.send(tutorial);
+  assert.equal((await b.next(isDenied)).reason, 'slow_down');
+  await a.close();
+  assert.ok(!(await getJson(port, '/api/rooms')).body.rooms.some(r => r.code === code));
+  b.send(tutorial);
+  const { s } = await b.next(isState);
+  assert.equal(s.scenario, 'tutorial');
+  assert.equal(s.citadel, true);
+  assert.ok(!('scenarioProgress' in s));
+  const c = await connect(port);
+  c.send({ t: 'createRoom', key: 'c' });
+  assert.equal((await c.next(isDenied)).reason, 'slow_down');
+  await Promise.all([b.close(), c.close()]);
+});
+
+test('wrong passcodes stay throttled through heartbeats and reset at the end of the window', async t => {
+  const { port } = await withServer(t, { beat: 100, passWindow: 600 });
+  const a = await connect(port), b = await connect(port);
+  a.send({ t: 'createRoom', key: 'a', passcode: 'secret' });
+  const { code } = (await a.next(isRoomJoined)).room;
+  const join = { t: 'joinRoom', key: 'b', code, passcode: 'secret' };
+  for (let i = 0; i < 5; i++) {
+    b.send({ ...join, passcode: 'wrong' });
+    assert.equal((await b.next(isDenied)).reason, 'passcode');
+  }
+  await new Promise(resolve => setTimeout(resolve, 150));
+  b.send(join);
+  assert.equal((await b.next(isDenied)).reason, 'slow_down');
+  await new Promise(resolve => setTimeout(resolve, 500));
+  b.send(join);
+  await b.next(isRoomJoined);
+  await Promise.all([a.close(), b.close()]);
+});
+
+test('the host can kick an unseated guest by public member id without learning their key', async t => {
+  const { port } = await withServer(t);
+  const host = await connect(port), guest = await connect(port);
+  host.send({ t: 'createRoom', key: 'host-secret', playerName: 'Host' });
+  const { code } = (await host.next(isRoomJoined)).room;
+  guest.send({ t: 'joinRoom', code, key: 'guest-secret', playerName: 'Guest' });
+  const { members } = (await guest.next(isRoomJoined)).room;
+  const [a, b] = members;
+  assert.ok(Number.isInteger(a.id) && Number.isInteger(b.id) && a.id < b.id);
+  assert.deepEqual(members, [
+    { id: a.id, playerName: 'Host', host: true, slot: null },
+    { id: b.id, playerName: 'Guest', host: false, slot: null },
+  ]);
+  host.send({ t: 'join', slot: 0 });
+  const { info } = await host.next(m => isLobby(m) && m.humans[0]);
+  assert.deepEqual(info.members, [{ ...a, slot: 0 }, b]);
+  host.send({ t: 'kick', targetId: b.id });
+  await guest.next(m => m.t === 'kicked');
+  host.send({ t: 'kick', targetId: b.id });
+  assert.equal((await host.next(isDenied)).reason, 'missing');
+  await Promise.all([host.close(), guest.close()]);
+});
+
+test('only an unseated host can preselect free slots, but guests can choose when joining', async t => {
+  const { port } = await withServer(t);
+  const host = await connect(port), guest = await connect(port);
+  const pick = { slot: 1, kind: 'prism', aspect: 1 };
+  guest.send({ t: 'selectHero', ...pick });
+  assert.equal((await guest.next(isDenied)).reason, 'not_host');
+  host.send({ t: 'createRoom', key: 'a' });
+  const { code } = (await host.next(isRoomJoined)).room;
+  guest.send({ t: 'joinRoom', code, key: 'b' });
+  await guest.next(isRoomJoined);
+  guest.send({ t: 'selectHero', ...pick });
+  assert.equal((await guest.next(isDenied)).reason, 'not_host');
+  guest.send({ t: 'join', ...pick });
+  const h = (await guest.next(isState)).s.heroes[1];
+  assert.deepEqual([h.kind, h.aspect], ['prism', 1]);
+  guest.send({ t: 'selectHero', ...pick, slot: 0 });
+  assert.equal((await guest.next(isDenied)).reason, 'taken');
+  guest.send({ t: 'selectHero', ...pick, kind: 'bramble' });
+  await guest.next(m => isLobby(m) && m.heroChoices[1]?.kind === 'bramble');
+  await Promise.all([host.close(), guest.close()]);
 });
 
 test('heroes picked before the match, the three newcomers and an alternate aspect among them, are the heroes it spawns', async (t) => {
@@ -1066,6 +1178,71 @@ test('challenges and the sandbox get solo rooms; sandbox commands run only for t
   p1.send({ t: 'sandboxCmd', cmd: 'heal_all' });
   assert.equal((await p1.next((m) => m.t === 'sandboxResult')).ok, true, 'alone again, it may');
   await Promise.all([p1.close(), p2.close()]);
+});
+
+test('getReplay refuses a backed-up socket before attempting a large export', async t => {
+  const { port } = await withServer(t);
+  const a = await connect(port);
+  a.send({ t: 'join', slot: 0 });
+  await a.next(isState);
+  let bytes = 256 * 1024 + 1;
+  t.mock.getter(WS.prototype, 'bufferedAmount', () => bytes);
+  a.send({ t: 'getReplay' });
+  assert.equal((await a.next(m => m.t === 'error')).error, 'slow_down');
+  bytes--;
+  a.send({ t: 'getReplay' });
+  assert.ok((await a.next(m => m.t === 'replay')).replay);
+  await a.close();
+});
+
+test('server playback matches the final unrounded state and marks the wave, Eclipse and fallen Embers', async t => {
+  // Shorten the match identically on both sides: two incoming shots end it just after dusk.
+  function prepare(seed, opts) {
+    const g = createGame(seed, opts);
+    g.wave = 2;
+    g.timer = 0.1;
+    g.onlyEclipse = 'blood_moon';
+    for (const h of g.heroes) if (h.team !== 0) Object.assign(h, { x: ARENA.x, y: ARENA.y });
+    for (const { ember } of g.teams.slice(1)) {
+      g.shots.push({ id: g.nextId++, team: -1, owner: -1, dmg: 1e6, x: ember.x - 150, y: ember.y, vx: 420, vy: 0, ttl: 1 });
+    }
+    return g;
+  }
+  let live;
+  const { port } = await withServer(t, { seed: 123, newGame: (seed, opts) => live = prepare(seed, opts) });
+  const a = await connect(port);
+  a.send({ t: 'join', slot: 0 });
+  a.send({ t: 'input', mx: 0.57541, my: 0.31249, aim: 1.234567, shoot: true });
+  await a.next(m => isState(m) && m.s.phase === 'over');
+  a.send({ t: 'getReplay' });
+  const { replay } = parseReplay((await a.next(m => m.t === 'replay')).replay);
+  const player = createReplayPlayer(replay, { createGameFn: prepare, stepFn: step });
+  assert.deepEqual(player.seek(replay.totalTicks), live);
+  assert.deepEqual(replay.markers.map(({ type, data }) => [type, data]), [
+    ['wave', { wave: 3 }], ['eclipse', { eclipse: 'blood_moon', wave: 3 }],
+    ['ember', { team: 1, wave: 3 }], ['ember', { team: 2, wave: 3 }], ['end', { winner: 0, wave: 3 }],
+  ]);
+  await a.close();
+});
+
+test('skip day marks partial Core capture and only the full boss gets a spawn marker', async t => {
+  const { port } = await withServer(t, { newGame(seed, opts) {
+    const g = createGame(seed, opts), h = g.heroes[0];
+    g.core = { team: 0, x: h.x, y: h.y, prog: 3.5 };
+    for (const mini of [true, false]) g.spawn.push({ type: 'colossus', team: 0, at: 0, mini });
+    return g;
+  } });
+  const a = await connect(port);
+  a.send({ t: 'join', slot: 0 });
+  await a.next(isState);
+  a.send({ t: 'skipDay' });
+  await a.next(m => isState(m) && m.s.enemies.length === 2);
+  a.send({ t: 'getReplay' });
+  const { replay } = parseReplay((await a.next(m => m.t === 'replay')).replay);
+  assert.deepEqual(replay.markers.map(({ type, data }) => [type, data]), [
+    ['wave', { wave: 1 }], ['capture', { kind: 'capture', team: 0 }], ['boss', { type: 'colossus', wave: 1 }],
+  ]);
+  await a.close();
 });
 
 test('a room\'s replay can be fetched while it plays and once it is over, and parses', async (t) => {

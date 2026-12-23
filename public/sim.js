@@ -140,6 +140,7 @@ const HERO_HIT_R2 = (HERO_R + 3) ** 2;
 export const BUILD_RANGE = 360;
 export const NO_BUILD_NEAR_RIVAL = 400;
 export const SCAV_RANGE = 50;
+export const scavRange = (h) => SCAV_RANGE + stat(h, 'scrap_magnet', 'scrapReach');
 export const SCAV_TIME = 1.5;
 export const HERO_BOUNTY = 20;
 export const EMBER_BOUNTY = 150;
@@ -366,6 +367,7 @@ export function createGame(seed = 1, opts = {}) {
     })),
     heroes: [], enemies: [], shots: [], structs: [], wrecks: [], pickups: [], fx: [], spawn: [],
   };
+  if (opts.scenario === 'tutorial') s.scenario = 'tutorial';
   if (opts.sandbox === true) s.sandbox = true;
   for (let team = 0; team < TEAMS.length; team++) {
     HERO_IDS.forEach((base, k) => {
@@ -459,7 +461,7 @@ export function snapshot(s) {
       deepBrittle: e.deepBrittle !== undefined ? r2(e.deepBrittle) : undefined,
       shred: timer(e.shred), burn: rounded(e.burn), root: timer(e.root), snared: timer(e.snared),
       fuse: timer(e.fuse), channel: timer(e.channel), hex: timer(e.hex), tunnel: rounded(e.tunnel),
-      turrets: rounded(e.turrets), beam: rounded(e.beam), mirage: timer(e.mirage), mini: e.mini,
+      turrets: rounded(e.turrets), beam: rounded(e.beam), mirage: timer(e.mirage), ...(e.mini && { mini: true }),
       escort: e.escort, dummy: e.dummy,
     })),
     shots: s.shots.map((sh) => ({ ...sh, x: r2(sh.x), y: r2(sh.y), vx: r2(sh.vx), vy: r2(sh.vy), ttl: r2(sh.ttl), dmg: r2(sh.dmg), pierce: sh.pierce === undefined ? undefined : r2(sh.pierce) })),
@@ -470,7 +472,7 @@ export function snapshot(s) {
     wrecks: s.wrecks.map((w) => ({ id: w.id, x: r2(w.x), y: r2(w.y), scrap: w.scrap, ...(w.drop && { drop: true }) })),
     pickups: s.pickups.map((p) => ({ id: p.id, kind: p.kind, x: r2(p.x), y: r2(p.y), ttl: r2(p.ttl) })),
     fx: s.fx.map((f) => ({ id: f.id, kind: f.kind, x: r2(f.x), y: r2(f.y), r: r2(f.r), team: f.team, ttl: r2(f.ttl), owner: f.owner, aim: f.aim == null ? undefined : r2(f.aim) })),
-    sandbox: s.sandbox, scenario: s.scenario, scenarioProgress: rounded(s.scenarioProgress), disabledStructs: s.disabledStructs,
+    sandbox: s.sandbox, ...(s.scenario && { scenario: s.scenario }), scenarioProgress: rounded(s.scenarioProgress), disabledStructs: s.disabledStructs,
     campaign: s.campaign && campaignSnapshot(s),
     hazards: rounded(s.hazards), zones: rounded(s.zones), convoy: rounded(s.convoy), solar: s.solar,
     pending: s.spawn.length,
@@ -783,15 +785,16 @@ function hurtEnemy(s, e, dmg, team, owner, source) {
   if (e.mirage) return dealt;
   if (s.campaign) campaignEvent(s, 'kill', { type: e.type, elite: e.elite, id: e.id, team, owner });
   const h = s.heroes[owner], elite = ELITES[e.elite];
-  const prize = ENEMIES[e.type].boss ? 'bossScrap' : elite ? 'eliteScrap' : null;
+  const isBoss = ENEMIES[e.type].boss && !e.mini;
+  const prize = isBoss ? 'bossScrap' : elite ? 'eliteScrap' : null;
   const bonus = prize ? Math.round(stat(h, 'bounty_hunter', prize)) : 0;
   const bounty = bonus + ENEMIES[e.type].bounty + (elite?.scrapBonus ?? 0) + (chain.length ? 0 : eclipsed(s, 'scrap', 0));
   rewardKill(s, team, owner, bounty, false);
   addFx(s, 'pop', e.x, e.y, ENEMIES[e.type].r * 2, -1);
   hook(s, 'death', e, team);
   if (e.frost > 0 && hasDuo(h, 'shatter_storm')) shatter(s, e, h);
-  if (rand(s) < (elite?.dropChance ?? DROP[e.type])) {
-    const chance = ENEMIES[e.type].boss ? 0.5 : elite ? 0.2 : 0.08;
+  if (rand(s) < (e.mini ? 0.35 : elite?.dropChance ?? DROP[e.type])) {
+    const chance = isBoss ? 0.5 : elite || e.mini ? 0.2 : 0.08;
     const kind = rand(s) < chance ? 'unity' : COMMON_PICKUPS[Math.floor(rand(s) * COMMON_PICKUPS.length)];
     s.pickups.push({ id: s.nextId++, kind, x: e.x, y: e.y, ttl: PICKUP_TTL });
   }
@@ -1539,7 +1542,7 @@ function updateHero(s, h, raw, dt) {
   }
   if (inp.r && canCast(s, h, 'r')) ultimate(s, h);
 
-  const wreck = inp.use ? nearest(s.wrecks, h.x, h.y, SCAV_RANGE + stat(h, 'scrap_magnet', 'scrapReach'), (w) => !w.dead) : null;
+  const wreck = inp.use ? nearest(s.wrecks, h.x, h.y, scavRange(h), (w) => !w.dead) : null;
   if (!wreck) h.scav = h.scavId = 0;
   else {
     if (h.scavId !== wreck.id) h.scav = 0;
@@ -2636,10 +2639,8 @@ function hurtConvoy(s, dmg, team, owner) {
   retireConvoy(s);
 }
 
-function updateConvoy(s, elapsed, dt) {
-  if (!s.convoySpawned && convoyWindow(s.wave, elapsed)?.active) spawnConvoy(s);
+function updateConvoy(s, dt) {
   const c = s.convoy;
-  if (!c) return;
   c.age += dt;
   c.ttl -= dt;
   const point = convoyPosition(c.age);
@@ -2742,8 +2743,9 @@ export function step(s, inputs, dt = 1 / 60) {
   if (s.phase === 'day') {
     const elapsed = s.dayLength - s.timer;
     if (isSolar(s)) ECLIPSE_HOOKS.solar_flare.day(s, elapsed, dt);
-    if (s.wave >= CONVOY_DEF.minWave || s.convoy) updateConvoy(s, elapsed, dt);
+    if (s.wave >= CONVOY_DEF.minWave && !s.convoySpawned && convoyWindow(s.wave, elapsed)?.active) spawnConvoy(s);
   }
+  if (s.convoy) updateConvoy(s, dt);
   if (s.map === 'caldera' || s.map === 'spire') updateTerrain(s, dt);
   s.dropTimer -= dt;
   if (s.dropTimer <= 0) {
@@ -2810,7 +2812,7 @@ export function step(s, inputs, dt = 1 / 60) {
 
   if (s.phase === 'night' && !s.spawn.length && !s.enemies.length) startDay(s);
 
-  if (s.scenario || s.sandbox) scenarioStepHook(s, dt, scenarioHelpers);
+  if (s.scenarioProgress || s.sandbox) scenarioStepHook(s, dt, scenarioHelpers);
   if (s.campaign) campaignStepHook(s, dt, campaignHelpers);
 
   // Decided once per step, so two Embers falling in the same step is a draw, not a win.

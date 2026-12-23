@@ -63,7 +63,7 @@ export const ACHIEVEMENTS = [
   A('core_claimer', 'Heart of the Arena', 'Be on the team that takes the Core (grants Core Blessing until dawn).', 'world', 'core', 1),
   A('eclipse_survivor', 'Under Dark Skies', 'Survive an Eclipse night.', 'world', 'moon', 1),
   A('eclipse_master', 'Eclipse Master', 'Survive all seven Eclipses: Blood Moon, Iron Tide, Ash Storm, Volatile, Solar Flare, Phantom Fog and Twin Moon.', 'world', 'moon', ECLIPSE_IDS.length),
-  A('squad_commander', 'Tactician', 'Call your bots (Z, X or C) and win the match.', 'world', 'flag', 1),
+  A('squad_commander', 'Tactician', 'Call your bots (a call key or the ping wheel) and win the match.', 'world', 'flag', 1),
   A('shrine_seeker', 'Shrine Seeker', 'Be on the team that activates a Blood Altar or a Cursed Forge.', 'world', 'shrine', 1),
   A('boss_trinity', 'Boss Trinity', 'Survive Boss nights against all three Bosses: the Colossus, the Hive Matriarch and the Ash Sovereign.', 'world', 'boss', 3),
   A('goldrush_tycoon', 'Goldrush', 'Activate a Goldrush power-up for your team.', 'world', 'coin', 1),
@@ -485,13 +485,15 @@ export function createAchievementStore(storage) {
       } else if (T.ping) run.pinged = true; // bots never call, so a call on our team is a player's
       if (T.alive && T.ember.hp < T.ember.max * 0.25) run.emberLow = true;
       if (cont && prev.phase !== 'night' && next.phase === 'night') Object.assign(run, { night: { deaths: was.stats.deaths }, bossFell: false, bosses: [], fallen: [] }); // dusk: record deaths before night's first tick
-      if (next.phase === 'night') for (const e of next.enemies ?? []) if (BOSS_IDS.includes(e.type) && !run.bosses.includes(e.type)) run.bosses.push(e.type);
-      if (fresh.some((f) => f.kind === 'pop' && f.r >= BOSS_POP)) run.bossFell = true; // only a boss bursts that wide
+      // A Twin Moon mini-Colossus (e.mini) is no Boss: it is neither seen nor felled as one.
+      if (next.phase === 'night') for (const e of next.enemies ?? []) if (!e.mini && BOSS_IDS.includes(e.type) && !run.bosses.includes(e.type)) run.bosses.push(e.type);
+      const gone = cont ? (prev.enemies ?? []).filter((e) => BOSS_IDS.includes(e.type) && !(next.enemies ?? []).some((n) => n.id === e.id)) : [];
+      const at = (f, e) => Math.hypot(f.x - e.x, f.y - e.y) <= f.r;
+      // Only a boss bursts that wide, but a mini-Colossus bursts as wide as a whole one: its burst, where no whole boss went with it, is not a boss falling.
+      const bossPops = fresh.filter((f) => f.kind === 'pop' && f.r >= BOSS_POP && !(gone.some((e) => e.mini && at(f, e)) && !gone.some((e) => !e.mini && at(f, e))));
+      if (bossPops.length) run.bossFell = true;
       // Which boss fell: one gone from the field with a boss-wide burst where it stood.
-      if (cont) for (const e of prev.enemies ?? []) {
-        if (!BOSS_IDS.includes(e.type) || run.fallen.includes(e.type) || (next.enemies ?? []).some((n) => n.id === e.id)) continue;
-        if (fresh.some((f) => f.kind === 'pop' && f.r >= BOSS_POP && Math.hypot(f.x - e.x, f.y - e.y) <= f.r)) run.fallen.push(e.type);
-      }
+      for (const e of gone) if (!e.mini && !run.fallen.includes(e.type) && bossPops.some((f) => at(f, e))) run.fallen.push(e.type);
       const dawn = cont && prev.phase === 'night' && next.phase === 'day' && T.alive; // whole night completed to dawn with our Ember alive
       if (dawn) {
         for (const [k, id] of [['eclipsesSeen', prev.eclipse], ...run.bosses.map((b) => ['bossesSeen', b])]) {

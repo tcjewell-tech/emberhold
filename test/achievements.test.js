@@ -969,6 +969,41 @@ test('Leviathan Bane and Weaver Unwoven: that boss gone in a boss-wide burst whe
   assert.ok(!stale.dawn().includes('void_weaver_bane'), 'last night\'s fall does not count for this one');
 });
 
+test('a Twin Moon mini-Colossus is no Boss: seeing or felling one opens none of the boss trophies, and a whole Colossus still does', () => {
+  const bossTrophies = ['colossus_bane', 'boss_trinity', 'boss_pentad'];
+  const others = BOSS_IDS.filter((id) => id !== 'colossus');
+  const fall = (p, mini) => {
+    let e;
+    p.step((s) => { e = { id: s.nextId++, type: 'colossus', x: 900, y: 900, hp: 1, max: 1, ...(mini ? { mini: true } : {}) }; s.enemies.push(e); });
+    return p.step((s) => { s.enemies = s.enemies.filter((o) => o.id !== e.id); fx(s, 'pop', e, -1, ENEMIES.colossus.r * 2); }); // the sim bursts a mini as wide as a whole one
+  };
+  const trio = play();
+  trio.night(1);
+  trio.step((s) => others.slice(0, 2).forEach((type) => boss(s, type)));
+  assert.deepEqual(fall(trio, true), [], 'not until dawn');
+  assert.ok(!trio.dawn().some((id) => bossTrophies.includes(id)), 'a mini seen and felled is no Colossus');
+  assert.equal(trio.progress('boss_trinity'), 2, 'the two whole bosses count, the mini does not');
+  assert.ok(!trio.store.state.stats.bossesSeen.includes('colossus'));
+  const five = play();
+  five.night(1);
+  five.step((s) => others.forEach((type) => boss(s, type)));
+  fall(five, true);
+  const got = five.dawn();
+  assert.ok(got.includes('boss_trinity') && !got.includes('boss_pentad') && !got.includes('colossus_bane'), `four whole bosses and a mini: ${got}`);
+  assert.equal(five.progress('boss_pentad'), 4);
+  const whole = play();
+  whole.night(1);
+  whole.step((s) => others.forEach((type) => boss(s, type)));
+  fall(whole, false);
+  const all = whole.dawn();
+  for (const id of bossTrophies) assert.ok(all.includes(id), `a whole Colossus opens ${id}: ${all}`);
+  const pair = play();
+  pair.night(1);
+  pair.step((s) => { s.enemies.push({ id: s.nextId++, type: 'colossus', x: 900, y: 900, hp: 1, max: 1, mini: true }, { id: s.nextId++, type: 'colossus', x: 900, y: 900, hp: 1, max: 1 }); });
+  pair.step((s) => { s.enemies.length = 0; fx(s, 'pop', { x: 900, y: 900 }, -1, ENEMIES.colossus.r * 2); });
+  assert.ok(pair.dawn().includes('colossus_bane'), 'a whole Colossus falling where a mini fell still counts');
+});
+
 test('Trinity of Relics: the third Duo Synergy picked while we play', () => {
   const duos = Object.values(SYNERGIES).slice(0, 3).map((d) => d.req);
   assert.equal(duos.length, 3);

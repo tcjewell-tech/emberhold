@@ -508,10 +508,29 @@ export function validateProfileImportText(str) {
 // ---- Room browser and mutator bar ---------------------------------------------------------------
 
 /**
+ * The people in a room, for its panel: the server's `members` (seated or not, each with an opaque `id`), or, from an
+ * older server, its `seats` (the seated only). Each row: { id, name, host, slot, where, target }, where `target` is
+ * what a host's Kick sends (the slot of a seated member, { targetId } for one not yet seated, null when it cannot be named).
+ */
+export function roomMembers(info) {
+  const r = isRecord(info) ? info : {};
+  const rows = Array.isArray(r.members) ? r.members : Array.isArray(r.seats) ? r.seats.map((x) => ({ ...x, id: null })) : [];
+  return rows.filter(isRecord).map((m) => {
+    const slot = Number.isInteger(m.slot) && m.slot >= 0 && m.slot < TEAMS.length * TEAM_SIZE ? m.slot : null;
+    const id = Number.isSafeInteger(m.id) ? m.id : null;
+    return {
+      id, slot, host: m.host === true, name: plain(m.playerName, 24) || 'Player',
+      where: slot === null ? 'Choosing a hero' : `Team ${TEAMS[teamOf(slot)].name}`,
+      target: slot !== null ? slot : id !== null ? { targetId: id } : null,
+    };
+  });
+}
+
+/**
  * The room browser, the Create Room form and the room you are in with its share link and mutator bar.
  * callbacks: onListRooms(), onCreateRoom({ name, passcode, public, map }), onJoinRoom(code, passcode),
  * onLeaveRoom(), onUpdateConfig(patch), onOpenLeaderboard(), onShareLink(url), onOpenTheater(),
- * onOpenScenarios(), onOpenBlueprints(). A passcode is read from its box when sent and the box emptied:
+ * onOpenScenarios(), onOpenBlueprints(), onKick(target) (a host's Kick: the member's slot, or { targetId } for one not seated). A passcode is read from its box when sent and the box emptied:
  * this module keeps it nowhere and never puts it in a link.
  */
 export function createRoomLobbyUI({ container = null, callbacks = {}, baseUrl = globalThis.location?.href ?? 'http://localhost:3000/' } = {}) {
@@ -558,6 +577,8 @@ export function createRoomLobbyUI({ container = null, callbacks = {}, baseUrl = 
   const roomTitle = el('h3', 'roomTitle');
   const hostBadge = el('span', 'badge host', 'Host');
   const roomInfo = el('p', 'roomInfo');
+  const people = el('ul', 'roomMembers');
+  people.setAttribute('aria-label', 'Players in the room');
   const shareIn = input('text', 'shareLink', { readonly: '', 'aria-label': 'Share link' });
   const badges = el('div', 'mutatorBadges');
   const bar = el('div', 'mutatorBar');
@@ -566,7 +587,7 @@ export function createRoomLobbyUI({ container = null, callbacks = {}, baseUrl = 
   head.append(roomTitle, hostBadge);
   const share = el('div', 'share');
   share.append(shareIn, btn('Copy link', copyLink));
-  roomPanel.append(head, roomInfo, share, badges, bar, btn('Leave room', () => cb.onLeaveRoom?.(), 'leave'));
+  roomPanel.append(head, roomInfo, people, share, badges, bar, btn('Leave room', () => cb.onLeaveRoom?.(), 'leave'));
 
   const links = el('nav', 'lobbyLinks');
   links.append(btn('Leaderboards', () => cb.onOpenLeaderboard?.()), btn('Theater', () => cb.onOpenTheater?.()),
@@ -697,6 +718,25 @@ export function createRoomLobbyUI({ container = null, callbacks = {}, baseUrl = 
     bar.replaceChildren(dl);
   }
 
+  /** Everyone in the room, seated or still choosing; a host may kick anyone but another host (themself). */
+  function drawMembers(info, isHost) {
+    const rows = roomMembers(info), sig = JSON.stringify([isHost, rows]);
+    if (people.dataset.sig === sig) return;
+    people.dataset.sig = sig;
+    people.replaceChildren(...rows.map((m) => {
+      const li = el('li', 'roomMember');
+      li.append(el('span', 'memberName', m.name), el('span', 'memberSeat', m.where));
+      if (m.host) li.append(el('span', 'badge host', 'Host'));
+      if (isHost && !m.host && m.target !== null) {
+        const kick = btn('Kick', () => cb.onKick?.(m.target), 'kick');
+        kick.setAttribute('aria-label', `Kick ${m.name}`);
+        li.append(kick);
+      }
+      return li;
+    }));
+    people.hidden = !rows.length;
+  }
+
   /** roomInfo: summarizeRoom (or summarizeLobby) of the room we are in, or null when we are in none. */
   function update(info, isHost = false) {
     if (!isRecord(info) || !formatRoomCode(info.code)) {
@@ -709,6 +749,7 @@ export function createRoomLobbyUI({ container = null, callbacks = {}, baseUrl = 
     setText(roomTitle, `${plain(info.name, 40) || 'Room'} · ${code}`);
     setText(roomInfo, [`${count(info.players)}/${count(info.maxPlayers)} players`, info.locked && 'Locked',
       info.public === false && 'Unlisted', info.status && info.status !== 'lobby' && 'In match'].filter(Boolean).join(' · '));
+    drawMembers(info, Boolean(isHost));
     const url = buildShareUrl(baseUrl, code, m.seed);
     if (shareIn.value !== url) shareIn.value = url;
     if (hostMode !== Boolean(isHost)) {

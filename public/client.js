@@ -1,7 +1,7 @@
 // Emberhold browser client: sends this player's input and draws the snapshots the server
 // sends back. No rules live here: canBuild, moveHero and shotHit are the sim's own, imported
 // to colour the build ghost and to predict this player's own steps, shots and builds.
-import { WORLD, CELL, TEAMS, HEROES, HERO_IDS, HERO_R, EMBER_R, STRUCTS, ENEMIES, BOSS_IDS, BUILD_RANGE, NO_BUILD_NEAR_RIVAL, SCAV_RANGE, SCAV_TIME, canBuild, buildCost, refundAmount, structAt, TIER2, TIER3, upgradeCost, SPRINT, CORE_BUFF, SCRAP_DROP, PICKUP_TTL, ECLIPSES, CORE_DEF, SHRINES, SHRINE_DEF, STAKES, coreContestants, ashShield, sovereignStep, moveHero, dash, shotHit, heroFireMult, heroSpeed, canCast, nearestHostile, inArena, ARENA, POWERUPS, RELICS, SYNERGIES, MASTERY_CHOICES, UNITY_BUFF, vanguardLunge, ELITES, heroSynergies, hasRelic, isEmpowered, TEAM_SIZE, teamOf, clamp, dist2, cellOf, ALL_HERO_IDS, heroDef, PINGS, MAP_IDS, MAPS, ECLIPSE_IDS, RELIC_IDS, SHRINE_IDS, HERO_ASPECTS, computeAdjacencies, createGame, step } from './sim.js';
+import { WORLD, CELL, TEAMS, HEROES, HERO_IDS, HERO_R, EMBER_R, STRUCTS, ENEMIES, BOSS_IDS, BUILD_RANGE, NO_BUILD_NEAR_RIVAL, SCAV_TIME, scavRange, visible, enemyShieldMax, canBuild, buildCost, refundAmount, structAt, TIER2, TIER3, upgradeCost, SPRINT, CORE_BUFF, SCRAP_DROP, PICKUP_TTL, ECLIPSES, CORE_DEF, SHRINES, SHRINE_DEF, STAKES, coreContestants, sovereignStep, moveHero, dash, shotHit, heroFireMult, heroSpeed, canCast, nearestHostile, inArena, ARENA, POWERUPS, RELICS, SYNERGIES, MASTERY_CHOICES, UNITY_BUFF, vanguardLunge, ELITES, heroSynergies, hasRelic, isEmpowered, TEAM_SIZE, teamOf, clamp, dist2, cellOf, ALL_HERO_IDS, heroDef, PINGS, MAP_IDS, MAPS, ECLIPSE_IDS, RELIC_IDS, SHRINE_IDS, HERO_ASPECTS, computeAdjacencies, createGame, step } from './sim.js';
 import { interpolate } from './interp.js';
 import { createTimeline, createPredictor, createGunPredictor, createBuildPredictor, createFxPredictor, createRemovePredictor, createHiddenFireClock, createUnpacker } from './net.js';
 import { PX, TILE, MOODS, GOLD, ALARM, PIPS, setPalette, ground, heroSprite, relicIcon, achievementIcon, createArt } from './art.js';
@@ -28,7 +28,7 @@ import { campaignCues, campaignThemeFor, hornSound } from './campaign-sound.js';
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls = '', text = '') => Object.assign(document.createElement(tag), { className: cls, textContent: text });
 const labeled = (tag, lead, text) => { const row = el(tag); row.append(el('b', '', lead), ` ${text}`); return row; };
-const nearWreck = (s, h) => h.alive && s.wrecks.some((w) => dist2(w.x, w.y, h.x, h.y) < SCAV_RANGE * SCAV_RANGE);
+const nearWreck = (s, h) => h.alive && s.wrecks.some((w) => dist2(w.x, w.y, h.x, h.y) < scavRange(h) ** 2); // the sim's own reach, a Scrap Magnet's included
 const canvas = $('game'), ctx = canvas.getContext('2d'), art = createArt(ctx), sound = createSound();
 const trophies = createAchievementStore(); // this player's achievements, kept in this browser (see the trophies section)
 const telemetry = createRunTelemetry(); // what the snapshots showed of this run, for the end screen's chart
@@ -55,7 +55,6 @@ const windLeft = (e) => { const f = WINDUP[e.type]?.[0], v = f && e[f]; return t
 const BOSS_POP = Math.min(...BOSS_IDS.map((id) => ENEMIES[id].r)) * 2; // a dying boss bursts at twice its radius: nothing else bursts as wide as the smallest of them
 /** A Relic's multiplier as sim.js works it out (its relicBonus): `base` with the Relic, a quarter further from 1 once a Cursed Forge has empowered it. */
 const relicMult = (h, id, base) => (hasRelic(h, id) ? 1 + (base - 1) * (isEmpowered(h, id) ? 1.25 : 1) : 1);
-const enemyShieldMax = (s, e) => Math.max(e.shield || 0, (s.eclipse === 'ash_storm' ? ashShield(s) : 0) + (ENEMIES[e.type].boss && s.stake >= 4 ? Math.round(e.max * 0.25) : 0));
 const WHY = {
   down: 'You are down', range: 'Too far away', occupied: 'Occupied', ember: 'Too close to an Ember',
   rival: 'Too close to a rival Ember', unit: 'Something is standing there', scrap: 'Not enough Scrap', bounds: 'Out over the water',
@@ -183,6 +182,8 @@ function resetNet() {
   hiddenFire.reset();
   tutorialProgress = {};
   tutorialSig = '';
+  tutorialShut = false; // a new room's tutorial opens its panel afresh, whatever the last one's Close did
+  linkMemo = { key: '', list: [] }; // the new room's structures share ids and sv with nothing we have drawn
   medalDone = false;
   latest = null;
   prevT = Infinity;
@@ -208,6 +209,7 @@ function connect() {
     setTimeout(connect, 1500);
   };
   ws.binaryType = 'arraybuffer';
+  ws.onopen = () => send({ t: 'listRooms' }); // the room browser is filled at once, on the first connection and after every reconnect
   /** Out of our seat (left, kicked or moved to another room): back to the hero select screen. */
   const unseat = () => {
     slot = -1;
@@ -290,7 +292,7 @@ function connect() {
       const was = room?.code; // a new connection starts in the open match: remember the room it dropped out of
       if (m.info) room = m.info;
       else if (m.room !== room?.code) room = null; // the open match: no room panel
-      heroChoices = { ...m.heroChoices, ...(room ? null : Object.fromEntries(Object.entries(myPicks).filter(([i]) => !m.humans[i]))) }; // our own picks stand until someone sits there
+      heroChoices = { ...m.heroChoices, ...Object.fromEntries(Object.entries(myPicks).filter(([i]) => !m.humans[i])) }; // our own picks stand until someone sits there (myPicks is emptied on entering a room)
       roomUI.update(room, Boolean(room?.host));
       if (!m.running) {
         latest = null;
@@ -852,7 +854,8 @@ function onState(s) {
     showRun();
     showBreakdown();
     const report = telemetry.buildReport();
-    postUI.update(report, { team, slot, won: s.winner === team, wave: s.wave, hero: defAt(slot).name, insights: buildMatchInsights(s, report, slot) }); // the grade, the awards and what happened, at the head of the Overview
+    postUI.update(report, { team, slot, won: s.winner === team, wave: s.wave, hero: latest.heroes[slot]?.kind, insights: buildMatchInsights(s, report, slot) }); // the grade, the awards and what happened, at the head of the Overview
+    $('endBreakdown').hidden = true; // the Overview draws the waves and the damage by source: the older chart stays only as a fallback
     if (played && SCENARIO_IDS.includes(s.scenario) && !medalDone) scenarioMedal(s);
     if (played && s.winner === team && !s.campaign) setTimeout(() => slot >= 0 && latest?.phase === 'over' && firstFilm('last-ember'), 2500); // once the fanfare has rung out
     $('endScores').replaceChildren(scoreTable(s));
@@ -934,7 +937,7 @@ function hud() {
   }
 
   // A boss on the field has its name and health across the top: the one coming for our Ember, if there is more than one.
-  const bosses = s.enemies.filter((e) => ENEMIES[e.type].boss), boss = bosses.find((e) => e.team === h.team) ?? bosses[0];
+  const bosses = s.enemies.filter((e) => ENEMIES[e.type]?.boss && !e.mini), boss = bosses.find((e) => e.team === h.team) ?? bosses[0]; // a Twin Moon's mini-Colossi are not the boss
   $('bossBar').hidden = !boss;
   if (boss) {
     const n = bosses.filter((e) => e.type === boss.type).length; // one for each Ember still standing
@@ -1042,8 +1045,39 @@ function toggleDraft() {
   drafting();
 }
 
+// What our side can see while we play: on the Spire (brush) and the Ruin (pillars), and under a Phantom Fog, a rival
+// hero shows only to an ally's eyes by the sim's own visible(), and in the Fog an AI enemy too; the minimap then shows
+// only the threats near us (ECLIPSES.phantom_fog.minimap of the arena's radius). Spectating, a replay and the end screen see all.
+const VISION = { hero: 720, ember: 360 }; // how far our heroes (maps.js's HERO_VISION) and our Ember look before brush, pillars and fog cut it
+let sightMemo = { s: null, see: null };
+/** null while everything shows; else { hero(i), enemy(id), radar(o) }, worked out once for each snapshot (s: latest). */
+function sightOf(s) {
+  const own = slot >= 0 ? s?.heroes[slot] : null;
+  if (!own || own.out || theater || s.phase === 'over') return null;
+  const fog = s.eclipse === 'phantom_fog';
+  if (!fog && s.map !== 'spire' && s.map !== 'ruin') return null;
+  if (sightMemo.s === s) return sightMemo.see;
+  const team = teamOf(slot), T = s.teams[team], eyes = [];
+  for (const h of s.heroes) if (h.alive && h.team === team) eyes.push([h, VISION.hero]);
+  if (T.alive) eyes.push([{ x: T.ember.x, y: T.ember.y, team }, VISION.ember]);
+  const near = [...eyes]; // the minimap's radar is round our heroes and our Ember, not our structures
+  for (const st of s.structs) if (st.team === team && !(st.wait > 0)) eyes.push([st, STRUCTS[st.type]?.range ?? CELL * 3]);
+  const seen = (o) => eyes.some(([eye, r]) => dist2(eye.x, eye.y, o.x, o.y) <= r * r && visible(s, eye, o, r));
+  const heroes = new Set(), enemies = new Set();
+  for (const h of s.heroes) if (h.alive && h.team !== team && seen(h)) heroes.add(h.i);
+  if (fog) for (const e of s.enemies) if (seen(e)) enemies.add(e.id);
+  const reach = (ECLIPSES.phantom_fog.minimap ?? 1) * ARENA.r;
+  const see = {
+    hero: (i) => teamOf(i) === team || heroes.has(i),
+    enemy: (id) => !fog || enemies.has(id),
+    radar: (o) => !fog || near.some(([eye]) => dist2(eye.x, eye.y, o.x, o.y) <= reach * reach),
+  };
+  sightMemo = { s, see };
+  return see;
+}
+
 function minimap() {
-  const s = latest, w = mini.canvas.width, k = w / WORLD.w; // the map is drawn to whatever size the page gave its canvas
+  const s = latest, see = sightOf(s), w = mini.canvas.width, k = w / WORLD.w; // the map is drawn to whatever size the page gave its canvas
   const dot = (o, size, color) => {
     mini.fillStyle = color;
     mini.fillRect(o.x * k - size / 2, o.y * k - size / 2, size, size);
@@ -1059,7 +1093,7 @@ function minimap() {
   if (s.core) dot(s.core, 6, GOLD);
   if (s.shrine) dot(s.shrine, 6, '#e8718f');
   if (s.convoy) dot(s.convoy, 5, '#d9cdb8');
-  for (const e of s.enemies) dot(e, ENEMIES[e.type].boss ? 4 : 2, '#b79cff');
+  for (const e of s.enemies) if (!see || see.radar(e)) dot(e, ENEMIES[e.type].boss ? 4 : 2, '#b79cff'); // in a Phantom Fog, only the threats near us
   if (slot >= 0) for (const p of pingTracker.active(teamOf(slot))) dot(p, 4, sliceById(p.kind)?.color ?? '#ffffff'); // our team's calls, where they were made
   s.teams.forEach((T, i) => {
     if (!T.alive) return;
@@ -1068,7 +1102,7 @@ function minimap() {
     mini.arc(T.ember.x * k, T.ember.y * k, 5, 0, 7);
     mini.fill();
   });
-  for (const h of s.heroes) if (h.alive) dot(h, h.i === slot ? 5 : 3, h.i === slot ? '#ffffff' : TEAMS[h.team].color);
+  for (const h of s.heroes) if (h.alive && (!see || see.hero(h.i))) dot(h, h.i === slot ? 5 : 3, h.i === slot ? '#ffffff' : TEAMS[h.team].color); // a rival hidden in brush, behind a pillar or in the Fog is not on the map either
   const hw = innerWidth / 2 / cam.scale, hh = innerHeight / 2 / cam.scale;
   mini.strokeStyle = 'rgba(255,255,255,0.5)';
   mini.strokeRect((cam.x - hw) * k, (cam.y - hh) * k, hw * 2 * k, hh * 2 * k);
@@ -1089,6 +1123,7 @@ function moveVec() {
 function targetInRange(s, h) {
   const px = me.known ? me.x : h.x, py = me.known ? me.y : h.y, range = heroDef(h).gun.range;
   if (nearestHostile(s, h.team, px, py, range)) return true;
+  if (s.pvp === false) return false; // rivals' structures and Embers take no shots with PvP off
   const r2 = range * range;
   if (s.structs.some((st) => st.team !== h.team && dist2(px, py, st.x, st.y) <= r2)) return true;
   return s.teams.some((T, k) => k !== h.team && T.alive && dist2(px, py, T.ember.x, T.ember.y) <= (range + EMBER_R) ** 2);
@@ -1133,17 +1168,25 @@ function cast({ q, r }, mx, my) {
     spells.cast({ kind: 'ult', r: 70, ...at }, now);
     sound.play(FX_SOUND.ult);
   }
-  if (q && h.kind === 'cog' && h.aspect !== 1 && !fresh(qAt) && canCast(latest, { ...h, ...at }, 'q')) { // Cog's Sentry: a timed Turret on our own cell, drawn until the server's shows (or a second passes)
+  if (q && h.kind === 'cog' && !fresh(qAt) && canCast(latest, { ...h, ...at }, 'q')) { // Cog's Sentry (a Machinist's too, with its own health and time): a timed Turret on our own cell, drawn until the server's shows (or a second passes)
     qAt = now;
     qSeq = seq + 1;
     builder.orderSentry(qSeq, cellOf(me.x) * CELL + CELL / 2, cellOf(me.y) * CELL + CELL / 2, h.team, d.q.ttl, d.q.hp * relicMult(h, 'fortifier', 1.2), now);
     sound.play('Build', 0.7);
     return;
   }
-  const kind = { anvil: 'ring', dart: 'dash', patch: 'heal', forge: 'fix' }[h.kind]; // the heroes whose Q bursts as the sim draws it; the rest wait for the server's
+  const kind = { anvil: 'ring', dart: 'dash', patch: 'heal', forge: 'fix', prism: 'blink' }[h.kind]; // the heroes whose Q bursts as the sim draws it; the rest wait for the server's
   if (!q || !kind || fresh(qAt) || !canCast(latest, { ...h, ...at }, 'q')) return; // asked of where we stand now, not where the server last saw us
+  if (MOVING_Q.has(h.kind) && h.root > 0) return; // rooted: the sim refuses a Q that moves the hero (canCast says so too)
   qAt = now;
   qSeq = seq + 1;
+  if (h.kind === 'prism') { // Decoy Blink: the decoy stays where we stood, and we hop d.q.dist the way we move (or aim), by the sim's own small steps
+    spells.cast({ kind: 'blink', r: 22, ...at }, now);
+    me.team = h.team;
+    blink(latest, me, mx, my, d.q.dist);
+    sound.play(FX_SOUND.blink);
+    return;
+  }
   if (h.kind === 'anvil') { // the sim lunges first and sends the Shockwave out from where the lunge ends
     me.team = h.team;
     vanguardLunge(latest, me, mx, my);
@@ -1154,6 +1197,13 @@ function cast({ q, r }, mx, my) {
     me.team = h.team;
     dash(latest, me, mx, my);
   }
+}
+
+const MOVING_Q = new Set(['anvil', 'dart', 'prism']); // the Qs that move their hero, which a root holds (sim.js canCast)
+/** Prism's Decoy Blink as sim.js lunges it: an angle (not mx / length), ten small hops so a rival Wall stops it, no momentum. */
+function blink(s, h, mx, my, distance) {
+  const a = mx || my ? Math.atan2(my, mx) : h.aim, hop = distance / 10;
+  for (let k = 0; k < 10; k++) moveHero(s, h, Math.cos(a) * hop, Math.sin(a) * hop, 0);
 }
 
 /**
@@ -2122,7 +2172,8 @@ const roomUI = createRoomLobbyUI({
     onCreateRoom: ({ name, passcode, public: listed, map }) => send({ t: 'createRoom', key, name, passcode: roomTried = passcode ?? '', public: listed, mutators: map ? { map } : undefined, playerName: playerName() }),
     onJoinRoom: (code, passcode) => send({ t: 'joinRoom', code, passcode: roomTried = passcode ?? '', key, playerName: playerName() }),
     onLeaveRoom: () => send({ t: 'leaveRoom' }),
-    onUpdateConfig: (patch) => send({ t: 'roomConfig', mutators: { ...room?.mutators, ...patch } }), // the server cleans the whole set and sends the room back
+    onKick: (target) => send(Number.isInteger(target) ? { t: 'kick', slot: target } : { t: 'kick', targetId: target?.targetId }), // a seated member by slot, one still choosing by the room's id for them
+    onUpdateConfig: (patch) => send({ t: 'roomConfig', mutators: patch }), // only what changed: the server lays it over the room's set (so turning on Endless or changing the teams can clear a Citadel), cleans it and sends the room back
     onOpenLeaderboard: () => openLeaderboard(),
     onOpenTheater: () => openTheater(),
     onOpenScenarios: () => openScenarios(),
@@ -2143,8 +2194,10 @@ const rosterUI = createRosterUI({
   callbacks: {
     onSelectHero: (i, kind, aspect) => {
       heroChoices = { ...heroChoices, [i]: { kind, aspect } };
-      if (room) send({ t: 'selectHero', slot: i, kind, aspect }); // a room keeps the choice for its next match; the open match takes it with the join
-      else myPicks = { ...myPicks, [i]: { kind, aspect } }; // so the open match's lobby messages, which know nothing of it yet, do not undo it
+      // A room keeps the host's choices, and a member's for their own seat, for its next match. Anyone else (the open
+      // match, or a guest not yet seated) keeps the pick here, so lobby messages that know nothing of it do not undo it, and the join carries it.
+      if (room && (room.host || slot === i)) send({ t: 'selectHero', slot: i, kind, aspect });
+      else myPicks = { ...myPicks, [i]: { kind, aspect } };
       renderSelect();
     },
     onSelectSeat: (i) => { rosterSlot = i; renderSelect(); },
@@ -2319,9 +2372,9 @@ function follow(dt, s) {
       // Walk by the sim's own rule, so rival Walls stop the prediction just as they stop the server.
       // A Sprint we have just asked for is run at once, for the second it takes the server to say so (or not).
       const sprint = h.sprint > 0 ? h.sprint : fresh(sprintAt) ? Math.max(0, SPRINT.dur - (performance.now() - sprintAt) / 1000) : 0;
-      const v = h.stun > 0 ? 0 : heroSpeed({ ...h, x: me.x, y: me.y, sprint }, latest, mx, my) * dt; // from where we predict ourselves, as Triage asks which way we walk
+      const v = h.stun > 0 || h.root > 0 ? 0 : heroSpeed({ ...h, x: me.x, y: me.y, sprint }, latest, mx, my) * dt; // from where we predict ourselves, as Triage asks which way we walk; a Bramble's root holds us as the sim does
       me.team = h.team;
-      moveHero(latest, me, mx * v, my * v);
+      moveHero(latest, me, mx * v, my * v, dt); // with the frame's dt, so Glacier ice carries the same drift at any refresh rate
       me.settle(dt);
     }
     cam.x = me.x;
@@ -2433,10 +2486,24 @@ function mapOf(s) {
   if (mapMemo?.k !== k) mapMemo = { k, map: generateMap(s.map, s.mapSeed) };
   return mapMemo.map;
 }
+/** A predicted shot has hit unit id: shotHit passes it by from now on (sh.hits, sh.hitId), as the sim's own shots do. */
+const mark = (sh, id) => { (sh.hits ??= []).push(id); sh.hitId = id; };
+/** The nearest hostile unit within range of `from` that the shot has not hit: where a bouncing shot turns (the sim's nextBounce, sight aside). */
+function nextFoe(s, from, team, range, hits) {
+  let best = null, d = range * range;
+  const near = (o, key) => {
+    const k = dist2(o.x, o.y, from.x, from.y);
+    if (k <= d && !hits.includes(key)) [best, d] = [o, k];
+  };
+  for (const e of s.enemies) if (!e.dead) near(e, e.id);
+  if (s.pvp !== false) for (const o of s.heroes) if (o.alive && o.team !== team) near(o, -1 - o.i);
+  return best;
+}
+const FLAT_STRUCTS = new Set(['spikes', 'jumppad']); // pieces drawn on the ground pass, under whoever stands on them
 /** The adjacency synergies between finished structures, as [a, b, kind]: worked out again only when the structures change. */
 let linkMemo = { key: '', list: [] };
 function conduits(s) {
-  const k = `${s.sv}:${s.structs.length}`;
+  const k = `${s.mapSeed}:${s.sv}:${s.structs.length}`;
   if (linkMemo.key !== k) {
     const byId = new Map(s.structs.map((st) => [st.id, st]));
     linkMemo = { key: k, list: computeAdjacencies(s.structs).links.map((l) => [byId.get(l.a), byId.get(l.b), l.kind]).filter(([a, b]) => a && b) };
@@ -2456,7 +2523,7 @@ function draw(s, now) {
   const ox = Math.round(cam.x * PX) - Math.floor(W / 2) + jolt(), oy = Math.round(cam.y * PX) - Math.floor(H / 2) + jolt();
   const X = (v) => Math.round(v * PX) - ox, Y = (v) => Math.round(v * PX) - oy;
   const inView = (o, pad = 40) => { const x = X(o.x), y = Y(o.y); return x > -pad && y > -pad && x < W + pad && y < H + pad; };
-  const terrainMap = mapOf(s);
+  const terrainMap = mapOf(s), see = sightOf(latest); // what our side can see (by the newest snapshot: the drawn one is a blend made each frame)
   ctx.drawImage(ground(mood, terrainMap), -ox, -oy); // the map's terrain, painted once over the mood's ground and kept
   for (const gr of terrainMap?.groves ?? []) { // the Spire's groves: ringed in the colour of the team alone in one (it heals them), red while contested
     if (!inView(gr, 140)) continue;
@@ -2484,23 +2551,27 @@ function draw(s, now) {
   remover.shown(s.structs);
   const paintStruct = (st) => {
     if (!inView(st)) return;
-    const x = X(st.cx * CELL), y = Y(st.cy * CELL);
-    if (st.type === 'spikes') art.spikes(st, x, y); // flat on the ground: under everything
-    else stand(st.y + CELL / 2, () => art[st.type](st, x, y));
+    const x = X(st.cx * CELL), y = Y(st.cy * CELL), flat = FLAT_STRUCTS.has(st.type);
+    if (flat) art[st.type](st, x, y, now); // flat on the ground (Spikes, a Jump Pad): under everything, the heroes standing on it included
+    else stand(st.y + CELL / 2, () => art[st.type](st, x, y, now)); // with the clock, for the pieces that move (a Relay's spin, a Mortar's recoil)
     if (st.tier === 3) stand(st.y + CELL / 2 + 0.1, () => art.tier3(x, y, now)); // over its own structure, under whatever stands in front
     else if (st.tier === 2) stand(st.y + CELL / 2 + 0.1, () => art.tier2(x, y));
     if (st.temper > 0) { // a Reforge's temper: over the piece and its tier corners
-      if (st.type === 'spikes') art.tempered(x, y, now);
+      if (flat) art.tempered(x, y, now);
       else stand(st.y + CELL / 2 + 0.15, () => art.tempered(x, y, now));
     }
     if (st.type === 'shield' && !(st.wait > 0)) art.field(st, x, y, now); // flat too, so it never tints whoever stands behind it
     if (st.type === 'frost' && !(st.wait > 0)) art.frostField(st, x, y, now); // and a Frost Pylon's, as flat
     if (s.teams[st.team].overclock > 0 && st.type !== 'wall' && !(st.wait > 0)) {
       const oc = () => art.ring(x + TILE / 2, y + TILE / 2, 13, GOLD, { gap: 3, a0: now / 120 });
-      if (st.type === 'spikes') oc();
+      if (flat) oc();
       else stand(st.y + CELL / 2 + 0.2, oc);
     }
-    if (s.teams[st.team].aegis > 0 && st.type !== 'spikes') stand(st.y + CELL / 2 + 0.25, () => art.ring(x + TILE / 2, y + TILE / 2, 14, '#bfe9ff', { gap: 2, a0: -now / 220 }));
+    if (s.teams[st.team].aegis > 0 && st.type !== 'spikes') {
+      const ag = () => art.ring(x + TILE / 2, y + TILE / 2, 14, '#bfe9ff', { gap: 2, a0: -now / 220 });
+      if (flat) ag();
+      else stand(st.y + CELL / 2 + 0.25, ag);
+    }
   };
   const drawn = builder.overlay(s.structs).filter((st) => !remover.hides(st)); // with what we have ordered built, and without what we have ordered removed, until the server's word
   for (const st of drawn) paintStruct(st);
@@ -2519,6 +2590,7 @@ function draw(s, now) {
   }
   s.teams.forEach((T, k) => inView(T.ember, 120) && stand(T.ember.y + 12, () => art.ember(k, X(T.ember.x), Y(T.ember.y), T.ember.hp / T.ember.max, T.alive, now)));
   for (const e of s.enemies) {
+    if (see && !see.enemy(e.id)) continue; // hidden in Phantom Fog: neither the enemy nor its telegraph shows
     // A boss about to strike (a Colossus's slam in red, a Matriarch's brood in green, a Sovereign's step in violet): the
     // ground the blow will reach fills with its colour over the last 1.1 s, flat under everything.
     const wind = WINDUP[e.type], left = wind && windLeft(e);
@@ -2532,7 +2604,7 @@ function draw(s, now) {
     if (inView(e)) stand(e.y, () => art.enemy(e, X(e.x), Y(e.y) + ENEMIES[e.type].r * PX * 0.6, now, enemyShieldMax(s, e), { flash: now < (hitFlash.get(e.id) ?? 0) }));
   }
   for (const h of s.heroes) {
-    if (!h.alive) continue;
+    if (!h.alive || (see && !see.hero(h.i))) continue; // a rival in brush, behind a pillar or in the Fog, out of our side's sight
     const mine = h.i === slot && me.known, p = mine ? me : h, aim = mine ? me.aim : h.aim;
     // A hero is mid-stride for a moment after it last moved, and that step is the way it is running.
     const was = strides.get(h.i);
@@ -2546,7 +2618,7 @@ function draw(s, now) {
   const localShots = slot >= 0 && hasRelic(s.heroes[slot], 'pierce') ? gun.shots.map((sh) => (sh.pierced ? sh : { ...sh, pierce: 1 })) : gun.shots;
   const shots = [...s.shots.filter((sh) => !gun.hides(sh.id)), ...localShots]; // our own are drawn where we predict them, not where the server last saw them
   nightfall(s, X, Y, shots);
-  if (dark > 0.3) for (const e of s.enemies) if (inView(e)) art.eyes(e, X(e.x), Y(e.y) + ENEMIES[e.type].r * PX * 0.6); // a wave is seen coming
+  if (dark > 0.3) for (const e of s.enemies) if (inView(e) && (!see || see.enemy(e.id))) art.eyes(e, X(e.x), Y(e.y) + ENEMIES[e.type].r * PX * 0.6); // a wave is seen coming
   for (const sh of shots) if (inView(sh)) art.shot(sh, X(sh.x), Y(sh.y));
   for (let k = muzzles.length - 1; k >= 0; k--) { // a flash at each gun that has just fired: a hero's at its gun's mouth, wherever the hero now is
     const m = muzzles[k], o = m.slot >= 0 ? s.heroes[m.slot] : null, p = o && m.slot === slot && me.known ? me : o;
@@ -2651,14 +2723,31 @@ function frame(now) {
     const h = latest.heroes[slot], can = firing && h.alive && me.known && !(h.stun > 0) && latest.phase !== 'over';
     const from = can ? { x: me.x, y: me.y, aim: me.aim, team: h.team } : null, def = heroDef(h);
     const gunDef = hasRelic(h, 'rapidbolt') ? { ...def.gun, speed: def.gun.speed * relicMult(h, 'rapidbolt', 1.12) } : def.gun; // the sim's own shot speed, empowered or not
-    const canPierce = hasRelic(h, 'pierce');
+    // A shot goes on through a unit it hits while it has a pierce left (Prism's rail, the Pierce Relic), then turns to the
+    // nearest unit it has not hit while it has a bounce left (Bramble's chakram, the Ricochet Relic), as the sim's continueShot does.
+    const canPierce = hasRelic(h, 'pierce'), ricochet = hasRelic(h, 'ricochet');
     const blocked = (sh) => {
       if (!inArena(sh.x, sh.y)) return true;
       const hit = shotHit(latest, sh);
       if (!hit) return false;
-      if (canPierce && (hit.e || hit.h) && !sh.pierced) {
-        sh.hitId = hit.e ? hit.e.id : -1 - hit.h.i;
-        sh.pierced = true;
+      const unit = hit.e || hit.h;
+      if (!unit) return true;
+      const id = hit.e ? hit.e.id : -1 - hit.h.i;
+      if ((sh.pierced || 0) < (sh.pierce || 0) + (canPierce ? 1 : 0)) {
+        mark(sh, id);
+        sh.pierced = (sh.pierced || 0) + 1;
+        return false;
+      }
+      if ((sh.bounced || 0) < (sh.bounces || 0) + (ricochet ? 1 : 0)) {
+        const range = sh.bounces > (sh.bounced || 0) ? def.gun.bounceRange : RELICS.ricochet.stats.bounceRange;
+        mark(sh, id);
+        const next = nextFoe(latest, unit, h.team, range, sh.hits);
+        if (!next) return true;
+        const speed = Math.hypot(sh.vx, sh.vy), a = Math.atan2(next.y - sh.y, next.x - sh.x);
+        sh.vx = speed * Math.cos(a);
+        sh.vy = speed * Math.sin(a);
+        sh.ttl = (range + 40) / speed;
+        sh.bounced = (sh.bounced || 0) + 1;
         return false;
       }
       return true;

@@ -777,6 +777,20 @@ test('the Cog blueprint builds and upgrades two Frost Pylons per team', () => {
   }
 });
 
+test('raiders skip the Merchant until their team can afford the cheapest offer', () => {
+  const g = quiet();
+  g.wave = 2;
+  g.teams[0].ember.hp -= 100;
+  g.shrine = { kind: 'merchant_anvil', x: MID.x, y: MID.y, team: -1, prog: 0 };
+  for (const i of [DART, ANVIL]) {
+    const h = place(g.heroes[i], MID.x - 200, MID.y);
+    g.teams[0].scrap = 24;
+    assert.ok(heading(botInput(g, i), h, g.shrine) < 0.99);
+    g.teams[0].scrap = 25;
+    assert.ok(heading(botInput(g, i), h, g.shrine) > 0.99);
+  }
+});
+
 test('healthy raiders channel an uncontested shrine but skip it at half Ember health', () => {
   const g = quiet(), em = g.teams[0].ember;
   g.wave = 2;
@@ -821,6 +835,27 @@ function kit(heroChoices, opts = {}) {
   g.wrecks = [];
   return g;
 }
+
+test('a hurt Cinder keeps retreating under fire even when Patch is already in Mend range', () => {
+  for (const aspect of [0, 1]) {
+    const g = kit({ [ANVIL]: { kind: 'cinder', aspect } });
+    g.phase = 'night';
+    const em = g.teams[0].ember;
+    const h = place(g.heroes[ANVIL], em.x, em.y + 220);
+    place(g.heroes[PATCH], h.x, h.y - 40);
+    const foe = S.spawnEnemy(g, 'spitter', 0, h.x, h.y + 185);
+    const healthy = botInput(g, h.i);
+    assert.ok(healthy.fire && !healthy.mx && !healthy.my, 'holds the firing band while healthy');
+    h.hp = h.max * 0.3;
+    const retreat = botInput(g, h.i);
+    assert.ok(retreat.fire && retreat.sprint && heading(retreat, h, foe) < -0.99, 'backs away while firing');
+    foe.y = h.y + S.heroDef(h).gun.range + 10;
+    assert.ok(heading(botInput(g, h.i), h, foe) < -0.99, 'a Spitter still has range here');
+    foe.y = h.y + S.ENEMIES.spitter.range + 10;
+    const safe = botInput(g, h.i);
+    assert.ok(!safe.mx && !safe.my, 'stays with Patch once outside Spitter range');
+  }
+});
 
 test('a Cinder bot walls off a foe in reach and saves Supernova for a burning pack', () => {
   const g = kit({ [AMBER + ANVIL]: { kind: 'cinder' } }), def = S.HEROES.cinder;
