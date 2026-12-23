@@ -16,7 +16,7 @@ import { PING_WHEEL, sliceById, sliceFromVector, createPingTracker, createKillFe
 import { generateMap, groveStatus } from './maps.js';
 import { captureBlueprint, previewBlueprint, createBlueprintQueue, createBlueprintStore } from './blueprints.js';
 import { parseReplay, createReplayPlayer, createReplayLibrary } from './replay.js';
-import { SCENARIO_IDS, SCENARIOS, evaluateTutorial, evaluateScenarioMedal, createScenarioStore } from './scenarios.js';
+import { SCENARIO_IDS, evaluateTutorial, evaluateScenarioMedal, createScenarioStore } from './scenarios.js';
 import { createRoomLobbyUI, createLeaderboardUI, createRosterUI, createBlueprintUI, createKillFeedUI, createSpectatorUI, createPostMatchUI, createProfileTransferUI } from './hud.js';
 import { replayDownload, replayOverview, createReplayTheaterUI, createTutorialUI, createScenariosUI, createSandboxUI } from './theater.js';
 
@@ -145,6 +145,7 @@ const send = (m) => ws.readyState === 1 && ws.send(JSON.stringify(m));
 // What the server says when it turns down a room request; a refusal not listed here is about a seat.
 const ROOM_DENIALS = {
   missing: 'No room has that code.', passcode: 'Wrong passcode.', full: 'That room is full.', slow_down: 'Too many tries: wait a moment.',
+  rooms: 'Too many rooms are open on your network. Join one, or try again soon.',
   key: 'Could not join: reload the page.', not_host: 'Only the host can do that.', scenario: 'A scenario room cannot be changed.',
   self: 'You cannot kick yourself.', member: 'Join the room first.', not_over: 'The match is not over yet.', no_room: 'Not in a room.',
 };
@@ -216,7 +217,7 @@ function connect() {
     skipCount = skipNeed = 0;
     setPaused(false, true);
     for (const id of ['hud', 'end', 'scores', 'settings', 'help', 'achievements', 'tutorialPanel', 'sandboxDrawer', 'spectatorBar']) $(id).hidden = true;
-    $('select').hidden = false;
+    $('select').hidden = Boolean(theater); // a replay playing keeps the screen: closing it brings hero select back
     $('note').textContent = '';
     if (lobby) renderSelect();
   };
@@ -282,6 +283,8 @@ function connect() {
       else if (m.room !== room?.code) room = null; // the open match: no room panel
       heroChoices = { ...m.heroChoices, ...Object.fromEntries(Object.entries(myPicks).filter(([i]) => !m.humans[i])) }; // our own picks stand until someone sits there (myPicks is emptied on entering a room)
       roomUI.update(room, Boolean(room?.host));
+      const vote = room?.rematch; // in a room with company Play again is a vote: say how it stands, and that ours is in
+      $('again').textContent = vote?.needed > 1 ? `${vote.voted ? 'Voted' : 'Play again'} (${vote.votes}/${vote.needed})` : 'Play again';
       if (!m.running) {
         latest = null;
         prevT = Infinity;
@@ -297,7 +300,7 @@ function connect() {
       if (slot >= 0 && !seated) {
         seated = true; // reconnected: ask for our hero back, once (a new connection starts in the open match, so name the room and show its passcode)
         send({ t: 'join', slot, key, ...(was && { code: was, passcode: roomPass, playerName: playerName() }) });
-      }
+      } else if (slot < 0 && was && !room) send({ t: 'joinRoom', code: was, key, passcode: roomTried = roomPass, playerName: playerName() }); // dropped while still choosing a seat: back into the room all the same
       renderSelect();
       if (roomParam && !room && slot < 0 && !roomAsked) { // a shared link (?room=CODE): into its room, once
         roomAsked = true;
@@ -323,12 +326,13 @@ function connect() {
       myPicks = {};
       roomParam = ''; // in: a later wrong passcode is not taken for the shared link's
       tutorialShut = false;
-      roomUI.setStatus(m.scenario ? `Starting ${scenarioName(m.scenario)}…` : `Joined ${m.room.name || m.room.code}.`, 'good');
+      roomUI.setStatus(m.room.scenario ? '' : `Joined ${m.room.name || m.room.code}.`, 'good'); // a scenario starts at once, over this panel
       if (m.scenario) sound.play('ScenarioStart');
-      history.replaceState(null, '', m.room.code && !m.scenario && m.room.code !== 'MAIN' ? `?room=${encodeURIComponent(m.room.code)}` : location.pathname);
+      history.replaceState(null, '', m.room.code && !m.room.scenario && m.room.code !== 'MAIN' ? `?room=${encodeURIComponent(m.room.code)}` : location.pathname);
     } else if (m.t === 'leftRoom') {
       moved(null);
       roomPass = '';
+      roomUI.setStatus('');
       history.replaceState(null, '', location.pathname);
     } else if (m.t === 'kicked') {
       moved(null);
@@ -348,7 +352,8 @@ function connect() {
       if (m.error === 'sandbox_forbidden') sandboxUI.setStatus({ ok: false, error: m.error }, 'Sandbox commands work only in your own sandbox.');
       else badge(m.error === 'rate_limited' ? 'Slow down: one replay a second' : 'The server refused that');
     } else if (m.t === 'denied' && ROOM_DENIALS[m.why]) {
-      roomUI.setStatus(ROOM_DENIALS[m.why], 'bad');
+      if (confirmed) badge(ROOM_DENIALS[m.why], 6000, 'bad'); // in a match, where the room panel is out of sight
+      else roomUI.setStatus(ROOM_DENIALS[m.why], 'bad');
       if (slot >= 0 && !confirmed) unseat(); // the room would not have us back after a dropped line: choose again, rather than wait at a HUD nothing reaches
       if (m.why === 'passcode' && roomParam) offerRoom(roomParam); // a shared link to a locked room: show its row, whose Join asks for the passcode
     } else if (m.t === 'denied') {
@@ -1971,7 +1976,6 @@ for (const b of document.querySelectorAll('[data-film]')) b.onclick = () => play
 
 // ---------------------------------------------------------------- the expansion's menus: rooms, leaderboards, blueprints, replays, scenarios
 
-const scenarioName = (id) => (id === 'tutorial' ? 'the tutorial' : id === 'sandbox' ? 'the sandbox' : SCENARIOS[id]?.name ?? id);
 /** Leave the open match for a room of one: the tutorial, the sandbox or a challenge. The server seats us at once. */
 function startScenario(id, extra = {}) {
   for (const s of SHEETS) $(s).hidden = true;
