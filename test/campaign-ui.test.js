@@ -433,6 +433,26 @@ test('War Table: the briefing has the script, the story\'s mantle by default and
   assert.equal(byClass(root, 'campMission').length, CAMPAIGN_ACTS[1].missions.length);
 });
 
+test('War Table: the Travelers\' Tales have the Traveler\'s Pack switch where they ask for it, on the list and on a closed tale', () => {
+  const store = storeWith(), { root } = table(store), tale = getMission('t01_sunken_causeway');
+  const box = () => byTag(byClass(root, 'campPack')[0], 'input')[0];
+  const turn = (on) => { box().checked = on; box().dispatch('change'); };
+  assert.equal(byClass(root, 'campPack').length, 0, 'the story\'s own lists have no switch');
+  button(root, 'Travelers\' Tales').click();
+  assert.equal(box().checked, false);
+  turn(true);
+  assert.equal(store.active().travelerPack, true);
+  assert.equal(box().checked, true, 'it stays where it was');
+  assert.doesNotMatch(root.textContent, /Turn on the Traveler/);
+  turn(false);
+  button(root, `1. ${tale.title}`).click();
+  assert.match(root.textContent, /Turn on the Traveler/);
+  assert.equal(box().disabled, false);
+  turn(true);
+  assert.equal(store.active().travelerPack, true);
+  assert.doesNotMatch(root.textContent, /Turn on the Traveler/);
+});
+
 test('War Table: drop-in co-op, a passcode, and the Traveler\'s Pack switch', () => {
   const store = storeWith(), { root, callbacks, hub } = table(store);
   button(root, `1. ${getMission('p1_cradle').title}`).click();
