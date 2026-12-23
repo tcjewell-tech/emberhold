@@ -921,8 +921,10 @@ test('only the host configures or kicks; the crown passes on when the host leave
   const over = await guest.next((m) => isState(m) && m.s.phase === 'over' && m.humans[AMBER_DART], 'the first match to end');
   assert.equal(over.s.dayLength, 40);
   const voted = guest.next((m) => isLobby(m) && m.info.rematch.votes === 1, 'the first vote');
+  const mine = host.next((m) => isLobby(m) && m.info.rematch.votes === 1, 'the host\'s own view of it');
   host.send({ t: 'rematchVote' });
-  assert.deepEqual((await voted).info.rematch, { votes: 1, needed: 2, ready: false });
+  assert.deepEqual((await voted).info.rematch, { votes: 1, needed: 2, ready: false, voted: false }, 'the guest has not voted yet');
+  assert.equal((await mine).info.rematch.voted, true, 'and the host is told its own vote is in');
   guest.send({ t: 'restart' }); // Play again in a room is a vote
   const fresh = await guest.next((m) => isState(m) && m.s.phase === 'day', 'the rematch');
   assert.equal(ends.made(), 2);
@@ -950,16 +952,16 @@ test('only the host configures or kicks; the crown passes on when the host leave
   await Promise.all([host.close(), guest.close(), third.close()]);
 });
 
-test('room limits count scenarios and release an empty unstarted room on disconnect', async t => {
+test('room limits count scenarios, and at the limit an empty room gives way to a new one', async t => {
   const { port } = await withServer(t, { maxRoomsPerIp: 1, grace: 60 });
   const a = await connect(port), b = await connect(port);
   a.send({ t: 'createRoom', key: 'a', public: true });
   const { code } = (await a.next(isRoomJoined)).room;
   const tutorial = { t: 'startScenario', id: 'tutorial', key: 'b' };
   b.send(tutorial);
-  assert.equal((await b.next(isDenied)).reason, 'slow_down');
+  assert.equal((await b.next(isDenied)).reason, 'rooms');
   await a.close();
-  assert.ok(!(await getJson(port, '/api/rooms')).body.rooms.some(r => r.code === code));
+  assert.ok(!(await getJson(port, '/api/rooms')).body.rooms.some(r => r.code === code), 'an empty lobby is not listed');
   b.send(tutorial);
   const { s } = await b.next(isState);
   assert.equal(s.scenario, 'tutorial');
@@ -967,8 +969,40 @@ test('room limits count scenarios and release an empty unstarted room on disconn
   assert.ok(!('scenarioProgress' in s));
   const c = await connect(port);
   c.send({ t: 'createRoom', key: 'c' });
-  assert.equal((await c.next(isDenied)).reason, 'slow_down');
+  assert.equal((await c.next(isDenied)).reason, 'rooms', 'a room somebody is in stays');
+  c.send({ t: 'joinRoom', key: 'c', code });
+  assert.equal((await c.next(isDenied)).reason, 'missing', 'the empty room made way');
+  b.send(tutorial);
+  await b.next(isRoomJoined, 'the tutorial again: the room it leaves does not count');
   await Promise.all([b.close(), c.close()]);
+});
+
+test('a page reloaded out of the tutorial again and again can always start it once more', async t => {
+  const { port } = await withServer(t, { maxRoomsPerIp: 2, grace: 60 });
+  for (let i = 0; i < 5; i++) { // a reload is a new connection with a new key
+    const a = await connect(port);
+    a.send({ t: 'startScenario', id: 'tutorial', key: `load-${i}` });
+    await a.next(isRoomJoined, `start ${i + 1}`);
+    await a.close();
+  }
+});
+
+test('a host alone in an unstarted room can reload and be its host again, until the grace runs out', async t => {
+  const { port } = await withServer(t, { grace: 0.3 });
+  const a = await connect(port);
+  a.send({ t: 'createRoom', key: 'a', name: 'Keep' });
+  const { code } = (await a.next(isRoomJoined)).room;
+  await a.close();
+  const b = await connect(port);
+  b.send({ t: 'joinRoom', key: 'b', code });
+  const { room } = await b.next(isRoomJoined);
+  assert.deepEqual([room.name, room.host], ['Keep', true]);
+  await b.close();
+  await new Promise(resolve => setTimeout(resolve, 600));
+  const c = await connect(port);
+  c.send({ t: 'joinRoom', key: 'c', code });
+  assert.equal((await c.next(isDenied)).reason, 'missing');
+  await c.close();
 });
 
 test('wrong passcodes stay throttled through heartbeats and reset at the end of the window', async t => {
