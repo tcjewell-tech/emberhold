@@ -1961,6 +1961,7 @@ function showCodex(open) {
     row('row ends', el('h2', '', 'Trophy Codex'), el('b', 'num', `${t.unlockedCount} / ${t.total} Unlocked · ${Math.round((t.unlockedCount / t.total) * 100)}%`), button('Close', 'primary', () => showCodex(false))), // Close up here: on a phone the foot of the sheet is a long scroll away
     row('row', view('trophies', `Trophies ${t.unlockedCount}/${t.total}`), view('lore', `Chronicles ${t.loreCount}/${t.loreTotal}`)),
   ];
+  $('profileBox').hidden = codexView === 'lore'; // the reader takes the whole sheet: on a phone the box would leave it half
   if (codexView === 'lore') {
     // An entry read shows its text and attribution; a secret not yet found only its hint; any other, how to uncover it.
     const loreCard = (e) => {
