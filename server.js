@@ -10,7 +10,7 @@ import { createDeflateRaw, constants } from 'node:zlib';
 import { WebSocketServer } from 'ws';
 import {
   createGame, dailySeed, startNight, step, snapshot, applySandboxCommand, STRUCTS, TEAMS, TEAM_SIZE, PINGS, STAKES,
-  ALL_HERO_IDS, MAP_IDS, SCENARIO_IDS, WORLD, teamOf, clamp, num,
+  ALL_HERO_IDS, HERO_IDS, MAP_IDS, SCENARIO_IDS, WORLD, teamOf, clamp, num,
 } from './public/sim.js';
 import { botInput, RESERVE } from './public/bots.js';
 import {
@@ -18,6 +18,9 @@ import {
 } from './public/rooms.js';
 import { createReplayRecorder, exportReplay } from './public/replay.js';
 import { evaluateScenarioMedal } from './public/scenarios.js';
+import {
+  applyCampaignAction, campaignActionError, campaignOrderWord, evaluateCampaignOutcome, getMission, loadMissionPacks, readAction, sanitizeCampaignLaunch,
+} from './public/campaign.js';
 
 const PUBLIC = join(import.meta.dirname, 'public');
 const MIME = {
@@ -53,6 +56,9 @@ const daily = (d) => (typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d
 const today = (d) => Math.abs(Date.parse(`${d}T12:00:00Z`) - Date.now()) <= 36 * 3600e3;
 const HOUSE_RULES = ['teams', 'startScrap', 'dayLength', 'pvp', 'botDifficulty']; // the mutators that make a match easier or harder
 const teamsIn = (opts, game) => (game?.citadel || opts.citadel ? 1 : opts.mutators?.teams ?? TEAMS.length);
+/** Whether nobody may sit on this team: a match of fewer teams has no such team, and a mission's players all keep its one hold. */
+const shut = (team, opts, game) => (opts.campaign ? team !== getMission(opts.campaign.missionId).team : team >= teamsIn(opts, game));
+const CAMPAIGN_ORDERS = 8; // campaign actions a room may have waiting for the sim
 
 /** Everything a client sends is untrusted: rebuild its input from scratch with known types. */
 function readInput(m, seat, rt) {
@@ -162,6 +168,7 @@ export async function startServer({
   port = 3000, host = '127.0.0.1', seed = Date.now() & 0x7fffffff, newGame = createGame,
   grace = 60, beat = 5000, maxClients = 40, lag = 0, jitter = 0, anyHost = false, trustProxy = false, maxRooms = 32, leaderboardPath = null,
 } = {}) {
+  await loadMissionPacks(); // before any campaign match is made
   const manager = createRoomManager({ maxRooms });
   const runtimes = new Map(); // room code -> the room's match and everything about it that is not the manager's
   const files = new Map(); // static asset cache: name -> { etag, body }, revalidated against mtime/size
@@ -204,6 +211,7 @@ export async function startServer({
       code: rec.code, rec, game: null, plan: null, idle: null, paused: false, seats: new Map(), skipVotes: new Set(),
       recorder: null, liveReplay: null, replayData: null, tickCount: 0, owed: 0, heroChoices: new Map(), lastBroadcast: 0,
       matchRecorded: false, scenarioId: null, clients: new Set(),
+      campaign: null, orders: [], // the launch of a campaign room's mission; and its players' campaign actions the sim has not had yet: { slot, word }
     };
     runtimes.set(rec.code, rt);
     return rt;
@@ -287,11 +295,11 @@ export async function startServer({
     seats: [...rt.seats].sort(([a], [b]) => a - b).map(([slot, seat]) => ({ slot, playerName: seat.playerName, host: !!seat.key && seat.key === rt.rec.hostKey })),
   });
   const lobby = (rt, ws) => {
-    const { game } = rt, opts = game ? rt.plan.opts : rt === main ? {} : rt.scenarioId ? rt.plan?.opts ?? {} : roomPlan(rt).opts;
+    const { game } = rt, opts = game ? rt.plan.opts : rt === main ? {} : fixed(rt) ? rt.plan?.opts ?? {} : roomPlan(rt).opts;
     return {
       t: 'lobby', humans: humans(rt), running: game !== null, endless: game?.endless ?? false,
       citadel: game?.citadel ?? false, stake: game?.stake ?? 0, daily: game?.daily ?? '', paused: rt.paused,
-      out: game && game.phase !== 'over' ? game.teams.map((T) => !T.alive) : TEAMS.map((_, k) => k >= teamsIn(opts, game)),
+      out: game && game.phase !== 'over' && !rt.campaign ? game.teams.map((T) => !T.alive) : TEAMS.map((_, k) => shut(k, opts, game)),
       room: rt.code, heroChoices: Object.fromEntries(rt.heroChoices), ...(rt !== main && { info: roomView(rt, ws) }),
     };
   };
@@ -303,16 +311,18 @@ export async function startServer({
     const diff = diffMutators(mut);
     return { opts: Object.keys(diff).length ? { ...mode, mutators: diff } : { ...mode }, mode, seed: mut.seed };
   }
-  const replan = (rt) => (rt === main || rt.scenarioId ? rt.plan : roomPlan(rt));
+  /** A room whose match is not made from its mutators: MAIN, a scenario's and a campaign's. */
+  const fixed = (rt) => rt === main || !!rt.scenarioId || !!rt.campaign;
+  const replan = (rt) => (fixed(rt) ? rt.plan : roomPlan(rt));
 
   function begin(rt, plan) {
     const opts = { ...plan.opts };
     if (rt.heroChoices.size) opts.heroChoices = Object.fromEntries(rt.heroChoices);
     const gameSeed = opts.daily ? dailySeed(opts.daily) : plan.seed ?? seed++;
-    Object.assign(rt, { plan, paused: false, matchRecorded: false, recorder: null, liveReplay: null });
+    Object.assign(rt, { plan, paused: false, matchRecorded: false, recorder: null, liveReplay: null, orders: [] });
     rt.skipVotes.clear();
     for (const [slot, seat] of rt.seats) { // the host cut a team (or made it a Citadel) since the last match: its players go back to hero select
-      if (teamOf(slot) < teamsIn(opts, null)) continue;
+      if (!shut(teamOf(slot), opts, null)) continue;
       unseat(rt, seat.ws);
       send(seat.ws, { t: 'left' });
     }
@@ -339,9 +349,10 @@ export async function startServer({
     ws.slot = -1;
   }
 
+  const maySkip = (game) => game?.phase === 'day' && game.campaign?.clock !== 'held'; // a mission that holds the day waits for its objective
   /** With one fewer voter, the votes left may now be everyone's. */
   function resolveVotes(rt) {
-    if (rt.seats.size && !rt.paused && rt.game?.phase === 'day' && rt.skipVotes.size >= rt.seats.size) {
+    if (rt.seats.size && !rt.paused && maySkip(rt.game) && rt.skipVotes.size >= rt.seats.size) {
       startNight(rt.game);
       rt.skipVotes.clear();
     }
@@ -473,9 +484,93 @@ export async function startServer({
 
   const isHost = (ws) => ws.rt !== main && !!ws.key && ws.key === ws.rt.rec.hostKey;
 
+  /**
+   * Begins a mission in a campaign room. Whoever is seated keeps their place in the crew: a mission may be on another
+   * team than the last, so each seat and each hero chosen moves to the same place on that team.
+   */
+  function launchMission(rt, launch) {
+    const first = getMission(launch.missionId).team * TEAM_SIZE, seats = [...rt.seats], picks = [...rt.heroChoices];
+    rt.seats.clear();
+    rt.heroChoices.clear();
+    for (const [slot, pick] of picks) if (mayPlay(launch, pick)) rt.heroChoices.set(first + slot % TEAM_SIZE, pick);
+    for (const [slot, seat] of seats) {
+      seat.ws.slot = first + slot % TEAM_SIZE;
+      seat.orders.length = 0; // cells of the last mission's hold
+      rt.seats.set(seat.ws.slot, seat);
+    }
+    if (launch.heroKind) rt.heroChoices.set(launch.slot, { kind: launch.heroKind, aspect: launch.aspect });
+    const { act, title } = getMission(launch.missionId);
+    rt.campaign = launch;
+    rt.rec.campaign = { missionId: launch.missionId, act, title, difficulty: launch.difficulty, travelerPack: launch.travelerPack };
+    begin(rt, { opts: { campaign: launch }, mode: null, seed: null });
+    for (const [slot, seat] of rt.seats) send(seat.ws, { t: 'joined', slot });
+  }
+  /** The campaign keeps to the five of the chronicle unless the Traveler's Pack is on. */
+  const mayPlay = (launch, pick) => launch.travelerPack || HERO_IDS.includes(pick.kind);
+
+  /** A mission in a room of its own, which friends may join; or, from a campaign room's host, that room's next one. */
+  function startCampaign(ws, m) {
+    const launch = sanitizeCampaignLaunch(m);
+    if (!launch) return deny(ws, 'bad');
+    if (ws.rt.campaign) {
+      if (!isHost(ws)) return deny(ws, 'not_host');
+      const rt = ws.rt, free = [0, 1, 2, 3, 4].find((k) => ![...rt.seats.keys()].some((slot) => slot % TEAM_SIZE === k));
+      const k = ws.slot >= 0 ? ws.slot % TEAM_SIZE : [...rt.seats.keys()].some((slot) => slot % TEAM_SIZE === launch.slot % TEAM_SIZE) ? free : launch.slot % TEAM_SIZE;
+      if (k === undefined) return deny(ws, 'full');
+      clearTimeout(rt.idle);
+      if (ws.slot < 0) {
+        ws.slot = k;
+        rt.seats.set(k, newSeat(ws, ws.key, rt.rec.members.get(ws.key)?.playerName ?? 'Player'));
+      }
+      // The room keeps who may be in it; the rest of the launch is the new mission's.
+      launchMission(rt, { ...launch, slot: launch.slot - launch.slot % TEAM_SIZE + k, maxPlayers: rt.campaign.maxPlayers, public: rt.rec.public });
+      return tellRoom(rt);
+    }
+    if (!goodKey(m.key)) return deny(ws, 'key');
+    if (m.passcode !== undefined && (typeof m.passcode !== 'string' || m.passcode.length > 64)) return deny(ws, 'bad');
+    const passcode = m.passcode ?? '';
+    const rec = manager.createRoom({ name: getMission(launch.missionId).title, passcode, public: launch.public, hostKey: m.key, mutators: { maxPlayers: launch.maxPlayers } });
+    if (!rec) return deny(ws, 'full');
+    manager.joinRoom(rec.code, { key: m.key, passcode, playerName: m.playerName });
+    const rt = addRoom(rec);
+    enter(ws, rt, m.key);
+    ws.slot = launch.slot;
+    rt.seats.set(launch.slot, newSeat(ws, m.key, rec.members.get(m.key)?.playerName ?? 'Player'));
+    rt.campaign = launch;
+    send(ws, { t: 'roomJoined', room: roomView(rt, ws), campaign: launch.missionId });
+    launchMission(rt, launch);
+    tellRoom(rt);
+  }
+
+  /**
+   * A player's campaign action. While the match runs it waits here as a word and goes to the sim as the next input of
+   * that hero's (tick), so a replay has it. After the end there is no next input, so it is done at once.
+   */
+  function campaignAction(ws, m) {
+    const rt = ws.rt, { game } = rt, action = readAction(typeof m.action === 'string' ? { type: m.action, call: m.call } : m.action);
+    const answer = (error, more) => send(ws, { t: 'campaignResult', action: action?.type ?? null, ok: !error, ...(error && { error }), ...more });
+    const error = rt.paused ? 'paused' : campaignActionError(game, ws.slot, action, isHost(ws));
+    if (error) return answer(error);
+    if (game.phase !== 'over') {
+      if (rt.orders.length >= CAMPAIGN_ORDERS) return answer('busy');
+      rt.orders.push({ slot: ws.slot, word: campaignOrderWord(action) });
+      return answer(null);
+    }
+    const { ok, type, ...more } = applyCampaignAction(game, ws.slot, action, isHost(ws));
+    answer(null, more);
+    if (type === 'requestNext') launchMission(rt, sanitizeCampaignLaunch({ ...rt.campaign, missionId: more.missionId, travelerPack: game.campaign.travelerPack }));
+    // shortcut: a stretch played again after a defeat is not recorded: the replay ends at the defeat. Record a second one if that matters.
+    else if (type === 'retryCheckpoint') {
+      rt.matchRecorded = false;
+      manager.clearRematchVotes(rt.code);
+    }
+    tellRoom(rt);
+  }
+
   function roomConfig(ws, m) {
     if (!isHost(ws)) return deny(ws, 'not_host');
     if (ws.rt.scenarioId) return deny(ws, 'scenario'); // a solo room stays solo
+    if (ws.rt.campaign && m.mutators !== undefined) return deny(ws, 'campaign'); // the mission sets the rules
     const patch = {};
     for (const k of ['mutators', 'name', 'public']) if (m[k] !== undefined) patch[k] = m[k];
     if (!manager.updateConfig(ws.rt.code, ws.key, patch)) return deny(ws, 'bad');
@@ -487,6 +582,7 @@ export async function startServer({
     const pick = heroPick(m.kind, m.aspect), rt = ws.rt;
     if (!pick || !Number.isInteger(m.slot) || m.slot < 0 || m.slot >= SLOTS) return deny(ws, 'bad');
     if (ws.slot >= 0 ? m.slot !== ws.slot : rt.seats.has(m.slot)) return deny(ws, 'taken');
+    if (rt.campaign && !mayPlay(rt.campaign, pick)) return deny(ws, 'canon');
     rt.heroChoices.set(m.slot, pick);
     tellRoom(rt);
   }
@@ -539,8 +635,8 @@ export async function startServer({
     key = rt === main ? (typeof key === 'string' ? key.slice(0, 64) : '') : ws.key; // in a room, the key it was let in with
     const old = rt.seats.get(slot);
     if (old && !(key && old.key === key)) return deny(ws, 'taken');
-    const plan = game ? rt.plan : rt === main ? mainPlan(request) : rt.scenarioId ? rt.plan : roomPlan(rt);
-    if (teamOf(slot) >= teamsIn(plan.opts, game)) return deny(ws, 'out');
+    const plan = game ? rt.plan : rt === main ? mainPlan(request) : replan(rt);
+    if (shut(teamOf(slot), plan.opts, game)) return deny(ws, 'out');
     if (game && game.phase !== 'over' && !game.teams[teamOf(slot)].alive) return deny(ws, 'out');
     if (old) {
       old.ws.slot = -1; // so its close does not give the seat away
@@ -548,7 +644,7 @@ export async function startServer({
     }
     clearTimeout(rt.idle);
     const pick = heroPick(request.kind, request.aspect);
-    if (pick) rt.heroChoices.set(slot, pick);
+    if (pick && (!rt.campaign || mayPlay(rt.campaign, pick))) rt.heroChoices.set(slot, pick);
     if (!game) begin(rt, plan); // whoever starts the match picks its mode
     ws.slot = slot;
     rt.seats.set(slot, newSeat(ws, key, rt === main ? nameOf(request.playerName) : rt.rec.members.get(key)?.playerName ?? 'Player'));
@@ -569,6 +665,8 @@ export async function startServer({
       case 'kick': return kick(ws, m);
       case 'rematchVote': return rematch(ws);
       case 'startScenario': return startScenario(ws, m);
+      case 'startCampaign': return startCampaign(ws, m);
+      case 'campaignAction': return campaignAction(ws, m);
       case 'sandboxCmd': return sandboxCmd(ws, m);
       case 'getLeaderboard': return send(ws, { t: 'leaderboard', ...boardView(m.board, m.limit) });
       case 'getReplay': return getReplay(ws);
@@ -590,7 +688,7 @@ export async function startServer({
         }
       }
       tellRoom(rt);
-    } else if (m.t === 'skipDay' && !rt.paused && game && game.phase === 'day') {
+    } else if (m.t === 'skipDay' && !rt.paused && maySkip(game)) {
       if (rt.skipVotes.has(ws.slot)) rt.skipVotes.delete(ws.slot);
       else rt.skipVotes.add(ws.slot);
       resolveVotes(rt);
@@ -681,6 +779,8 @@ export async function startServer({
       if (!h.alive || h.stun > 0 || game.phase === 'over') seat.shots = 0; // it cannot fire: what it asked for lapses, and does not go off when it gets up
       const inp = { ...seat.held, fire: seat.shots > 0, sprint: seat.sprint, q: seat.q, r: seat.r, ping: seat.ping, pick: seat.pick, reroll: seat.reroll, ...seat.orders.shift() };
       if (seat.pingPos) inp.pingPos = seat.pingPos;
+      const order = rt.orders.findIndex((o) => o.slot === h.i);
+      if (order >= 0 && !inp.ping) inp.ping = rt.orders.splice(order, 1)[0].word; // a call of the player's own goes first, a tick ahead
       // The sim's history is counted in ticks ago (rewindHitCheck), and an aim held over goes stale a tick at a time.
       const ago = seat.aimTick === null ? -1 : rt.tickCount - seat.aimTick;
       if (ago >= 0 && ago <= LAG_TICKS) inp.aimTick = ago;
@@ -705,6 +805,10 @@ export async function startServer({
         rt.replayData = exportReplay(rt.recorder.finalize({ durationTicks: rt.recorder.tickCount(), winner: game.winner ?? null, wave: game.wave, stats }));
       } catch { /* a summary the format refuses: no replay, but the match still counts */ }
       Object.assign(rt, { recorder: null, liveReplay: null });
+    }
+    if (game.campaign) { // kept in each player's own browser, not on a board
+      const outcome = { t: 'campaignOutcome', ...evaluateCampaignOutcome(game) };
+      return rt.clients.forEach((ws) => send(ws, outcome));
     }
     const scenario = SCENARIO_IDS.includes(rt.scenarioId) ? rt.scenarioId : null;
     // A Daily Run under house rules (more Scrap, easier bots, fewer teams, no rivals, a longer day) is not the day's match, and is not ranked.

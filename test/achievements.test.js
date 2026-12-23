@@ -1,4 +1,4 @@
-// The achievements: what unlocks each of the 64, how progress is counted and kept, which Ember Stakes they open,
+// The achievements: what unlocks each of the 72, how progress is counted and kept, which Ember Stakes they open,
 // and what the Codex is told.
 // A match here is a state from createGame changed by hand between two looks, as the bot tests do.
 import { test } from 'node:test';
@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import * as sim from '../public/sim.js';
 import { createGame, addStruct, teamOf, ENEMIES, ECLIPSE_IDS, HERO_IDS, ALL_HERO_IDS, BOSS_IDS, MAP_IDS, TEAM_SIZE, SYNERGIES } from '../public/sim.js';
 import { encodeProfile, decodeProfile } from '../public/rooms.js';
+import { CAMPAIGN_ACTS, RECORD_IDS } from '../public/campaign.js';
 import { ACHIEVEMENTS, ACHIEVEMENT_CATEGORIES, CATEGORY_LABELS, TITLES, STAKE_THRESHOLDS, unlockedTitles, unlockedStakes, selectedTitle, createAchievementStore } from '../public/achievements.js';
 
 const PICKUP_R = 26; // sim.js does not export its own
@@ -58,12 +59,12 @@ function play({ slot = 0, storage = memory(), endless = false, citadel = false, 
   return { store, storage, step, match, win, night, dawn, team, progress: (id) => store.snapshot().progress[id], has: (id) => id in store.snapshot().unlocked };
 }
 
-test('64 trophies in six categories, each one whole, and nine titles that end where the trophies do', () => {
-  assert.equal(ACHIEVEMENTS.length, 64);
-  assert.equal(new Set(ACHIEVEMENTS.map((a) => a.id)).size, 64, 'no id twice');
+test('72 trophies in six categories, each one whole, and nine titles that end where the trophies do', () => {
+  assert.equal(ACHIEVEMENTS.length, 72);
+  assert.equal(new Set(ACHIEVEMENTS.map((a) => a.id)).size, 72, 'no id twice');
   assert.deepEqual(ACHIEVEMENT_CATEGORIES, ['first_steps', 'combat', 'world', 'heroes', 'mastery_worlds', 'endless_secret']);
   assert.deepEqual(ACHIEVEMENT_CATEGORIES.map((c) => CATEGORY_LABELS[c]), ['First Steps', 'Combat', 'World + Siege', 'Heroes', 'Maps + Mastery', 'Endless + Secrets']);
-  assert.deepEqual(ACHIEVEMENT_CATEGORIES.map((c) => ACHIEVEMENTS.filter((a) => a.category === c).length), [8, 13, 10, 9, 16, 8]);
+  assert.deepEqual(ACHIEVEMENT_CATEGORIES.map((c) => ACHIEVEMENTS.filter((a) => a.category === c).length), [8, 13, 10, 9, 24, 8]);
   for (const id of ORIGINAL_40) assert.ok(ACHIEVEMENTS.some((a) => a.id === id), `the original ${id} is kept`);
   for (const a of ACHIEVEMENTS) assert.ok(ICONS.includes(a.icon), `${a.id}: ${a.icon} is an icon the painters draw`);
   for (const a of ACHIEVEMENTS) {
@@ -72,12 +73,12 @@ test('64 trophies in six categories, each one whole, and nine titles that end wh
     assert.equal(a.secret === true, typeof a.hint === 'string', `${a.id}: a hint for every secret, and only for a secret`);
   }
   assert.deepEqual(ACHIEVEMENTS.filter((a) => a.secret).map((a) => a.id), ['unscathed_ember', 'against_all_odds', 'over_empowered', 'emberlord']);
-  assert.equal(ACHIEVEMENTS.find((a) => a.id === 'emberlord').target, 63);
+  assert.equal(ACHIEVEMENTS.find((a) => a.id === 'emberlord').target, 71);
   assert.equal(ACHIEVEMENTS.at(-1).id, 'emberlord', 'Emberlord is last, so that it counts what the same snapshot unlocked');
   assert.deepEqual(['relic_collector', 'synergy_awakened', 'streak_master', 'shrine_seeker', 'boss_trinity', 'stake_climber'].map((id) => { const a = ACHIEVEMENTS.find((o) => o.id === id); return [a.category, a.icon, a.target]; }),
     [['first_steps', 'relic', 3], ['combat', 'star', 1], ['combat', 'fire', 10], ['world', 'shrine', 1], ['world', 'boss', 3], ['endless_secret', 'fire', 1]]);
   for (const kind of ALL_HERO_IDS) assert.ok(ACHIEVEMENTS.some((a) => a.id === `win_${kind}`), `a win trophy for ${kind}`);
-  assert.deepEqual(TITLES.map((t) => [t.at, t.name]), [[0, 'Spark'], [1, 'Kindled'], [5, 'Ember Guard'], [10, 'Siegebreaker'], [15, 'Eclipse Walker'], [20, 'Warden of Ash'], [30, 'Ashen Sovereign'], [48, 'Flame Architect'], [64, 'Grand Emberlord']]);
+  assert.deepEqual(TITLES.map((t) => [t.at, t.name]), [[0, 'Spark'], [1, 'Kindled'], [5, 'Ember Guard'], [10, 'Siegebreaker'], [15, 'Eclipse Walker'], [20, 'Warden of Ash'], [30, 'Ashen Sovereign'], [48, 'Flame Architect'], [72, 'Grand Emberlord']]);
   assert.equal(TITLES.at(-1).at, ACHIEVEMENTS.length);
 });
 
@@ -353,19 +354,19 @@ test('From Dying Coals: a win after the Ember burned below a quarter', () => {
   assert.deepEqual(endless.win(), ['win_anvil'], 'every Endless winner\'s Ember ends at nothing: that is not a comeback');
 });
 
-test('Emberlord: the 63rd other trophy unlocks it in the same breath, and with it the last title', () => {
+test('Emberlord: the 71st other trophy unlocks it in the same breath, and with it the last title', () => {
   const others = ACHIEVEMENTS.filter((a) => a.id !== 'emberlord' && a.id !== 'first_blood');
-  assert.equal(others.length, 62);
+  assert.equal(others.length, 70);
   const p = play({ storage: memory({ unlocked: unlockedAt(others.map((a) => a.id)) }) });
   assert.equal(p.progress('emberlord'), 0, 'nothing counted until a match is looked at');
   assert.equal(p.store.snapshot().titleName, 'Flame Architect');
   assert.deepEqual(p.step(), []);
-  assert.equal(p.store.state.progress.emberlord, 62);
-  assert.equal(p.store.snapshot().unlockedCount, 62);
+  assert.equal(p.store.state.progress.emberlord, 70);
+  assert.equal(p.store.snapshot().unlockedCount, 70);
   assert.deepEqual(p.step((s, h) => h.stats.kills++), ['first_blood', 'emberlord']);
   const t = p.store.snapshot();
-  assert.equal(t.unlockedCount, 64);
-  assert.equal(t.total, 64);
+  assert.equal(t.unlockedCount, 72);
+  assert.equal(t.total, 72);
   assert.equal(t.titleName, 'Grand Emberlord');
   assert.ok(t.titles.every((o) => o.unlocked) && t.nextUp.length === 0 && t.cards.every((c) => c.unlockedAt && !c.hidden));
 });
@@ -397,7 +398,7 @@ test('progress is kept under one key and read back by the next store; an unlock 
   assert.equal(again.progress.sharpshooter, 3);
   assert.deepEqual(Object.keys(again.unlocked), ['first_blood']);
   assert.equal(again.unlockedCount, 1);
-  assert.equal(again.total, 64);
+  assert.equal(again.total, 72);
 });
 
 test('a bot\'s score in the seat we take, and a reconnection, are not counted as ours', () => {
@@ -470,7 +471,7 @@ test('Next up: the locked trophies nearest done, never a secret, the first steps
   assert.deepEqual(p.store.snapshot().nextUp, p.store.nextUp(3), 'the snapshot carries the same three');
   assert.deepEqual(p.store.nextUp(1).map((c) => [c.id, c.progress, c.target]), [['scrapper', 40, 50]]);
   const all = p.store.nextUp(99);
-  assert.equal(all.length, 64 - 4 - 1, 'every locked one but the secrets');
+  assert.equal(all.length, 72 - 4 - 1, 'every locked one but the secrets');
   assert.ok(all.every((c) => !c.secret && !c.unlockedAt));
   assert.deepEqual(all.map((c) => c.progress / c.target), all.map((c) => c.progress / c.target).sort((a, b) => b - a), 'nearest first');
 });
@@ -480,8 +481,8 @@ test('titles open with the count; the grandest is worn until another open one is
   assert.deepEqual(unlockedTitles(5).map((t) => t.id), ['spark', 'kindled', 'ember_guard']);
   assert.equal(unlockedTitles(29).at(-1).id, 'warden_of_ash');
   assert.equal(unlockedTitles(47).at(-1).id, 'ashen_sovereign');
-  assert.equal(unlockedTitles(63).at(-1).id, 'flame_architect');
-  assert.equal(unlockedTitles(64).length, TITLES.length);
+  assert.equal(unlockedTitles(71).at(-1).id, 'flame_architect');
+  assert.equal(unlockedTitles(72).length, TITLES.length);
   assert.equal(selectedTitle({}).id, 'spark');
   assert.equal(selectedTitle(undefined).id, 'spark');
   assert.equal(selectedTitle({ unlocked: { first_blood: 1, made_up: 1 }, title: 'ember_guard' }).id, 'kindled', 'a title not earned is not worn, and only real trophies count');
@@ -809,7 +810,7 @@ test('an old 32-trophy save is read whole: its unlocks, counts and title kept, t
   assert.deepEqual(Object.keys(d.unlocked).sort(), [...old].sort());
   assert.deepEqual([d.stats.kills, d.stats.upgraded, d.stats.tier3Built, d.stats.dropsScavenged], [80, 2, 0, 0]);
   assert.equal(d.progress.emberlord, 31, 'within the new target');
-  assert.equal(store.snapshot().titleId, 'warden_of_ash', 'the old top title asked 32; it now asks 64, so the grandest open one is worn');
+  assert.equal(store.snapshot().titleId, 'warden_of_ash', 'the old top title asked 32; it now asks 72, so the grandest open one is worn');
   const g = createGame(1);
   store.observe(null, g, 0);
   assert.deepEqual(store.observe(g, Object.assign(structuredClone(g), { t: 1 }), 0), [], 'and the store runs on it');
@@ -1086,7 +1087,7 @@ test('recordExternal: scenario medals, blueprint stamps and replays, kept, and n
   assert.deepEqual(createAchievementStore(memory()).recordExternal('scenario_medal', { medal: 'gold' }), ['scenario_clear', 'scenario_gold'], 'a first gold is a medal too');
 });
 
-test('recordExternal: the 63rd other trophy brings Emberlord with it', () => {
+test('recordExternal: the 71st other trophy brings Emberlord with it', () => {
   const others = ACHIEVEMENTS.filter((a) => !['emberlord', 'historian'].includes(a.id)).map((a) => a.id);
   const store = createAchievementStore(memory({ unlocked: unlockedAt(others) }));
   assert.deepEqual(store.recordExternal('replay_watch', { now: 50 }), ['historian', 'emberlord']);
@@ -1101,9 +1102,9 @@ test('an old 40-trophy save, without the new stats, is read whole and the new on
   assert.equal(Object.keys(d.unlocked).length, 39);
   assert.deepEqual([d.stats.mapsSeen, d.stats.newStructs, d.stats.scenarioMedals, d.stats.replaysWatched], [[], [], 0, 0]);
   assert.deepEqual(d.stats.eclipsesSeen, ['blood_moon', 'volatile'], 'only Eclipses there are');
-  assert.equal(d.progress.emberlord, 39, 'within the new target of 63');
+  assert.equal(d.progress.emberlord, 39, 'within the new target of 71');
   assert.ok(!d.unlocked.emberlord, 'what was every other trophy is not any more');
-  assert.equal(store.snapshot().titleId, 'ashen_sovereign', 'Grand Emberlord now asks 64');
+  assert.equal(store.snapshot().titleId, 'ashen_sovereign', 'Grand Emberlord now asks 72');
   const p = play({ storage: memory(old) });
   p.night(1);
   p.step((s) => boss(s, 'leviathan'));
@@ -1181,4 +1182,47 @@ test('importProfile completes Emberlord when the import brings the last other tr
   const res = store.importProfile(encodeProfile({ achievements: { unlocked: { [others[0]]: 2 } } }), 500);
   assert.deepEqual(res.unlocked.sort(), [others[0], 'emberlord'].sort());
   assert.equal(res.title, 'grand_emberlord');
+});
+
+// ---------------------------------------------------------------- the campaign
+
+test('campaign_progress: each act, the records, the vow and the tales bring their own trophy, once', () => {
+  const storage = memory(), store = createAchievementStore(storage), missions = [];
+  const report = (more = {}) => store.recordExternal('campaign_progress', { missions, now: 5, ...more });
+  const act = (id) => missions.push(...CAMPAIGN_ACTS.find((a) => a.id === id).missions);
+  assert.deepEqual(report(), [], 'nothing done yet');
+  missions.push('p1_cradle', 'p2_first_night');
+  assert.deepEqual(report(), [], 'part of an act is not the act');
+  for (const [id, trophy] of [['act0_prologue', 'campaign_prologue'], ['act1_landfall', 'campaign_act1'], ['act2_hearthwell', 'campaign_act2'], ['act3_thirds', 'campaign_act3'], ['act4_citadel', 'campaign_complete'], ['tales', 'campaign_tales']]) {
+    act(id);
+    assert.deepEqual(report(), [trophy]);
+    assert.deepEqual(report(), [], 'sent again, it counts nothing twice');
+  }
+  assert.deepEqual(report({ records: RECORD_IDS.slice(0, 11) }), []);
+  assert.equal(store.snapshot().progress.campaign_records, 11);
+  assert.deepEqual(report({ records: RECORD_IDS }), ['campaign_records']);
+  assert.deepEqual(report({ ironVow: ['c11_sovereign'] }), [], 'the vow is kept at the last mission');
+  assert.deepEqual(report({ ironVow: ['c12_citadel'] }), ['campaign_iron_vow']);
+  assert.deepEqual(createAchievementStore(storage).state.stats.campaignIronVow, ['c11_sovereign', 'c12_citadel'], 'kept');
+});
+
+test('campaign_progress takes only ids it knows, and lists', () => {
+  const store = createAchievementStore(memory());
+  for (const payload of [undefined, {}, { missions: 'p1_cradle' }, { missions: ['nope', '__proto__', 7] }, { records: 12 }, { ironVow: { c12_citadel: true } }]) assert.deepEqual(store.recordExternal('campaign_progress', payload), []);
+  assert.deepEqual([store.state.stats.campaignMissions, store.state.stats.campaignRecords, store.state.stats.campaignIronVow], [[], [], []]);
+});
+
+test('a profile carries campaign trophies, and hands the campaign block on', () => {
+  const from = createAchievementStore(memory()), to = createAchievementStore(memory());
+  from.recordExternal('campaign_progress', { missions: CAMPAIGN_ACTS[0].missions, now: 5 });
+  const res = to.importProfile(from.exportProfile({ campaign: { version: 1, active: 0, slots: [{ name: 'Wren', missions: { p1_cradle: { medal: 'gold', clears: 1 } } }] } }), 9);
+  assert.deepEqual([res.ok, res.unlocked], [true, ['campaign_prologue']]);
+  assert.equal(res.campaign.slots[0].missions.p1_cradle.medal, 'gold');
+});
+
+test('a won campaign mission wins no match trophy and clears no Stake', () => {
+  const p = play({ stake: 4, setup: (g) => Object.assign(g, { campaign: { missionId: 'c07_colossus' } }) });
+  const got = p.win();
+  for (const id of ['win_anvil', 'stake_climber', 'unscathed_ember']) assert.ok(!got.includes(id), id);
+  assert.equal(p.store.state.stats.maxStakeCleared, 0);
 });
