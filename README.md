@@ -2,6 +2,8 @@
 
 ![Emberhold key art](public/assets/art-desktop-banner.png)
 
+**[Play now](https://emberhold-n0ej.onrender.com)** in your browser. The server sleeps when nobody is playing, so the first load can take a minute.
+
 Three teams (Amber, Azure, Jade) each guard an Ember. AI enemies attack every Ember each
 night; rival heroes can attack at any time. The last Ember standing wins. Bots play every
 hero nobody picks, and bot teammates build a base with your team's Scrap, as you can too.
