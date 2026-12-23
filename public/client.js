@@ -413,6 +413,9 @@ function connect() {
     } else if (m.t === 'denied' && (m.why === 'campaign' || (LAUNCH_DENIALS.includes(m.why) && !($('campaignHub').hidden && $('campaignDebrief').hidden)))) {
       if ($('campaignHub').hidden) badge(campaignNote(m.why)); // a mission sets its room's rules; or the debrief's Next Mission was turned down
       else warTableUI.update({ status: campaignNote(m.why), kind: 'bad' }); // what the War Table asked for, it answers for
+    } else if (m.t === 'denied' && m.why === 'seated') {
+      // We hold a seat already, so there is nothing to do. Back in a mission's room after a dropped line we ask twice: as a player
+      // coming back, and as a friend with a link (both in the lobby handler). This answers the second.
     } else if (m.t === 'denied' && ROOM_DENIALS[m.why]) {
       if (confirmed) badge(ROOM_DENIALS[m.why], 6000, 'bad'); // in a match, where the room panel is out of sight
       else roomUI.setStatus(ROOM_DENIALS[m.why], 'bad');

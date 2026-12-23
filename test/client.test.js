@@ -428,6 +428,17 @@ test('the kill feed clears the stacked corner, and a name is as long as the serv
   assert.ok(page.includes('id="playerName" type="text" maxlength="24"'), 'the name box takes the 24 letters the server keeps');
 });
 
+test('in a mission the kill feed is on the left, clear of the mission strip on the right', () => {
+  assert.ok(page.includes('body #hud:not([hidden]) ~ #campaignHud:not([hidden]) ~ #killFeed { left: var(--s8); right: auto; top: 196px; }'), 'under the squad');
+  const [hud, strip, feed] = ['<div id="hud"', '<div id="campaignHud"', '<div id="killFeed"'].map((tag) => page.indexOf(tag));
+  assert.ok(hud > 0 && hud < strip && strip < feed, 'the rule reads the page in this order');
+});
+
+test('back after a dropped line, the answer that we already hold a seat does not throw us out of the mission', () => {
+  const seated = client.indexOf("m.t === 'denied' && m.why === 'seated'"), thrownOut = client.indexOf("} else if (m.t === 'denied') {");
+  assert.ok(seated > 0 && seated < thrownOut, 'read before the refusals that lead to hero select');
+});
+
 test('icons, manifest, social metadata, banners and splash art exist with declared sizes', () => {
   const pngDims = (buf) => {
     assert.deepEqual([...buf.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10], 'PNG signature');
