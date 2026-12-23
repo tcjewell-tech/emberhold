@@ -435,6 +435,14 @@ test('in a mission the kill feed is on the left, clear of the mission strip on t
   assert.match(page, /\.mate \{[^}]*white-space: nowrap;/, 'Bramble at R 100% stays on one line, so the squad panel does not grow down onto the feed');
 });
 
+test('on a touch screen the mission strip leaves the build bar clear: goals under it, the kill feed and speech on the left', () => {
+  assert.ok(page.includes('body.touch #campaignHud { top: 232px; transform: none; }'), 'under the build bar, which is at the top right on touch');
+  assert.ok(page.includes('body.touch .campComms { position: fixed; left: var(--s8); top: 184px; width: 216px; }'), 'who is speaking has the free left side, clear of the bar a story scene draws over the top');
+  assert.ok(page.includes('body.touch #hud:not([hidden]) ~ #campaignHud:not([hidden]) ~ #killFeed { top: 72px; }'), 'six lines of the feed end above it');
+  const short = page.slice(page.indexOf('@media (max-height: 520px) {'));
+  assert.ok(short.slice(0, 1200).includes('.campHud .campObj.optional { display: none; }'), 'a phone on its side has no room for the bonus goals');
+});
+
 test('back after a dropped line, the answer that we already hold a seat does not throw us out of the mission', () => {
   const seated = client.indexOf("m.t === 'denied' && m.why === 'seated'"), thrownOut = client.indexOf("} else if (m.t === 'denied') {");
   assert.ok(seated > 0 && seated < thrownOut, 'read before the refusals that lead to hero select');

@@ -668,9 +668,13 @@
   body.touch #build { align-self: start; margin-top: var(--s24); }
   body.touch #squad { display: none; }
   body.touch #minimap { grid-area: 4 / 1 / 5 / 2; }
+  /* a mission: its goals and horn go under the build bar; who is speaking goes on the left, low enough to clear a scene's top bar */
+  body.touch #campaignHud { top: 232px; transform: none; }
+  body.touch .campComms { position: fixed; left: var(--s8); top: 184px; width: 216px; }
   /* a phone on its side is short: shrink the HUD and the screens to fit */
   @media (max-height: 520px) {
     #hud, #corner, .overlay .sheet, #killFeed, #spectatorBar, #tutorialPanel, #sandboxDrawer, #theater, #campaignHud { zoom: 0.6; } .overlay { place-items: start center; }
+    .campHud .campObj.optional { display: none; } /* no room for the bonus goals: the briefing and the debrief have them */
     #select .sheet, #end .sheet, #achievements .sheet, #lbSheet .sheet, #bpSheet .sheet, #scenarioSheet .sheet, #campaignHub .sheet, #campaignDebrief .sheet { max-height: none; } #achievements { grid-template-rows: max-content auto; align-content: start; } /* the overlay scrolls here, from the top */
     /* a trophy's toast is cut down to its name, well clear of the hero in the middle of the screen */
     #achToast { top: 104px; width: 208px; grid-template-columns: 32px minmax(0, 1fr); gap: 0 var(--s8); padding: var(--s4) var(--s8); }
@@ -700,6 +704,7 @@
   @media (max-width: 1292px) { body:not(.touch) #hud:not([hidden]) ~ #killFeed { top: 120px; } }
   /* in a mission the strip has the right edge: the kill feed goes under the squad, on the left (#campaignHud stands before it in the page for this) */
   body #hud:not([hidden]) ~ #campaignHud:not([hidden]) ~ #killFeed { left: var(--s8); right: auto; top: 196px; }
+  body.touch #hud:not([hidden]) ~ #campaignHud:not([hidden]) ~ #killFeed { top: 72px; } /* on touch between the top panel and who is speaking */
   #campaignHud:not([hidden]) ~ #killFeed .killFeed { justify-items: start; text-align: left; }
 </style>
 </head>
