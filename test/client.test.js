@@ -432,6 +432,7 @@ test('in a mission the kill feed is on the left, clear of the mission strip on t
   assert.ok(page.includes('body #hud:not([hidden]) ~ #campaignHud:not([hidden]) ~ #killFeed { left: var(--s8); right: auto; top: 196px; }'), 'under the squad');
   const [hud, strip, feed] = ['<div id="hud"', '<div id="campaignHud"', '<div id="killFeed"'].map((tag) => page.indexOf(tag));
   assert.ok(hud > 0 && hud < strip && strip < feed, 'the rule reads the page in this order');
+  assert.match(page, /\.mate \{[^}]*white-space: nowrap;/, 'Bramble at R 100% stays on one line, so the squad panel does not grow down onto the feed');
 });
 
 test('back after a dropped line, the answer that we already hold a seat does not throw us out of the mission', () => {

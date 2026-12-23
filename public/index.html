@@ -113,8 +113,8 @@
   .ember.fallen b { color: var(--fallen); } .ember.fallen em { color: var(--bad); }
   .ember.hit { outline: var(--in) solid var(--bad); outline-offset: 1px; } .ember.hit em { color: var(--bad); } /* our own Ember, hurt a moment ago */
 
-  #squad { grid-area: squad; justify-self: start; align-self: start; width: 148px; display: grid; gap: var(--s2); }
-  .mate { display: grid; grid-template-columns: 1fr auto; column-gap: var(--s8); }
+  #squad { grid-area: squad; justify-self: start; align-self: start; min-width: 148px; display: grid; gap: var(--s2); }
+  .mate { display: grid; grid-template-columns: 1fr auto; column-gap: var(--s8); white-space: nowrap; }
   .mate .bar { grid-column: 1 / -1; height: 4px; margin: 0; }
   .mate em { color: var(--dim); }
   .mate.down b { color: var(--fallen); } .mate.down em { color: var(--bad); }
