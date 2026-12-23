@@ -1,0 +1,83 @@
+<template>
+  <style>
+    #root { position: relative; width: 1920px; height: 1080px; overflow: hidden; background: #000; }
+    #root canvas { display: block; width: 1920px; height: 1080px; image-rendering: pixelated; }
+  </style>
+  <div id="root" data-composition-id="hearthwell" data-width="1920" data-height="1080" data-duration="20">
+    <canvas id="hearthwell-screen" width="480" height="270" data-layout-allow-overflow></canvas>
+  </div>
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+  <script src="assets/art/art.js"></script>
+  <script src="px.js"></script>
+  <script>
+// The Hearthwell (262 D.): the well burns gold, three banners face it, Maren Holt's anvil stands, and a Blood Moon rises.
+(() => {
+  const P = PX, { art, W, H, ramp, ease, lerp, clamp } = P;
+  const AMBER = [255, 179, 71], AZURE = [90, 176, 255], JADE = [79, 214, 156], GOLD = [255, 206, 84], HOT = [255, 246, 214];
+  const snow = P.motes(70, 9), sparks = P.motes(80, 21), fires = P.motes(70, 33), rise = P.motes(90, 44), r = P.rng(262);
+  const SKY = Array.from({ length: 120 }, () => [r() * W, r() * 150, r()]), ROCKS = Array.from({ length: 170 }, () => [r(), r(), r()]);
+  const beat = (t, fps, n) => Math.floor(t * fps) % n, flash = (t, at, len) => (t >= at ? 1 - ramp(t, at, at + len) : 0);
+  const night = (t, top, low, y1) => { for (let y = 0; y < y1; y += 2) { const k = Math.floor(ease(y / y1) * 12) / 12; P.rect(0, y, W, 2, [0, 1, 2].map((q) => lerp(top[q], low[q], k))); } for (const [x, y, z] of SKY) if (y < y1 - 6) P.dot(x, y, [200, 214, 255], z > 0.93 ? 2 : 1, 0.35 + 0.6 * Math.abs(Math.sin(t * (0.6 + z) + z * 40))); };
+  /** The Shroud: four bands of dust and a slow river of wreckage, as an arch over (cx, cy). Nothing is drawn below y1; red is how far its red band glows. */
+  function shroud(t, cx, cy, rx, ry, y1, tilt = 0, k = 1, red = 0) {
+    [[150 + 90 * red, 64, 58], [120, 124, 150], [96, 90, 108], [190, 150, 90]].forEach((c, b) => { for (let i = 0; i < 520; i++) { const a = Math.PI * (1 + i / 520), x = cx + Math.cos(a) * rx * (1 + b * 0.035), y = cy + Math.sin(a) * ry * (1 + b * 0.035) + (x - cx) * tilt; if (y < y1 && (i + b) % 2) P.dot(x, y, c, 2, (b ? 0.3 : 0.3 + 0.5 * red) * k); } });
+    for (const [p, q, z] of ROCKS) { const a = Math.PI * (1 + ((p + t * 0.004 * (0.6 + z)) % 1)), d = 0.97 + q * 0.17, x = cx + Math.cos(a) * rx * d, y = cy + Math.sin(a) * ry * d + (x - cx) * tilt; if (y >= y1) continue; const s = z > 0.9 ? 3 : z > 0.55 ? 2 : 1; P.dot(x, y, [86, 80, 104], s, k); P.dot(x, y, [176, 166 - 60 * red, 190 - 80 * red], Math.max(1, s - 1), 0.8 * k); }
+  }
+  /** A hold's banner: a pole at (x, y) and a swallow-tailed flag that flies toward dir. */
+  function banner(t, x, y, s, c, dir) {
+    const h = Math.round(60 * s), w = Math.round(32 * s), fh = Math.round(20 * s), pw = Math.max(1, Math.round(2 * s)); x = Math.round(x);
+    P.rect(x - 4 * s, y - 1, 9 * s, 2, [16, 12, 26], 0.5); P.rect(x, y - h, pw, h, [40, 32, 50]); P.rect(x, y - h, 1, h, [128, 116, 130]); P.rect(x - 1, y - h - pw, pw + 2, pw, [226, 210, 170]);
+    for (let j = 0; j < w; j++) { const ph = t * 5 - j * 0.42 / s + x, top = Math.round(y - h + 2 + Math.sin(ph) * (0.6 + 2.6 * j / w) * s), lit = 0.8 + 0.2 * Math.cos(ph), cut = j > w * 0.68 ? (j - w * 0.68) * 0.95 : 0;
+      for (let v = 0; v < fh; v++) { if (cut && Math.abs(v - fh / 2 + 0.5) < cut) continue; const band = Math.abs(v - fh / 2 + 0.5) < fh * 0.14, q = v === 0 || v === fh - 1 ? 0.6 : lit; P.dot(x + (dir > 0 ? pw + j : -1 - j), top + v, band ? [255 * lit, 246 * lit, 220 * lit] : [c[0] * q, c[1] * q, c[2] * q]); } }
+  }
+  /** A red moon at (x, y). floor(u) is the first screen row of column u that the land hides. */
+  function moon(x, y, s, floor, k = 1) {
+    P.glow(x, y, s * 3.3, [150, 24, 34], 0.65 * k);
+    for (let v = -s; v <= s; v++) for (let u = -s; u <= s; u++) { const d = u * u + v * v; if (d >= s * s || y + v >= floor(Math.round(x + u))) continue;
+      let c = d > (s - 2) * (s - 2) ? [226, 78, 64] : [190, 40, 44]; for (const [cu, cv, cq] of [[-0.35, -0.25, 0.24], [0.3, 0.2, 0.3], [-0.1, 0.5, 0.18], [0.4, -0.42, 0.13]]) if ((u - cu * s) ** 2 + (v - cv * s) ** 2 < (cq * s) ** 2) c = [148, 24, 36];
+      P.dot(x + u, y + v, c, 1, k); }
+  }
+  const lines = new Map();                                                              // per plate: for each column, the first row where test is true
+  const skyline = (name, y0, y1, test) => { if (!lines.has(name)) { const p = art[name], out = new Int16Array(p.w).fill(y1); for (let x = 0; x < p.w; x++) for (let y = y0; y < y1; y++) { const at = (yy) => { const i = (yy * p.w + x) * 3; return p.d[i] + p.d[i + 1] + p.d[i + 2]; }; if (test(at(y), at(y + 1))) { out[x] = y; break; } } lines.set(name, out.map((v, x) => Math.min(...out.subarray(Math.max(0, x - 3), x + 4)))); } return lines.get(name); };
+  function wellfire(t, u, v, s, k = 1) { // the heat that stayed in the well, come up gold
+    const fl = 0.85 + 0.15 * Math.sin(t * 11) * Math.sin(t * 4.3);
+    P.glow(u, v, 130 * s, [200, 140, 36], 0.6 * fl * k, 2.2); P.rect(u - 5 * s, 0, 10 * s, v, GOLD, 0.14 * k); P.rect(u - 2 * s, 0, 4 * s, v, HOT, 0.2 * k);
+    P.blit(art.s_blaze[beat(t, 11, 6)], u, v + 5 * s, { scale: 0.42 * s * (0.6 + 0.4 * k), dye: GOLD }); P.glow(u, v - 30 * s, 50 * s, [255, 226, 140], 0.4 * fl * k);
+    rise.embers(t, u, v - 10 * s, 60 * s, 150 * s, [HOT, GOLD, [230, 140, 40]], 0.8);
+    for (const d of [0, 1.1]) { const g = (t + d) % 2.2; P.ring(u, v + 2 * s, g * 60 * s, GOLD, 1.5, 0.3, 0.7 * (1 - g / 2.2) * k); }
+  }
+
+  function well(t) { // the dead centre of the island
+    const k = ease(ramp(t, 0, 6.8)), hz = 64, ang = 0.2 * Math.sin(t * 0.32 + 0.9), h = lerp(206, 126, k), z = 2.7 * h + 24, sn = Math.sin(ang), cs = Math.cos(ang);
+    night(t, [6, 7, 28], [58, 40, 92], hz + 2); shroud(t, W / 2, hz + 30, 300, 64, hz, 0.03);
+    const at = P.mode7(art.p_map, 511 - sn * z, 490 + cs * z, ang, h, hz, 300, undefined, [58, 40, 92]); P.shade([0.78, 0.74, 0.9]);
+    const flag = (x, y, c, dir) => { const p = at(x, y); if (p) banner(t, p[0], p[1], Math.min(1.3, p[2] * 1.25), c, dir); }, c = at(511, 490);
+    flag(511, 420, AMBER, 1); if (c) wellfire(t, c[0], c[1], c[2]); flag(574, 524, AZURE, -1); flag(448, 524, JADE, 1);
+    snow.snow(t, [205, 210, 240], -14, 20, 0.6);
+    if (t >= 1) { const q = t - 1, a = ramp(q, 0, 0.5) * (1 - ramp(t, 5.3, 5.9)); P.glow(W / 2, 80, 170, [120, 80, 20], 0.35 * a, 1.5); P.text('ACT II  -  262 D.', W / 2, 54, { c: AMBER, k: a, n: Math.floor(q * 22) }); P.title('THE HEARTHWELL', W / 2, 98, { size: 36, k: a, shine: q < 3.4 ? ramp(q, 0.7, 2.6) * 1.2 - 0.1 : -1 }); }
+    P.mosaic(1 + 13 * ramp(t, 6.35, 6.8)); P.fade(ramp(t, 0, 1.2)); P.fade(1 - ramp(t, 6.5, 6.8));
+  }
+  function anvil(t) { // where the Sundering was struck
+    const cx = Math.round(lerp(18, 46, ease(ramp(t, 6.8, 13.2)))), cy = 36; P.view(art.p_forge, cx, cy); const ax = 288 - cx, ay = 178 - cy, fl = 0.85 + 0.15 * Math.sin(t * 13) * Math.sin(t * 5), red = ease(ramp(t, 9.2, 12.6));
+    P.shade([lerp(0.76, 0.9, red), lerp(0.72, 0.54, red), lerp(0.88, 0.66, red)]);
+    const rim = skyline('p_forge', 50, 150, (a, b) => a > 300 && b > 300), my = lerp(128, 78, ease(ramp(t, 9, 12.5))) - cy; if (t > 9) moon(352 - cx, my, 15, (u) => rim[clamp(u + cx, 0, 559)] - cy);
+    P.glow(100 - cx, 165 - cy, 95, [180, 80, 25], 0.55 * fl); P.glow(ax, ay - 10, 70, [170, 110, 45], 0.35 + 0.15 * Math.sin(t * 2.2)); P.glow(240, P.BOT + 30, 150, [190, 130, 30], 0.3, 2.4);
+    [[AMBER, 8.0, -1.9], [AZURE, 8.7, -0.9], [JADE, 9.4, -2.5]].forEach(([c, on, a]) => { const q = t - on; if (q < 0 || q > 1.6) return; const d = q * 70, x = ax + Math.cos(a) * d, y = ay - 14 + Math.sin(a) * d - 20 * q, k = 1 - ramp(q, 0.9, 1.6);   // what the anvil remembers: three sparks
+      P.glow(x, y, 26, c, 0.7 * k); P.disc(x, y, 3, c, k); P.disc(x, y, 1.5, HOT, k); sparks.burst(q, ax, ay - 14, 60, 0.5, [HOT, c, c], 60, 20); P.flare(0.12 * flash(t, on, 0.15), c); });
+    fires.embers(t, 100 - cx, 170 - cy, 50, 110); snow.snow(t, [lerp(205, 230, red), lerp(210, 150, red), lerp(240, 160, red)], -14, 20, 0.6);
+    P.mosaic(1 + 13 * (1 - ramp(t, 6.8, 7.25))); P.fade(ramp(t, 6.8, 7.3)); P.fade(1 - ramp(t, 12.8, 13.2), [150, 20, 30]);
+  }
+  function blood(t) { // every third night, one band of the Shroud takes the moon
+    const q = t - 13.2, k = ease(ramp(t, 13.2, 18)), cx = 40, cy = 42; P.view(art.p_field, cx, cy); P.shade([lerp(0.8, 0.66, k), lerp(0.62, 0.34, k), lerp(0.7, 0.5, k)]);
+    const ridge = skyline('p_field', 204, 240, (a) => a < 180), my = lerp(170, 84, ease(ramp(t, 13.4, 18.4)));
+    moon(W / 2, my, 34, (u) => ridge[clamp(u + cx, 0, 559)] - cy); shroud(t, W / 2, 196, 330, 128, 172, 0.02, 1, k);
+    const wy = 214; for (let v = -6; v <= 6; v++) { const w = Math.round(50 * Math.sqrt(1 - (v / 7) ** 2)); P.rect(W / 2 - w, wy + 2 + v, w * 2, 1, [18, 8, 22], 0.6); } banner(t, 196, 200, 0.72, AMBER, 1); wellfire(t, W / 2, wy, 1.05); banner(t, 92, 228, 1.15, JADE, 1); banner(t, 388, 228, 1.15, AZURE, -1);
+    snow.snow(t, [230, 150, 160], -16, 22, 0.7); P.shake(t, 2 * flash(t, 13.2, 0.5)); P.fade(ramp(q, 0, 0.5), [150, 20, 30]); P.fade(1 - ramp(t, 19, 19.9));
+  }
+  P.film('hearthwell', 20, ['p_map', 'p_forge', 'p_field', 's_blaze'], (t) => {
+    P.clear(); (t < 6.8 ? well : t < 13.2 ? anvil : blood)(t); P.bars();
+    P.captions([[4, 6.4, 'Three banners face one well.'], [7.6, 12.6, "Maren Holt's anvil still stands.", 'The Keepers call it cursed.'], [14, 19.2, 'And in the red band of the Shroud,', 'a Blood Moon rose.']], t);
+  });
+})();
+  </script>
+</template>

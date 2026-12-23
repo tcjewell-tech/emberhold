@@ -1424,7 +1424,7 @@ export const MISSION_SCRIPTS = {
         say('cinder', 'cheerful', 'Could be me.'),
       ],
       phase_1: [
-        say('bramble', 'patient', 'Grove to the north. Take it before they do.'),
+        say('bramble', 'patient', 'Grove below the hill. Take it before they do.'),
         say('prism', 'precise', 'Chakrams bounce nicely in a crowd. Give them a crowd.'),
       ],
       phase_2: [

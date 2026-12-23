@@ -1,0 +1,80 @@
+<template>
+  <style>
+    #root { position: relative; width: 1920px; height: 1080px; overflow: hidden; background: #000; }
+    #root canvas { display: block; width: 1920px; height: 1080px; image-rendering: pixelated; }
+  </style>
+  <div id="root" data-composition-id="crossing" data-width="1920" data-height="1080" data-duration="20">
+    <canvas id="crossing-screen" width="480" height="270" data-layout-allow-overflow></canvas>
+  </div>
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+  <script src="assets/art/art.js"></script>
+  <script src="px.js"></script>
+  <script>
+// The Crossing (187 D.): three ships and the sky-barge Provident cross the Greywater, and the chain cradle is lit.
+(() => {
+  const P = PX, { art, W, H, ramp, ease, lerp, clamp } = P;
+  const AMBER = [255, 179, 71], AZURE = [90, 176, 255], JADE = [79, 214, 156], WARM = [255, 190, 90], HOT = [255, 246, 214];
+  const snow = P.motes(70, 9), sparks = P.motes(90, 21), fires = P.motes(60, 33), r = P.rng(187);
+  const SKY = Array.from({ length: 120 }, () => [r() * W, r() * 150, r()]), ROCKS = Array.from({ length: 170 }, () => [r(), r(), r()]);
+  const beat = (t, fps, n) => Math.floor(t * fps) % n, flash = (t, at, len) => (t >= at ? 1 - ramp(t, at, at + len) : 0);
+  const night = (t, top, low, y1) => { for (let y = 0; y < y1; y += 2) { const k = Math.floor(ease(y / y1) * 12) / 12; P.rect(0, y, W, 2, [0, 1, 2].map((q) => lerp(top[q], low[q], k))); } for (const [x, y, z] of SKY) if (y < y1 - 6) P.dot(x, y, [200, 214, 255], z > 0.93 ? 2 : 1, 0.35 + 0.6 * Math.abs(Math.sin(t * (0.6 + z) + z * 40))); };
+  /** The Shroud: four bands of dust and a slow river of wreckage, as an arch over (cx, cy). Nothing is drawn below y1. */
+  function shroud(t, cx, cy, rx, ry, y1, tilt = 0, k = 1) {
+    [[150, 64, 58], [120, 124, 150], [96, 90, 108], [190, 150, 90]].forEach((c, b) => { for (let i = 0; i < 520; i++) { const a = Math.PI * (1 + i / 520), x = cx + Math.cos(a) * rx * (1 + b * 0.035), y = cy + Math.sin(a) * ry * (1 + b * 0.035) + (x - cx) * tilt; if (y < y1 && (i + b) % 2) P.dot(x, y, c, 2, 0.3 * k); } });
+    for (const [p, q, z] of ROCKS) { const a = Math.PI * (1 + ((p + t * 0.004 * (0.6 + z)) % 1)), d = 0.97 + q * 0.17, x = cx + Math.cos(a) * rx * d, y = cy + Math.sin(a) * ry * d + (x - cx) * tilt; if (y >= y1) continue; const s = z > 0.9 ? 3 : z > 0.55 ? 2 : 1; P.dot(x, y, [86, 80, 104], s, k); P.dot(x, y, [176, 166, 190], Math.max(1, s - 1), 0.8 * k); }
+  }
+  const lamp = (t, x, y, rad, k = 1) => { P.glow(x, y, rad, WARM, (0.7 + 0.15 * Math.sin(t * 9 + x)) * k); P.dot(x - 1, y - 1, HOT, 2, k); };
+  const LAMP = [[-37, -18], [-32, -13], [-38, -15], [31, -22]]; // where each of s_ships hangs its lantern, from its foot
+  function ship(t, f, x, y, s, c) { // a hull on the water, with its lantern, the lantern's light on the swell, and a wake
+    const b = Math.round(1.6 * Math.sin(t * 1.9 + f * 2)), lx = x + LAMP[f][0] * s, ly = y + b + LAMP[f][1] * s;
+    P.glow(x, y - 18 * s, 44 * s, c, 0.24); P.blit(art.s_ships[f], x, y + b, { scale: s }); lamp(t, lx, ly, 14 * s + 5);
+    for (let i = 0; i < 7; i++) P.rect(lx - 3 * s + Math.round(2 * Math.sin(t * 3 + i * 1.7)), y + 2 + i * 2, 7 * s, 1, WARM, 0.55 - i * 0.07);
+    for (let i = 0; i < 9; i++) P.rect(x - (30 * s + i * 6 * s) - 5, y - 1 + (i % 3), 9 * s, 1, [215, 230, 255], 0.7 - i * 0.07);
+  }
+  function barge(t, x, y, s) { const b = Math.round(3 * Math.sin(t * 1.1)); P.glow(x, y + b - 26 * s, 60 * s, [200, 150, 90], 0.22); P.blit(art.s_ships[3], x, y + b, { scale: s }); lamp(t, x + LAMP[3][0] * s, y + b + LAMP[3][1] * s, 14 * s + 5); }
+
+  function sea(t) { // four lights leave the old shore
+    const cx = lerp(52, 8, ease(ramp(t, 0, 6.4))), cy = 45, hz = 246 - cy; P.view(art.p_sea, cx, cy); shroud(t, 300 - cx, hz + 30, 330, 190, hz - 2, 0.06, 0.85);
+    P.water(hz + 1, P.BOT, t, 2);
+    [[2, 250, 6, 0.3], [1, 300, 11, 0.36], [0, 356, 18, 0.44]].forEach(([f, x0, dy, s]) => ship(t, f, x0 - cx + t * (5 + f), hz + dy, s, [AMBER, AZURE, JADE][f]));
+    barge(t, 392 - cx + t * 7, hz - 34, 0.46);
+    snow.snow(t, [205, 216, 245], -20, 24, 0.7);
+    if (t >= 1) { const q = t - 1, k = ramp(q, 0, 0.5) * (1 - ramp(t, 5.3, 5.9)); P.glow(W / 2, 96, 170, [120, 70, 30], 0.4 * k, 1.5); P.text('PROLOGUE  -  187 D.', W / 2, 70, { c: AMBER, k, n: Math.floor(q * 22) }); P.title('THE CROSSING', W / 2, 116, { size: 40, k, shine: q < 3.4 ? ramp(q, 0.7, 2.6) * 1.2 - 0.1 : -1 }); }
+    P.mosaic(1 + 13 * ramp(t, 5.95, 6.4)); P.fade(ramp(t, 0, 1.2)); P.fade(1 - ramp(t, 6.1, 6.4));
+  }
+  function isle(t) { // the crater burns under the Shroud
+    const q = t - 6.4, cx = lerp(20, 62, ease(q / 6.4)), cy = 32, hz = 184 - cy; P.view(art.p_isle, cx, cy); P.glow(280 - cx, hz - 6, 74, [190, 110, 40], 0.45 + 0.12 * Math.sin(t * 3), 1.6); P.water(hz + 2, P.BOT, t, 3);
+    barge(t, 96 + q * 17, 104, 0.95);
+    ship(t, 2, 150 + q * 12, 178, 0.6, JADE); ship(t, 1, 44 + q * 17, 193, 0.8, AZURE); ship(t, 0, -44 + q * 26, 226, 1.15, AMBER);
+    snow.snow(t, [215, 226, 250], -22, 26, 0.8); P.mosaic(1 + 13 * (1 - ramp(t, 6.4, 6.85))); P.fade(ramp(t, 6.4, 6.9)); P.fade(1 - ramp(t, 12.2, 12.8));
+  }
+  function crater(t) { // ninety-one of them, and one fire on chains
+    const q = t - 12.8, lit = t >= 14.1, go = ease(ramp(t, 14.6, 20)), yc = lerp(446, 372, go), hz = 64, ang = 0.9, sn = Math.sin(ang), cs = Math.cos(ang), z0 = lerp(360, 300, ease(ramp(t, 12.8, 20))), off = -78;
+    night(t, [6, 7, 28], [58, 40, 92], hz + 2); shroud(t, W / 2, hz + 30, 300, 64, hz, -0.04);
+    const at = P.mode7(art.p_map, 511 - sn * z0 + cs * off, yc + cs * z0 + sn * off, ang, 138, hz, 300, undefined, [58, 40, 92]); P.shade(lit ? [0.86, 0.8, 0.84] : [0.62, 0.62, 0.8]);
+    const file = (d, i) => [511 + d * 8 + 3 * Math.sin(i * 2.3 + d), yc - 20 - i * 9 + 2 * Math.sin(i * 1.3 + d)], people = [];                // 91: 44 pairs on the chains, three at the back
+    for (let i = 0; i < 44; i++) for (const d of [-1, 1]) people.push([...file(d, i), i * 2 + d]);
+    for (const d of [-1, 0, 1]) people.push([511 + d * 9, yc + 15, d + 90]);
+    people.sort((a, b) => a[1] - b[1]);                                                 // north is away from the camera: far ones first
+    for (const d of [-1, 1]) { let last = at(511 + d * 5, yc - 4); for (let i = 0; i < 44; i++) { const p = at(...file(d, i)); if (last && p) P.line(last[0], last[1] - 6 * last[2], p[0], p[1] - 6 * p[2], i % 2 ? [168, 158, 170] : [104, 96, 116]); last = p; } }
+    const c = at(511, yc);
+    const cradle = () => { if (!c) return; const [u, v, s] = c, fl = 0.85 + 0.15 * Math.sin(t * 13) * Math.sin(t * 5);
+      P.glow(u, v - 26 * s, (lit ? 110 : 34) * s + 60 * flash(t, 14.1, 0.6), [220, 130, 50], lit ? 0.75 * fl : 0.3); P.rect(u - 20 * s, v - 2, 40 * s, 3, [14, 10, 24], 0.6);
+      for (const d of [-1, 1]) { P.line(u + d * 17 * s, v, u + d * 23 * s, v - 46 * s, [70, 62, 78], 2); P.line(u + d * 23 * s, v - 46 * s, u + d * 8 * s, v - 18 * s, [168, 158, 170]); }
+      P.blit((lit ? art.s_blaze : art.s_flame)[beat(t, 11, 6)], u, v - 12 * s, { scale: lit ? s * 0.36 : s * 0.5, mul: lit ? undefined : [0.7, 0.5, 0.5] });
+      P.rect(u - 16 * s, v - 16 * s, 32 * s, 6 * s, [60, 52, 66]); P.rect(u - 13 * s, v - 10 * s, 26 * s, 9 * s, [38, 32, 48]); P.rect(u - 16 * s, v - 16 * s, 32 * s, 1, [168, 158, 170]);
+      if (lit) { fires.embers(t, u, v - 24 * s, 26 * s, 110 * s); P.glow(u, v - 30 * s, 34 * s, [255, 226, 150], 0.4 * fl); } };
+    let drawn = false;
+    for (const [x, y, i] of people) { if (!drawn && y > yc) { cradle(); drawn = true; } const p = at(x, y); if (!p) continue; const [u, v, s] = p, step = go > 0 && go < 1 && Math.sin(t * 6 + i * 1.9) > 0 ? 1 : 0, h = Math.max(3, Math.round((9 + (i * 7) % 3) * s)), w = Math.max(2, Math.round(4 * s));
+      P.rect(u - w / 2, v - h - step, w, h, [26, 22, 42]); P.rect(u - w / 2, v - h - step, w, Math.max(1, Math.round(2.5 * s)), [120, 102, 108]); P.glow(u + w, v - h * 0.6 - step, 5 * s + 2, WARM, 0.4); P.dot(u + w / 2 + 1, v - h * 0.7 - step, HOT, s > 0.75 ? 2 : 1); }
+    if (!drawn) cradle();
+    if (lit && c) { const g = t - 14.1; P.ring(c[0], c[1], g * 190, [255, 220, 150], 3, 0.3, 1 - ramp(g, 0.2, 1.1)); sparks.burst(g, c[0], c[1] - 20, 130, 1, P.FIRE, 110, 60); P.shake(t, 5 * (1 - ramp(g, 0, 0.45))); P.flare(0.8 * flash(t, 14.1, 0.5), [255, 244, 214]); }
+    snow.snow(t, [205, 210, 240], -14, 20, 0.6); P.fade(ramp(q, 0, 0.8)); P.fade(1 - ramp(t, 18.9, 19.9));
+  }
+  P.film('crossing', 20, ['p_sea', 'p_isle', 'p_map', 's_ships', 's_flame', 's_blaze'], (t) => {
+    P.clear(); (t < 6.4 ? sea : t < 12.8 ? isle : crater)(t); P.bars();
+    P.captions([[4, 6.1, 'Three ships. One sky-barge.'], [7.2, 12.3, 'Ninety-one people crossed', 'the Greywater, under the Shroud.'], [14.4, 19.2, 'At the crater, they lit the cradle', 'and carried the fire up on chains.']], t);
+  });
+})();
+  </script>
+</template>

@@ -596,7 +596,7 @@
   .campObjTally { font-variant-numeric: tabular-nums; }
   /* the mission's strip: one narrow column on the right edge, under the kill feed. Only its buttons take the mouse */
   #campaignHud { position: fixed; right: var(--s8); top: 50%; transform: translateY(-50%); width: min(216px, calc(100% - 16px)); pointer-events: none; }
-  .campHud { gap: var(--s4); }
+  .campHud { grid-template-columns: minmax(0, 1fr); gap: var(--s4); }
   .campHud .panel { padding: var(--s4); }
   .campHud .campObjLabel { font: 400 var(--s)/1.25 var(--plain); text-shadow: none; } /* plain letters: an objective fits a line or two of the narrow column */
   .campHud button { pointer-events: auto; padding: var(--s2) var(--s4); }
@@ -607,7 +607,7 @@
   .campWords { display: grid; gap: var(--s2); min-width: 0; }
   .campAdvance { margin-left: auto; }
   .campTtl { display: block; height: 2px; width: var(--left, 0%); background: var(--speaker, var(--gold)); }
-  .campHorn { display: flex; align-items: center; gap: var(--s2); }
+  .campHorn { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
   .campHornLabel { color: var(--dim); margin-right: auto; }
   .ui .campRetry { justify-self: end; background: var(--panel); border-color: var(--bad); color: var(--bad); }
   /* the debrief */
