@@ -1027,7 +1027,15 @@ export function createExtraArt(kit) {
       const id = f.id | 0, kind = f.kind;
       g.globalAlpha = 1 - p;
       switch (kind) {
-        case 'flame': for (let k = 0; k < 8; k++) { const a = (k / 8) * TAU + id, px = x + Math.cos(a) * rad * 0.7, py = y + Math.sin(a) * rad * 0.7; flame(px, py, 3, Math.max(2, Math.round(6 * (1 - p))), k + Math.floor(p * 8)); } break;
+        case 'flame': { // a jet that fans out over the cone it burns, and no wider
+          const half = (f.cone ?? 0.42) / 2;
+          g.globalAlpha = 1 - p * 0.6;
+          for (let k = 1; k <= 26; k++) {
+            const u = k / 26, a = (f.aim ?? 0) + half * (scatterX(k + id) * 2 - 1), h = Math.round((5 + 7 * u) * (1 - p * 0.4));
+            flame(x + Math.cos(a) * rad * u, y + Math.sin(a) * rad * u + h / 2, 3 + 4 * u, h, k + Math.floor(p * 8));
+          }
+          break;
+        }
         case 'nova': ring(x, y, rad * 0.75, GOLD, { gap: 2 }); for (let k = 0; k < 8; k++) { const a = (k * Math.PI) / 4 + id, ca = Math.cos(a), sa = Math.sin(a); for (let d = rad * 0.4; d < rad * 1.1; d += 2) S.R(x + ca * d, y + sa * d, 2, 1, d > rad * 0.9 ? PALE : HOT); } break;
         case 'orbital': { // the strike: a column of light down the lane it marked, white at its heart
           const ca = Math.cos(f.aim ?? 0), sa = Math.sin(f.aim ?? 0);

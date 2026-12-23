@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   PING_WHEEL, sliceById, sliceByKey, sliceFromVector, createPingTracker, createKillFeed,
 } from '../public/pings.js';
-import { createGame, snapshot, step } from '../public/sim.js';
+import { createGame, snapshot, step, ECLIPSES } from '../public/sim.js';
 
 const definitions = [
   ['defend', 'Z', 'Defend', '#ff5d5d', 'Defend the Ember!'],
@@ -285,6 +285,14 @@ test('FX and state changes agree on one event per objective, ignoring old effect
   assert.deepEqual(feed.observe(next, structuredClone(next), 0), []);
   feed.step(7);
   assert.deepEqual(feed.items(), []);
+});
+
+test('the feed names an Eclipse as the game does, not by its id', () => {
+  for (const [id, { name }] of Object.entries(ECLIPSES)) {
+    const { prev, next } = snapshotPair();
+    next.eclipse = id;
+    assert.equal(createKillFeed().observe(prev, next, 0).find((e) => e.kind === 'eclipse').text, `Eclipse · ${name}`);
+  }
 });
 
 test('feed detects boss arrivals and departures, convoy lifecycle and fallback objective state changes', () => {

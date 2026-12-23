@@ -608,9 +608,17 @@ test('the expansion: every hero, aspect and status, every structure at every tie
   for (const kind of emitted) assert.ok(KINDS.includes(kind), `the sim adds a ${kind} burst this test does not draw`);
   const ring = fills(() => art.fx({ kind: 'ring', team: 0, ttl: 0.2, r: 40, id: 3 }, 50, 50, 20));
   for (const kind of KINDS) {
-    for (const ttl of [1.1, 0.45, 0.3, 0.01, 0]) for (const team of [-1, 0, 2]) assert.ok(fills(() => art.fx({ kind, team, ttl, r: 40, id: 3, aim: 0.7 }, 50, 50, 20)) > 0, `${kind} at ${ttl}`);
-    if (!['ring', 'dash', 'pop', 'blast', 'fall'].includes(kind)) assert.ok(fills(() => art.fx({ kind, team: 0, ttl: 0.2, r: 40, id: 3, aim: 0.7 }, 50, 50, 20)) > ring, `the ${kind} burst is more than a ring`);
+    const aim = kind === 'flame' || kind === 'orbital' ? 0.7 : undefined; // the two the sim gives a bearing
+    for (const ttl of [1.1, 0.45, 0.3, 0.01, 0]) for (const team of [-1, 0, 2]) assert.ok(fills(() => art.fx({ kind, team, ttl, r: 40, id: 3, aim }, 50, 50, 20)) > 0, `${kind} at ${ttl}`);
+    if (!['ring', 'dash', 'pop', 'blast', 'fall', 'orbital'].includes(kind)) assert.ok(fills(() => art.fx({ kind, team: 0, ttl: 0.2, r: 40, id: 3, aim }, 50, 50, 20)) > ring, `the ${kind} burst is more than a ring`);
   }
+
+  // Cinder's flame is drawn where it hurts: ahead of the hero, within its cone, and not all round.
+  const lit = [], fill = ctx.fillRect;
+  ctx.fillRect = (...a) => lit.push(a);
+  for (const ttl of [0.18, 0.09, 0]) art.fx({ kind: 'flame', team: 0, ttl, r: 235, id: 3, aim: 0, cone: 0.42 }, 200, 200, 117);
+  ctx.fillRect = fill;
+  assert.ok(lit.length && lit.every(([x, y]) => x >= 190 && x <= 325 && Math.abs(y - 200) <= Math.max(0, x - 200) * Math.tan(0.21) + 14), 'the flame keeps to its cone');
 
   // Hazards, zones, conduits, the Convoy, the Merchant's Anvil, a grove, pings and the heatmap.
   for (const time of [0, 777, 98765]) {

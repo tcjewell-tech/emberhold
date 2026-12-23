@@ -239,8 +239,8 @@ const bossNames = {
 };
 const teamNames = ['Amber', 'Azure', 'Jade'];
 const teamName = (team) => teamNames[team] ?? 'Team ' + team;
-const title = (word) => typeof word === 'string' && word
-  ? word[0].toUpperCase() + word.slice(1) : 'Hero';
+const title = (id) => typeof id === 'string' && id
+  ? id.split('_').map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(' ') : 'Hero';
 
 function heroEvents(prev, next, emit) {
   for (const [index, hero] of (next.heroes ?? []).entries()) {
