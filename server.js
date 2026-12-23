@@ -58,7 +58,7 @@ const HOUSE_RULES = ['teams', 'startScrap', 'dayLength', 'pvp', 'botDifficulty']
 const teamsIn = (opts, game) => (game?.citadel || opts.citadel ? 1 : opts.mutators?.teams ?? TEAMS.length);
 /** Whether nobody may sit on this team: a match of fewer teams has no such team, and a mission's players all keep its one hold. */
 const shut = (team, opts, game) => (opts.campaign ? team !== getMission(opts.campaign.missionId).team : team >= teamsIn(opts, game));
-const CAMPAIGN_ORDERS = 8; // campaign actions a room may have waiting for the sim
+const CAMPAIGN_ORDERS = 8; // campaign actions a player may have waiting for the sim
 
 /** Everything a client sends is untrusted: rebuild its input from scratch with known types. */
 function readInput(m, seat, rt) {
@@ -82,8 +82,9 @@ function readInput(m, seat, rt) {
   if (remove) seat.orders.push({ seq: seat.seq, remove });
 }
 
+/** words: campaign actions the sim has not had yet. They are the seat's own, so a player who leaves takes them along and fills up nobody else's. */
 const newSeat = (ws, key, playerName) => ({
-  ws, key, playerName, held: {}, sprint: false, q: false, r: false, ping: null, pingPos: null, aimTick: null, pick: null, reroll: false, shots: 0, seq: 0, orders: [],
+  ws, key, playerName, held: {}, sprint: false, q: false, r: false, ping: null, pingPos: null, aimTick: null, pick: null, reroll: false, shots: 0, seq: 0, orders: [], words: [],
 });
 
 /**
@@ -217,7 +218,7 @@ export async function startServer({
       code: rec.code, rec, game: null, plan: null, idle: null, paused: false, seats: new Map(), skipVotes: new Set(),
       recorder: null, liveReplay: null, replayData: null, tickCount: 0, owed: 0, heroChoices: new Map(), lastBroadcast: 0,
       matchRecorded: false, match: null, scenarioId: null, clients: new Set(), ownerAddr, memberIds: new Map(), nextMemberId: 1,
-      campaign: null, orders: [], // the launch of a campaign room's mission; and its players' campaign actions the sim has not had yet: { slot, word }
+      campaign: null, // the launch of a campaign room's mission
     };
     runtimes.set(rec.code, rt);
     return rt;
@@ -340,9 +341,10 @@ export async function startServer({
     const opts = { ...plan.opts };
     if (rt.heroChoices.size) opts.heroChoices = Object.fromEntries(rt.heroChoices);
     const gameSeed = opts.daily ? dailySeed(opts.daily) : plan.seed ?? seed++;
-    Object.assign(rt, { plan, paused: false, matchRecorded: false, match: `${boot} ${++matches}`, recorder: null, liveReplay: null, orders: [] });
+    Object.assign(rt, { plan, paused: false, matchRecorded: false, match: `${boot} ${++matches}`, recorder: null, liveReplay: null });
     rt.skipVotes.clear();
     for (const [slot, seat] of rt.seats) { // the host cut a team (or made it a Citadel) since the last match: its players go back to hero select
+      seat.words.length = 0; // meant for the last match
       if (!shut(teamOf(slot), opts, null)) continue;
       unseat(rt, seat.ws);
       send(seat.ws, { t: 'left' });
@@ -601,7 +603,7 @@ export async function startServer({
   }
 
   /**
-   * A player's campaign action. While the match runs it waits here as a word and goes to the sim as the next input of
+   * A player's campaign action. While the match runs it waits at their seat as a word and goes to the sim as the next input of
    * that hero's (tick), so a replay has it. After the end there is no next input, so it is done at once.
    */
   function campaignAction(ws, m) {
@@ -610,8 +612,9 @@ export async function startServer({
     const error = rt.paused ? 'paused' : campaignActionError(game, ws.slot, action, isHost(ws));
     if (error) return answer(error);
     if (game.phase !== 'over') {
-      if (rt.orders.length >= CAMPAIGN_ORDERS) return answer('busy');
-      rt.orders.push({ slot: ws.slot, word: campaignOrderWord(action) });
+      const { words } = rt.seats.get(ws.slot);
+      if (words.length >= CAMPAIGN_ORDERS) return answer('busy');
+      words.push(campaignOrderWord(action));
       return answer(null);
     }
     const { ok, type, ...more } = applyCampaignAction(game, ws.slot, action, isHost(ws));
@@ -853,8 +856,7 @@ export async function startServer({
       if (!h.alive || h.stun > 0 || game.phase === 'over') seat.shots = 0; // it cannot fire: what it asked for lapses, and does not go off when it gets up
       const inp = { ...seat.held, fire: seat.shots > 0, sprint: seat.sprint, q: seat.q, r: seat.r, ping: seat.ping, pick: seat.pick, reroll: seat.reroll, ...seat.orders.shift() };
       if (seat.pingPos) inp.pingPos = seat.pingPos;
-      const order = rt.orders.findIndex((o) => o.slot === h.i);
-      if (order >= 0 && !inp.ping) inp.ping = rt.orders.splice(order, 1)[0].word; // a call of the player's own goes first, a tick ahead
+      if (seat.words.length && !inp.ping) inp.ping = seat.words.shift(); // a call of the player's own goes first, a tick ahead
       // The sim's history is counted in ticks ago (rewindHitCheck), and an aim held over goes stale a tick at a time.
       const ago = seat.aimTick === null ? -1 : rt.tickCount - seat.aimTick;
       if (ago >= 0 && ago <= LAG_TICKS) inp.aimTick = ago;

@@ -677,6 +677,22 @@ test('a friend drops in by the room\'s code, may blow the horn, and only the hos
   await left;
 });
 
+test('a guest who leaves with calls still waiting takes them along: the host can still move the story', async (t) => {
+  const port = await serve(t);
+  stage(t, PLAYABLE);
+  const host = await connect(port), lobby = host.next((m) => m.t === 'lobby' && m.room !== 'MAIN');
+  host.send(begin());
+  const { room: code } = await lobby;
+  const guest = await connect(port);
+  await guest.ask({ t: 'join', slot: 13, code, key: 'guest', playerName: 'Nell' }, 'joined');
+  await guest.state((s) => s.campaign.comms, 'speech');
+  for (let i = 0; i < 12; i++) guest.send({ t: 'campaignAction', action: 'triggerHorn', call: 'well' }); // all before the sim's next tick: more than may wait
+  await guest.ask({ t: 'leave' }, 'left');
+  const res = await host.ask({ t: 'campaignAction', action: 'advanceComms' }, 'campaignResult');
+  assert.deepEqual([res.ok, res.error], [true, undefined]);
+  await host.state((s) => !s.campaign.comms, 'the line gone');
+});
+
 test('defeat, a retry, victory, and on to the next mission on another hold with everyone in their place', async (t) => {
   const port = await serve(t);
   let fate = 'fail';
