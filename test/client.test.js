@@ -444,6 +444,7 @@ test('lore fragments are drawn, heard and mapped, and the Codex reads the Chroni
   for (const piece of ['codexView', 'LORE_CATEGORIES.map', 'LORE_CATEGORY_LABELS[id]', 't.loreCount', 't.loreTotal', "'loreGrid'", 'loreCard', "'loreBody'"]) assert.ok(codex.includes(piece), `showCodex has ${piece}`);
   const help = client.slice(client.indexOf('function showHelp('), client.indexOf("$('helpOpen').onclick"));
   assert.ok(help.includes('LORE_FRAGMENT_DEF.spawnDelay') && help.includes('LORE_FRAGMENT_DEF.ttl'), 'quick help is written from LORE_FRAGMENT_DEF');
+  assert.match(client, /^import \{[^}]*\bLORE_FRAGMENT_DEF\b[^}]*\} from '\.\/sim\.js';/m, 'and imports it: without it the help sheet throws');
   const css = page.slice(page.indexOf('<style>'), page.indexOf('</style>'));
   for (const rule of ['.loreGrid {', '.loreCard {', '.loreCard.done', '.loreCard.secret', '.loreBody {']) assert.ok(css.includes(rule), `index.html styles ${rule}`);
   assert.ok(page.includes('Trophies 0/89'), 'the trophy button counts all 89');

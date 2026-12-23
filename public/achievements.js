@@ -116,7 +116,7 @@ export const ACHIEVEMENTS = [
   A('lore_complete', 'Living Chronicle', 'Collect every lore entry in the Codex.', 'lore', 'book', LORE_IDS.length),
   A('biome_chronicles', 'Atlas of Embers', 'Collect the arena lore for all four maps: Glacier Basin, Sunken Ruin, Cinder Caldera and Overgrown Spire.', 'lore', 'map', LORE_GROUPS.maps.length),
   A('wreck_logs', 'Field Notes', 'Recover 5 lore fragments from wrecks or falling Scrap drops.', 'lore', 'scroll', 5),
-  A('convoy_manifest', "Smuggler's Manifest", 'Recover the Smuggler\'s Manifest lore from an Armored Convoy.', 'lore', 'convoy', 1),
+  A('convoy_manifest', "Smuggler's Manifest", 'Uncover the Armored Convoy lore entry.', 'lore', 'convoy', 1),
   A('shrine_apocrypha', 'Shrine Apocrypha', 'Uncover the lore of all three Shrines: Blood Altar, Cursed Forge and Merchant\'s Anvil.', 'lore', 'shrine', LORE_GROUPS.shrines.length),
   A('relic_curator', 'Reliquary Curator', 'Unlock the lore entries for all 24 Dawn Relics.', 'lore', 'relic', LORE_GROUPS.relics.length),
   A('duo_inscriptions', 'Bound in Ash', 'Unlock the lore entries for all 10 Duo Synergies.', 'lore', 'star', LORE_GROUPS.synergies.length),
