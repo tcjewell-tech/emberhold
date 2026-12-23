@@ -443,6 +443,11 @@ test('on a touch screen the mission strip leaves the build bar clear: goals unde
   assert.ok(short.slice(0, 1200).includes('.campHud .campObj.optional { display: none; }'), 'a phone on its side has no room for the bonus goals');
 });
 
+test('on a touch screen a trophy toast comes in under the build bar, on a tablet and on a phone', () => {
+  const short = page.indexOf('@media (max-height: 520px) {'), tablet = page.indexOf('body.touch #achToast { top: 232px; }'), phone = page.indexOf('body.touch #achToast { top: 140px; }');
+  assert.ok(tablet > 0 && tablet < short && short < phone, 'the short screen has the last word');
+});
+
 test('back after a dropped line, the answer that we already hold a seat does not throw us out of the mission', () => {
   const seated = client.indexOf("m.t === 'denied' && m.why === 'seated'"), thrownOut = client.indexOf("} else if (m.t === 'denied') {");
   assert.ok(seated > 0 && seated < thrownOut, 'read before the refusals that lead to hero select');
