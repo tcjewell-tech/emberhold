@@ -80,6 +80,7 @@
   .btn:hover:not(:disabled) { border-color: var(--dim); }
   .btn:focus-visible { outline: var(--in) solid var(--text); outline-offset: -2px; }
   .btn:active:not(:disabled) { background: var(--panel2); }
+  a.btn { color: var(--text); text-decoration: none; } /* a link that leaves the game wears the button's look */
   .btn.on { border-color: var(--gold); background: var(--chosen); }
   .btn small { display: block; color: var(--dim); font: 400 var(--s)/1.35 var(--plain); text-shadow: none; margin-top: var(--s4); }
   .btn.primary { font-weight: 700; color: var(--line); text-shadow: none; text-align: center; background: var(--gold); border: var(--out) solid var(--line); box-shadow: var(--drop); padding: var(--s8) var(--s24); }
@@ -671,7 +672,7 @@
     </div>
     <p id="modeText"></p>
     <div id="record"><p id="rank"></p><p id="career" hidden></p></div>
-    <div class="row"><b>Films</b><button class="btn" data-film="sundering">The Sundering</button><button class="btn" data-film="nightfall">Nightfall</button><button class="btn" data-film="last-ember">The Last Ember</button></div>
+    <div class="row"><b>Films</b><button class="btn" data-film="sundering">The Sundering</button><button class="btn" data-film="nightfall">Nightfall</button><button class="btn" data-film="last-ember">The Last Ember</button><a class="btn" href="https://github.com/tcjewell-tech/emberhold/blob/main/lore/README.md" target="_blank" rel="noopener">Read the lore</a></div>
     <div id="roster" class="ui"></div>
     <div id="teams">Connecting…</div>
     <p id="note"></p>
