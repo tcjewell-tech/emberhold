@@ -93,6 +93,7 @@ const scenarioStore = createScenarioStore(localStorage);
 let tutorialProgress = {}, tutorialSig = '', medalDone = false;
 // The passcode of the room we are in (roomTried until the server lets us in), kept only to get back in after a dropped line; and the heroes picked on the open match's roster, which its lobby does not know until the join.
 let roomPass = '', roomTried = '', myPicks = {};
+let matchId = null, matchRoom; // the server's name for the match we hold a seat in and the code of its room (none for the open match), to ask for that same one after a dropped line
 // Rooms: the room we are in (the server's roomView) or null for the open match, the heroes picked for each slot, and the seat the roster is choosing for.
 let room = null, heroChoices = {}, rosterSlot = 0, roomAsked = false, tutorialShut = false, roomParam = new URLSearchParams(location.search).get('room') || '';
 // The campaign: the saves (kept in this browser); the mission snapshot last heard, the outcome on the debrief and what it added to the save;
@@ -160,6 +161,12 @@ const ROOM_DENIALS = {
   self: 'You cannot kick yourself.', member: 'Join the room first.', not_over: 'The match is not over yet.', no_room: 'Not in a room.',
 };
 const LAUNCH_DENIALS = ['bad', 'key', 'full', 'not_host', 'slow_down', 'rooms']; // what a startCampaign may be turned down with: the War Table says why
+
+// Why a player back from a dropped line cannot have their match back.
+const MATCH_GONE = {
+  restarted: 'The server restarted and your match is gone. Pick a hero to play again.',
+  ended: 'Your match ended while you were disconnected. Pick a hero to play again.',
+};
 
 /**
  * A new room is a new match with a clock of its own (its tick n starts again from 0): forget what the old one
@@ -289,6 +296,7 @@ function connect() {
     } else if (m.t === 'lobby') {
       $('offline').hidden = true;
       lobby = m;
+      if (confirmed) [matchId, matchRoom] = [m.match, m.info?.code];
       humans = m.humans;
       const was = room?.code; // a new connection starts in the open match: remember the room it dropped out of
       if (m.info) room = m.info;
@@ -311,7 +319,7 @@ function connect() {
       }
       if (slot >= 0 && !seated) {
         seated = true; // reconnected: ask for our hero back, once (a new connection starts in the open match, so name the room and show its passcode)
-        send({ t: 'join', slot, key, ...(was && { code: was, passcode: roomPass, playerName: playerName() }) });
+        send({ t: 'join', slot, key, match: matchId, playerName: playerName(), ...(matchRoom && { code: matchRoom, passcode: roomPass }) });
       } else if (slot < 0 && was && !room) send({ t: 'joinRoom', code: was, key, passcode: roomTried = roomPass, playerName: playerName() }); // dropped while still choosing a seat: back into the room all the same
       renderSelect();
       if (roomParam && !room && slot < 0 && !roomAsked) { // a shared link (?room=CODE): into its room, once
@@ -374,6 +382,11 @@ function connect() {
       history.replaceState(null, '', location.pathname);
       roomUI.setStatus('The host removed you from the room.', 'bad');
       hubNext = false;
+    } else if (m.t === 'denied' && (MATCH_GONE[m.why] || (m.why === 'missing' && slot >= 0 && !confirmed))) { // back from a dropped line, but our match (or its whole room) is gone
+      moved(room);
+      if (!room) history.replaceState(null, '', location.pathname); // its share link leads nowhere now
+      $('note').textContent = MATCH_GONE[m.why] ?? MATCH_GONE.ended;
+      $('note').scrollIntoView({ block: 'center' }); // hero select is longer than a screen
     } else if (m.t === 'rooms') {
       roomUI.renderRooms(m.rooms);
     } else if (m.t === 'leaderboard') {

@@ -60,9 +60,9 @@ function metadata(value, budget = 65536) {
 
 // FNV-1a over the UTF-8 JSON preceding the checksum field. This detects
 // damaged files. Imported orders are independently validated below.
-function checksum(body) {
+function checksum(json) {
   let hash = 0x811c9dc5;
-  for (const byte of encoder.encode(JSON.stringify(body))) {
+  for (const byte of encoder.encode(json)) {
     hash = Math.imul(hash ^ byte, 0x01000193);
   }
   return (hash >>> 0).toString(16).padStart(8, '0');
@@ -272,7 +272,7 @@ export function createReplayRecorder({
 } = {}) {
   const base = validateBase({ seed, header, opts, tickRate });
   requireValid(integer(maxTicks, 0, MAX_TICKS), 'invalid_max_ticks');
-  const deltas = [];
+  const deltas = []; // each as its JSON text: as arrays a match takes about 15 times the memory
   const markers = [];
   const previous = [];
   let totalTicks = 0;
@@ -298,8 +298,9 @@ export function createReplayRecorder({
     lastDelta = delta.length > 1 ? delta : null;
     if (lastDelta) {
       // Delta strings are identifiers drawn from the ASCII alphabet.
-      payloadBytes += JSON.stringify(delta).length + Number(deltas.length > 0);
-      deltas.push(delta);
+      const text = JSON.stringify(delta);
+      payloadBytes += text.length + Number(deltas.length > 0);
+      deltas.push(text);
     }
     totalTicks = tick + 1;
     return true;
@@ -316,29 +317,27 @@ export function createReplayRecorder({
     return true;
   }
 
-  function body() {
-    return {
-      ...base,
-      totalTicks: Math.max(totalTicks, lastMarker),
-      deltas,
-      markers: markers.slice().sort((a, b) => a.tick - b.tick),
-      summary,
-    };
+  /** The file, joined from the deltas as they are kept: the server never has to turn a whole match back into arrays. */
+  function toText() {
+    const head = JSON.stringify({ ...base, totalTicks: Math.max(totalTicks, lastMarker) });
+    const tail = JSON.stringify({ markers: markers.slice().sort((a, b) => a.tick - b.tick), summary });
+    const body = `${head.slice(0, -1)},"deltas":[${deltas.join(',')}],${tail.slice(1)}`;
+    return `${body.slice(0, -1)},"checksum":"${checksum(body)}"}`;
+  }
+  const toObject = () => JSON.parse(toText());
+
+  /** Close the recording with its summary. */
+  function seal({ durationTicks, winner = null, wave = 0, stats = {} } = {}) {
+    if (summary) return;
+    const duration = integer(durationTicks, 0, maxTicks) ? durationTicks : 0;
+    const end = Math.max(totalTicks, duration, lastMarker);
+    const result = validateSummary({ durationTicks: end, winner, wave, stats }, end);
+    totalTicks = end;
+    summary = result;
   }
 
-  function toObject() {
-    const result = body();
-    return clone({ ...result, checksum: checksum(result) });
-  }
-
-  function finalize({ durationTicks, winner = null, wave = 0, stats = {} } = {}) {
-    if (!summary) {
-      const duration = integer(durationTicks, 0, maxTicks) ? durationTicks : 0;
-      const end = Math.max(totalTicks, duration, lastMarker);
-      const result = validateSummary({ durationTicks: end, winner, wave, stats }, end);
-      totalTicks = end;
-      summary = result;
-    }
+  function finalize(result) {
+    seal(result);
     return toObject();
   }
 
@@ -357,17 +356,18 @@ export function createReplayRecorder({
   return {
     recordTick,
     recordEvent,
+    seal,
     finalize,
     getLastInputs: () => liveSamples(previous, lastDelta),
     tickCount: () => totalTicks,
     sizeEstimate,
     toObject,
+    toText,
   };
 }
 
 export function exportReplay(rec) {
-  const replay = typeof rec?.toObject === 'function' ? rec.toObject() : rec;
-  return JSON.stringify(replay);
+  return typeof rec?.toText === 'function' ? rec.toText() : JSON.stringify(rec);
 }
 
 export function parseReplay(raw) {
@@ -383,7 +383,7 @@ export function parseReplay(raw) {
       markers: validateMarkers(source.markers, totalTicks),
       summary: validateSummary(summary, totalTicks),
     };
-    const actual = checksum(body);
+    const actual = checksum(JSON.stringify(body));
     requireValid(actual === source.checksum, 'checksum_mismatch');
     return { ok: true, replay: { ...body, checksum: actual } };
   } catch (error) {

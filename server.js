@@ -185,7 +185,8 @@ export async function startServer({
   // front of Render) always writes itself. No other header is read: a client can write true-client-ip or the head
   // of x-forwarded-for, and each made-up address would be a new allowance. Without the header it is the socket's.
   const addrOf = (req) => (trustProxy && String(req.headers['cf-connecting-ip'] ?? '').trim().slice(0, 45)) || req.socket.remoteAddress || '';
-  let closing = false, saving = Promise.resolve();
+  const boot = crypto.randomUUID(); // every match's name starts with it, so a returning player's match can be told from one of an earlier server's
+  let closing = false, saving = Promise.resolve(), matches = 0;
 
   if (leaderboardPath) {
     try {
@@ -215,7 +216,7 @@ export async function startServer({
     const rt = {
       code: rec.code, rec, game: null, plan: null, idle: null, paused: false, seats: new Map(), skipVotes: new Set(),
       recorder: null, liveReplay: null, replayData: null, tickCount: 0, owed: 0, heroChoices: new Map(), lastBroadcast: 0,
-      matchRecorded: false, scenarioId: null, clients: new Set(), ownerAddr, memberIds: new Map(), nextMemberId: 1,
+      matchRecorded: false, match: null, scenarioId: null, clients: new Set(), ownerAddr, memberIds: new Map(), nextMemberId: 1,
       campaign: null, orders: [], // the launch of a campaign room's mission; and its players' campaign actions the sim has not had yet: { slot, word }
     };
     runtimes.set(rec.code, rt);
@@ -317,7 +318,7 @@ export async function startServer({
   const lobby = (rt, ws) => {
     const { game } = rt, opts = game ? rt.plan.opts : rt === main ? {} : fixed(rt) ? rt.plan?.opts ?? {} : roomPlan(rt).opts;
     return {
-      t: 'lobby', humans: humans(rt), running: game !== null, endless: game?.endless ?? false,
+      t: 'lobby', humans: humans(rt), running: game !== null, match: rt.match, endless: game?.endless ?? false,
       citadel: game?.citadel ?? false, stake: game?.stake ?? 0, daily: game?.daily ?? '', paused: rt.paused,
       out: game && game.phase !== 'over' && !rt.campaign ? game.teams.map((T) => !T.alive) : TEAMS.map((_, k) => shut(k, opts, game)),
       room: rt.code, heroChoices: Object.fromEntries(rt.heroChoices), ...(rt !== main && { info: roomView(rt, ws) }),
@@ -339,7 +340,7 @@ export async function startServer({
     const opts = { ...plan.opts };
     if (rt.heroChoices.size) opts.heroChoices = Object.fromEntries(rt.heroChoices);
     const gameSeed = opts.daily ? dailySeed(opts.daily) : plan.seed ?? seed++;
-    Object.assign(rt, { plan, paused: false, matchRecorded: false, recorder: null, liveReplay: null, orders: [] });
+    Object.assign(rt, { plan, paused: false, matchRecorded: false, match: `${boot} ${++matches}`, recorder: null, liveReplay: null, orders: [] });
     rt.skipVotes.clear();
     for (const [slot, seat] of rt.seats) { // the host cut a team (or made it a Citadel) since the last match: its players go back to hero select
       if (!shut(teamOf(slot), opts, null)) continue;
@@ -358,7 +359,7 @@ export async function startServer({
   }
 
   function endGame(rt) {
-    Object.assign(rt, { game: null, paused: false, recorder: null, liveReplay: null });
+    Object.assign(rt, { game: null, match: null, paused: false, recorder: null, liveReplay: null });
     rt.skipVotes.clear();
     if (rt === main) rt.heroChoices.clear(); // MAIN starts afresh, as it always has
   }
@@ -682,7 +683,7 @@ export async function startServer({
 
   /** A live match's replay is made at most every few seconds however often it is asked for: it costs a whole export. */
   function getReplay(ws) {
-    if (ws.bufferedAmount > 256 * 1024) return send(ws, { t: 'error', error: 'slow_down' });
+    if (ws.bufferedAmount + ws.z.writableLength > 256 * 1024) return send(ws, { t: 'error', error: 'slow_down' }); // the last one is still on its way
     const now = performance.now(), rt = ws.rt;
     if (now - ws.replayAt < 1000) return send(ws, { t: 'error', error: 'rate_limited' });
     ws.replayAt = now;
@@ -690,16 +691,22 @@ export async function startServer({
     send(ws, { t: 'replay', code: rt.code, replay: rt.recorder?.tickCount() ? rt.liveReplay.text : rt.replayData });
   }
 
-  /** key: a secret the client made up. Showing it again takes the seat back from a connection that died unnoticed. */
+  /**
+   * key: a secret the client made up. Showing it again takes the seat back from a connection that died unnoticed.
+   * match: the match a player is coming back to after a dropped line. If it is gone they are told so, not started a new one.
+   */
   function join_(ws, request) {
     let { slot, key } = request;
+    const back = typeof request.match === 'string' ? request.match : '';
     if (!Number.isInteger(slot) || slot < 0 || slot >= SLOTS) return deny(ws, 'bad');
     if (ws.slot >= 0) return deny(ws, 'seated');
+    if (back && !back.startsWith(boot)) return deny(ws, 'restarted');
     if (request.code !== undefined && formatRoomCode(request.code) !== ws.rt.code && !enterRoom(ws, request)) return;
     const rt = ws.rt, game = rt.game;
     key = rt === main ? (typeof key === 'string' ? key.slice(0, 64) : '') : ws.key; // in a room, the key it was let in with
-    const old = rt.seats.get(slot);
-    if (old && !(key && old.key === key)) return deny(ws, 'taken');
+    const old = rt.seats.get(slot), ours = Boolean(key) && old?.key === key;
+    if (back && back !== rt.match && !ours) return deny(ws, 'ended'); // a seat still held for them goes on into the next match
+    if (old && !ours) return deny(ws, 'taken');
     const plan = game ? rt.plan : rt === main ? mainPlan(request) : replan(rt);
     if (shut(teamOf(slot), plan.opts, game)) return deny(ws, 'out');
     if (game && game.phase !== 'over' && !game.teams[teamOf(slot)].alive) return deny(ws, 'out');
@@ -877,7 +884,8 @@ export async function startServer({
     if (rt.recorder) {
       try {
         const stats = game.heroes.map((h) => ({ ...h.stats }));
-        rt.replayData = exportReplay(rt.recorder.finalize({ durationTicks: rt.recorder.tickCount(), winner: game.winner ?? null, wave: game.wave, stats }));
+        rt.recorder.seal({ durationTicks: rt.recorder.tickCount(), winner: game.winner ?? null, wave: game.wave, stats });
+        rt.replayData = exportReplay(rt.recorder);
       } catch { /* a summary the format refuses: no replay, but the match still counts */ }
       Object.assign(rt, { recorder: null, liveReplay: null });
     }
@@ -924,7 +932,9 @@ export async function startServer({
       return seat ? doneTo(seat) : 0;
     });
     const msg = `{"t":"state","n":${rt.tickCount},"paused":${rt.paused},"skip":[${rt.skipVotes.size},${rt.seats.size}],"acks":${JSON.stringify(acks)},"done":${JSON.stringify(done)},"humans":${JSON.stringify(humans(rt))},"s":${snapshot(game)}}`;
-    for (const ws of rt.clients) if (ws.bufferedAmount < 1e6) post(ws, msg); // skip clients that cannot keep up
+    // Skip clients that cannot keep up, and any whose last snapshot still waits to be compressed (bufferedAmount does not
+    // count that): on a busy host those piled up until it ran out of memory. Each is the whole state, so the next one makes up for it.
+    for (const ws of rt.clients) if (ws.bufferedAmount < 1e6 && !ws.z.writableLength) post(ws, msg);
   }
 
   let last = performance.now();
