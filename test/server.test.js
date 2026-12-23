@@ -439,6 +439,51 @@ test('a match outlives a short loss of its last player, who gets their hero back
   await back.close();
 });
 
+test('a returning player is told when their match is gone, and is never started a new one', async (t) => {
+  const first = await withServer(t, { grace: 0.05 });
+  const a = await connect(first.port);
+  a.send({ t: 'join', slot: AMBER_DART, key: 'a' });
+  const seated = (m) => isLobby(m) && m.humans[AMBER_DART];
+  const { match } = await a.next(seated, 'the lobby of the running match');
+  assert.ok(match, 'the lobby names the match');
+  a.send({ t: 'createRoom', key: 'a', name: 'Den' });
+  const { code } = (await a.next((m) => m.t === 'roomJoined', 'the room')).room;
+  a.send({ t: 'join', slot: AMBER_DART });
+  const inRoom = (await a.next(seated, 'the lobby of the room\'s match')).match;
+  assert.notEqual(inRoom, match, 'another match, another name');
+  const friend = await connect(first.port);
+  friend.send({ t: 'joinRoom', code, key: 'f' });
+  await friend.next((m) => m.t === 'roomJoined', 'the room');
+
+  // Dropped and back at once: the same match goes on.
+  await a.close();
+  const back = await connect(first.port);
+  back.send({ t: 'join', slot: AMBER_DART, key: 'a', code, match: inRoom });
+  await back.next((m) => m.t === 'joined', 'the seat back');
+
+  // Away for longer than the grace: the room stands, the match does not.
+  await back.close();
+  await friend.next((m) => isLobby(m) && !m.running, 'the end of the empty match');
+  const late = await connect(first.port);
+  late.send({ t: 'join', slot: AMBER_DART, key: 'a', code, match: inRoom });
+  assert.equal((await late.next((m) => m.t === 'denied', 'a refusal')).why, 'ended');
+  assert.equal(late.inbox.filter(isLobby).at(-1).running, false, 'and nothing was started');
+  late.send({ t: 'join', slot: AMBER_DART });
+  await late.next((m) => m.t === 'joined', 'a seat, once asked for');
+  await Promise.all([late.close(), friend.close()]);
+  await first.close();
+
+  // A new server knows neither the match nor the room.
+  const { port } = await withServer(t);
+  const again = await connect(port);
+  for (const extra of [{ match }, { match: inRoom, code }]) {
+    again.send({ t: 'join', slot: AMBER_DART, key: 'a', ...extra });
+    assert.equal((await again.next((m) => m.t === 'denied', 'a refusal')).why, 'restarted');
+  }
+  assert.ok(again.inbox.filter(isLobby).every((m) => !m.running), 'and nothing was started');
+  await again.close();
+});
+
 test('updates do not pile up behind a compressor that has fallen behind: a player gets the newest, not a queue of old ones', async (t) => {
   const { port } = await withServer(t);
   const a = await connect(port);

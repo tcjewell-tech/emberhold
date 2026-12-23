@@ -332,7 +332,9 @@ test('the match insights, the trend chart, a blueprint\'s thumbnail and the map\
 });
 
 test('a dropped line goes back to its room, typing is not playing, and the small review fixes hold', () => {
-  assert.ok(client.includes('const was = room?.code;') && client.includes('...(was && { code: was, passcode: roomPass, playerName: playerName() })'), 'a reconnect names the room it fell out of, with its passcode');
+  assert.ok(client.includes('const was = room?.code;') && client.includes("send({ t: 'join', slot, key, match: matchId, playerName: playerName(), ...(was && { code: was, passcode: roomPass }) });"), 'a reconnect names its match, its player and the room it fell out of, with its passcode');
+  assert.ok(client.includes('if (confirmed) matchId = m.match;'), 'the match to come back to is the one we hold a seat in');
+  for (const why of ['restarted', 'ended']) assert.match(client, new RegExp(`\\n  ${why}: '[^']+Pick a hero`), `a match that is gone (${why}) is explained, with what to do next`);
   assert.ok(client.includes("else if (slot < 0 && was && !room) send({ t: 'joinRoom', code: was, key, passcode: roomTried = roomPass"), 'so does one who had not picked a seat');
   assert.ok(client.includes("roomPass = m.room.locked ? roomTried : ''") && (client.match(/roomPass = '';/g) ?? []).length === 2, 'the passcode is kept only while in a locked room');
   assert.ok(client.includes('if (slot >= 0 && !confirmed) unseat();'), 'a room that will not have us back sends us to hero select');
