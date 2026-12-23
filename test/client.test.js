@@ -457,6 +457,16 @@ test('on a touch screen a trophy toast comes in under the build bar, on a tablet
   assert.ok(tablet > 0 && tablet < short && short < phone, 'the short screen has the last word');
 });
 
+test('in a mission a trophy toast comes in on the left, off the goals, and is not seen as it changes sides', () => {
+  const rule = page.match(/#campaignHud:not\(\[hidden\]\) ~ #achToast \{ ([^}]*) \}/)?.[1] ?? '';
+  for (const part of ['left: var(--s8);', 'right: auto;', 'top: auto;', 'bottom: ']) assert.ok(rule.includes(part), part);
+  assert.ok(page.includes('#campaignHud:not([hidden]) ~ #achToast:not(.show) { transform: translateX(calc(-100% - 24px)); }'), 'it waits off the left edge');
+  assert.ok(page.indexOf('<div id="campaignHud"') < page.indexOf('<div id="achToast"'), 'the strip stands before it in the page, as the rule needs');
+  assert.match(page, /#achToast \{[^}]*opacity: 0;[^}]*transition: transform 0\.3s, opacity 0\.3s; \}/, 'away it is clear, so its way from one side to the other as a mission begins or ends is not seen');
+  assert.match(page, /#achToast\.show \{ transform: none; opacity: 1; \}/);
+  assert.ok(page.includes('body:not(.scene) #campaignHud:not([hidden]) ~ #achToast { bottom: 66px; }'), 'a small phone\'s low place is not used in a scene, whose bottom bar is there');
+});
+
 test('back after a dropped line, the answer that we already hold a seat does not throw us out of the mission', () => {
   const seated = client.indexOf("m.t === 'denied' && m.why === 'seated'"), thrownOut = client.indexOf("} else if (m.t === 'denied') {");
   assert.ok(seated > 0 && seated < thrownOut, 'read before the refusals that lead to hero select');
