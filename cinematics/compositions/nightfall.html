@@ -1,0 +1,73 @@
+<template>
+  <style>
+    #root { position: relative; width: 1920px; height: 1080px; overflow: hidden; background: #000; }
+    #root canvas { display: block; width: 1920px; height: 1080px; image-rendering: pixelated; }
+  </style>
+  <div id="root" data-composition-id="nightfall" data-width="1920" data-height="1080" data-duration="39.6">
+    <canvas id="nightfall-screen" width="480" height="270" data-layout-allow-overflow></canvas>
+  </div>
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+  <script src="assets/art/art.js"></script>
+  <script src="px.js"></script>
+  <script>
+// Nightfall: the battle opens. Dusk, the Tide, the five heroes, and the first blow on the hold.
+(() => {
+  const P = PX, { art, W, H, ramp, ease, lerp, clamp } = P;
+  const B = 60 / 136 * 4, C = 14.5, D = C + 5 * B, E = D + 3 * B, F = E + 4 * B, HOT = [255, 246, 214], AMBER = [255, 179, 71];
+  const snow = P.motes(90, 3), fires = P.motes(70, 8), sparks = P.motes(46, 17), big = P.motes(170, 23), dust = P.motes(60, 29), r = P.rng(77);
+  const EYES = Array.from({ length: 16 }, (_, i) => [24 + ((i * 173) % 432) + r() * 12, 168 + r() * 34, r()]);
+  const PACK = Array.from({ length: 26 }, (_, i) => ({ x: r() * 620, z: i / 26, f: i % 5 < 3 ? 0 : 4, p: r() * 4 }));
+  const beat = (t, fps, n) => Math.floor(t * fps) % n, flash = (t, at, len) => (t >= at ? 1 - ramp(t, at, at + len) : 0);
+  const eye = (x, y, s, k = 1) => { for (const d of [-1, 1]) { P.glow(x + d * 4 * s, y, 7 * s, [230, 150, 20], 0.8 * k); P.rect(x + d * 4 * s - s, y, 2 * s, Math.max(1, s), [255, 236, 110], k); } };
+
+  function brazier(t, x, y, red, s = 1) { P.glow(x, y - 26 * s, 130 * s, red ? [190, 44, 26] : [170, 96, 34], 0.6 + 0.1 * Math.sin(t * 11), 1.3); P.blit(art.s_flame[beat(t, red ? 15 : 10, 6)], x, y, { scale: s, tint: [255, 60, 30], mix: 0.5 * red }); fires.embers(t, x, y - 14, 34 * s, 130 * s, P.FIRE, red ? 1.7 : 1); }
+  function dusk(t) { // the sun goes under
+    const cx = lerp(0, 44, ease(t / 9)), cy = lerp(6, 40, ease(ramp(t, 0, 7))), k = ease(ramp(t, 0.6, 5.6)), red = ease(ramp(t, 4.9, 6)); P.view(art.p_hold, cx, cy);
+    P.shade([lerp(1.12, 0.46, k), lerp(0.9, 0.42, k), lerp(0.84, 0.78, k)]); const hz = 145 - cy; P.glow(430 - cx, hz + lerp(-20, 24, k), 130, [240, 110, 40], 0.8 * (1 - k), 1.7);
+    const mx = 392 - cx, my = 66 - cy * 0.4, cover = ramp(t, 4.4, 7.4); if (t > 2.4) { const a = ramp(t, 2.4, 4); P.glow(mx, my, 50, cover > 0.5 ? [190, 34, 30] : [110, 120, 170], 0.6 * a); P.disc(mx, my, 17, [226, 230, 248], a); for (const [x, y, s] of [[-6, -4, 4], [5, 3, 5], [-2, 8, 3]]) P.disc(mx + x, my + y, s, [186, 192, 224], a); if (cover > 0) for (let v = -17; v <= 17; v++) { const w = Math.sqrt(289 - v * v), stop = lerp(-19, 19, cover) + v * 0.25; for (let u = -Math.floor(w); u <= w; u++) if (u < stop) P.dot(mx + u, my + v, u > stop - 3 ? [255, 120, 60] : [118, 20, 30]); } }
+    [[0, 262, 232], [4, 304, 224], [2, 344, 234], [3, 386, 226], [1, 430, 233]].forEach(([f, x, y], i) => { const px = x - cx, py = y - cy + 8; P.rect(px - 13, py - 2, 28, 3, [20, 16, 40], 0.45); P.blit(art.s_heroes[f], px, py - (beat(t + i * 0.37, 1.7, 2) ? 1 : 0), { mul: [lerp(1.05, 0.74, k) + 0.18 * red, lerp(0.95, 0.68, k), lerp(0.92, 0.88, k)] }); });
+    brazier(t, 130 - cx, 171 - cy, red, 1 + 0.3 * flash(t, 4.9, 0.8)); snow.snow(t, [212, 222, 250], -24, 24, 0.8);
+    if (t >= 4.9) P.flare(0.35 * flash(t, 4.9, 0.4), [255, 90, 50]); P.fade(ramp(t, 0, 1.4)); P.mosaic(1 + 12 * ramp(t, 8.6, 9)); P.fade(1 - ramp(t, 8.6, 9));
+  }
+  function frost(t) { // the island stands up
+    const q = t - 9, go = ramp(t, 13.1, C) ** 2, z = 1 + 0.3 * go; P.view(art.p_field, 40 + 8 * Math.sin(q * 0.3) + 24 * (z - 1), 40 + 60 * (z - 1), z); P.shade([0.5, 0.48, 0.78]);
+    EYES.forEach(([x, y, k], i) => { const on = 9.3 + i * 0.27; if (t < on) return; const up = ease(ramp(t, on, on + 1.1)), s = 1 + (i % 4 === 3 ? 0.55 : 0) + go * 1.5, py = y + go * 90 * k + 14, px = W / 2 + (x - W / 2) * (1 + go * 0.7), set = i % 4 === 3 ? art.s_tide_near : art.s_tide, sp = set[4 + (i % 2) * 2]; P.blit(sp, px, py + (1 - up) * sp.h * s, { scale: s, clip: py, tint: [14, 10, 30], mix: 0.86, flip: i % 3 === 0 }); if (beat(t + k * 9, 5, 19)) eye(px + (i % 3 === 0 ? 1 : -1) * 5 * s, py - sp.h * s * 0.72 * up, i % 4 === 3 ? 1.5 : 1, up); });
+    snow.snow(t, [150, 160, 214], -90, 26, 0.7); dust.embers(t, W / 2, 236, 520, 60, [[70, 60, 110], [50, 44, 84], [36, 30, 62]], 0.7); P.shake(t, 5 * go); P.fade(ramp(t, 9, 9.5));
+  }
+  const CAST = [['c_anvil', 'ANVIL', 'Vanguard', [255, 170, 70]], ['c_dart', 'DART', 'Striker', [96, 200, 255]], ['c_patch', 'PATCH', 'Medic', [130, 236, 90]], ['c_cog', 'COG', 'Engineer', [255, 196, 70]], ['c_forge', 'FORGE', 'Support', [214, 130, 255]]];
+  function roll(t) { // one bar each
+    const i = Math.min(4, Math.floor((t - C) / B)), q = t - C - i * B, [plate, name, role, c] = CAST[i], side = i % 2 ? 1 : -1, slide = (1 - ramp(q, 0, 0.2)) ** 2;
+    P.view(art[plate], 20 + side * (300 * slide - 12 * q), -20); for (let j = 0; j < 9; j++) { const y = 26 + ((j * 67) % 204), x = ((((j * 131 + side * -t * 900) % 700) + 700) % 700) - 110; P.rect(x, y, 90, 1, c, 0.45); }
+    const w = ease(ramp(q, 0.08, 0.26)) * 300, y0 = 178; for (let v = 0; v < 46; v++) { const e = w - v * 0.7; P.rect(0, y0 + v, e, 1, [14, 10, 26], 0.86); if (v < 2 || v > 43) P.rect(0, y0 + v, e, 1, c); P.rect(e, y0 + v, 4, 1, c); }
+    if (q > 0.14) { P.title(name, 24 + name.length * 13.6, 209, { size: 38, shine: ramp(q, 0.2, 0.8) * 1.2 - 0.1, cols: [[255, 255, 245], [255, 250, 226], c, c.map((v) => v * 0.62)] }); P.text(role, 176, 208, { c: HOT, align: 'l', n: Math.floor((q - 0.2) * 40) }); }
+    P.shake(t, 6 * (1 - ramp(q, 0, 0.22))); P.flare(flash(q, 0, 0.16), [255, 255, 245]);
+  }
+  function charge(t) { // the Tide runs
+    const q = t - D, run = q * 230; P.clear([10, 8, 26]); P.layer(art.p_field, 60 - run * 0.05, 40, 205, -34); P.layer(art.p_field, 300 - run * 0.3, 196, 236, -34); P.shade([0.62, 0.42, 0.74]); P.glow(80, 60, 120, [150, 26, 34], 0.55); P.disc(80, 62, 21, [176, 34, 38]); P.disc(74, 57, 5, [140, 24, 34]); P.disc(87, 69, 4, [140, 24, 34]);
+    const step = Math.sin(q * 5.2); P.blit(art.s_colossus_far[0], 372 - q * 9, 182 + Math.abs(step) * 3, { tint: [24, 16, 44], mix: 0.72, flip: step > 0 }); for (const d of [-1, 1]) P.glow(372 - q * 9 + d * 4, 82 + Math.abs(step) * 3, 7, [255, 180, 40], 0.9);
+    for (let y = 172; y < P.BOT; y++) { const z = (y - 172) / 62; const p = art.p_field, row = Math.min(p.h - 1, 238 + Math.floor(z * 76)), m = p.w * 2; for (let u = 0; u < W; u++) { let x = Math.floor((u - W / 2) / (0.6 + z) - q * 330); x = ((x % m) + m) % m; if (x >= p.w) x = m - 1 - x; const j = (row * p.w + x) * 3; P.dot(u, y, [p.d[j] * 0.8, p.d[j + 1] * 0.58, p.d[j + 2] * 0.88]); } }
+    for (const m of PACK) { const near = m.z > 0.62, s = near ? 0.8 + (m.z - 0.62) * 1.5 : 0.7 + m.z * 0.75, set = near ? art.s_tide_near : art.s_tide, y = 180 + m.z * 62, x = (((m.x - q * (26 + 60 * m.z) + 14 * Math.sin(q * 2 + m.p)) % 640) + 640) % 640 - 80, fr = m.f + beat(t + m.p, 13, 4), sp = set[fr], hop = m.f ? 0 : [0, 3, 6, 2][fr % 4] * s; P.rect(x - 16 * s, y - 1, 34 * s, 2, [26, 18, 48], 0.6); P.blit(sp, x, y - hop, { scale: s, mul: [0.7 + 0.45 * m.z, 0.62 + 0.4 * m.z, 0.82 + 0.35 * m.z] }); P.glow(x - sp.w * s * (m.f ? 0.12 : 0.36), y - hop - sp.h * s * 0.72, 6 * s, [255, 170, 30], 0.55); }
+    for (let j = 0; j < 12; j++) { const y = 176 + (j * 37) % 58; P.rect((((j * 97 + q * 900) % 640) + 640) % 640 - 120, y, 80, 1, [190, 170, 230], 0.35); }
+    snow.snow(t, [190, 170, 220], 420, 30, 0.8); P.shake(t, 2.4 * Math.abs(step)); P.flare(flash(t, D, 0.25), [255, 230, 220]);
+  }
+  function clash(t) { // the hold
+    const q = t - E, cx = 42, cy = 42, slam = 5.2; P.view(art.p_hold, cx, cy); P.shade([0.66, 0.46, 0.62]); P.glow(380, 90, 200, [120, 24, 40], 0.4, 1.6); const live = q < slam ? 1 : 0.55 - 0.35 * ramp(q, 5.4, 6.2);
+    brazier(t, 130 - cx, 171 - cy, 1, live); const kick = (every, off, len) => ((q - off) % every + every) % every < len && q > off && q < slam;
+    const bx = 330 - 26 * [2.4, 2.95, 3.5].filter((s) => q >= s).length + 130 * (1 - ramp(q, 1.7, 2.4)), bf = q >= slam ? 2 : q >= 4.4 ? 1 : 0, by = 222; if (q > 1.7) { P.glow(bx, by - 90, 120, [110, 40, 110], 0.35); P.blit(art.s_colossus[bf], bx, by - (q > slam - 0.14 && q < slam ? 10 : 0), { flip: true, scale: 0.92, mul: [0.95, 0.8, 0.95], tint: [255, 255, 255], mix: kick(0.9, 0.15, 0.06) ? 0.35 : 0 }); for (const d of [-1, 1]) P.glow(bx + d * 5, by - art.s_colossus[bf].h * 0.92 * [0.8, 0.71, 0.62][bf], 8, [255, 190, 40], 0.9); }
+    for (let i = 0; i < 28; i++) { const at = 0.5 + i * 0.18, y = 178 + (i * 29) % 44, stop = 214 + (i * 47) % 70, dx = stop + (at - q) * 190; if (q < at && dx < W + 60) { const f = i % 3 ? 0 : 4, sp = art.s_tide[f + beat(t + i, 13, 4)]; P.blit(sp, dx, y, { scale: 1.15 }); P.glow(dx - 14, y - 26, 7, [255, 170, 30], 0.6); } else if (q >= at) { sparks.burst(q - at, stop, y - 16, 95, 0.55, [[255, 250, 220], [214, 120, 220], [96, 60, 130]], 120, 20); P.glow(stop, y - 16, 40, [255, 160, 90], flash(q, at, 0.22)); } }
+    const blown = ramp(q, slam, slam + 0.7), fly = blown * (2 - blown);
+    [[3, 92, 180, 0.34, [255, 210, 110]], [4, 74, 214, 0, 0], [1, 146, 184, 0.125, [120, 214, 255]], [2, 120, 222, 0.5, [150, 255, 130]], [0, 178, 212, 0.9, [255, 220, 140]]].forEach(([k, x, y, rate, c], i) => { const on = rate ? kick(rate, 0.1 + (rate === 0.9 ? 0.05 : i * 0.02), Math.min(0.13, rate * 0.7)) : beat(t, 2.4, 2), s = art.s_heroes[k + (on || (k === 0 && kick(0.9, 0.15, 0.3)) ? 5 : 0)], px = x - 46 * fly + (on && rate ? -1 : 0), py = y - Math.sin(blown * Math.PI) * 26; P.rect(x - 46 * fly - 13, y - 2, 28, 3, [18, 12, 34], 0.5); P.blit(s, px, py, { mul: q < slam ? [1.08, 0.96, 0.96] : [0.8, 0.66, 0.8] }); if (on && rate) { const gx = px + s.w - s.ax, gy = py - s.h * 0.56, far = q > 2.4 && i % 2 === 0 ? bx - 30 : 240 + (Math.floor(q / rate) * 53) % 190; P.glow(gx, gy, k === 0 ? 46 : 22, c, 0.9); P.disc(gx, gy, k === 0 ? 6 : 3, HOT); if (k === 0) for (const a of [-14, -7, 0, 7, 14]) P.line(gx + 4, gy, far, gy + a, c, 1, 0.8); else P.line(gx + 3, gy, far, gy + ((i * 7) % 9) - 4, c, k === 1 ? 2 : 1, 0.95); } });
+    if (q < slam) { const a = 0.35 + 0.1 * Math.sin(t * 8); for (let u = -108; u <= 108; u++) { const h = Math.sqrt(1 - (u / 108) ** 2) * 104; P.dot(128 + u, 226 - h, [255, 220, 130], 2, a); if (u % 4 === 0) P.rect(128 + u, 226 - h, 1, h, [255, 190, 90], 0.07); } }
+    snow.snow(t, [222, 190, 210], -60, 40, 0.8);
+    for (const s of [2.4, 2.95, 3.5]) if (q >= s) P.shake(t, 4 * (1 - ramp(q, s, s + 0.3)));
+    if (q >= slam) { const k = q - slam; for (const d of [0, 0.1, 0.22]) if (k > d) P.ring(bx - 20, 222, (k - d) * 460, [255, 224, 160], 5, 0.25, 1 - ramp(k, 0.3, 0.9)); big.burst(k, bx - 30, 214, 280, 1.4, [[255, 240, 210], [190, 130, 130], [96, 60, 90]], 170, 120); P.shake(t, 12 * (1 - ramp(k, 0, 1.3))); P.flare(flash(k, 0, 0.55), [255, 246, 226]); const m = 1 - 0.8 * ramp(k, 0.8, 1.8); P.shade([m, m, m]); }
+    P.flare(flash(t, E, 0.25), [255, 236, 210]); P.fade(1 - ramp(t, F - 0.12, F));
+  }
+  function hold(t) { const q = t - F; P.glow(W / 2, 178, 150, [170, 60, 20], 0.5 * ramp(q, 0, 0.5), 1.6); P.blit(art.s_flame[beat(t, 11, 6)], W / 2, 214, { scale: 1.15 }); fires.embers(t, W / 2, 200, 60, 180); P.title('HOLD THE EMBER', W / 2, 112, { size: 44, shine: ramp(q, 0.3, 1.5) * 1.2 - 0.1 }); P.shake(t, 7 * (1 - ramp(q, 0, 0.4))); P.flare(flash(q, 0, 0.4), [255, 246, 226]); P.fade(1 - ramp(t, 38.7, 39.5)); }
+  P.film('nightfall', 39.6, ['p_hold', 'p_field', 's_flame', 's_heroes', 's_tide', 's_tide_near', 's_colossus', 's_colossus_far', ...CAST.map((c) => c[0])], (t) => {
+    P.clear(); (t < 9 ? dusk : t < C ? frost : t < D ? roll : t < E ? charge : t < F ? clash : hold)(t); P.bars();
+    P.captions([[1.2, 4.3, 'The sun goes under.'], [5, 8.6, 'The fire changes its voice.'], [9.9, 13.9, 'Out on the frost,', 'the island stands up.']], t);
+  });
+})();
+  </script>
+</template>

@@ -1,10 +1,14 @@
 # Emberhold
 
+![Emberhold key art](public/assets/art-desktop-banner.png)
+
+**[Play now](https://emberhold-n0ej.onrender.com)** in your browser. The server sleeps when nobody is playing, so the first load can take a minute.
+
 Three teams (Amber, Azure, Jade) each guard an Ember. AI enemies attack every Ember each
 night; rival heroes can attack at any time. The last Ember standing wins. Bots play every
 hero nobody picks, and bot teammates build a base with your team's Scrap, as you can too.
 Each dawn your hero drafts a Relic, so no two matches play the same. A match is played on one
-of four maps, in the open match every server has or in a room of your own.
+of four maps, in the open match every server has or in a room of your own. Emberhold can also be installed as a web app on mobile and desktop (with adaptive icons, splash art, and a manifest).
 
 The story behind it all (where the Ember came from, who the five heroes are and why three
 teams fight over one fire) is in [the lore](lore/README.md).
@@ -369,6 +373,14 @@ What the game says in sound it also says in a short badge under the banner: "Emb
 "Core active", "Shrine active" and "Boss" with their names, "Eclipse dusk" with the Eclipse's
 name, and "Elite AI enemies in this wave".
 
+## Films
+
+Three short films tell the story, each playing by itself once: **The Sundering** on your first
+visit, **Nightfall** before your first match (the match waits for it) and **The Last Ember** after
+your first win. Escape or **Skip** ends one. The **Films** row on the hero select screen plays them
+again. None starts by itself if your system asks for reduced motion, or when a shared link takes you
+to a room. Their sources are in [`cinematics/`](cinematics/README.md).
+
 ## Music and feedback
 
 A chiptune score follows the match: one tune on hero select, others for day, night, an Eclipse and
@@ -627,8 +639,8 @@ authoritative match a room (`public/rooms.js` holds the room rules, profiles and
 `public/client.js` only sends input and draws, with its sheets in `public/hud.js` and
 `public/theater.js`;
 `public/net.js` keeps the picture smooth and your own hero responsive over a slow connection;
-`public/art.js` draws the pixel art and `public/sound.js` makes the sound effects and the music,
-both in code with no image or audio files; `public/achievements.js` keeps the trophies,
+`public/art.js` draws the in-game pixel art and `public/sound.js` makes the sound effects and the music,
+both in code with no in-game sprite or audio files (the three films, app icons, manifest, social preview, and desktop/mobile key art live in `public/` and `public/assets/`); `public/achievements.js` keeps the trophies,
 `public/gamepad.js` reads a controller and `public/telemetry.js` gathers the end screen's chart;
 `public/pings.js`, `public/blueprints.js`, `public/replay.js` and `public/scenarios.js` hold the ping
 wheel and kill feed, the blueprints, the replay format and the scenarios. Each match wears one of three colour moods (Frostfall, Thaw, Dusk).

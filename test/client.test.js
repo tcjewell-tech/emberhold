@@ -2,7 +2,7 @@
 // an import the modules do not export, a page element the script expects and the page lacks.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
@@ -28,6 +28,13 @@ test('every page element client.js asks for by id exists in index.html', () => {
   const ids = new Set([...client.matchAll(/\$\('([\w-]+)'\)/g)].map((m) => m[1]));
   assert.ok(ids.size > 10, 'found the lookups');
   for (const id of ids) assert.ok(page.includes(`id="${id}"`), `index.html has no element with id "${id}"`);
+});
+
+test('every film the client plays or the page offers is in public/', () => {
+  const ids = [...client.matchAll(/firstFilm\('([\w-]+)'/g), ...page.matchAll(/data-film="([\w-]+)"/g)].map((m) => m[1]);
+  assert.equal(new Set(ids).size, 3);
+  assert.equal(ids.length, 6, 'each plays by itself once and can be watched again');
+  for (const id of ids) assert.ok(existsSync(new URL(`../public/${id}.mp4`, import.meta.url)), id);
 });
 
 test('the preview configs start the real server', () => {
@@ -127,7 +134,7 @@ test('the page has the trophy, pause, mode and end-screen pieces, and the client
   for (const call of ['telemetry.observe(trophySnap, m.s, slot)', 'trophies.observe(trophySnap, m.s, slot, { orders: builder.list(), pinged: localPinged })']) {
     assert.ok(gated.includes(call) && client.split(call).length === 2, `${call} is made once, for a confirmed seat`);
   }
-  const join = client.match(/send\(\{ t: 'join', slot: i, key,([^}]+)\}\)/)[1];
+  const join = client.match(/takeSeat\(\{ t: 'join', slot: i, key,([^}]+)\}\)/)[1];
   for (const opt of ['endless', 'citadel', 'stake', 'daily']) assert.ok(join.includes(`${opt}:`) && server.includes(opt), `the join order carries ${opt}, and the server reads it`);
 });
 
@@ -415,4 +422,39 @@ test('the kill feed clears the stacked corner, and a name is as long as the serv
   assert.ok(Number(narrow[1]) >= 120, 'below the three stacked corner buttons');
   assert.ok(narrow[0].includes('body:not(.touch) #hud:not([hidden]) ~ #killFeed'), 'only in a match, and not on touch, where the corner stays a row');
   assert.ok(page.includes('id="playerName" type="text" maxlength="24"'), 'the name box takes the 24 letters the server keeps');
+});
+
+test('icons, manifest, social metadata, banners and splash art exist with declared sizes', () => {
+  const pngDims = (buf) => {
+    assert.deepEqual([...buf.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10], 'PNG signature');
+    return `${buf.readUInt32BE(16)}x${buf.readUInt32BE(20)}`;
+  };
+  const assetPath = (urlPath) => new URL(`../public${urlPath}`, import.meta.url);
+  for (const token of ['manifest.webmanifest', 'favicon.ico', 'favicon.svg', 'apple-touch-icon.png', 'og:image', 'twitter:image', 'art-desktop-banner.webp', 'art-mobile-banner.webp', 'art-mobile-splash.webp']) {
+    assert.ok(page.includes(token), `index.html references ${token}`);
+  }
+  const refs = new Set([...page.matchAll(/(?:href|src|srcset|content)="(\/(?:assets\/[\w-]+\.(?:png|webp|svg|ico)|favicon\.(?:ico|svg)|apple-touch-icon\.png|manifest\.webmanifest))"/g)].map((m) => m[1]));
+  assert.ok(refs.size >= 10, 'found icon and art references in index.html');
+  for (const ref of refs) assert.ok(existsSync(assetPath(ref)), `missing referenced asset public${ref}`);
+
+  const manifest = JSON.parse(read('public/manifest.webmanifest'));
+  assert.ok(manifest.icons.some((i) => i.purpose === 'any') && manifest.icons.some((i) => i.purpose === 'maskable'), 'manifest has any and maskable icons');
+  assert.ok(manifest.screenshots.some((s) => s.form_factor === 'wide') && manifest.screenshots.some((s) => s.form_factor === 'narrow'), 'manifest has wide and narrow screenshots');
+  for (const item of [...manifest.icons, ...manifest.screenshots]) {
+    const file = assetPath(item.src);
+    assert.ok(existsSync(file), `manifest asset missing: ${item.src}`);
+    assert.equal(pngDims(readFileSync(file)), item.sizes, `${item.src} dimensions match manifest`);
+  }
+
+  const ico = readFileSync(assetPath('/favicon.ico'));
+  assert.equal(ico.readUInt16LE(0), 0, 'ICO reserved');
+  assert.equal(ico.readUInt16LE(2), 1, 'ICO type');
+  assert.equal(ico.readUInt16LE(4), 3, 'ICO has 3 entries');
+  const icoSizes = [];
+  for (let i = 0; i < 3; i++) {
+    const base = 6 + i * 16, size = ico.readUInt32LE(base + 8), offset = ico.readUInt32LE(base + 12);
+    icoSizes.push(pngDims(ico.subarray(offset, offset + size)));
+  }
+  assert.deepEqual(icoSizes, ['16x16', '32x32', '48x48'], 'favicon.ico holds 16, 32 and 48 PNGs');
+  assert.ok(client.includes("meta[name=\"theme-color\"]"), 'wear() updates theme-color meta');
 });
