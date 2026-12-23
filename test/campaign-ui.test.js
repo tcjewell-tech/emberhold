@@ -241,6 +241,7 @@ test('films: the three the game ships are open, a campaign film opens with its m
   const open = Object.fromEntries(rows.map((f) => [f.id, f.open]));
   assert.deepEqual([open.sundering, open.nightfall, open['last-ember'], open.crossing, open.greenstep], [true, true, true, true, false]);
   assert.match(rows.find((f) => f.id === 'greenstep').hint, /^Plays in /);
+  assert.equal(rows.find((f) => f.id === 'last-ember').mission, 'Skirmish ending');
 });
 
 test('the briefing: script, region lore and the story\'s mantle', () => {
@@ -549,6 +550,7 @@ test('War Table: the Codex tab and the films gallery', () => {
   assert.ok(elements(root).every((n) => n.getAttribute('data-film') === null && n.dataset.film === undefined), 'never the skirmish films\' attribute');
   films.find((b) => b.getAttribute('data-campaign-film') === 'crossing').click();
   films.find((b) => b.getAttribute('data-campaign-film') === 'citadel').click(); // not reached yet: disabled
+  assert.match(text(byClass(root, 'campFilmCard').find((c) => byClass(c, 'campFilm')[0].getAttribute('data-campaign-film') === 'last-ember')), /Skirmish ending · classic vigil/);
   assert.deepEqual(callbacks.onFilm.calls, [['crossing']]);
   button(root, 'Close').click();
   assert.equal(callbacks.onClose.calls.length, 1);
@@ -614,6 +616,12 @@ test('mission HUD: the comms box, the horn and the checkpoint', () => {
   byClass(box, 'campAdvance')[0].click();
   byClass(hudUI.root, 'campRetry')[0].click();
   assert.deepEqual(byClass(hudUI.root, 'campCall').map((b) => b.textContent), ['Hearth', 'Well', 'Raid', 'Level']);
+  assert.deepEqual(byClass(hudUI.root, 'campCall').map((b) => b.getAttribute('title')), [
+    'Two short notes: everyone home to the Ember.',
+    'One falling note: everyone to the Well.',
+    'One long rising note: go out and raid.',
+    'One long level note: every hold, together.',
+  ]);
   byClass(hudUI.root, 'campCall')[3].click();
   byClass(hudUI.root, 'campCall')[1].click();
   assert.deepEqual(onAction.calls, [['advanceComms', undefined], ['retryCheckpoint', undefined], ['triggerHorn', 'level'], ['triggerHorn', 'well']]);

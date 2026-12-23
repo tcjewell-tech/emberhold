@@ -64,12 +64,12 @@ const difficultyOf = c => DIFFICULTIES[c.difficulty] ?? DIFFICULTIES.veteran;
 /** src is a file name in public/. `canon` films are the three the game already ships; `campaign` films belong to later waves. */
 export const CAMPAIGN_FILMS = freeze({
   crossing: freeze({ id: 'crossing', title: 'The Crossing', src: 'crossing.mp4', kind: 'campaign', mission: 'p1_cradle', when: 'start' }),
-  greenstep: freeze({ id: 'greenstep', title: 'The Greenstep', src: 'greenstep.mp4', kind: 'campaign', mission: 'c01_landfall', when: 'end' }),
-  hearthwell: freeze({ id: 'hearthwell', title: 'The Hearthwell', src: 'hearthwell.mp4', kind: 'campaign', mission: 'c05_wellfire', when: 'end' }),
+  greenstep: freeze({ id: 'greenstep', title: 'The Greenstep', src: 'greenstep.mp4', kind: 'campaign', mission: 'c01_landfall', when: 'start' }),
+  hearthwell: freeze({ id: 'hearthwell', title: 'The Hearthwell', src: 'hearthwell.mp4', kind: 'campaign', mission: 'c05_wellfire', when: 'start' }),
   citadel: freeze({ id: 'citadel', title: 'The Sixteenth Citadel', src: 'citadel.mp4', kind: 'campaign', mission: 'c12_citadel', when: 'end' }),
   sundering: freeze({ id: 'sundering', title: 'The Sundering', src: 'sundering.mp4', kind: 'canon', mission: 'p3_sundering', when: 'end' }),
   nightfall: freeze({ id: 'nightfall', title: 'Nightfall', src: 'nightfall.mp4', kind: 'canon', mission: 'c02_the_count', when: 'start' }),
-  'last-ember': freeze({ id: 'last-ember', title: 'Last Ember', src: 'last-ember.mp4', kind: 'canon', mission: 'c11_sovereign', when: 'end' }),
+  'last-ember': freeze({ id: 'last-ember', title: 'Last Ember', src: 'last-ember.mp4', kind: 'canon', mission: null, when: 'skirmish' }),
 });
 
 // ---------------------------------------------------------------- the Hold (War Table upgrades)
@@ -169,7 +169,7 @@ const PROLOGUE = [
 
 const ACT_1 = [
   M('c01_landfall', 'Landfall', 'Day 1, 262 D. Wren Odell steps off the boat at the Greenstep, the youngest Keeper by forty years.', {
-    hero: 1, scrap: 100, salvage: 30, place: 'greenstep', records: ['rec_01_fall'], film: { end: 'greenstep' }, chapter: 'lore/chapters/01-landfall.md',
+    hero: 1, scrap: 100, salvage: 30, place: 'greenstep', records: ['rec_01_fall'], film: { start: 'greenstep' }, chapter: 'lore/chapters/01-landfall.md',
     bonus: [hearth(90), falls(2), { id: 'gather', kind: 'scrap', label: 'Gather 70 Scrap', target: 70 }],
     phases: [
       { id: 'shore', label: 'The seven terraces', clock: 'held', beacons: [
@@ -193,7 +193,7 @@ const ACT_1 = [
     phases: [
       { id: 'run', label: 'A passenger', clock: 'objective', objectives: [{ id: 'reach', kind: 'hold', label: 'Reach the Hearthwell', target: 3, at: 'well', r: 170 }],
         say: [say('dart', 'Oh good, a passenger. Where are we going? Never mind. The well.')] },
-      { id: 'core', label: 'The gold eye', clock: 'objective', call: 'core', objectives: [{ id: 'well', kind: 'core', label: 'Take the Core', target: 1, orElse: 'dusk' }] },
+      { id: 'core', label: 'The gold eye', clock: 'objective', call: 'core', objectives: [{ id: 'well', kind: 'core', label: 'Take the Wellfire', target: 1, orElse: 'dusk' }] },
       night('Second night', [dawn()], { say: [say('tamsin', 'The second night, they learned that we shoot.')] }),
     ],
   }),
@@ -211,10 +211,10 @@ const ACT_1 = [
 
 const ACT_2 = [
   M('c05_wellfire', 'The Wellfire', 'Day 4 and Night 4. Three calls on the horn, and all five answer.', {
-    hero: 1, wave: 3, level: 3.5, kit: 2, scrap: 220, rivals: [TEAM_AZURE], salvage: 50, place: 'greenstep', records: ['rec_05_assay_of_tears'], relics: ['rapidbolt'], film: { end: 'hearthwell' }, chapter: 'lore/chapters/05-the-wellfire.md',
+    hero: 1, wave: 3, level: 3.5, kit: 2, scrap: 220, rivals: [TEAM_AZURE], salvage: 50, place: 'greenstep', records: ['rec_05_assay_of_tears'], relics: ['rapidbolt'], film: { start: 'hearthwell' }, chapter: 'lore/chapters/05-the-wellfire.md',
     bonus: [hearth(50), falls(8), { id: 'horn', kind: 'horn', label: 'Sound the horn twice', target: 2 }],
     phases: [
-      { id: 'well', label: 'Five to three', clock: 'objective', call: 'core', objectives: [{ id: 'well', kind: 'core', label: 'Take the Core from Azure', target: 1, orElse: 'dusk' }],
+      { id: 'well', label: 'Five to three', clock: 'objective', call: 'core', objectives: [{ id: 'well', kind: 'core', label: 'Take the Wellfire from Azure', target: 1, orElse: 'dusk' }],
         say: [say('tamsin', 'A falling note is the Well. Two short is the Hearth. One long and rising is the Raid.')] },
       night('Blessed', [dawn()], { say: [say('anvil', 'It is a little of what it was like when the fire was whole. A very little.')] }),
     ],
@@ -258,7 +258,7 @@ const ACT_3 = [
       night('Volleys, plural', [dawn(), kills('tyrant', 'Break the Hive Matriarch', 1, { type: 'matriarch' })]),
     ],
   }),
-  M('c10_the_stakes', 'The Stakes', 'Nights 11 and 12. Corin Marrow comes with six chairs, a dark lamp and a story about a Citadel.', {
+  M('c10_the_stakes', 'The Stakes', 'Nights 11 and 12. Corin Marrow comes with six chairs, a truce lamp and a story about a Citadel.', {
     hero: 3, wave: 10, level: 4.25, climb: 0.25, kit: 3, scrap: 280, minStake: 1, eclipse: { id: 'ash_storm', night: 12 }, salvage: 70, place: 'greenstep', records: ['rec_10_almanac_and_stakes'], relics: ['capacitor'], chapter: 'lore/chapters/10-the-stakes.md',
     bonus: [hearth(35), falls(12), { id: 'raise', kind: 'upgrade', label: 'Have 3 raised works', target: 3 }],
     phases: [
@@ -269,7 +269,7 @@ const ACT_3 = [
     ],
   }),
   M('c11_sovereign', 'The Sovereign', 'Night 15. The only thing out there with a mind steps out of its own ash.', {
-    hero: 1, wave: 14, level: 4.5, kit: 4, scrap: 320, eclipse: { id: 'blood_moon', night: 15 }, salvage: 80, place: 'greenstep', records: ['rec_11_sovereign_said'], relics: ['overcharge'], film: { end: 'last-ember' }, chapter: 'lore/chapters/11-the-sovereign.md',
+    hero: 1, wave: 14, level: 4.5, kit: 4, scrap: 320, eclipse: { id: 'blood_moon', night: 15 }, salvage: 80, place: 'greenstep', records: ['rec_11_sovereign_said'], relics: ['overcharge'], chapter: 'lore/chapters/11-the-sovereign.md',
     bonus: [hearth(30), falls(12), kills('crowned', 'Break 2 Crowned', 2, { elite: true })],
     phases: [
       prep('Two lamps left', [build(8)], { say: [say('tamsin', 'One of us will not see the sixteenth morning. I do not know which.')] }),
@@ -279,7 +279,7 @@ const ACT_3 = [
 ];
 
 const ACT_4 = [
-  M('c12_citadel', 'The Sixteenth Citadel', 'Day 16. Ninety-four pairs of hands carry a whole fire north, and nobody strikes it.', {
+  M('c12_citadel', 'The Sixteenth Citadel', 'Day 16. The winner\'s morning ends at noon, and the youngest Keeper is sixteen.', {
     team: TEAM_AMBER, citadel: true, hero: 1, wave: 15, level: 4, climb: 0.25, kit: 4, scrap: 340, salvage: 120, place: 'rise', records: ['rec_12_citadel_roll'], relics: ['arc_coil', 'executioner'], horns: ['hearth', 'well', 'raid', 'level'], film: { end: 'citadel' }, chapter: 'lore/chapters/12-the-hammer.md',
     bonus: [hearth(30), falls(15), { id: 'fourth', kind: 'horn', label: 'Sound the level call', target: 1, call: 'level' }],
     phases: [
@@ -315,8 +315,8 @@ const TALES = [
     team: TEAM_AMBER, map: 'spire', hero: 2, wave: 6, level: 4, kit: 2, scrap: 240, after: 'c08_the_raid', salvage: 60, place: 'rise', records: ['journal_t03'], relics: ['thorns'], pack: ['bramble'],
     bonus: [hearth(45), falls(8), { id: 'raise', kind: 'upgrade', label: 'Have 2 raised works', target: 2 }],
     phases: [
-      { id: 'seeds', label: 'The seed-vault', clock: 'held', objectives: [{ id: 'vault', kind: 'hold', label: 'Hold the seed-vault', target: 20, at: { x: 1800, y: 1180 }, r: 150 }], waves: [{ at: 4, every: 9, types: { skitter: 4, burrower: 1 }, near: 'team' }],
-        say: [say('boatman', 'My grandmother brought cuttings out of there. They grew the wrong way.')] },
+      { id: 'seeds', label: 'The grove', clock: 'held', objectives: [{ id: 'vault', kind: 'hold', label: 'Hold the grove', target: 20, at: { x: 1800, y: 1180 }, r: 150 }], waves: [{ at: 4, every: 9, types: { skitter: 4, burrower: 1 }, near: 'team' }],
+        say: [say('boatman', 'The song says somebody brought cuttings out of there. They grew the wrong way.')] },
       night('Thorns in the dark', [dawn()]),
     ],
   }),
@@ -324,7 +324,7 @@ const TALES = [
     team: TEAM_AMBER, hero: 0, wave: 12, level: 4.25, climb: 0.25, kit: 4, scrap: 360, after: 'c11_sovereign', salvage: 90, place: 'rise', records: ['journal_t04'], relics: ['executioner'], pack: ['relay'],
     bonus: [hearth(30), falls(14), kills('ash', 'Break 80 of the Tide', 80)],
     phases: [
-      prep('Orders nobody wrote', [build(8)], { say: [say('boatman', 'One is iron and it floats. The other one, you do not look at.')] }),
+      prep('Orders nobody wrote', [build(8)], { say: [say('boatman', 'One is iron and it walks. The other one, you do not look at.')] }),
       night('The Iron Leviathan', [dawn(), kills('leviathan', 'Break the Iron Leviathan', 1, { type: 'leviathan' })], { waves: [{ at: 6, types: { leviathan: 1 }, near: 'hold' }] }),
       prep('A second page', [build(8, 'Have 8 works standing')]),
       night('The Void Weaver', [dawn(), kills('weaver', 'Break the Void Weaver', 1, { type: 'void_weaver' })], { waves: [{ at: 6, types: { void_weaver: 1 }, near: 'hold' }] }),

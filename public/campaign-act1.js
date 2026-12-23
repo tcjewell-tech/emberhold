@@ -56,7 +56,7 @@ const c01Landfall = {
       ],
       say: C1('start'),
       triggers: [
-        { on: 'time', at: 12, say: line('cog', 'Hold this. Sixty Scrap. It is always sixty. Do not put your hands in anything that hums.') },
+        { on: 'time', at: 12, say: line('cog', 'Hold this. Do not put your hands in anything that hums.') },
       ],
     },
 
@@ -188,7 +188,7 @@ const c02TheCount = {
         { id: 'post', kind: 'hold', label: 'Stand at the lamp', target: 4, at: LAMP, r: 110 },
       ],
       say: [
-        line('tamsin', 'Hold the lamp and count. Out loud. The best anyone has managed is fourteen.'),
+        line('tamsin', 'Out loud, Spark. The best count anyone has kept is fourteen.'),
         line('wren', 'Fourteen what?'),
       ],
     },
@@ -264,7 +264,7 @@ function dartGoesOut(ctx) {
     ctx.spawnWave({ types: { skitter: 4 }, near: { x: h.x, y: h.y }, radius: 130 });
   } else if (vars.dart === 'out' && clock > 15) {
     vars.dart = 'falling';
-    if (h.alive && fell(ctx, DART)) ctx.cutscene({ id: 'c02_dart', at: h, title: 'Dart is down', subtitle: 'Count your breaths. Out loud. One.', speaker: 'tamsin', ttl: 3 });
+    if (h.alive && fell(ctx, DART)) ctx.cutscene({ id: 'c02_dart', at: h, title: 'Dart is down', subtitle: 'The light leaves her and runs for the Ember.', speaker: 'tamsin', ttl: 3 });
     ctx.say(C2('first_blood'));
     h.respawn = Math.min(h.respawn, EIGHT_BREATHS);
   } else if (vars.dart === 'falling') {
@@ -316,7 +316,7 @@ const c03TheMantle = {
         marker('mark_field', { x: 1290, y: 1880 }, 'The Slagfields', { kind: 'mark', hold: 0.4 }),
       ],
       say: C3('start'),
-      cutscene: { id: 'c03_mantle', at: 'greenstep', title: 'The mantle', subtitle: 'Day 2. Wren leans in. Her knees are wonderful, and they are not hers.', ttl: 5 },
+      cutscene: { id: 'c03_mantle', at: 'greenstep', title: 'The mantle', subtitle: 'Day 2. Wren leans in, and the purring is no longer outside her.', ttl: 5 },
     },
 
     // The crate race. Amber's Dart and Engineer want them too, and may take two of the five.
@@ -338,7 +338,7 @@ const c03TheMantle = {
       call: 'core',
       objectives: [
         { id: 'rim', kind: 'hold', label: 'Reach the rim of the Hearthwell', target: 2, at: 'well', r: 220, orElse: 'dusk' },
-        { id: 'pull', kind: 'core', label: 'Most heads has the pull: take the Core', target: 1, orElse: 'dusk' },
+        { id: 'pull', kind: 'core', label: 'Most heads has the pull: take the Wellfire', target: 1, orElse: 'dusk' },
       ],
       say: C3('phase_2'),
     },
@@ -514,7 +514,7 @@ const c04BloodMoon = {
       surges: { count: 2, every: 21 },
       objectives: [{ id: 'dawn', kind: 'night', label: 'Hold until dawn', target: 1 }],
       say: C4('blood_moon_rise'),
-      cutscene: { id: 'c04_moon', at: 'greenstep', title: 'Blood Moon', subtitle: 'They run faster, and they smell the Five from much further off.', speaker: 'tamsin', ttl: 6 },
+      cutscene: { id: 'c04_moon', at: 'greenstep', title: 'Blood Moon', subtitle: 'Night 3. Keep the Five in sight.', speaker: 'tamsin', ttl: 6 },
       waves: [
         { at: 15, types: { skitter: 7, spitter: 3 }, near: 'hold', radius: 440 },
         { at: 34, types: { skitter: 8, breaker: 1 }, near: 'hold', radius: 440 },

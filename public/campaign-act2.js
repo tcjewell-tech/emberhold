@@ -143,7 +143,7 @@ const TEAR_LINES = { fury: 'first_blood', surge: 'secondary_done', goldrush: 'bo
 const c05Wellfire = {
   id: 'c05_wellfire',
   rivals: [TEAM_AMBER, TEAM_AZURE],
-  film: { end: 'hearthwell' },
+  film: { start: 'hearthwell' },
   bonus: [
     hearth(50), falls(8),
     { id: 'calls', kind: 'manual', label: 'Sound all three calls: Hearth, Well and Raid', target: 3 },
@@ -158,7 +158,7 @@ const c05Wellfire = {
       clock: 'held',
       objectives: [
         { id: 'five', kind: 'manual', label: 'Bring all five to the rim', target: 5 },
-        { id: 'hear', kind: 'manual', label: 'Learn the three calls', target: 3 },
+        { id: 'hear', kind: 'manual', label: 'Learn the three calls', target: 4 },
         { id: 'well_call', kind: 'horn', call: 'well', label: 'Sound the Well-call', target: 1, optional: true },
       ],
       say: [
@@ -174,7 +174,7 @@ const c05Wellfire = {
       clock: 'objective',
       objectives: [
         { id: 'outnumber', kind: 'manual', label: 'Hold more of the ring than Azure', target: HELD_SECONDS },
-        { id: 'well', kind: 'core', label: 'Take the Core', target: 1 },
+        { id: 'well', kind: 'core', label: 'Take the Wellfire', target: 1 },
       ],
       say: C5('phase_2'),
     },
@@ -227,9 +227,9 @@ const c05Wellfire = {
     },
 
     lastWord('The sun comes up', [
-      line('dart', 'Do not ask me what I saw.'),
-      line('wren', 'I saw it too.'),
-      line('forge', 'It is tomorrow. The well brings up the other thing, and I would like you to see it from where I stood. In my mantle.'),
+      line('anvil', 'It was before. That is all I can say for it.'),
+      line('patch', 'Fifteen breaths, and nobody called a single order.'),
+      line('wren', 'The amber light is gone. The sun is coming up.'),
     ]),
   ],
 
@@ -404,7 +404,7 @@ const c06TheAnvil = {
       beacons: FELL.map(f => marker(f.id, f.at, f.label, { kind: 'mark', r: 0 })),
       say: [
         line('wren', 'Everything hurts. Is it always like this?'),
-        line('forge', 'It is seventy. Mind the step. I would like, once, to be kept.'),
+        line('forge', 'These knees are seventy. Mind the step.'),
       ],
       onStep: walkWithMaren,
     },
@@ -665,7 +665,7 @@ const c07Colossus = {
       ],
       say: [
         line('tamsin', 'The ground gathers before the blow. Be outside the ring when it closes. The rest of the sheet is for when you are bored.'),
-        line('patch', 'It fills with red from the middle. About a breath. When the red reaches the rim, be somewhere else.'),
+        line('patch', 'It fills with red from the middle. When the red reaches the rim, be somewhere else.'),
         line('cog', 'And the moon has an edge on it. Iron band. It is due tomorrow, not tonight! It breaks what is built.'),
       ],
     },
@@ -708,15 +708,15 @@ const c07Colossus = {
       label: 'It lets go of itself',
       objectives: [{ id: 'dawn', kind: 'night', label: 'Hold until dawn', target: 1 }],
       say: [
-        line('dart', 'A Tyrant always leaves a tear. Orrin. That is yours.'),
-        line('tamsin', 'Dawn mends what is built. It does not mend the fire. We have held on less.'),
+        line('dart', 'It broke. Stay on the Walls until the last of the dark clears.'),
+        line('tamsin', 'Dawn mends what is built. It does not mend the fire.'),
       ],
       onStep: dawnIsHere,
     },
 
     lastWord('The far side of the fifth night', [
       line('forge', 'That is the first fifth night in a long while that I have seen the far side of and not thought about the well.'),
-      line('tamsin', 'Stood a Tyrant night. Came back running. That goes in the book.'),
+      line('tamsin', 'Stood a Tyrant night. That goes in the book.'),
     ]),
   ],
 

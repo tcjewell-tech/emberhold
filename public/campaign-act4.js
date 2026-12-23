@@ -133,7 +133,7 @@ const RIVER = 15;                          // seconds for the light of two hills
 
 const c11Sovereign = {
   id: 'c11_sovereign',
-  summary: 'Night 15, the Reckoning. The Tide holds still, something with a mind steps out of the ash, and it speaks to the fire.',
+  summary: 'Night 15, the Reckoning. Two lamps remain, the Tide holds still, and something with a mind steps out of the ash.',
   rivals: [TEAM_AMBER],
   level: 5,
   pvp: false, // the last two fires have one night each, and nobody has a shot to spare
@@ -160,7 +160,7 @@ const c11Sovereign = {
       onStep: ctx => hearOut(ctx),
       say: [
         line('narrator', 'Two lamps on the whole island. Green here, and amber four miles north. There were three until the tenth night.'),
-        line('tamsin', 'One of us will not see the sixteenth morning. I do not know which. I have never known.'),
+        line('tamsin', 'By morning one of those lamps will be dark. I do not know which. I have never known.'),
         line('tamsin', 'What went out at the Point went into the ground. Tonight it all goes to whoever is left.'),
         line('dart', 'There is no line to hold with the third one. No line. It decides where the line is.'),
         line('forge', 'Then we stand near each other, and not near enough to be drunk together.'),
@@ -259,7 +259,7 @@ const c11Sovereign = {
       ],
       beacons: [marker('tear', FORTY_PACES, 'The tear. This one is amber', { kind: 'tear', r: 80, hold: 3 })],
       say: [
-        line('narrator', 'It is the size of a house now, and the colour of honey. No green in it, and no blue. It fits.'),
+        line('narrator', 'It is the size of a house now, with no green in it and no blue.'),
         line('cog', 'There is a tear down there where it stood. A whole one. Nobody has touched it. Why has nobody touched it?'),
         line('patch', 'I think I know whose it is. I will take it.'),
       ],
@@ -326,7 +326,7 @@ const c11Sovereign = {
             ctx.helpers.addFx(s, 'blink', it.x, it.y, 60, -1);
             Object.assign(it, FORTY_PACES);
           }
-          ctx.cutscene({ id: 'c11_come_home', at: 'greenstep', title: 'Come home', subtitle: 'Eighty-six voices, and one of them is Hob. They are not talking to Wren. They are talking over Wren\'s head, to the fire.', speaker: 'sovereign', ttl: 6 });
+          ctx.cutscene({ id: 'c11_come_home', at: 'greenstep', title: 'Come home', subtitle: 'Eighty-six voices, laid over each other like sheets of mica.', speaker: 'sovereign', ttl: 6 });
           tell(ctx, C11, 'sovereign_whisper');
           break;
         case 'north': // "I can." Wren's hands do what Sael cannot make hers do
@@ -384,7 +384,7 @@ function nothingComesUp(ctx) {
     const it = helpers.spawnEnemy(s, 'sovereign', ctx.team, FORTY_PACES.x, FORTY_PACES.y), more = ITS_BULK[ctx.difficulty.id];
     Object.assign(it, { hp: it.hp * more, max: it.max * more });
     vars.it = it.id;
-    ctx.cutscene({ id: 'c11_sovereign', at: FORTY_PACES, title: 'The Ash Sovereign', subtitle: 'A head taller than Anvil, and nobody saw it come. A coat of ash, and a ring of dark over it. It does not hurry, because it is not here for them.', speaker: 'sovereign', ttl: 7 });
+    ctx.cutscene({ id: 'c11_sovereign', at: FORTY_PACES, title: 'The Ash Sovereign', subtitle: 'A head taller than Anvil. A ring of dark over the place where a face should be. It does not hurry, because it is not here for them.', speaker: 'sovereign', ttl: 7 });
     tell(ctx, C11, 'boss_arrival');
   }
   const it = kept(ctx, 'it');
@@ -487,7 +487,7 @@ const THREE_GAPS = {
 const c12Citadel = {
   id: 'c12_citadel',
   level: 5,
-  summary: 'Day 16. Do not strike it. Sound a fourth call, carry a whole fire north, and hold one night with everybody in it.',
+  summary: 'Day 16. The winner\'s morning ends at noon, and the youngest Keeper is sixteen.',
   bonus: [
     { ...hearth(30), from: 'seat' }, falls(15), // the hearth is cold until the fire is seated
     { id: 'fourth', kind: 'horn', label: 'Sound the level call', target: 1, call: 'level' },
@@ -657,7 +657,7 @@ const c12Citadel = {
           break;
         case 'carry':
           ctx.rally('greenstep');
-          ctx.cutscene({ id: 'c12_cradle', at: 'greenstep', title: 'Ninety-four pairs', subtitle: 'Ship\'s chain, oiled every spring for seventy-five years, and a fire the size of a house. It was made for ninety-one. It lifts.', speaker: 'cog', ttl: 6 });
+          ctx.cutscene({ id: 'c12_cradle', at: 'greenstep', title: 'The cradle', subtitle: 'Ship\'s chain, and a fire the size of a house. It was made for ninety-one. It lifts.', speaker: 'cog', ttl: 6 });
           break;
         case 'seat':
           ember.hp = ember.max;
@@ -729,7 +729,7 @@ const c12Citadel = {
 function layItDown(ctx) {
   if (isDone(ctx, 'block') && once(ctx, 'struck')) {
     ctx.helpers.addFx(ctx.s, 'ring', PLACES.greenstep.x, PLACES.greenstep.y, 180, ctx.team);
-    ctx.cutscene({ id: 'c12_no', at: 'greenstep', title: 'No', subtitle: 'The first blow does nothing. One clear note, and it gives her time. She squares the hammer on the block, as a tidy worker does.', speaker: 'wren', ttl: 6 });
+    ctx.cutscene({ id: 'c12_no', at: 'greenstep', title: 'No', subtitle: 'One clear note. Then nothing.', speaker: 'wren', ttl: 6 });
     tell(ctx, C12, 'refuse_hammer');
     tell(ctx, C12, 'start'); // Dessa still means it, and only now is there something to ask for
     tell(ctx, C12, 'phase_1');

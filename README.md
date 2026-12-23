@@ -151,7 +151,7 @@ the later Relics and AI enemies. With it off, a mission keeps to the chronicle.
 a room: friends join by its link (`?room=CODE`), before or during a mission. The host alone moves
 dialogue on, skips cutscenes, retries the checkpoint, starts the next mission and switches the
 Traveler's Pack (for the next mission). Anyone seated can blow a **horn call** to the bots, one call
-for the crew every 10 seconds: **Hearth** (come home), **Well** (the Core), **Raid**, and in chapter 12, **Level**.
+for the crew every 10 seconds: **Hearth** (come home), **Well** (the Wellfire), **Raid**, and in chapter 12, **Level**.
 
 **Difficulty** belongs to the save:
 
@@ -423,9 +423,10 @@ name, and "Elite AI enemies in this wave".
 Seven short films tell the story. Three play by themselves once in a normal game: **The Sundering**
 on your first visit, **Nightfall** before your first match (the match waits for it) and **The Last
 Ember** after your first win. The **Films** row on the hero select screen plays them again. The
-campaign adds four: **The Crossing** (opens The Cradle), **The Greenstep** (ends Landfall), **The
-Hearthwell** (ends The Wellfire) and **The Sixteenth Citadel** (ends the last chapter), and shows the
-other three in its own story too. The War Table's **Films** tab plays them again. Escape or **Skip**
+campaign adds four: **The Crossing** (opens The Cradle), **The Greenstep** (opens Landfall), **The
+Hearthwell** (opens The Wellfire) and **The Sixteenth Citadel** (ends the last chapter). It also shows
+**The Sundering** and **Nightfall** in its own story; **The Last Ember** is the classic skirmish
+ending. The War Table's **Films** tab plays them again. Escape or **Skip**
 ends a film. None starts by itself if your system asks for reduced motion, and The Sundering does not
 when a shared link takes you to a room. Their sources are in [`cinematics/`](cinematics/README.md).
 

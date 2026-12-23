@@ -184,7 +184,7 @@ const p1Cradle = {
       triggers: [
         {
           on: 'time', at: 0.5,
-          cutscene: { id: 'p1_well', at: 'well', title: 'The Hearthwell', subtitle: 'Day 1, 187 D. Three ships and a sky-barge. Ninety-one people, and one fallen star.', ttl: 7 },
+          cutscene: { id: 'p1_well', at: 'well', title: 'The Hearthwell', subtitle: 'Day 1, 187 D. The crater is still warm underfoot.', ttl: 7 },
         },
         { on: 'time', at: 7, say: P1('crew_rally') },
       ],
@@ -238,7 +238,7 @@ const p1Cradle = {
         marker('stake_west', spot('rise', -5, 0), 'West stake'),
       ],
       say: P1('phase_3'),
-      cutscene: { id: 'p1_stone', at: 'rise', title: 'Brazier Rise', subtitle: 'Lowered as you would set down a sleeping child. A child the size of a house.', ttl: 5 },
+      cutscene: { id: 'p1_stone', at: 'rise', title: 'Brazier Rise', subtitle: 'Every back on the chains bends at once.', ttl: 5 },
       triggers: [
         { on: 'beacon', count: 1, say: line('cog', 'Peg, peg, gap, peg. The gap is on purpose. You have to be able to get home.') },
       ],
@@ -315,11 +315,11 @@ const p2FirstNight = {
         marker('north', spot('rise', -6, -3), 'Ridge stake', { hold: 2 }),
         marker('east', EAST_GAP, 'East trench', { hold: 2 }),
       ],
-      say: line('cog', 'Ground temperature is falling at the stakes. Read them for me. I have a Turret in each hand.'),
+      say: line('cog', 'Read the stakes for me. I have a Turret in each hand.'),
       triggers: [
         {
           on: 'beacon', id: 'east',
-          say: line('dart', 'There is water in this trench. It was dry at noon. It has not rained.'),
+          say: line('dart', 'East trench is wet to the ankle now. It has not rained.'),
         },
       ],
     },
@@ -333,7 +333,7 @@ const p2FirstNight = {
       objectives: [{ id: 'fourteen', kind: 'kill', label: 'Count fourteen', target: 14 }],
       say: P2('start'),
       triggers: [{ on: 'kill', count: 10, say: P2('phase_2') }], // the porter, and the count given up: both before the east gap
-      cutscene: { id: 'p2_rising', at: EAST_GAP, title: 'Night 1', subtitle: 'The ground stands up. It has no eyes, and all of it is looking at the fire.', ttl: 5 },
+      cutscene: { id: 'p2_rising', at: EAST_GAP, title: 'Night 1', subtitle: 'The ground inside the stakes stands up, in a ring round the camp.', ttl: 5 },
     },
 
     {
@@ -361,7 +361,7 @@ const p2FirstNight = {
       waves: [{ at: 4, every: 7, count: 3, types: { skitter: 3 }, near: EAST_GAP, radius: 240 }],
       hard: [{ at: 3, every: 5, count: 3, types: { skitter: 9 }, near: 'hold', radius: 340 }],
       vow: [{ at: 6, types: { skitter: 10 }, near: 'hold', radius: 340 }],
-      cutscene: { id: 'p2_down', at: BRASK_LIES, title: 'The east gap', subtitle: 'Anvil down. Brask down. Three on him.', ttl: 4 },
+      cutscene: { id: 'p2_down', at: BRASK_LIES, title: 'The east gap', subtitle: 'The shield goes down in the trench. The gap is open.', ttl: 4 },
     },
 
     {
@@ -379,7 +379,7 @@ const p2FirstNight = {
     },
 
     draftPhase('What the ash leaves', {
-      cutscene: { id: 'p2_dawn', at: 'rise', title: 'Dawn', subtitle: 'Count of the dead: nine. Count of the dead standing: one.', ttl: 5 },
+      cutscene: { id: 'p2_dawn', at: 'rise', title: 'Dawn', subtitle: 'The ash lies flat. Somebody starts to count.', ttl: 5 },
       say: [
         line('patch', 'There are pieces of it in the ash, and they are still warm. One each. I do not know why one each.'),
         line('cog', 'Mine hums. I am going to put it in something.'),
@@ -560,8 +560,8 @@ const p3Sundering = {
       objectives: [{ id: 'roads', kind: 'beacon', label: 'Clear the roads for the three thirds', target: 3 }],
       beacons: [
         road('road_north', 'North, to the rise'),
-        road('road_south_east', 'South-east, to the point'),
-        road('road_south_west', 'South-west, to the terraces'),
+        road('road_south_east', 'South-east, to the Azure hill'),
+        road('road_south_west', 'South-west, to the Jade hill'),
       ],
       say: P3('phase_2'),
       cutscene: { id: 'p3_three', at: 'well', title: 'The Sundering', subtitle: 'One for each of them, so that no one night can put out all of it.', speaker: 'forge', ttl: 6 },
@@ -614,7 +614,7 @@ const p3Sundering = {
         const [hold, dx, dy] = P3_POSTS[e.id];
         raise(ctx, 'shield', hold, [[dx, dy]]);
       }
-      if (e.on === 'kill' && e.elite && once(ctx, 'crowned')) ctx.say(P3('first_blood'));
+      if (e.on === 'kill' && e.elite === 'plated' && once(ctx, 'crowned')) ctx.say(P3('first_blood'));
       // Her line is "at the well": a fall on the rise, before the fire comes down, does not get it.
       if (e.on === 'down' && e.team === ctx.team && (ctx.phase.id === 'anvil' || ctx.phase.id === 'thirds') && once(ctx, 'hero_down')) ctx.say(P3('hero_down'));
       if (e.on === 'spawn' && e.type === 'colossus' && once(ctx, 'boss')) {

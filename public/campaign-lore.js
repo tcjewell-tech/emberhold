@@ -222,13 +222,13 @@ export const MISSION_SCRIPTS = {
       say('thessa', 'level', 'It stays. We wall the well and we stand here until we are dead.', 'three orders'),
       say('onwe', 'urgent', "Put it in the ground. Don't strike it. It's alive, can't you feel it?", 'three orders'),
       say('forge', 'slow', 'All three of you are right. That is the trouble. Put it on my anvil.', 'the choice'),
-      say('forge', 'grave', 'Three. Not two, two can still both go out. So that no one night can put out all of it.', 'the choice'),
+      say('forge', 'grave', 'Three. Not two, two can still both go out. Not four, I do not have four parties.', 'the choice'),
       say('anvil', 'grave', 'Take your time, Maren. We will stand behind you.', 'the line'),
       say('dart', 'wry', "Behind, in front, all round. Somebody has to stay at the bottom. That's us.", 'the line'),
     ],
     commsByTrigger: {
       start: [
-        say('forge', 'slow', 'Cold set. Three-pound hammer, so I can feel what it does. Keep them off me.'),
+        say('forge', 'slow', 'I have the three-pound hammer. I hope I do not need it.'),
         say('cog', 'quick', 'All five shield posts burning. There are three of them near you. Guess why.'),
       ],
       phase_1: [
@@ -253,7 +253,7 @@ export const MISSION_SCRIPTS = {
         say('patch', 'quiet', 'My hands are full. Stay close and I will manage.'),
       ],
       first_blood: [
-        say('cog', 'sharp', "Crowned one in the dust. It had my hull plate in it. Not mine. Azure rivets."),
+        say('cog', 'sharp', 'Crowned one, down. Look at its side. That is hull plate. Azure rivets.'),
       ],
       hero_down: [
         say('dart', 'grim', "Somebody's down at the well. Do not stop. They knew what this was."),
@@ -263,7 +263,7 @@ export const MISSION_SCRIPTS = {
         say('dart', 'fast', 'Everything out there wants that anvil. Shoot faster.'),
       ],
       boss_arrival: [
-        say('colossus', 'wordless', 'The ground cracks in a ring. The big one is coming down the hill after the fire.'),
+        say('colossus', 'wordless', 'The ground cracks in a ring. The big one is coming up the rise at the fire.'),
         say('anvil', 'grave', 'Good evening.'),
       ],
       secondary_done: [
@@ -271,7 +271,7 @@ export const MISSION_SCRIPTS = {
       ],
       victory: [
         say('dart', 'wry', "They're up the slopes. All three. Look at that. Look how small they are."),
-        say('forge', 'grave', "I can see the green one, very small, nearly at the top. I've left the book open."),
+        say('forge', 'grave', "I can see Lir's third, very small, nearly at the top. I've left the book open."),
       ],
       defeat: [
         say('narrator', 'grave', 'One fire, in one place, and one bad night. All of it, for everyone, for good.'),
@@ -354,7 +354,7 @@ export const MISSION_SCRIPTS = {
       ],
     },
     debriefing: [
-      say('narrator', 'measured', "The Ember changes its voice, from a purr to something lower."),
+      say('narrator', 'measured', 'The Ember sounds different at dusk, lower than a purr.'),
       say('forge', 'dry', 'Everything out there used to be part of everything in here. Do not pity it. Do not forget it.'),
       say('wren', 'curious', 'What do I do?'),
       say('forge', 'slow', 'Tonight? Hold the lamp and count.'),
@@ -376,7 +376,7 @@ export const MISSION_SCRIPTS = {
       say('tamsin', 'stern', "Skitters. It's the first night, it sends the plain ones. Count.", 'rising'),
       say('wren', 'frank', 'I was watching the shore.', 'rising'),
       say('tamsin', 'stern', "It doesn't come from the sea. It comes up wherever the night water got under the slag.", 'rising'),
-      say('dart', 'wry', 'Five to Venn and nobody has bought me a drink.', 'banter'),
+      say('dart', 'wry', 'Somebody owes me a drink at five.', 'banter'),
       say('tamsin', 'fair', 'We call every fifth. It tells the fire its crew is working.', 'the count'),
     ],
     commsByTrigger: {
@@ -394,7 +394,7 @@ export const MISSION_SCRIPTS = {
       ],
       phase_3: [
         say('forge', 'slow', 'East side. They found the low Wall. Stand by it.'),
-        say('dart', 'fast', 'Last of them are bunched. Come and see what a Scattergun is for.'),
+        say('dart', 'fast', 'Last of them are bunched. Come and see what a Pulse rifle is for.'),
       ],
       first_blood: [
         say('dart', 'fast', "I've gone out too far. Story of every first night."),
@@ -431,6 +431,7 @@ export const MISSION_SCRIPTS = {
       say('dart', 'wry', "That's Hob's hook. Hob Dray taught me a door is just a wall that lost an argument."),
       say('wren', 'curious', "There wasn't a dawn offering yesterday."),
       say('dart', 'grim', 'No. Yesterday nobody had died yet.'),
+      say('wren', 'frank', 'At home they teach that the other two stole the fire in the night.'),
       say('forge', 'slow', 'Nobody stole any fire. One person broke it, on purpose, with a hammer. Ask me another day.'),
       say('tamsin', 'stern', 'The well comes up within the hour, and you are taking a mantle.'),
     ],
@@ -483,7 +484,7 @@ export const MISSION_SCRIPTS = {
       ],
       first_blood: [
         say('wren', 'frank', "It's cold. It's only cold. Is this what it is?"),
-        say('dart', 'wry', "A Dart who's dead isn't in the ring. That's the first lesson."),
+        say('dart', 'wry', "Down isn't dead. It isn't in the ring, either."),
       ],
       hero_down: [
         say('dart', 'wry', 'Eight breaths and a bad taste. Keep pulling on that well.'),
@@ -507,7 +508,7 @@ export const MISSION_SCRIPTS = {
       ],
     },
     debriefing: [
-      say('wren', 'frank', 'The wellfire felt like standing inside a bell.'),
+      say('wren', 'frank', 'The well felt like standing inside a bell.'),
       say('tamsin', 'fair', 'You took a mantle, emptied crates and stood at the Hearthwell against Brazier Rise. That is a day.'),
       say('dart', 'wry', "Five people who couldn't find anything else to do. Best thing I was ever part of. Don't repeat that."),
       say('tamsin', 'stern', 'Something new always comes on the second night. Up.'),
@@ -526,7 +527,7 @@ export const MISSION_SCRIPTS = {
     recordUnlocked: 'rec_04_field_bestiary',
     briefing: [
       say('tamsin', 'stern', 'Spitters. The first night anyone shot at it, nothing kept its distance. Then these did.', 'spitters'),
-      say('dart', 'grim', "If one of us kneels at the Altar, the fire pays. A tenth of what it has. You'll hear it.", 'altar'),
+      say('dart', 'grim', 'On the third day the well brings up something else. None of us talks near it.', 'altar'),
       say('tamsin', 'stern', 'A red moon tonight. They run faster and smell the Five from much further off.', 'moon'),
       say('cog', 'quick', "Wall: Azure. Turret: Amber. Spikes: Jade. Three peoples, one hold. Nobody had the whole idea.", 'works'),
       say('cog', 'quick', 'Newest thing on the island. A pipe down to the cold of the Greywater, and a vent.', 'pylon'),
@@ -567,7 +568,7 @@ export const MISSION_SCRIPTS = {
         say('patch', 'quiet', 'He is down. The red moon gives them longer legs. Stay closer.'),
       ],
       ember_low: [
-        say('tamsin', 'urgent', 'The Altar took a tenth and the moon wants the rest. Guard the glass!'),
+        say('tamsin', 'urgent', 'The moon wants all of it. Guard the glass!'),
         say('forge', 'urgent', 'Stand close. Let my plate do its work.'),
       ],
       boss_arrival: [
@@ -586,10 +587,10 @@ export const MISSION_SCRIPTS = {
       ],
     },
     debriefing: [
-      say('dart', 'grim', 'Dace Unwin. Gate corporal. He and Nell argued a month about whether lightning could be told.'),
+      say('dart', 'grim', 'Dace Unwin, a gate corporal, long dead. He and Nell argued a month about lightning.'),
       say('narrator', 'measured', 'At dawn the old smith stands alone on the first terrace, looking at the middle of the island.'),
       say('wren', 'curious', 'Why would the fire pay for that stone?'),
-      say('dart', 'grim', "Ask Maren. After the fifth night. It's hers to tell."),
+      say('dart', 'grim', "Ask Maren. On the fifth day. It's hers to tell."),
     ],
   },
 
@@ -607,18 +608,17 @@ export const MISSION_SCRIPTS = {
     summary: 'Wren is given the horn. Take the Wellfire with five against three, then hold the hold under its Blessing.',
     recordUnlocked: 'rec_05_assay_of_tears',
     briefing: [
-      say('tamsin', 'stern', "You lost the last one by being the third and then not being. So don't be one of three.", 'the horn'),
+      say('tamsin', 'stern', 'Last time at the well you came in ones. This time come as five.', 'the horn'),
       say('wren', 'curious', "Cog and Forge don't leave the hold.", 'the horn'),
-      say('tamsin', 'fair', 'They do if they are called. A falling note is the Well. Two short is the Hearth.', 'the horn'),
-      say('tamsin', 'fair', 'One long and rising is the Raid. A call carries eight breaths.', 'the horn'),
+      say('tamsin', 'fair', 'They do if they are called. You will learn the calls at the rim.', 'the horn'),
       say('wren', 'curious', "I'm blowing it?", 'the horn'),
       say('tamsin', 'stern', "A Keeper isn't a passenger, whatever Venn calls you. Go on.", 'the horn'),
-      say('dart', 'grim', "That's Azure in the ring. That one has never wasted a round. Or laughed, for years.", 'approach'),
     ],
     commsByTrigger: {
       start: [
         say('wren', 'frank', 'Well-call. All of you. Straight in, no crates.'),
         say('dart', 'fast', 'Somebody has got there first. Blue rims.'),
+        say('dart', 'grim', "That's Azure in the ring. That one has never wasted a round. Or laughed, for years."),
       ],
       phase_1: [
         say('azure_dart', 'flat', 'Venn.'),
@@ -660,7 +660,7 @@ export const MISSION_SCRIPTS = {
         say('wren', 'frank', 'Oh. This is what they had.'),
       ],
       victory: [
-        say('dart', 'wry', "The Blessing. Orrin says it's a little of what the whole fire was like. A very little."),
+        say('dart', 'wry', 'Five to three at the well, and the fourth night held under its Blessing.'),
         say('tamsin', 'fair', 'Listen. The purring dropped a whole tone. It was holding its breath.'),
       ],
       defeat: [
@@ -690,8 +690,6 @@ export const MISSION_SCRIPTS = {
     briefing: [
       say('forge', 'dry', "I'd like, once, to be kept. By somebody who doesn't know how it goes.", 'mantle'),
       say('forge', 'slow', "It's an anvil. Mine. I set my forge down here on the first day, for the heat.", 'the well'),
-      say('forge', 'grave', 'Three captains came down the hill with the fire, shouting. Every one of them was right.', 'the story'),
-      say('forge', 'grave', 'So I thought: three. Three is how many I could carry the blame for.', 'the story'),
       say('wren', 'curious', "What happens if you step in?", 'the choice'),
       say('forge', 'dry', 'It works. That is the curse. One thing I carry gets deepened. Two works go up a tier.', 'the choice'),
       say('forge', 'dry', 'And the ground objects. The ash remembers that the fire got away from it here.', 'the choice'),
@@ -733,7 +731,7 @@ export const MISSION_SCRIPTS = {
         say('patch', 'quiet', 'I am here. Hands full. It suits me.'),
       ],
       secondary_done: [
-        say('cog', 'quick', 'Gold corners on the Pylon and the Shield Generator. I did not pay for them!'),
+        say('cog', 'quick', 'The Pylon and the Shield Generator took the gold from a mile off. How does iron know?'),
       ],
       victory: [
         say('forge', 'slow', "I'm standing where I started and I haven't taken one step toward my hammer."),
@@ -746,12 +744,9 @@ export const MISSION_SCRIPTS = {
       ],
     },
     debriefing: [
-      say('wren', 'curious', 'Every vigil ends with one fire, whole. Why not leave it?'),
-      say('forge', 'slow', 'Because it counts the nights. The longer a fire sits, the more of the island wakes to it.'),
-      say('forge', 'slow', "The only quiet is to move it, and a whole one takes about ninety pairs of hands."),
-      say('forge', 'grave', "Who breaks it? The youngest Keeper at the fire that won. So the newest knows what it cost."),
-      say('wren', 'curious', 'What comes tonight?'),
-      say('forge', 'dry', 'The same thing that came the first time. It has had no new idea about walls in seventy-five years.'),
+      say('wren', 'curious', 'When one fire wins, who breaks it?'),
+      say('forge', 'grave', 'The youngest Keeper at the fire that won. So the newest knows what it cost.'),
+      say('narrator', 'measured', 'Wren is the youngest Keeper at the Greenstep by forty years. She does not say so.'),
     ],
   },
 
@@ -766,11 +761,11 @@ export const MISSION_SCRIPTS = {
     summary: 'The first Tyrant. The ground gathers before the blow. Be outside the ring when it closes.',
     recordUnlocked: 'rec_07_tyrant_night_orders',
     briefing: [
-      say('tamsin', 'grave', 'The ground gathers before the blow. Be outside the ring when it closes.', 'the sheet'),
+      say('tamsin', 'grave', 'Read the sheet at the hold. Tonight it is not a suggestion.', 'the sheet'),
       say('tamsin', 'stern', 'Every fifth night, a Tyrant. One for each fire still burning. Ours is ours.', 'the sheet'),
       say('wren', 'curious', 'How long is the ring?', 'the sheet'),
       say('tamsin', 'grave', 'About a breath. That breath is the whole of your life.', 'the sheet'),
-      say('tamsin', 'stern', "Stop spending your second breath on running to crates. Everyone home tonight.", 'hearth-call'),
+      say('tamsin', 'stern', 'Stop spending your second breath on running to crates.', 'hearth-call'),
       say('anvil', 'grave', 'I will be at the gap. Outside the red. Somebody did tell me.', 'post'),
     ],
     commsByTrigger: {
@@ -807,7 +802,7 @@ export const MISSION_SCRIPTS = {
         say('cog', 'sharp', "Thread on the ground! Who stood in the red? Don't tell me, move."),
       ],
       ember_low: [
-        say('tamsin', 'urgent', 'It is hitting the Ember! Nothing shrugs off the island. Pull it off the seat!'),
+        say('tamsin', 'urgent', 'It is hitting the Ember! The fire shrugs off shot, not this. Pull it off the seat!'),
         say('narrator', 'grave', 'The fire makes the noise a cat makes when a door shuts on it.'),
       ],
       boss_arrival: [
@@ -827,11 +822,9 @@ export const MISSION_SCRIPTS = {
       ],
     },
     debriefing: [
-      say('tamsin', 'grave', 'Under half. We have held on less.'),
       say('tamsin', 'fair', "Azure's blue lamp is fluttering. They spent the day bleeding Amber instead of mending."),
-      say('forge', 'slow', "First fifth night in a long while I've seen the far side of without thinking about the well."),
-      say('forge', 'dry', "You spent your second breath early. That's a thing you only have to know once."),
-      say('tamsin', 'fair', 'Stood a Tyrant night. Died once. Came back running. It is in the book.'),
+      say('forge', 'dry', 'Mind your second breath on the next one. The ring leaves no room for a late step.'),
+      say('narrator', 'measured', 'At the foot of the standing orders, in very old ink: Maren said it first. The ground tells you.'),
     ],
   },
 
@@ -851,9 +844,7 @@ export const MISSION_SCRIPTS = {
     briefing: [
       say('tamsin', 'grave', "We cannot put out a fire. Nobody can. Living fire shrugs off shot.", 'the rule'),
       say('tamsin', 'grave', 'The Tide does the killing on this island. All a raid does is hold the door for it.', 'the rule'),
-      say('wren', 'frank', 'I feel sick.', 'the rule'),
-      say('tamsin', 'fair', 'Good. Stay sick. The Keepers who stop feeling sick are the ones I do not sleep near.', 'the rule'),
-      say('cog', 'quick', 'Heart-fired red. That is as far as anything goes. One trick each, up here.', 'works'),
+      say('cog', 'quick', 'Heart-fired red. One trick each, up here.', 'works'),
       say('dart', 'wry', "Don't walk into their Walls. You'll remember why.", 'approach'),
     ],
     commsByTrigger: {
@@ -909,12 +900,9 @@ export const MISSION_SCRIPTS = {
       ],
     },
     debriefing: [
-      say('tamsin', 'grave', "Azure doesn't want any fire out. They want every fire too weak to leave."),
-      say('wren', 'curious', 'And us? What do we want?'),
-      say('tamsin', 'fair', 'We want it to grow. We cut the seat big, every vigil, in case this is the one.'),
-      say('wren', 'curious', "What's the moon tonight?"),
-      say('tamsin', 'grave', 'The ember band. The one that only got one word.'),
-      say('narrator', 'grave', 'All seven of them say aye.'),
+      say('narrator', 'grave', 'Seven Keepers vote to call the dusk. All seven say aye.'),
+      say('tamsin', 'stern', 'Bank the fire and fetch the lamps. The ninth night comes early.'),
+      say('narrator', 'measured', 'Three captains once wrote home on the same ship, each naming a different fire. None of the letters arrived.'),
     ],
   },
 
@@ -930,16 +918,14 @@ export const MISSION_SCRIPTS = {
     recordUnlocked: 'rec_09_kit_list',
     briefing: [
       say('dart', 'fast', 'Volatile. They go off when they die. Nobody kills anything in the gap!', 'volatile'),
-      say('patch', 'quiet', "They don't clear themselves. The burst only half hurts its own kind. You must start it.", 'volatile'),
-      say('tamsin', 'grave', 'Tenth night. She does not come alone. She is never alone again after the first breath.', 'the sheet'),
+      say('patch', 'quiet', 'Stay wide of the bursts. I can mend a burn, not five of you standing in the same one.', 'volatile'),
+      say('tamsin', 'grave', 'After the ember band comes the tenth night, and the second Tyrant.', 'the sheet'),
       say('tamsin', 'stern', 'She hatches beside her and spits five at a throw. Her ring is green. Same rule.', 'the sheet'),
-      say('tamsin', 'fair', 'Sit down, Wren.', 'the sheet'),
-      say('wren', 'curious', "That's the first time you've used my name.", 'the sheet'),
     ],
     commsByTrigger: {
       start: [
         say('dart', 'fast', 'Pick the first one, middle of the pack, and watch the pack unzip.'),
-        say('cog', 'quick', 'Pylon howling. Spikes raised red. Come on then.'),
+        say('cog', 'quick', 'Pylon howling. Raise the Spikes red and come on.'),
       ],
       phase_1: [
         say('narrator', 'measured', 'A seam parts along her side and three Skitters fall out, wet, and get up running.'),
@@ -986,10 +972,9 @@ export const MISSION_SCRIPTS = {
       ],
     },
     debriefing: [
-      say('wren', 'curious', 'She came here. She knew, and she came here and shot at our Tyrant.'),
-      say('tamsin', 'grave', "Azure doesn't want any fire out. You thought I was describing a strategy."),
       say('narrator', 'measured', 'One brass round stands on its end on the seed-bed wall. Sael does not pick it up all day.'),
-      say('tamsin', 'fair', "Truce lamp. Put water on. That'll be Corin Marrow, and he takes it black."),
+      say('narrator', 'measured', 'In the south-east, Breakwater Point sits dark. Six chairs are carried out round the green fire.'),
+      say('corin', 'dry', 'Good morning, Tamsin Lir. I brought my own cup.'),
     ],
   },
 
@@ -1004,13 +989,10 @@ export const MISSION_SCRIPTS = {
     summary: 'Azure Keepers sit at the green fire. Hold through an ash storm, hear about the Citadel, and find the black case.',
     recordUnlocked: 'rec_10_almanac_and_stakes',
     briefing: [
-      say('corin', 'dry', "No stakes. Tamsin Lir, you've gone soft.", 'the hearth'),
-      say('tamsin', 'stern', 'I had a Spark landing.', 'the hearth'),
-      say('corin', 'dry', 'Before the first dusk a Keeper may drive iron into the seat. Each is a vow for worse.', 'stakes'),
-      say('corin', 'dry', "Kindled, Cinder Tide, Eclipse Rising, Iron Tyrants, Ember's Edge. Each sits on the ones below.", 'stakes'),
-      say('wren', 'curious', "But why? It's hard enough.", 'stakes'),
-      say('corin', 'tired', 'We watch people who cannot die do our fighting. A stake is how some of us put something down.', 'stakes'),
-      say('tamsin', 'stern', 'Thirty-six deeds, before you ask. Now post your lamp.', 'dusk'),
+      say('narrator', 'measured', 'Six Azure Keepers sit down at your hearth, their truce lamp on its pole beside them.', 'the hearth'),
+      say('corin', 'dry', 'Breakwater Point is banked. That leaves us plenty of time to watch how you keep yours.', 'the hearth'),
+      say('tamsin', 'stern', 'Corin Marrow knows the Almanac and the five holes cut round every hearthstone.', 'stakes'),
+      say('wren', 'curious', 'Five empty holes in the stone. I never asked what they were for.', 'stakes'),
     ],
     commsByTrigger: {
       start: [
@@ -1047,13 +1029,13 @@ export const MISSION_SCRIPTS = {
         say('tamsin', 'urgent', 'Under the Walls! It is snowing and they are at the seat.'),
       ],
       boss_arrival: [
-        say('patch', 'quiet', 'Something large is walking in the ash. I cannot see its crown yet.'),
+        say('patch', 'quiet', 'A plated one, and large. I would like it not to reach me.'),
       ],
       secondary_done: [
         say('corin', 'dry', 'Ember Guard already. You will be insufferable by thirty.'),
       ],
       victory: [
-        say('corin', 'tired', 'Quiet night. I did say. Put water on again, would you.'),
+        say('corin', 'tired', 'You are still here. Good. Put water on again, would you.'),
         say('dart', 'wry', 'Fourteen days. Nobody is more surprised than me.'),
       ],
       defeat: [
@@ -1064,10 +1046,7 @@ export const MISSION_SCRIPTS = {
     debriefing: [
       say('corin', 'tired', 'Ninety Keepers lit the last Citadel. Twenty-seven nights. I walked off the Rise with eleven.'),
       say('corin', 'dry', "To ask for the hands you must first say, to two peoples, that the thing isn't yours. It turns out people would rather pick up a hammer."),
-      say('tamsin', 'grave', 'Every hold has it. All three boxes have the same hammer in them. Ask Tallow.'),
-      say('tamsin', 'grave', 'Tonight is the third Tyrant and the red moon on one night. Steady.'),
-      say('wren', 'curious', "What's the third Tyrant?"),
-      say('tamsin', 'grave', 'The only thing out there with a mind.'),
+      say('narrator', 'grave', 'Under the hearth-seat, the black case sits closed. Two lamps remain on the island, and the fifteenth dusk is coming.'),
     ],
   },
 
@@ -1082,12 +1061,12 @@ export const MISSION_SCRIPTS = {
     act: 'IV',
     region: 'greenstep',
     canonSource: 'lore/chapters/11-the-sovereign.md',
-    summary: 'A red moon and the third Tyrant on one night. It speaks to the fire in the voices of the eighty-six.',
+    summary: 'A red moon and the third Tyrant on one night. Two lamps remain, and what waits in the ash has a mind.',
     recordUnlocked: 'rec_11_sovereign_said',
     briefing: [
-      say('narrator', 'grave', 'The moon comes up red, and nothing rises. That is the first wrong thing.', 'waiting'),
-      say('dart', 'grim', "It's holding them. Nothing else out there can. Everything else just goes.", 'waiting'),
-      say('wren', 'curious', 'What is it?', 'waiting'),
+      say('narrator', 'grave', 'Tonight the moon will come up red. Watch for what does not rise.', 'waiting'),
+      say('dart', 'grim', "It holds them. Nothing else out there can. Everything else just goes.", 'waiting'),
+      say('wren', 'frank', 'Lir says it has a mind. What does that mean out here?', 'waiting'),
       say('dart', 'grim', 'The biggest piece of the husk there is. The only one with a will.', 'waiting'),
       say('forge', 'slow', "It's the nearest thing the star has to a voice.", 'waiting'),
       say('dart', 'fast', "Its ring is violet. It doesn't hit where it stands. It steps, and then it bursts.", 'orders'),
@@ -1143,8 +1122,6 @@ export const MISSION_SCRIPTS = {
         say('cog', 'quick', 'Frost Pylon survived a Sovereign. I want it written somewhere.'),
       ],
       victory: [
-        say('sovereign', 'one voice', 'Home.'),
-        say('narrator', 'grave', 'There was only ever the coat. Then all of it lets go of all the rest.'),
         say('dart', 'grim', 'Oh. She was better than me. Some days.'),
       ],
       defeat: [
@@ -1153,34 +1130,27 @@ export const MISSION_SCRIPTS = {
       ],
     },
     debriefing: [
-      say('narrator', 'measured', 'Two rivers of light run down from two hills, and climb the seven terraces into the green coal.'),
-      say('narrator', 'measured', 'The fire fills the seat Jade cut too large for three hundred and twelve vigils. It fits.'),
       say('dart', 'grim', "I've got both of her. The one who wasted shot and the one who never did."),
       say('dart', 'wry', "She's telling me to go right."),
-      say('patch', 'quiet', 'It took back what was offered. I will not call that an answer. It is a symptom.'),
-      say('narrator', 'grave', 'Tamsin Lir stands over Wren with a flat case of black wood, and is not yet holding it out.'),
+      say('narrator', 'measured', 'Dawn 16. One fire burns on the Greenstep, whole and the colour of honey, and waits for noon.'),
     ],
   },
 
   c12_citadel: {
     id: 'c12_citadel',
     title: 'The Hammer',
-    subtitle: 'Day 16 and the sixteenth Citadel',
+    subtitle: 'Day 16',
     era: '262D',
     act: 'IV',
     region: 'brazier_rise',
     canonSource: 'lore/chapters/12-the-hammer.md',
-    summary: 'Do not strike the fire. Call the boat crews ashore, carry it whole to the first hearthstone, and hold the first night.',
+    summary: "The winner's morning ends at noon. Three holds watch the Greenstep, and the youngest Keeper waits by the block.",
     recordUnlocked: 'rec_12_citadel_roll',
     briefing: [
-      say('tamsin', 'fair', 'The fire that wins gets the morning. We wait for it to root.', 'the morning'),
-      say('patch', 'quiet', "A bud on the pear whip, in Frostfall. That's not a cure.", 'the morning'),
-      say('dessa', 'loud', "Get on with it, girl. I've a third to carry four miles and seat before dark.", 'noon'),
-      say('forge', 'grave', 'Twice. The first blow does nothing.', 'the block'),
-      say('wren', 'frank', 'Unkept, we do what we did. Kept, we can do something new. Who was keeping them?', 'the block'),
-      say('wren', 'frank', 'No.', 'the block'),
-      say('cog', 'sharp', "There isn't time for a no. It has to move, and it can't move whole. That's weight.", 'sums'),
-      say('wren', 'frank', "There's a boat in the Ringwater for every hold. Has anyone asked them?", 'sums'),
+      say('tamsin', 'fair', 'Seven of us sit round the seat with the oil, and the whole shore is watching.', 'the morning'),
+      say('patch', 'quiet', 'The heat came back into the terraces before sunrise. That is not a cure, either.', 'the morning'),
+      say('wren', 'frank', 'How long until noon?', 'noon'),
+      say('tamsin', 'grave', 'Not long. At noon, the youngest Keeper picks up the hammer.', 'noon'),
     ],
     commsByTrigger: {
       start: [
@@ -1241,11 +1211,11 @@ export const MISSION_SCRIPTS = {
     },
     debriefing: [
       say('narrator', 'measured', 'The sixteenth Citadel is the first carried by people who are not Keepers.'),
-      say('narrator', 'measured', 'Wren writes the year, the vigil, and who carried it. In the column for nights stood, nothing.'),
+      say('narrator', 'measured', 'On the board by the first hearthstone, a new hand adds a line.'),
       say('dessa', 'grim', 'One vigil. Then I want it on a boat.'),
-      say('wren', 'frank', "One's more than there's been."),
+      say('wren', 'frank', "One's a start. Ask the boats again after."),
       say('dart', 'wry', 'Oh good. A passenger. Where are we going?'),
-      say('narrator', 'grave', 'On three sides the island begins, very quietly, to stand up. Whether the Citadel stands is not told.'),
+      say('narrator', 'grave', 'At dusk, on three sides, the island begins to stand up again. Whether the Citadel stands is not told.'),
     ],
   },
 
@@ -1272,7 +1242,7 @@ export const MISSION_SCRIPTS = {
     ],
     commsByTrigger: {
       start: [
-        say('prism', 'cool', 'Fog on the causeway. Use the pillars. So will they.'),
+        say('prism', 'cool', 'Dark water off the causeway. Use the pillars. So will they.'),
         say('bramble', 'grim', 'I have the south bridge. Nothing crosses it standing up.'),
       ],
       phase_1: [
@@ -1530,7 +1500,7 @@ export const MISSION_SCRIPTS = {
       ],
       boss_arrival: [
         say('traveler', 'sly', 'Here the old cook always bangs the pot, so you know it has arrived.'),
-        say('prism', 'cool', 'Leviathan north. Weaver somewhere behind it. Spread out.'),
+        say('prism', 'cool', 'Leviathan north. It has seen us. Spread out.'),
       ],
       secondary_done: [
         say('prism', 'precise', 'Both turrets before the first volley landed. I will allow myself a smile.'),
@@ -1868,7 +1838,7 @@ export const TRAVELER_JOURNAL = {
     missionId: 't01_sunken_causeway',
     title: 'The Cook of the Azure Boat',
     teller: 'A ship\'s cook, heard second-hand by the Oar-Hand',
-    setting: 'A driftwood fire on the south-east shingle, the pot still on it.',
+    setting: 'The galley brazier on the Azure boat, anchored off the south-east shingle, the pot still on it.',
     paragraphs: [
       'The three boats stand off in the Ringwater while a vigil is fought. There is nothing to do on them but wait and talk, and the talk grows.',
       'The cook says there is a second shore, the Sunken Ruin, where pillars cut the sight and two bridges cross. No Keeper has walked it, and no page of the Record names it.',
@@ -1876,7 +1846,7 @@ export const TRAVELER_JOURNAL = {
       'He puts works there no hold has ever raised: a Flame Mortar that lobs, a Scrap Relay that earns, a Jump Pad that throws you over your own Wall.',
       'And the Armored Convoy, rolling with its escorts and a chest. Ask him where it is going and he asks for more salt.',
     ],
-    caveat: "The Five never met Prism. Nothing here is in the canon of the Five.",
+    caveat: 'The Five never sat at this fire. Nothing here is in the canon of the Five.',
   },
   t02_caldera_vents: {
     id: 'journal_t02',

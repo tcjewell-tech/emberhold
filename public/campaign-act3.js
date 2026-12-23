@@ -293,7 +293,7 @@ const c08TheRaid = {
       ],
       onStep: ctx => hearOut(ctx),
       say: [
-        line('wren', 'Dessa Cael says the Foundries lost a hall. Fourteen hundred moved up a level. She said to tell you.'),
+        line('wren', 'Dessa Cael says the Foundries lost a hall. Fourteen hundred moved into full halls. She said to tell you.'),
         line('narrator', 'Lir takes it without a word.'),
         line('wren', 'And Azure? They could have had the fire. They walked away from it.'),
         line('tamsin', 'They do not want any fire out. They want every fire too weak to leave. It is a sane thing to want.'),
@@ -303,7 +303,7 @@ const c08TheRaid = {
     },
 
     lastWord('What is the moon tonight?', [
-      line('narrator', 'Seven Keepers round one hearth, looking at a sun with an hour still in it. The soft book is open. A finger stops.'),
+      line('narrator', 'Seven Keepers round one hearth, looking at a sun with an hour still in it. The Almanac lies open. Tamsin stops a finger on one line.'),
       line('tamsin', 'The ember band. The one that only got one word.'),
     ]),
   ],
@@ -447,7 +447,7 @@ function onTheirHill(ctx) {
   if (justFell(them)) tell(ctx, C8, 'first_blood');
   if (isDone(ctx, 'pull')) tell(ctx, C8, 'secondary_done');
   if ((near(ours, rise, 470).length || clock > HEARTH_CALL_AT) && quiet(ctx) && once(ctx, 'dessa')) {
-    ctx.cutscene({ id: 'c08_dessa', at: 'rise', title: 'Dessa Cael', subtitle: 'A woman on the rim of the pale stone, soot to the elbows, a horn at the hip. No rim of light. Nobody has ever shot a Keeper.', speaker: 'dessa', ttl: 6 });
+    ctx.cutscene({ id: 'c08_dessa', at: 'rise', title: 'Dessa Cael', subtitle: 'Soot to the elbows, a horn at her hip. Nobody has ever shot a Keeper.', speaker: 'dessa', ttl: 6 });
     tell(ctx, C8, 'phase_3');
     ctx.objective('rim', { cur: 1 });
   }
@@ -714,7 +714,7 @@ const HOLES = [{ x: 780, y: 2290 }, { x: 930, y: 2400 }, { x: 790, y: 2450 }]; /
 
 const c10TheStakes = {
   id: 'c10_the_stakes',
-  summary: 'Nights 11 to 14. Corin Marrow comes with six chairs, a dark lamp and a story about a Citadel.',
+  summary: 'Nights 11 to 14. Corin Marrow comes with six chairs, a truce lamp and a story about a Citadel.',
   bonus: [
     hearth(35), falls(12),
     { id: 'raise', kind: 'upgrade', label: 'Have 3 raised works', target: 3 },

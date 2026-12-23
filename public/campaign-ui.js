@@ -85,10 +85,10 @@ const medalOf = (medal) => (MEDALS.includes(medal) ? medal : 'none');
 /** The horn's calls, in the order the buttons stand. */
 export const HORN_LABELS = Object.freeze({ hearth: 'Hearth', well: 'Well', raid: 'Raid', level: 'Level' });
 const HORN_HINTS = Object.freeze({
-  hearth: 'One call: everyone home to the Ember.',
-  well: 'Two calls: everyone to the Well.',
-  raid: 'Three calls: go out and raid.',
-  level: 'The long call: every hold on one level.',
+  hearth: 'Two short notes: everyone home to the Ember.',
+  well: 'One falling note: everyone to the Well.',
+  raid: 'One long rising note: go out and raid.',
+  level: 'One long level note: every hold, together.',
 });
 
 /** What the server said no with, in words: the `why` of a denied startCampaign and the `error` of a campaignResult. */
@@ -293,7 +293,8 @@ export function filmRows(store) {
   const slot = store?.active?.() ?? null;
   return Object.values(CAMPAIGN_FILMS).map((f) => {
     const m = getMission(f.mission), seen = f.kind === 'canon' || Boolean(slot?.missions?.[f.mission]) || (f.when === 'start' && Boolean(store?.isUnlocked?.(f.mission)));
-    return { id: f.id, title: f.title, kind: f.kind, when: f.when, mission: m?.title ?? f.mission, open: seen, hint: seen ? '' : `Plays in ${m?.title ?? 'a later mission'}.` };
+    const mission = m?.title ?? (f.when === 'skirmish' ? 'Skirmish ending' : f.mission ?? '');
+    return { id: f.id, title: f.title, kind: f.kind, when: f.when, mission, open: seen, hint: seen ? '' : `Plays in ${m?.title ?? 'a later mission'}.` };
   });
 }
 
@@ -807,7 +808,8 @@ export function createWarTableUI({ container, store, art, callbacks = {} } = {})
       b.setAttribute('data-campaign-film', f.id); // an attribute of its own: the page wires the three skirmish films by theirs
       b.disabled = !f.open;
       const card = el('div', 'campFilmCard');
-      card.append(b, el('span', 'campFilmNote', f.open ? `${f.mission} · ${f.when === 'start' ? 'opening' : 'ending'}` : f.hint));
+      const note = !f.open ? f.hint : f.when === 'skirmish' ? `${f.mission} · classic vigil` : `${f.mission} · ${f.when === 'start' ? 'opening' : 'ending'}`;
+      card.append(b, el('span', 'campFilmNote', note));
       grid.append(card);
     }
     filmsPane.append(grid);

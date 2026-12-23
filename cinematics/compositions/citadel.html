@@ -10,7 +10,7 @@
   <script src="assets/art/art.js"></script>
   <script src="px.js"></script>
   <script>
-// The Sixteenth Citadel (262 D.): the hammer is laid down at dawn, ninety-four lanterns come up Brazier Rise, and the whole Ember burns.
+// The Sixteenth Citadel (262 D.): the hammer is laid down on the sixteenth day, ninety-four lanterns come up Brazier Rise, and the whole Ember burns.
 (() => {
   const P = PX, { art, W, H, ramp, ease, lerp, clamp } = P;
   const AMBER = [255, 179, 71], AZURE = [90, 176, 255], JADE = [79, 214, 156], WARM = [255, 190, 90], HOT = [255, 246, 214], GOLDEN = [[255, 250, 200], [255, 206, 96], [240, 140, 50]];
@@ -63,7 +63,7 @@
   }
   P.film('citadel', 22.5, ['p_block', 'p_hold', 'p_dawn', 's_wren', 's_ships', 's_flame', 's_blaze'], (t) => {
     P.clear(); (t < 6.5 ? hammer : t < 14.6 ? rise : whole)(t); P.bars();
-    P.captions([[3.6, 6.2, 'At dawn, Wren laid the hammer down.'], [7.4, 13.2, 'Ninety-four lanterns came up', 'Brazier Rise from the Ringwater.'], [15.4, 21.2, 'The whole Ember burned amber,', 'high against the Long Dusk.']], t);
+    P.captions([[3.4, 6.2, 'On the sixteenth day,', 'Wren laid the hammer down.'], [7.4, 13.2, 'Ninety-four lanterns came up', 'Brazier Rise from the Ringwater.'], [15.4, 21.2, 'It burned the colour of honey,', 'whole against the Long Dusk.']], t);
   });
 })();
   </script>

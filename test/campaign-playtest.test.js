@@ -285,8 +285,16 @@ function suite() {
   test('canon: the films sit where the story puts them', () => {
     assert.equal(CAMPAIGN_FILMS.crossing.mission, 'p1_cradle');
     assert.equal(getMission('p1_cradle').film.start, 'crossing');
-    assert.equal(getMission('c01_landfall').film.end, 'greenstep');
-    assert.equal(getMission('c01_landfall').film.start, undefined);
+    assert.equal(CAMPAIGN_FILMS.greenstep.when, 'start');
+    assert.equal(getMission('c01_landfall').film.start, 'greenstep');
+    assert.equal(getMission('c01_landfall').film.end, undefined);
+    assert.equal(CAMPAIGN_FILMS.hearthwell.when, 'start');
+    assert.equal(getMission('c05_wellfire').film.start, 'hearthwell');
+    assert.equal(getMission('c05_wellfire').film.end, undefined);
+    assert.equal(CAMPAIGN_FILMS['last-ember'].mission, null);
+    assert.equal(CAMPAIGN_FILMS['last-ember'].when, 'skirmish');
+    assert.equal(getMission('c11_sovereign').film, null);
+    assert.equal(getMission('c12_citadel').film.end, 'citadel');
   });
 
   for (const id of MISSIONS) {
