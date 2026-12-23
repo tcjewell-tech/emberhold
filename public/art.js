@@ -58,7 +58,7 @@ const POWER_COL = { rush: '#5ad1ff', fury: ALARM, mend: GOOD, surge: VIOLET, gol
 // A burst's colour when it is not its team's. Heal stays a lighter tint of --good; down is --bad; scrap is --gold.
 const FX_COL = { heal: '#7dffa8', down: ALARM, blast: HOT, scrap: GOLD, ult: WHITE, arc: ICE, relic: GOLD, streak: GOLD, brood: '#b9f27c', blink: VIOLET, sprint: ICE, scrapdrop: GOLD, goldrush: GOLD, unity: GOLD,
   // the expansion's: fire is hot, the void violet, ice ice, the earth brown, whoever's they are
-  flame: HOT, nova: HOT, mortar: HOT, eruption: HOT, ventTelegraph: HOT, shatter: ICE, snare: '#5f8f4a', reflect: '#7dbb55', leech: '#d9423f', hex: VIOLET, beam: VIOLET, split: VIOLET, burrow: '#8a5a34', jump: ICE, convoy: GOLD };
+  flame: HOT, nova: HOT, mortar: HOT, eruption: HOT, ventTelegraph: HOT, shatter: ICE, snare: '#5f8f4a', reflect: '#7dbb55', leech: '#d9423f', hex: VIOLET, beam: VIOLET, split: VIOLET, burrow: '#8a5a34', jump: ICE, convoy: GOLD, lore: GOLD };
 // popText's letters, 3 x 5: one digit a row, top to bottom, its bits the three pixels (4 left, 2 middle, 1 right).
 const FONT = {
   0: '75557', 1: '26227', 2: '71747', 3: '71717', 4: '55711', 5: '74717', 6: '74757', 7: '71111', 8: '75757', 9: '75717',
@@ -420,6 +420,22 @@ const TROPHY_ICONS = {
     for (const [x, y] of [[4, 11], [7, 9], [10, 5], [9, 7]]) s.R(x, y, 1, 1, '#dfe6f0');
     s.R(9, 9, 3, 2, '#7dbb55'); s.R(10, 8, 3, 1, '#5f8f4a'); s.R(3, 7, 3, 2, '#7dbb55'); s.R(2, 6, 3, 1, '#5f8f4a'); s.R(12, 2, 2, 2, '#e66199');
   },
+  scroll(s) { // a sheet of parchment between two rolls, lines of ink on it and a crimson seal hanging in gold
+    const P = '#e9dcb4', C = '#b08a58', D = lit(C, -0.4);
+    s.R(3, 3, 10, 9, P); s.R(3, 3, 1, 9, lit(P, 0.35)); s.R(12, 4, 1, 8, lit(P, -0.2)); // the sheet, its left edge lit and its right in shade
+    for (const y of [1, 11]) { s.R(2, y, 12, 3, C); s.R(2, y, 12, 1, lit(C, 0.35)); s.R(2, y + 2, 12, 1, D); s.R(1, y, 1, 3, D); s.R(14, y, 1, 3, D); } // the rolls, darker at their ends
+    s.R(5, 5, 6, 1, INK); s.R(5, 7, 4, 1, INK); s.R(9, 7, 2, 1, '#8a5a34'); s.R(5, 9, 5, 1, '#8a5a34'); // the writing
+    s.R(10, 12, 1, 2, GOLD); s.R(9, 13, 3, 2, '#c0303a'); s.R(9, 13, 1, 1, '#ff6a6a'); s.R(10, 14, 1, 1, GOLD); // the seal on its cord
+  },
+  book(s) { // a tome bound in leather, gold at its corners and clasp, its pages' edge showing, an ember's sigil burning on its cover
+    const L = '#6b3b2e';
+    s.R(3, 2, 10, 12, L); s.R(3, 2, 2, 12, lit(L, -0.35)); s.R(4, 2, 1, 12, lit(L, 0.25)); // the cover, its spine shaded down the left
+    s.R(13, 3, 1, 10, '#e9dcb4'); s.R(13, 4, 1, 1, lit('#e9dcb4', -0.3)); s.R(13, 8, 1, 1, lit('#e9dcb4', -0.3)); s.R(13, 11, 1, 1, lit('#e9dcb4', -0.3)); // the pages' edge
+    for (const [x, y] of [[5, 2], [11, 2], [5, 13], [11, 13]]) s.R(x, y, 2, 1, GOLD); s.R(12, 3, 1, 1, GOLD); s.R(12, 12, 1, 1, GOLD); // the corners
+    s.R(13, 7, 2, 2, GOLD); s.R(14, 7, 1, 1, lit(GOLD, 0.6)); // the clasp
+    rows(s, 5, '#ff7a2f', [[8, 1], [7, 3], [6, 5], [6, 5], [7, 3]]); rows(s, 6, GOLD, [[8, 1], [7, 3], [7, 3]]); s.R(8, 7, 1, 1, WHITE); // the sigil
+    s.R(6, 11, 5, 1, lit(GOLD, -0.3));
+  },
 };
 export const ACHIEVEMENT_ICONS = Object.keys(TROPHY_ICONS);
 /** A trophy's icon, 16 x 16 and outlined, painted once. An id nobody has drawn gets the trophy cup. */
@@ -611,7 +627,7 @@ export function createArt(g) {
   }
   const extra = createExtraArt({ g, S, ring, meter, shadow, glow, pip, star, put, heroSprite });
   return {
-    ...extra, // the expansion's painters: mortar, relay, jumppad, hazard, zone, conduit, convoy, merchant, grove, pingWheel, pingBeacon, heatmap,
+    ...extra, // the expansion's painters: mortar, relay, jumppad, hazard, zone, conduit, convoy, merchant, grove, lore, pingWheel, pingBeacon, heatmap,
     // ambient (a biome's air over the view), blueprintPreview (a blueprint card's thumbnail) and analyticsChart (the end screen's trend)
     ...createCampaignArt(g), // the campaign's: cradle, beacon, portrait, warTable and cutsceneBackdrop
     S, meter, ring, pip, glow,
