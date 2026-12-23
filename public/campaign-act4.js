@@ -489,7 +489,7 @@ const c12Citadel = {
   level: 5,
   summary: 'Day 16. Do not strike it. Sound a fourth call, carry a whole fire north, and hold one night with everybody in it.',
   bonus: [
-    hearth(30), falls(15),
+    { ...hearth(30), from: 'seat' }, falls(15), // the hearth is cold until the fire is seated
     { id: 'fourth', kind: 'horn', label: 'Sound the level call', target: 1, call: 'level' },
     { id: 'pear', kind: 'manual', label: 'Bed the pear whip by the stone', target: 1 },
   ],

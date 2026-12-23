@@ -1323,7 +1323,7 @@ function updateZones(s, dt) {
 }
 
 function rollRelics(s, h, previous = []) {
-  const allowed = s.campaign?.canonLock && !s.campaign?.travelerPack ? RELIC_IDS.filter((id) => !(id in EXTRA_RELICS)) : RELIC_IDS;
+  const allowed = s.campaign?.canonLock ? RELIC_IDS.filter((id) => !(id in EXTRA_RELICS)) : RELIC_IDS;
   const unowned = allowed.filter((id) => !hasRelic(h, id));
   const fresh = unowned.filter((id) => !previous.includes(id));
   const pool = fresh.length >= 3 ? fresh : unowned;
@@ -2457,7 +2457,7 @@ export function startNight(s) {
   if (eclipse) s.eclipse = s.lastEclipse = eclipse;
   if (s.map === 'caldera') s.dusk = s.t;
   const boss = s.wave % 5 === 0 ? bossForWave(s.wave) : null;
-  const list = pack(level(s), boss, eclipsed(s, 'breakers'), (s.citadel ? 1.3 : 1) * s.waveScale, s.wave, Boolean(s.campaign?.canonLock && !s.campaign?.travelerPack));
+  const list = pack(level(s), boss, eclipsed(s, 'breakers'), (s.citadel ? 1.3 : 1) * s.waveScale, s.wave, Boolean(s.campaign?.canonLock));
   hook(s, 'pack', list);
   const gap = Math.min(0.45, 16 / list.length);
   const extra = s.stake >= 1 && s.wave >= 2;

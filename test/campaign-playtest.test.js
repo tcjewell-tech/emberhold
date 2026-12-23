@@ -464,9 +464,8 @@ function server() {
     finished = { replay, outcome, ticks: parsed.replay.totalTicks };
   });
 
-  // Known defect, older than the campaign: server.js tick() steps with the raw inputs, the file keeps them rounded
-  // (step with rt.recorder.getLastInputs() instead). Every server replay with bots drifts. Drop `todo` once fixed.
-  test('server, co-op: the c05_wellfire replay ends as the live match did', { todo: 'server.js steps raw inputs, replays keep rounded ones' }, () => {
+  // server.js steps with the recorder's own rounded inputs (getLastInputs), so what the file keeps is what was played.
+  test('server, co-op: the c05_wellfire replay ends as the live match did', () => {
     const end = createReplayPlayer(finished.replay, { createGameFn: createGame, stepFn: step }).seek(finished.ticks);
     assert.deepEqual({ t: 'campaignOutcome', ...evaluateCampaignOutcome(end) }, finished.outcome);
   });

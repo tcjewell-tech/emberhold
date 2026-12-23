@@ -19,7 +19,7 @@ import { parseReplay, createReplayPlayer, createReplayLibrary } from './replay.j
 import { SCENARIO_IDS, SCENARIOS, evaluateTutorial, evaluateScenarioMedal, createScenarioStore } from './scenarios.js';
 import { createRoomLobbyUI, createLeaderboardUI, createRosterUI, createBlueprintUI, createKillFeedUI, createSpectatorUI, createPostMatchUI, createProfileTransferUI } from './hud.js';
 import { replayDownload, replayOverview, createReplayTheaterUI, createTutorialUI, createScenariosUI, createSandboxUI } from './theater.js';
-import { CAMPAIGN_FILMS, createCampaignStore, loadMissionPacks } from './campaign.js';
+import { CAMPAIGN_FILMS, createCampaignStore, loadMissionPacks, nextMissionId } from './campaign.js';
 import { campaignNote, createCampaignHudUI, createDebriefUI, createWarTableUI } from './campaign-ui.js';
 import { createCampaignArt, drawCampaignWorldOverlay } from './campaign-art.js';
 import { createCutscenePlayer, cutsceneCamera } from './campaign-cutscene.js';
@@ -158,7 +158,7 @@ const ROOM_DENIALS = {
   key: 'Could not join: reload the page.', not_host: 'Only the host can do that.', scenario: 'A scenario room cannot be changed.',
   self: 'You cannot kick yourself.', member: 'Join the room first.', not_over: 'The match is not over yet.', no_room: 'Not in a room.',
 };
-const LAUNCH_DENIALS = ['bad', 'key', 'full', 'not_host']; // what a startCampaign may be turned down with: the War Table says why
+const LAUNCH_DENIALS = ['bad', 'key', 'full', 'not_host', 'slow_down']; // what a startCampaign may be turned down with: the War Table says why
 
 /**
  * A new room is a new match with a clock of its own (its tick n starts again from 0): forget what the old one
@@ -316,9 +316,13 @@ function connect() {
         send({ t: 'joinRoom', code: roomParam, key, passcode: '', playerName: playerName() });
       }
       if (room?.campaign && slot < 0 && m.running && !campAsked) { // a friend's mission (a shared link, or its row in the browser): straight into the first free place of its crew, once
-        const i = m.humans.findIndex((taken, k) => !taken && !m.out[teamOf(k)]);
+        const { code } = room;
         campAsked = true;
-        if (i >= 0) send({ t: 'join', slot: i, key, playerName: playerName() }); // no hero named: the place keeps the mantle the story gives it
+        campaignPacks().then(() => { // the mission's own pack first: a touch player's aim asks it where to go (campaignBotDirective)
+          if (ws.readyState !== 1 || !room?.campaign || room.code !== code || slot >= 0) return; // gone elsewhere, or seated by hand, meanwhile
+          const i = lobby.humans.findIndex((taken, k) => !taken && !lobby.out[teamOf(k)]); // the places as they are now
+          if (i >= 0) send({ t: 'join', slot: i, key, playerName: playerName() }); // no hero named: the place keeps the mantle the story gives it
+        });
       }
     } else if (m.t === 'joined') {
       if (room?.campaign) { // a mission is a match of its own, and the next one may seat us on another team: forget the last one's clock, predictions and camera
@@ -389,8 +393,8 @@ function connect() {
         if (gains) award(trophies.recordExternal('campaign_progress', campaignStore.progress()));
         showDebrief(m, gains);
       }
-    } else if (m.t === 'denied' && (m.why === 'campaign' || (LAUNCH_DENIALS.includes(m.why) && !$('campaignHub').hidden))) {
-      if ($('campaignHub').hidden) badge(campaignNote(m.why)); // a mission sets its room's rules
+    } else if (m.t === 'denied' && (m.why === 'campaign' || (LAUNCH_DENIALS.includes(m.why) && !($('campaignHub').hidden && $('campaignDebrief').hidden)))) {
+      if ($('campaignHub').hidden) badge(campaignNote(m.why)); // a mission sets its room's rules; or the debrief's Next Mission was turned down
       else warTableUI.update({ status: campaignNote(m.why), kind: 'bad' }); // what the War Table asked for, it answers for
     } else if (m.t === 'denied' && ROOM_DENIALS[m.why]) {
       roomUI.setStatus(ROOM_DENIALS[m.why], 'bad');
@@ -2270,7 +2274,12 @@ const campaignHudUI = createCampaignHudUI({
 const debriefUI = createDebriefUI({
   container: $('debriefBox'),
   callbacks: {
-    onAction: (action) => campaignAct(action), // the host's: the next mission, or the checkpoint again
+    onAction: (action) => { // the host's: the next mission, or the checkpoint again
+      // The next mission starts from our save as it stands now, with what this one earned; the server's own requestNext repeats the old launch.
+      const launch = action === 'requestNext' && room?.campaign ? campaignStore.launch(nextMissionId(campOutcome?.missionId)) : null;
+      if (launch) send({ ...launch, key, playerName: playerName() });
+      else campaignAct(action); // no save here, or the mission is not open in it
+    },
     onLeave: () => { hubNext = true; send({ t: 'leaveRoom' }); }, // out of the mission's room, then the War Table
   },
 });

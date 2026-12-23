@@ -55,6 +55,8 @@ export const DIFFICULTIES = freeze({
   veteran: freeze({ id: 'veteran', name: 'Veteran', desc: 'The vigil as it was kept.', stake: 1, enemyHp: 1, enemyDmg: 1, bossHp: 1, scrap: 1, cradleHp: 1, salvage: 1.25 }),
   iron_vow: freeze({ id: 'iron_vow', name: 'Iron Vow', desc: 'Four stakes driven. Tyrants rise armoured.', stake: 4, enemyHp: 1.2, enemyDmg: 1.15, bossHp: 1.2, scrap: 0.85, cradleHp: 0.8, salvage: 1.5 }),
 });
+/** A difficulty's id as it came in, or the default. Only a string will do: ['keeper'] would pass as a key and be kept as an array. */
+const difficultyId = d => (typeof d === 'string' && Object.hasOwn(DIFFICULTIES, d) ? d : 'veteran');
 const difficultyOf = c => DIFFICULTIES[c.difficulty] ?? DIFFICULTIES.veteran;
 
 // ---------------------------------------------------------------- films
@@ -406,6 +408,7 @@ function checkMission(m) {
     }
     if (isRecord(p.cradle)) check(place(p.cradle.from) && place(p.cradle.to), where, 'has a cradle without from and to');
   }
+  for (const o of [...m.bonus, ...m.phases.flatMap(p => p.objectives ?? [])]) check(o.from === undefined || phases.has(o.from), m.id, `objective "${o.id}" starts from an unknown phase "${o.from}"`);
   for (const k of Object.keys(m.hooks)) check(HOOKS.includes(k) && typeof m.hooks[k] === 'function', m.id, `has an unknown hook "${k}"`);
 }
 
@@ -703,7 +706,10 @@ function measure(ctx) {
     const v = c.objectives.find(x => x.id === o.id), guard = GUARDS[o.kind];
     if (!v || (v.done && !guard)) continue;
     const cur = MEASURE[o.kind](ctx, o, v);
-    if (guard) Object.assign(v, { cur, done: guard(cur, v.target) });
+    if (guard) { // from: the phase a guard starts to count in. Until then it holds, whatever its number says.
+      const pending = o.from ? mission.phases.findIndex(p => p.id === o.from) > c.phaseIndex : false;
+      Object.assign(v, { cur, done: pending || guard(cur, v.target) });
+    }
     else {
       v.cur = clamp(cur, 0, v.target);
       // orElse: 'dusk': an errand of the day. Night comes whether it was done or not; a missed one is only a missed one.
@@ -1029,6 +1035,7 @@ export function campaignBotDirective(s, i) {
   if (own !== undefined) return own;
   if (h.team !== c.team) return null;
   const phase = mission.phases[c.phaseIndex], k = i % TEAM_SIZE, a = k * 2 * Math.PI / TEAM_SIZE;
+  if (!phase) return null; // a browser asks this too, and without its mission pack it knows no later phase
   const go = (at, stopAt, transit = true) => ({ x: at.x, y: at.y, stopAt, transit });
   for (const o of phase.objectives ?? []) {
     const v = c.objectives.find(x => x.id === o.id);
@@ -1155,7 +1162,7 @@ export function sanitizeCampaignLaunch(raw) {
   const slot = Number.isInteger(read('slot')) && read('slot') >= 0 && read('slot') < 3 * TEAM_SIZE ? first + read('slot') % TEAM_SIZE : first + mission.hero;
   const allowed = CLASSIC_HEROES.includes(kind) || (travelerPack && TRAVELER_HEROES.includes(kind));
   return {
-    missionId: mission.id, difficulty: Object.hasOwn(DIFFICULTIES, String(read('difficulty'))) ? read('difficulty') : 'veteran', slotIndex: whole(read('slotIndex'), 0, 2),
+    missionId: mission.id, difficulty: difficultyId(read('difficulty')), slotIndex: whole(read('slotIndex'), 0, 2),
     upgrades, relicVault: known(read('relicVault'), sim.RELIC_IDS, vaultSize(upgrades)), travelerPack,
     slot, heroKind: allowed ? kind : null, aspect: allowed && read('aspect') === 1 ? 1 : 0, maxPlayers, public: maxPlayers > 1 && read('public') === true,
   };
@@ -1182,7 +1189,7 @@ function cleanSlot(raw) {
   }
   const upgrades = known(raw.upgrades, HOLD_UPGRADE_IDS), vault = known(raw.vault, sim.RELIC_IDS);
   return {
-    name: line(raw.name, 24) || 'Keeper', difficulty: Object.hasOwn(DIFFICULTIES, String(raw.difficulty)) ? raw.difficulty : 'veteran',
+    name: line(raw.name, 24) || 'Keeper', difficulty: difficultyId(raw.difficulty),
     travelerPack: raw.travelerPack === true, salvage: count(raw.salvage), missions, records: known(raw.records, ALL_RECORDS), upgrades, vault,
     equipped: known(raw.equipped, vault, vaultSize(upgrades)), pack: known(raw.pack, PACK_IDS),
   };

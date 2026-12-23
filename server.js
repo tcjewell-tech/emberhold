@@ -574,11 +574,12 @@ export async function startServer({
     }
     if (!goodKey(m.key)) return deny(ws, 'key');
     if (m.passcode !== undefined && (typeof m.passcode !== 'string' || m.passcode.length > 64)) return deny(ws, 'bad');
+    if (roomLimit(ws.addr)) return deny(ws, 'slow_down'); // only a new room counts: the next mission above reuses this one
     const passcode = m.passcode ?? '';
     const rec = manager.createRoom({ name: getMission(launch.missionId).title, passcode, public: launch.public, hostKey: m.key, mutators: { maxPlayers: launch.maxPlayers } });
     if (!rec) return deny(ws, 'full');
     manager.joinRoom(rec.code, { key: m.key, passcode, playerName: m.playerName });
-    const rt = addRoom(rec);
+    const rt = addRoom(rec, ws.addr);
     enter(ws, rt, m.key);
     ws.slot = launch.slot;
     rt.seats.set(launch.slot, newSeat(ws, m.key, rec.members.get(m.key)?.playerName ?? 'Player'));

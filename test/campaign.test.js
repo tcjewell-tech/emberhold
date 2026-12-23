@@ -4,8 +4,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { startServer } from '../server.js';
 import { createUnpacker } from '../public/net.js';
-import { createGame, step, snapshot, spawnEnemy, addStruct, enemyDmg, ENEMIES, RELIC_IDS, STRUCTS, PINGS, HEROES, ALL_HERO_IDS, campaignHelpers } from '../public/sim.js';
+import { createGame, step, snapshot, startNight, spawnEnemy, addStruct, enemyDmg, ENEMIES, RELIC_IDS, STRUCTS, PINGS, HEROES, ALL_HERO_IDS, campaignHelpers } from '../public/sim.js';
 import { botInput } from '../public/bots.js';
+import { EXTRA_ENEMIES, EXTRA_RELICS } from '../public/content.js';
 import { encodeProfile, decodeProfile, summarizeRoom, createRoomManager } from '../public/rooms.js';
 import { createAchievementStore } from '../public/achievements.js';
 import { createReplayRecorder, exportReplay, parseReplay, createReplayPlayer } from '../public/replay.js';
@@ -145,6 +146,46 @@ test('canon lock: the five of the chronicle and the classic works; the Traveler\
   assert.deepEqual([canon.campaign.canonLock, canon.disabledStructs], [true, ['mortar', 'relay', 'jumppad']]);
   assert.deepEqual([pack.heroes[11].kind, pack.campaign.canonLock, pack.disabledStructs], ['prism', false, undefined]);
   assert.equal(createGame(1, { campaign: { missionId: 't01_sunken_causeway', travelerPack: false } }).campaign.travelerPack, true, 'a tale always has the pack');
+});
+
+test('turning the Traveler\'s Pack on in a mission leaves that mission as it was', (t) => {
+  stage(t, { phases: [{ id: 'a', label: 'A', clock: 'held', objectives: [wait()] }] });
+  const travelers = (more) => {
+    const s = launch(more), h = s.heroes[JADE];
+    assert.equal(applyCampaignAction(s, JADE, 'toggleTravelerPack', true).travelerPack, !more?.travelerPack);
+    let relics = 0, enemies = 0;
+    for (let i = 0; i < 20; i++) {
+      h.draft = { choices: [], rerolls: 1 };
+      step(s, { [JADE]: { reroll: true } }, DT);
+      relics += h.draft.choices.filter((id) => id in EXTRA_RELICS).length;
+    }
+    for (const wave of [9, 10, 11]) {
+      Object.assign(s, { wave, phase: 'day', spawn: [] });
+      startNight(s);
+      enemies += JSON.stringify(s.spawn).match(new RegExp(Object.keys(EXTRA_ENEMIES).join('|'), 'g'))?.length ?? 0;
+    }
+    return [relics > 0, enemies > 0];
+  };
+  assert.deepEqual(travelers(), [false, false], 'on: still the classic Relics and enemies');
+  assert.deepEqual(travelers({ travelerPack: true }), [true, true], 'off: still the travelers\' own');
+});
+
+test('a guard with a `from` holds until that phase, and counts from there', (t) => {
+  const phases = [{ id: 'cold', label: 'Cold', objectives: [wait('first', 1)] }, { id: 'lit', label: 'Lit', objectives: [wait()] }];
+  const guard = { id: 'hearth', kind: 'ember', label: 'Keep it above 30%', target: 30 };
+  stage(t, { phases, bonus: [{ ...guard, from: 'lit' }] });
+  const s = launch(), ember = s.teams[2].ember, held = () => wire(s).objectives.find((o) => o.id === 'hearth').done;
+  ember.hp = ember.max * 0.02;
+  run(s, 0.5);
+  assert.deepEqual([wire(s).phaseIndex, held()], [0, true]);
+  run(s, 1);
+  assert.deepEqual([wire(s).phaseIndex, held()], [1, false]);
+  ember.hp = ember.max;
+  run(s, 0.1);
+  assert.equal(held(), true);
+  assert.throws(() => stage(t, { phases, bonus: [{ ...guard, from: 'nowhere' }] }), /unknown phase/);
+  const citadel = getMission('c12_citadel');
+  assert.equal(citadel.bonus.find((o) => o.kind === 'ember').from, 'seat', 'the citadel\'s hearth is cold until then');
 });
 
 test('Hold upgrades and the Vault are applied once, at the start', () => {
@@ -408,6 +449,11 @@ test('a bot\'s directive follows the objective, and a hurt bot looks after itsel
   stage(t, { phases: [{ id: 'a', label: 'A', objectives: [wait()] }], hooks: { directive: (ctx, o) => (o.kind === 'cog' ? { x: 1, y: 2 } : null) } });
   const own = launch();
   assert.deepEqual([campaignBotDirective(own, 13), campaignBotDirective(own, 12)], [{ x: 1, y: 2 }, null], 'a mission may say so itself');
+  stage(t, { phases: [{ id: 'a', label: 'A', objectives: [wait()] }] });
+  const ahead = launch();
+  ahead.campaign.phaseIndex = 3; // what a browser without the mission's pack is sent: a phase it does not know
+  assert.equal(campaignBotDirective(ahead, 13), null);
+  assert.ok(botInput(JSON.parse(snapshot(ahead)), 13, false), 'a touch player\'s aim still has an answer');
 });
 
 for (const act of CAMPAIGN_ACTS) {
@@ -432,6 +478,8 @@ test('a launch is rebuilt from scratch: known ids, once each, inside their limit
   assert.deepEqual(sanitizeCampaignLaunch({
     missionId: STAGE, difficulty: '__proto__', slotIndex: 99, upgrades: ['seed_oil', 'seed_oil', 'nope', {}], relicVault: ['thorns', 'pierce', 'nope'], travelerPack: 'yes', heroKind: 'prism', aspect: 1, slot: 1e9, maxPlayers: 40, public: 1, evil: 'x',
   }), { missionId: STAGE, difficulty: 'veteran', slotIndex: 2, upgrades: ['seed_oil'], relicVault: ['pierce'], travelerPack: false, slot: 10 + getMission(STAGE).hero, heroKind: null, aspect: 0, maxPlayers: 5, public: false });
+  for (const difficulty of [['keeper'], { toString: () => 'keeper' }, null, 1]) assert.equal(sanitizeCampaignLaunch({ missionId: STAGE, difficulty }).difficulty, 'veteran', 'only a string names a difficulty');
+  assert.equal(createCampaignStore(memory({ version: 1, active: 0, slots: [{ name: 'A', difficulty: ['keeper'] }] })).exportCampaignBlock().slots[0].difficulty, 'veteran');
   const ok = sanitizeCampaignLaunch({ missionId: STAGE, travelerPack: true, heroKind: 'prism', aspect: 1, slot: 2, maxPlayers: 3, public: true });
   assert.deepEqual([ok.heroKind, ok.aspect, ok.slot, ok.maxPlayers, ok.public], ['prism', 1, 12, 3, true]);
   assert.deepEqual(sanitizeCampaignLaunch(ok), ok, 'a clean one is left as it is');
@@ -658,4 +706,32 @@ test('defeat, a retry, victory, and on to the next mission on another hold with 
   assert.equal((await guest.state((s) => s.campaign.missionId === next, 'the next mission')).campaign.outcome, null);
   const { replay } = await host.ask({ t: 'getReplay' }, 'replay');
   assert.ok(replay, 'a mission is recorded');
+});
+
+test('an address may open only so many mission rooms, and the next mission in one of them is not another', async (t) => {
+  const port = await serve(t, { maxRoomsPerIp: 1 }), next = nextMissionId(STAGE), was = getMission(next);
+  t.after(() => put(was));
+  stage(t, PLAYABLE);
+  registerMissionPack([{ id: next, team: 0, rivals: [] }]);
+  const host = await connect(port), lobby = host.next((m) => m.t === 'lobby' && m.running && m.room !== 'MAIN');
+  host.send(begin({ slot: 1 }));
+  const { room: code } = await lobby;
+  const guest = await connect(port), other = await connect(port);
+  assert.equal((await guest.ask({ t: 'join', slot: 12, code, key: 'guest' }, 'joined')).slot, 12);
+  assert.equal((await other.ask(begin({ key: 'other' }), 'denied')).why, 'slow_down');
+
+  // The debrief's Next Mission: a launch from the host's save, with what it has bought since.
+  const moved = guest.next((m) => m.t === 'joined'), entered = guest.next((m) => m.t === 'lobby' && m.info?.campaign.missionId === next);
+  assert.equal((await host.ask(begin({ missionId: next, upgrades: ['seed_oil'], maxPlayers: 1, public: false }), 'joined')).slot, 1);
+  assert.equal((await moved).slot, 2, 'the guest keeps their place in the crew');
+  const { room, info } = await entered;
+  assert.deepEqual([room, info.maxPlayers, info.public, info.players], [code, 3, true, 2], 'the same room, as open as it was');
+  const s = await guest.state((m) => m.campaign.missionId === next, 'the next mission');
+  assert.deepEqual([s.campaign.upgrades, s.campaign.outcome], [['seed_oil'], null]);
+
+  const gone = other.next((m) => m.t === 'lobby' && m.room !== 'MAIN' && m.running);
+  await host.ask({ t: 'leaveRoom' }, 'leftRoom');
+  await guest.ask({ t: 'leaveRoom' }, 'leftRoom');
+  other.send(begin({ key: 'other' }));
+  await gone; // the room is gone, and its place with it
 });
