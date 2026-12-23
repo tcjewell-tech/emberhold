@@ -429,7 +429,7 @@ test('the kill feed clears the stacked corner, and a name is as long as the serv
 });
 
 test('in a mission the kill feed is on the left, clear of the mission strip on the right', () => {
-  assert.ok(page.includes('body #hud:not([hidden]) ~ #campaignHud:not([hidden]) ~ #killFeed { left: var(--s8); right: auto; top: 196px; }'), 'under the squad');
+  assert.ok(page.includes('body:not(.touch) #hud:not([hidden]) ~ #campaignHud:not([hidden]) ~ #killFeed { left: var(--s8); right: auto; top: 196px; }'), 'under the squad');
   const [hud, strip, feed] = ['<div id="hud"', '<div id="campaignHud"', '<div id="killFeed"'].map((tag) => page.indexOf(tag));
   assert.ok(hud > 0 && hud < strip && strip < feed, 'the rule reads the page in this order');
   assert.match(page, /\.mate \{[^}]*white-space: nowrap;/, 'Bramble at R 100% stays on one line, so the squad panel does not grow down onto the feed');
@@ -438,7 +438,8 @@ test('in a mission the kill feed is on the left, clear of the mission strip on t
 test('on a touch screen the mission strip leaves the build bar clear: goals under it, the kill feed and speech on the left', () => {
   assert.ok(page.includes('body.touch #campaignHud { top: 232px; transform: none; }'), 'under the build bar, which is at the top right on touch');
   assert.ok(page.includes('body.touch .campComms { position: fixed; left: var(--s8); top: 184px; width: 216px; }'), 'who is speaking has the free left side, clear of the bar a story scene draws over the top');
-  assert.ok(page.includes('body.touch #hud:not([hidden]) ~ #campaignHud:not([hidden]) ~ #killFeed { top: 72px; }'), 'six lines of the feed end above it');
+  assert.ok(page.includes('body.touch #killFeed { left: var(--s8); right: auto; top: 64px; }'), 'six lines of the feed end above it, and in every other match too it is off the build bar');
+  assert.ok(page.includes('#campaignHud:not([hidden]) ~ #killFeed .killFeed, body.touch .killFeed { justify-items: start; text-align: left; }'), 'its lines start at the left edge');
   const short = page.slice(page.indexOf('@media (max-height: 520px) {'));
   assert.ok(short.slice(0, 1200).includes('.campHud .campObj.optional { display: none; }'), 'a phone on its side has no room for the bonus goals');
 });
