@@ -886,9 +886,10 @@ test('leave ends a solo match immediately for a new mode, and in multiplayer han
   await p2.next((m) => m.t === 'joined');
   p1.send({ t: 'skipDay' });
   await p1.next((m) => isState(m) && m.skip?.[0] === 1 && m.skip?.[1] === 2);
+  const takeover = p1.next((m) => isLobby(m) && m.running && !m.humans[AZURE_DART], 'match stays running with bot takeover'); // it may come before p2 hears it has left
   p2.send({ t: 'leave' });
   await p2.next((m) => m.t === 'left', 'p2 left');
-  const botTakeover = await p1.next((m) => isLobby(m) && m.running && !m.humans[AZURE_DART], 'match stays running with bot takeover');
+  const botTakeover = await takeover;
   assert.equal(botTakeover.humans[AMBER_DART], true);
   const started = await p1.next((m) => isState(m) && m.s.phase === 'night', 'remaining player skip vote starts night');
   assert.deepEqual([started.s.wave, started.skip], [1, [0, 1]]);
@@ -1277,8 +1278,8 @@ test('challenges and the sandbox get solo rooms; sandbox commands run only for t
   const a = await connect(port), b = await connect(port);
   a.send({ t: 'startScenario', id: 'nope', key: 'a' });
   assert.equal((await a.next(isDenied)).reason, 'bad');
-  const started = (what) => Promise.all([a.next(isRoomJoined, what), a.next(isJoined, 'a seat'), a.next(isState, 'its match')]);
-  let replies = started('the challenge room');
+  const started = (what, scenario) => Promise.all([a.next(isRoomJoined, what), a.next(isJoined, 'a seat'), a.next((m) => isState(m) && m.s.scenario === scenario, 'its match')]); // not a last update of the match before
+  let replies = started('the challenge room', 'zero_turrets');
   a.send({ t: 'startScenario', id: 'zero_turrets', key: 'a', seed: 5, playerName: 'Ada' });
   const [room, seat, { s }] = await replies;
   assert.deepEqual([room.scenario, room.room.public], ['zero_turrets', false]);
