@@ -440,7 +440,7 @@ test('a match outlives a short loss of its last player, who gets their hero back
 });
 
 test('a returning player is told when their match is gone, and is never started a new one', async (t) => {
-  const first = await withServer(t, { grace: 0.05 });
+  const first = await withServer(t, { grace: 0.5 });
   const a = await connect(first.port);
   a.send({ t: 'join', slot: AMBER_DART, key: 'a' });
   const seated = (m) => isLobby(m) && m.humans[AMBER_DART];
@@ -527,6 +527,29 @@ test('a player whose line went dead takes their seat back with their key; nobody
   await thief.next(isState, 'play to go on');
   assert.ok(thief.inbox.filter(isLobby).every((m) => m.humans[AMBER_DART]), 'the seat never fell to a bot');
   await Promise.all([thief.close(), again.close()]);
+});
+
+test('a player whose dead line still holds their seat gets it back in the next match', async (t) => {
+  let made = 0;
+  const { port } = await withServer(t, {
+    newGame(seed) {
+      const g = createGame(seed);
+      if (made++ === 0) g.teams[1].ember.hp = g.teams[2].ember.hp = 0; // the first match ends on its first tick
+      return g;
+    },
+  });
+  const a = await connect(port), b = await connect(port);
+  a.send({ t: 'join', slot: AMBER_DART, key: 'a' });
+  const { match } = await a.next((m) => isLobby(m) && m.humans[AMBER_DART], 'the first match');
+  b.send({ t: 'join', slot: 0, key: 'b' });
+  await b.next((m) => isState(m) && m.s.phase === 'over', 'the match to end');
+  b.send({ t: 'restart' });
+  await b.next((m) => isLobby(m) && m.running && m.match !== match, 'the next match');
+
+  const again = await connect(port); // the same player, the old connection not yet known to be dead
+  again.send({ t: 'join', slot: AMBER_DART, key: 'a', match });
+  assert.equal((await again.next((m) => m.t === 'joined' || m.t === 'denied', 'an answer')).t, 'joined');
+  await Promise.all([again.close(), b.close()]);
 });
 
 test('a connection that has gone silent is dropped', async (t) => {
@@ -1304,6 +1327,9 @@ test('challenges and the sandbox get solo rooms; sandbox commands run only for t
 });
 
 test('getReplay refuses a backed-up socket before attempting a large export', async t => {
+  const { _transform } = DeflateRaw.prototype;
+  let z;
+  t.mock.method(DeflateRaw.prototype, '_transform', function (...args) { z = this; return _transform.apply(this, args); });
   const { port } = await withServer(t);
   const a = await connect(port);
   a.send({ t: 'join', slot: 0 });
@@ -1312,7 +1338,13 @@ test('getReplay refuses a backed-up socket before attempting a large export', as
   t.mock.getter(WS.prototype, 'bufferedAmount', () => bytes);
   a.send({ t: 'getReplay' });
   assert.equal((await a.next(m => m.t === 'error')).error, 'slow_down');
-  bytes--;
+  bytes = 0;
+  Object.defineProperty(z, 'writableLength', { configurable: true, value: 256 * 1024 + 1 }); // still waiting to be compressed
+  a.send({ t: 'getReplay' });
+  assert.equal((await a.next(m => m.t === 'error' || m.t === 'replay')).error, 'slow_down', 'what waits to be compressed counts too');
+  delete z.writableLength;
+  bytes = 256 * 1024 - 1;
+  Object.defineProperty(z, 'writableLength', { configurable: true, value: 1 });
   a.send({ t: 'getReplay' });
   assert.ok((await a.next(m => m.t === 'replay')).replay);
   await a.close();

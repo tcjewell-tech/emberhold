@@ -586,7 +586,7 @@ export async function startServer({
 
   /** A live match's replay is made at most every few seconds however often it is asked for: it costs a whole export. */
   function getReplay(ws) {
-    if (ws.bufferedAmount > 256 * 1024) return send(ws, { t: 'error', error: 'slow_down' });
+    if (ws.bufferedAmount + ws.z.writableLength > 256 * 1024) return send(ws, { t: 'error', error: 'slow_down' }); // the last one is still on its way
     const now = performance.now(), rt = ws.rt;
     if (now - ws.replayAt < 1000) return send(ws, { t: 'error', error: 'rate_limited' });
     ws.replayAt = now;
@@ -606,10 +606,10 @@ export async function startServer({
     if (back && !back.startsWith(boot)) return deny(ws, 'restarted');
     if (request.code !== undefined && formatRoomCode(request.code) !== ws.rt.code && !enterRoom(ws, request)) return;
     const rt = ws.rt, game = rt.game;
-    if (back && back !== rt.match) return deny(ws, 'ended');
     key = rt === main ? (typeof key === 'string' ? key.slice(0, 64) : '') : ws.key; // in a room, the key it was let in with
-    const old = rt.seats.get(slot);
-    if (old && !(key && old.key === key)) return deny(ws, 'taken');
+    const old = rt.seats.get(slot), ours = Boolean(key) && old?.key === key;
+    if (back && back !== rt.match && !ours) return deny(ws, 'ended'); // a seat still held for them goes on into the next match
+    if (old && !ours) return deny(ws, 'taken');
     const plan = game ? rt.plan : rt === main ? mainPlan(request) : rt.scenarioId ? rt.plan : roomPlan(rt);
     if (teamOf(slot) >= teamsIn(plan.opts, game)) return deny(ws, 'out');
     if (game && game.phase !== 'over' && !game.teams[teamOf(slot)].alive) return deny(ws, 'out');
