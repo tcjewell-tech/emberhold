@@ -428,6 +428,18 @@ test('the kill feed clears the stacked corner, and a name is as long as the serv
   assert.ok(page.includes('id="playerName" type="text" maxlength="24"'), 'the name box takes the 24 letters the server keeps');
 });
 
+test('in a mission the kill feed is on the left, clear of the mission strip on the right', () => {
+  assert.ok(page.includes('body #hud:not([hidden]) ~ #campaignHud:not([hidden]) ~ #killFeed { left: var(--s8); right: auto; top: 196px; }'), 'under the squad');
+  const [hud, strip, feed] = ['<div id="hud"', '<div id="campaignHud"', '<div id="killFeed"'].map((tag) => page.indexOf(tag));
+  assert.ok(hud > 0 && hud < strip && strip < feed, 'the rule reads the page in this order');
+  assert.match(page, /\.mate \{[^}]*white-space: nowrap;/, 'Bramble at R 100% stays on one line, so the squad panel does not grow down onto the feed');
+});
+
+test('back after a dropped line, the answer that we already hold a seat does not throw us out of the mission', () => {
+  const seated = client.indexOf("m.t === 'denied' && m.why === 'seated'"), thrownOut = client.indexOf("} else if (m.t === 'denied') {");
+  assert.ok(seated > 0 && seated < thrownOut, 'read before the refusals that lead to hero select');
+});
+
 test('lore fragments are drawn, heard and mapped, and the Codex reads the Chronicles the store keeps', async () => {
   const { LORE_FRAGMENT_DEF } = await import('../public/sim.js');
   const { LORE_CATEGORIES } = await import('../public/achievements.js');

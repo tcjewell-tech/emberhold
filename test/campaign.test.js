@@ -724,6 +724,25 @@ test('defeat, a retry, victory, and on to the next mission on another hold with 
   assert.ok(replay, 'a mission is recorded');
 });
 
+test('a player whose line was down as the mission ended gets the result when they come back', async (t) => {
+  const port = await serve(t);
+  let won = false;
+  stage(t, { phases: [{ id: 'a', label: 'A', objectives: [wait()] }], hooks: { onStep: (ctx) => { if (won) ctx.win(); } } });
+  const host = await connect(port), lobby = host.next((m) => m.t === 'lobby' && m.running && m.room !== 'MAIN');
+  host.send(begin({ slot: 1 }));
+  const { room: code, match } = await lobby;
+  const guest = await connect(port);
+  await guest.ask({ t: 'join', slot: 12, code, key: 'guest' }, 'joined');
+  const told = guest.next((m) => m.t === 'campaignOutcome');
+  host.ws.close();
+  won = true;
+  const theirs = await told;
+  const back = await connect(port), mine = back.next((m) => m.t === 'campaignOutcome');
+  assert.equal((await back.ask({ t: 'join', slot: 11, code, key: 'host', match }, 'joined')).slot, 11);
+  assert.deepEqual(await mine, theirs);
+  assert.equal(theirs.outcome, 'victory');
+});
+
 test('an address may open only so many mission rooms, and the next mission in one of them is not another', async (t) => {
   const port = await serve(t, { maxRoomsPerIp: 1 }), next = nextMissionId(STAGE), was = getMission(next);
   t.after(() => put(was));

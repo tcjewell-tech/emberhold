@@ -725,6 +725,7 @@ export async function startServer({
     rt.seats.set(slot, newSeat(ws, key, rt === main ? nameOf(request.playerName) : rt.rec.members.get(key)?.playerName ?? 'Player'));
     if (rt.seats.size > 1) rt.paused = false;
     send(ws, { t: 'joined', slot });
+    if (game?.campaign && rt.matchRecorded) send(ws, outcomeOf(game)); // back after the mission ended: the debrief, and the win for their save
     tellRoom(rt);
   }
 
@@ -879,6 +880,8 @@ export async function startServer({
     for (const [i, seat] of seats) if (seat.shots && game.heroes[i].fireCd > seat.prevCd) seat.shots--; // only firing raises a cooldown
   }
 
+  const outcomeOf = (game) => ({ t: 'campaignOutcome', ...evaluateCampaignOutcome(game) });
+
   /** Once, when a match ends: keep its replay, and rank a Daily Run or a challenge on its board. */
   function finish(rt) {
     const game = rt.game;
@@ -892,7 +895,7 @@ export async function startServer({
       Object.assign(rt, { recorder: null, liveReplay: null });
     }
     if (game.campaign) { // kept in each player's own browser, not on a board
-      const outcome = { t: 'campaignOutcome', ...evaluateCampaignOutcome(game) };
+      const outcome = outcomeOf(game);
       return rt.clients.forEach((ws) => send(ws, outcome));
     }
     const scenario = SCENARIO_IDS.includes(rt.scenarioId) ? rt.scenarioId : null;
