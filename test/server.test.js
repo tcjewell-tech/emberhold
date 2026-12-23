@@ -987,6 +987,26 @@ test('a page reloaded out of the tutorial again and again can always start it on
   }
 });
 
+test('at the limit the room longest empty goes, not the one whose player has just dropped', async t => {
+  const { port } = await withServer(t, { maxRoomsPerIp: 2, grace: 60 });
+  const pause = () => new Promise(resolve => setTimeout(resolve, 30));
+  const a = await connect(port), b = await connect(port), c = await connect(port);
+  a.send({ t: 'createRoom', key: 'a' });
+  const { code } = (await a.next(isRoomJoined)).room;
+  b.send({ t: 'startScenario', id: 'tutorial', key: 'b' });
+  await b.next(isRoomJoined);
+  await b.close();
+  await pause();
+  await a.close();
+  await pause();
+  c.send({ t: 'startScenario', id: 'tutorial', key: 'c' });
+  await c.next(isRoomJoined);
+  const back = await connect(port);
+  back.send({ t: 'joinRoom', key: 'a', code });
+  assert.equal((await back.next(isRoomJoined)).room.code, code);
+  await Promise.all([c.close(), back.close()]);
+});
+
 test('a host alone in an unstarted room can reload and be its host again, until the grace runs out', async t => {
   const { port } = await withServer(t, { grace: 0.3 });
   const a = await connect(port);

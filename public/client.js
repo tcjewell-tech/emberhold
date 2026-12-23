@@ -217,7 +217,7 @@ function connect() {
     skipCount = skipNeed = 0;
     setPaused(false, true);
     for (const id of ['hud', 'end', 'scores', 'settings', 'help', 'achievements', 'tutorialPanel', 'sandboxDrawer', 'spectatorBar']) $(id).hidden = true;
-    $('select').hidden = false;
+    $('select').hidden = Boolean(theater); // a replay playing keeps the screen: closing it brings hero select back
     $('note').textContent = '';
     if (lobby) renderSelect();
   };
@@ -326,9 +326,9 @@ function connect() {
       myPicks = {};
       roomParam = ''; // in: a later wrong passcode is not taken for the shared link's
       tutorialShut = false;
-      roomUI.setStatus(m.scenario ? '' : `Joined ${m.room.name || m.room.code}.`, 'good'); // a scenario starts at once, over this panel
+      roomUI.setStatus(m.room.scenario ? '' : `Joined ${m.room.name || m.room.code}.`, 'good'); // a scenario starts at once, over this panel
       if (m.scenario) sound.play('ScenarioStart');
-      history.replaceState(null, '', m.room.code && !m.scenario && m.room.code !== 'MAIN' ? `?room=${encodeURIComponent(m.room.code)}` : location.pathname);
+      history.replaceState(null, '', m.room.code && !m.room.scenario && m.room.code !== 'MAIN' ? `?room=${encodeURIComponent(m.room.code)}` : location.pathname);
     } else if (m.t === 'leftRoom') {
       moved(null);
       roomPass = '';

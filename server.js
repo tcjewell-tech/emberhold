@@ -216,12 +216,12 @@ export async function startServer({
   const main = addRoom(manager.createRoom({ code: MAIN, name: 'Main' })); // hostless: nobody can configure or kick in it
   /**
    * May this connection's address open one more room? The room it would close by leaving does not count, and at the
-   * limit the oldest room nobody is in gives way: a page that reloads has a new key, so it leaves such rooms behind.
+   * limit the room that has stood empty longest gives way: a page that reloads has a new key, so it leaves such rooms behind.
    */
   function roomFor(ws) {
     const own = [...runtimes.values()].filter((rt) => rt.ownerAddr === ws.addr && !(rt === ws.rt && rt.clients.size === 1));
     if (own.length < maxRoomsPerIp) return true;
-    const empty = own.find((rt) => !rt.clients.size);
+    const [empty] = own.filter((rt) => !rt.clients.size).sort((a, b) => a.rec.lastActiveAt - b.rec.lastActiveAt); // last touched as its last member went
     if (empty) dropRoom(empty);
     return Boolean(empty);
   }
