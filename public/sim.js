@@ -9,6 +9,10 @@ import {
 import { MAP_IDS, MAPS, generateMap, terrainBlockingCells, onIce, mapVisionRange, stepMapHazards } from './maps.js';
 import { sanitizeMutators } from './rooms.js';
 import { SCENARIO_IDS, createScenarioGame, scenarioStepHook, applySandboxCommand as sandboxCommand } from './scenarios.js';
+import {
+  createCampaignGame, campaignBegin, campaignStepHook, campaignSnapshot, campaignEvent, campaignFx, campaignLevel,
+  campaignEnemyHp, campaignEnemyDmg, campaignScrap, campaignPrey, campaignHurtCradle,
+} from './campaign.js'; // called only while a state has s.campaign, and only from inside functions: the two files import each other
 
 export { EXTRA_HERO_IDS, computeAdjacencies, CONVOY_DEF, MAP_IDS, MAPS, SCENARIO_IDS };
 export { HERO_ASPECTS, aspectOf, ADJACENCY_SYNERGIES } from './content.js';
@@ -339,6 +343,7 @@ export function createGame(seed = 1, opts = {}) {
     return createScenarioGame(scenario, createGame, { ...rest, seed, mutators: undefined,
       heroChoices: undefined, helpers: scenarioHelpers });
   }
+  if (opts.campaign) return createCampaignGame(seed, { ...opts.campaign, heroChoices: opts.heroChoices });
   const raw = opts.mutators, rules = sanitizeMutators(raw);
   const stake = clamp(Math.trunc(num(opts.stake ?? rules.stake)), 0, STAKES.length - 1);
   const citadel = opts.citadel === true || rules.citadel;
@@ -384,6 +389,11 @@ export function createGame(seed = 1, opts = {}) {
 }
 
 const scenarioHelpers = { spawnEnemy, removeStruct, dealDraft, grantRelic, startDay, startNight, spawnConvoy, damageModifiers: true };
+/** What a campaign mission's hooks may use of the rules (see .audit/campaign-spec.md). */
+export const campaignHelpers = {
+  rand, nearest, visible, spawnEnemy, spawnRing, addStruct, removeStruct, addFx, dealDraft, grantRelic, startDay, startNight,
+  hurtEnemy, hurtHero, hurtStruct, hurtEmber, heal, revive,
+};
 export function applySandboxCommand(s, slot, command) {
   return sandboxCommand(s, slot, command, scenarioHelpers);
 }
@@ -463,6 +473,7 @@ export function snapshot(s) {
     pickups: s.pickups.map((p) => ({ id: p.id, kind: p.kind, x: r2(p.x), y: r2(p.y), ttl: r2(p.ttl) })),
     fx: s.fx.map((f) => ({ id: f.id, kind: f.kind, x: r2(f.x), y: r2(f.y), r: r2(f.r), team: f.team, ttl: r2(f.ttl), owner: f.owner, aim: f.aim == null ? undefined : r2(f.aim), cone: f.cone })),
     sandbox: s.sandbox, ...(s.scenario && { scenario: s.scenario }), scenarioProgress: rounded(s.scenarioProgress), disabledStructs: s.disabledStructs,
+    campaign: s.campaign && campaignSnapshot(s),
     hazards: rounded(s.hazards), zones: rounded(s.zones), convoy: rounded(s.convoy), solar: s.solar,
     pending: s.spawn.length,
   });
@@ -699,6 +710,7 @@ function addFx(s, kind, x, y, r, team, owner) {
   const f = { id: s.nextId++, kind, x, y, r, team, ttl: 0.45 };
   if (owner !== undefined) f.owner = owner;
   s.fx.push(f);
+  if (s.campaign) campaignFx(s, kind, team, owner);
   return f;
 }
 
@@ -725,7 +737,7 @@ function damageTo(h, target, dmg) {
 }
 
 const isSolar = s => s.phase === 'day' && (s.solar || s.eclipse === 'solar_flare');
-const scrapMult = (s, T) => (T.goldrush > 0 ? POWERUPS.goldrush.mult : 1) * (isSolar(s) ? ECLIPSES.solar_flare.scrapMult : 1);
+const scrapMult = (s, T) => (T.goldrush > 0 ? POWERUPS.goldrush.mult : 1) * (isSolar(s) ? ECLIPSES.solar_flare.scrapMult : 1) * (s.campaign ? campaignScrap(s, T) : 1);
 
 function rewardKill(s, team, owner, bounty, rival) {
   if (team < 0) return;
@@ -771,6 +783,7 @@ function hurtEnemy(s, e, dmg, team, owner, source) {
   e.dead = true;
   if (e.type === 'sapper') explodeSapper(s, e);
   if (e.mirage) return dealt;
+  if (s.campaign) campaignEvent(s, 'kill', { type: e.type, elite: e.elite, id: e.id, team, owner });
   const h = s.heroes[owner], elite = ELITES[e.elite];
   const isBoss = ENEMIES[e.type].boss && !e.mini;
   const prize = isBoss ? 'bossScrap' : elite ? 'eliteScrap' : null;
@@ -1310,7 +1323,8 @@ function updateZones(s, dt) {
 }
 
 function rollRelics(s, h, previous = []) {
-  const unowned = RELIC_IDS.filter((id) => !hasRelic(h, id));
+  const allowed = s.campaign?.canonLock ? RELIC_IDS.filter((id) => !(id in EXTRA_RELICS)) : RELIC_IDS;
+  const unowned = allowed.filter((id) => !hasRelic(h, id));
   const fresh = unowned.filter((id) => !previous.includes(id));
   const pool = fresh.length >= 3 ? fresh : unowned;
   const choices = [];
@@ -1668,12 +1682,12 @@ function updateStructs(s, dt) {
 // ---------------------------------------------------------------- AI enemies
 
 /** How hard tonight is: the night's number, or in endless mode ENDLESS_PACE of the way from night to night, so it climbs slowly. */
-const level = (s) => (s.endless || s.citadel ? 1 + (s.wave - 1) * ENDLESS_PACE : s.wave);
+const level = (s) => (s.campaign ? campaignLevel(s) : s.endless || s.citadel ? 1 + (s.wave - 1) * ENDLESS_PACE : s.wave);
 
 // Past level five, raise the pressure per enemy instead of growing the spawn queue faster.
 const enemyScale = (s, growth, late) => 1 + growth * Math.max(0, level(s) - 1) + late * Math.max(0, level(s) - 5) * (s.endless || s.citadel ? 1.8 : 1);
 /** Damage per hit before elite or target modifiers. */
-export const enemyDmg = (s, type) => ENEMIES[type].dmg * enemyScale(s, 0.1, 0.38) * (s.stake >= 4 ? 1.1 : 1);
+export const enemyDmg = (s, type) => ENEMIES[type].dmg * enemyScale(s, 0.1, 0.38) * (s.stake >= 4 ? 1.1 : 1) * (s.campaign ? campaignEnemyDmg(s) : 1);
 
 /** A random on-land point around a team's Ember (outside the base ring, avoiding blocking structures). */
 function spawnPoint(s, team, type, fixedAngle = null) {
@@ -1695,7 +1709,7 @@ function spawnPoint(s, team, type, fixedAngle = null) {
 
 export function spawnEnemy(s, type, team, x, y, elite = null) {
   const def = ENEMIES[type], armored = def.boss && s.stake >= 4;
-  const hp = def.hp * enemyScale(s, 0.25, 1) * (ELITES[elite]?.hpMult ?? 1) * (armored ? 1.35 : 1);
+  const hp = def.hp * enemyScale(s, 0.25, 1) * (ELITES[elite]?.hpMult ?? 1) * (armored ? 1.35 : 1) * (s.campaign ? campaignEnemyHp(s, def) : 1);
   const e = { id: s.nextId++, type, team, x, y, hp, max: hp, cd: 0, stun: 0 };
   keepIn(e, ENEMIES[type].r + 4); // a spawn point out over the water comes ashore at the edge
   if (pillar(s, e.x, e.y)) {
@@ -1716,6 +1730,7 @@ export function spawnEnemy(s, type, team, x, y, elite = null) {
   if (armored) e.shield = (e.shield ?? 0) + Math.round(hp * 0.25);
   if (elite !== null) e.elite = elite;
   s.enemies.push(e);
+  if (s.campaign) campaignEvent(s, 'spawn', { type, elite, id: e.id, team });
   return e;
 }
 
@@ -1727,6 +1742,8 @@ function pickPrey(s, e) {
   }
   const forced = e.tauntTtl > 0 && s.heroes[e.taunt];
   if (forced?.alive && forced.kind === 'anvil') return forced;
+  const cradle = s.campaign && campaignPrey(s, e);
+  if (cradle) return cradle;
   const aggro = AGGRO * eclipsed(s, 'aggro'), taunt = (aggro / HEROES.anvil.r.taunt) ** 2;
   let prey = null, best = aggro * aggro;
   for (const h of s.heroes) {
@@ -1756,7 +1773,8 @@ function spawnRing(s, center, team, type, count, radius, eliteLast = false, avoi
       x = lx;
       y = ly;
     }
-    const elite = eliteLast && i === count - 1 ? ELITE_IDS[Math.floor(rand(s) * ELITE_IDS.length)] : null;
+    const elites = s.campaign?.era === '187D' ? ELITE_IDS.filter((id) => id !== 'frost') : ELITE_IDS;
+    const elite = eliteLast && i === count - 1 ? elites[Math.floor(rand(s) * elites.length)] : null;
     spawnEnemy(s, type, team, x, y, elite);
   }
 }
@@ -2027,20 +2045,22 @@ function updateEnemy(s, e, dt) {
   const prey = objective ? null : pickPrey(s, e), radius = enemyRadius(e);
   const taunted = e.tauntTtl > 0 && prey?.i === e.taunt;
   if (def.range) {
-    const target = taunted || prey?.kind === 'decoy' ? (dist2(e.x, e.y, prey.x, prey.y) < def.range ** 2 ? prey : null) :
+    const target = taunted || prey?.kind === 'decoy' || prey?.kind === 'cradle' ? (dist2(e.x, e.y, prey.x, prey.y) < def.range ** 2 ? prey : null) :
       nearest(s.heroes, e.x, e.y, def.range, (h) => h.alive && visible(s, e, h, def.range)) ||
       nearest(s.structs, e.x, e.y, def.range, (st) => (st.type === 'turret' || st.type === 'mortar') && visible(s, e, st, def.range)) ||
       (emberD < def.range + EMBER_R && visible(s, e, em, def.range + EMBER_R) ? em : null);
     if (target) {
       strike(() => {
+        if (target.kind === 'cradle') return campaignHurtCradle(s, dmg);
         const sh = shoot(s, e.x, e.y, Math.atan2(target.y - e.y, target.x - e.x), 420, def.range + 80, dmg, -1, -1);
         if (elite?.chill) sh.chill = elite.chill;
       });
       return;
     }
-  } else if (prey && dist2(e.x, e.y, prey.x, prey.y) < (radius + HERO_R + 8) ** 2) {
+  } else if (prey && dist2(e.x, e.y, prey.x, prey.y) < (radius + (prey.kind === 'cradle' ? EMBER_R : HERO_R) + 8) ** 2) { // a cradle may stand on an Ember, which keeps foes off its middle
     strike(() => {
       if (prey.kind === 'decoy') return hitDecoy(prey, dmg);
+      if (prey.kind === 'cradle') return campaignHurtCradle(s, dmg);
       if (def.drain) drainShield(s, e, prey, def.drain.heroShield);
       hurtHero(s, prey, dmg, -1, -1, elite?.chill);
       if (hasRelic(prey, 'thorns')) {
@@ -2404,7 +2424,7 @@ function solarPulse(s, elapsed, dt) {
   }
 }
 
-function pack(wave, boss, breakers = 1, size = 1, night = wave) {
+function pack(wave, boss, breakers = 1, size = 1, night = wave, classicOnly = false) {
   const list = [];
   const add = (type, n) => {
     for (let k = 0; k < Math.round(n * size); k++) list.push(type);
@@ -2414,7 +2434,7 @@ function pack(wave, boss, breakers = 1, size = 1, night = wave) {
   add('breaker', Math.round(Math.max(0, 2 * (wave - 2))) * breakers);
   // Trade a few light slots for specialists. Preserve Iron Tide's Breaker count and wave cadence.
   const specials = ['leech', 'sapper', 'hexer', 'burrower'];
-  const types = night >= 4 ? 4 : night >= 3 ? 3 : night >= 2 ? 1 : 0;
+  const types = classicOnly ? 0 : night >= 4 ? 4 : night >= 3 ? 3 : night >= 2 ? 1 : 0;
   const light = list.indexOf('breaker') < 0 ? list.length : list.indexOf('breaker');
   const count = Math.min(light, Math.round(types * size));
   for (let i = 0; i < count; i++) list[Math.floor((i + 0.5) * light / count)] = specials[i % types];
@@ -2438,13 +2458,14 @@ export function startNight(s) {
   if (eclipse) s.eclipse = s.lastEclipse = eclipse;
   if (s.map === 'caldera') s.dusk = s.t;
   const boss = s.wave % 5 === 0 ? bossForWave(s.wave) : null;
-  const list = pack(level(s), boss, eclipsed(s, 'breakers'), (s.citadel ? 1.3 : 1) * s.waveScale, s.wave);
+  const list = pack(level(s), boss, eclipsed(s, 'breakers'), (s.citadel ? 1.3 : 1) * s.waveScale, s.wave, Boolean(s.campaign?.canonLock));
   hook(s, 'pack', list);
   const gap = Math.min(0.45, 16 / list.length);
   const extra = s.stake >= 1 && s.wave >= 2;
   const count = (s.wave >= 10 ? 3 : s.wave >= 6 ? 2 : s.wave >= 3 || extra ? 1 : 0) + Number(extra);
   // Space the elite slots through the pack so later waves include ranged and heavy elites.
   const slots = new Set(Array.from({ length: count }, (_, i) => Math.floor((i + 0.5) * list.length / count)));
+  const elites = s.campaign?.era === '187D' ? ELITE_IDS.filter((id) => id !== 'frost') : ELITE_IDS;
   list.forEach((type, k) => {
     s.teams.forEach((T, team) => {
       if (!T.alive) return;
@@ -2456,7 +2477,7 @@ export function startNight(s) {
       }
       // Spread spawns randomly within each 120° flank sector around the centre-facing bearing so all approaches stay on land.
       if (s.citadel) sp.angle = FACING[0] + (k % 3) * (2 * Math.PI / 3) + (rand(s) - 0.5) * (2 * Math.PI / 3);
-      if (!ENEMIES[sp.type].boss && slots.has(k)) sp.elite = ELITE_IDS[Math.floor(rand(s) * ELITE_IDS.length)];
+      if (!ENEMIES[sp.type].boss && slots.has(k)) sp.elite = elites[Math.floor(rand(s) * elites.length)];
       s.spawn.push(sp);
     });
   });
@@ -2693,6 +2714,7 @@ const hasTtl = (o) => o.ttl > 0;
 export function step(s, inputs, dt = 1 / 60) {
   if (s.phase === 'over') return s;
   inputs ||= IDLE;
+  if (s.campaign && campaignBegin(s, inputs, dt)) return s; // a cutscene: the match stands still
   if (s.lagComp) recordPositions(s);
   s.t += dt;
   if (s.phase === 'day') {
@@ -2792,6 +2814,7 @@ export function step(s, inputs, dt = 1 / 60) {
   if (s.phase === 'night' && !s.spawn.length && !s.enemies.length) startDay(s);
 
   if (s.scenarioProgress || s.sandbox) scenarioStepHook(s, dt, scenarioHelpers);
+  if (s.campaign) campaignStepHook(s, dt, campaignHelpers);
 
   // Decided once per step, so two Embers falling in the same step is a draw, not a win.
   let beforeCount = 0, beforeLast = -1, livingCount = 0, livingLast = -1;
@@ -2806,7 +2829,7 @@ export function step(s, inputs, dt = 1 / 60) {
       livingLast = k;
     }
   }
-  if (livingCount <= (s.endless || s.citadel ? 0 : 1)) {
+  if (livingCount <= (s.endless || s.citadel || s.campaign ? 0 : 1)) {
     s.phase = 'over';
     s.winner = livingCount ? livingLast : s.endless && !s.citadel && beforeCount === 1 ? beforeLast : -1;
   }

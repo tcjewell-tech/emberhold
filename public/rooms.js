@@ -186,7 +186,13 @@ export function summarizeRoom(room) {
     createdAt: room.createdAt,
     lastActiveAt: room.lastActiveAt,
     mutators: sanitizeMutators(room.mutators),
+    ...(isRecord(room.campaign) && { campaign: campaignTag(room.campaign) }),
   };
+}
+
+// What a room list may say of a campaign room: the mission it is on. The server sets it; other rooms carry nothing.
+function campaignTag(raw) {
+  return { missionId: identifier(raw.missionId), act: identifier(raw.act), title: label(raw.title, 40), difficulty: identifier(raw.difficulty), travelerPack: raw.travelerPack === true };
 }
 
 export function shareUrlQuery(room) {
@@ -654,6 +660,26 @@ function cleanPrefs(record) {
   return prefs;
 }
 
+// The campaign store's saves. Only their shape is bounded here: this file knows no mission, record or upgrade, so
+// createCampaignStore drops the ids it does not know when it imports them.
+function cleanCampaign(value) {
+  const ids = list => Array.isArray(list) ? [...new Set(list.filter(item => identifier(item)))].slice(0, 64) : [];
+  const slots = (Array.isArray(value.slots) ? value.slots : []).slice(0, 3).map(slot => {
+    if (!isRecord(slot)) return null;
+    const missions = {};
+    for (const [id, m] of Object.entries(isRecord(slot.missions) ? slot.missions : {})) {
+      if (!identifier(id) || !isRecord(m)) continue;
+      missions[id] = { medal: medalName(m.medal), clears: integer(m.clears, 0, MAX_INT), best: integer(m.best, 0, MAX_INT), ironVow: m.ironVow === true, paid: integer(m.paid, 0, MAX_INT) };
+    }
+    return {
+      name: label(slot.name, 24), difficulty: identifier(slot.difficulty), travelerPack: slot.travelerPack === true,
+      salvage: integer(slot.salvage, 0, MAX_INT), missions, records: ids(slot.records), upgrades: ids(slot.upgrades),
+      vault: ids(slot.vault), equipped: ids(slot.equipped), pack: ids(slot.pack),
+    };
+  });
+  return { version: integer(value.version, 1, MAX_INT), active: integer(value.active, 0, 2), slots };
+}
+
 /**
  * Preserve sparse exports. Achievement stores and blueprint/scenario formats
  * can evolve independently, so their structured data is bounded recursively.
@@ -663,7 +689,7 @@ export function sanitizeProfile(data) {
   if (!isRecord(data)) throw new TypeError('Expected a profile object');
   const result = {};
   const budget = { left: 4096 };
-  for (const key of ['achievements', 'stats', 'dailyBest', 'scenarios', 'blueprints', 'prefs', 'career']) {
+  for (const key of ['achievements', 'stats', 'dailyBest', 'scenarios', 'blueprints', 'prefs', 'career', 'campaign']) {
     const value = own(data, key);
     const list = ['achievements', 'scenarios', 'blueprints'].includes(key) && Array.isArray(value);
     if (!list && !isRecord(value)) continue;
@@ -675,6 +701,7 @@ export function sanitizeProfile(data) {
       case 'dailyBest': result.dailyBest = cleanDailyBest(copy); break;
       case 'scenarios': result.scenarios = cleanScenarios(copy); break;
       case 'prefs': result.prefs = cleanPrefs(copy); break;
+      case 'campaign': result.campaign = cleanCampaign(copy); break;
       default: result[key] = copy;
     }
   }

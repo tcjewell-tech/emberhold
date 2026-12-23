@@ -1,0 +1,91 @@
+<template>
+  <style>
+    #root { position: relative; width: 1920px; height: 1080px; overflow: hidden; background: #000; }
+    #root canvas { display: block; width: 1920px; height: 1080px; image-rendering: pixelated; }
+  </style>
+  <div id="root" data-composition-id="greenstep" data-width="1920" data-height="1080" data-duration="20">
+    <canvas id="greenstep-screen" width="480" height="270" data-layout-allow-overflow></canvas>
+  </div>
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+  <script src="assets/art/art.js"></script>
+  <script src="px.js"></script>
+  <script>
+// The Greenstep (262 D.): Wren Odell lands at Jade's hold with a crate of seedlings, as dusk gathers behind the Shroud.
+(() => {
+  const P = PX, { art, W, H, ramp, ease, lerp, clamp } = P;
+  const JADE = [79, 214, 156], LAMP = [150, 240, 190], WARM = [255, 190, 90], HOT = [255, 246, 214];
+  const snow = P.motes(60, 9), fires = P.motes(50, 33), sparks = P.motes(70, 21);
+  const beat = (t, fps, n) => Math.floor(t * fps) % n, flash = (t, at, len) => (t >= at ? 1 - ramp(t, at, at + len) : 0);
+  const hash = (a, b) => { const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return v - Math.floor(v); };
+  let bare;                                                                             // Wren before she has a hammer: frame 0 with it cut away
+  const wren = () => bare ??= (() => { const s = art.s_wren[0], a = s.a.slice(); for (let y = 36; y < 63; y++) for (let x = 66; x < s.w; x++) a[y * s.w + x] = 0; return { ...s, a }; })();
+
+  /** The dusk sky of p_dawn over the sea of p_isle, with the horizon on screen row hz. Its sun is at x = 245. */
+  function evening(t, hz) { P.layer(art.p_dawn, 40, 0, hz, 0, 92 - hz); P.layer(art.p_isle, 40, hz, P.BOT, 0, 188 - hz); P.glow(245, hz - 4, 90, [150, 60, 40], 0.35, 1.8); P.water(hz + 1, P.BOT, t, 2); }
+  const TREAD = [11, 10, 10, 9, 9, 8, 8], WALL = [12, 12, 11, 11, 10, 10, 9], GLASS = [0, 64, 0, 96, 0, 54, 0];
+  /** Seven terraces rising to the right from (ox, base), k times life size. lit(i) is how bright the lamp of terrace i burns. */
+  function terraces(t, ox, base, k, lit, fire = 1) {
+    const rows = []; let y = base;
+    for (let i = 0; i < 7; i++) { const x = Math.round(ox + i * 30 * k), wl = Math.round(WALL[i] * k), tr = Math.round(TREAD[i] * k); y -= wl + tr; rows.push([x, y, tr, wl]);
+      for (let v = 0; v < wl + tr; v++) { const w = Math.round(5 * k + v * 0.8); P.rect(x - w, y + v, w, 1, v < 2 ? [206, 218, 240] : [48, 52, 82]); for (let u = 0; u < w; u += 3) if (v > 1 && hash(u + i * 9, v) > 0.72) P.dot(x - w + u, y + v, [76, 82, 118], k > 0.7 ? 2 : 1); }   // the rock the step is cut from
+      P.rect(x, y, W, tr, [38, 94, 66]); P.rect(x, y, W, 1, [28, 66, 56]); P.rect(x, y + tr, W, wl, [70, 76, 108]); P.rect(x, y + tr, W, 1, [206, 218, 240]);
+      for (let v = Math.max(2, Math.round(3 * k)); v < wl; v += Math.max(2, Math.round(3 * k))) P.rect(x, y + tr + v, W, 1, [52, 56, 86]);
+      for (let u = x + 4; u < W; u += Math.max(4, Math.round(9 * k))) P.rect(u + (i % 2) * 4, y + tr + 1, 1, wl - 1, [52, 56, 86], 0.7); }
+    rows.forEach(([x, y, tr, wl], i) => {
+      for (const [row, off] of [[Math.round(tr * 0.2), 0], [tr - Math.max(2, Math.round(4 * k)), 3]]) for (let u = x + 2 + off; u < W; u += Math.max(3, Math.round(7 * k))) {      // two rows of crops, some on canes, some frosted
+        const h = hash(u, i * 3 + off), bx = u + Math.round(h * 2), by = y + row, n = Math.max(1, Math.round(3 * k));
+        P.rect(bx, by, n, n, h < 0.12 ? [190, 214, 226] : [62, 146, 92]); P.dot(bx, by, h < 0.12 ? [236, 246, 250] : [146, 228, 140], k > 0.7 ? 2 : 1);
+        if (h > 0.8 && k > 0.7) { P.rect(bx + 1, by - 4, 1, 4, [96, 78, 60]); P.dot(bx, by - 5, [146, 228, 140], 2); } }
+      for (let v = 0; v < wl; v++) P.rect(x + 34 * k + v * 0.9, y + tr + v, Math.max(2, 5 * k), 1, [150, 152, 176]);                              // steps up the wall
+      if (GLASS[i]) { const gx = Math.round(x + GLASS[i] * k), w = Math.round(20 * k), h = Math.round(9 * k), gy = y + tr - Math.round(3 * k) - h; P.rect(gx, gy, w, h, [120, 176, 186]); P.rect(gx + 2, gy - Math.round(2 * k), w - 4, Math.round(2 * k), [150, 204, 210]); P.rect(gx, gy, w, 1, [226, 244, 250]); for (let u = 0; u <= w; u += Math.max(3, Math.round(5 * k))) P.rect(gx + u, gy, 1, h, [226, 244, 250], 0.8); P.glow(gx + w / 2, gy + h / 2, 12 * k, [120, 200, 150], 0.25 * lit(i)); }
+      const lx = Math.round(x + 14 * k), ly = y + Math.round(tr * 0.5), on = lit(i); P.rect(lx, ly - Math.round(8 * k), Math.max(1, Math.round(k)), Math.round(8 * k), [30, 30, 50]);
+      if (on > 0) { P.glow(lx, ly - 8 * k, 16 * k + 3, LAMP, 0.55 * on * (0.85 + 0.15 * Math.sin(t * 8 + i * 2))); P.dot(lx - (k > 0.7 ? 1 : 0), ly - Math.round(9 * k), HOT, k > 0.7 ? 2 : 1, on); } });
+    const [tx, ty, ttr] = rows[6], fx = Math.round(tx + 84 * k), fy = ty + Math.round(ttr * 0.6);                                                   // the hold's fire, on the seventh
+    P.rect(fx - 9 * k, fy - 4 * k, 18 * k, 5 * k, [84, 88, 120]); P.rect(fx - 9 * k, fy - 4 * k, 18 * k, 1, [206, 218, 240]); P.glow(fx, fy - 16 * k, 62 * k * fire, [50, 170, 110], 0.6 + 0.08 * Math.sin(t * 7)); P.blit(art.s_flame[beat(t, 11, 6)], fx, fy - 3 * k, { scale: 0.52 * k * fire, dye: JADE });
+    if (k > 0.7) fires.embers(t, fx, fy - 10, 20, 70 * fire, [[230, 255, 240], [110, 230, 170], [50, 150, 110]]);
+    return [fx, fy];
+  }
+  function crate(t, x, y, s) { // slats, and eleven seedlings
+    const w = Math.round(36 * s), h = Math.round(20 * s); P.rect(x, y - h, w, h, [116, 78, 50]); P.rect(x, y - h, w, Math.max(1, Math.round(2 * s)), [166, 122, 78]); P.rect(x, y - Math.round(h * 0.5), w, 1, [72, 46, 36]); P.rect(x, y - 1, w, 1, [72, 46, 36]);
+    for (const u of [0, w - Math.max(1, Math.round(2 * s))]) P.rect(x + u, y - h, Math.max(1, Math.round(2 * s)), h, [84, 54, 40]);
+    for (let i = 0; i < (s > 0.5 ? 11 : 3); i++) { const u = x + 2 * s + i * (w - 4 * s) / (s > 0.5 ? 10 : 2), tall = (5 + (i * 7) % 6) * s, sw = s > 0.5 ? Math.round(Math.sin(t * 2 + i)) : 0; P.line(u, y - h, u + sw, y - h - tall, [70, 150, 90]); if (s > 0.5) { P.dot(u + sw - 2, y - h - tall, [128, 220, 132], 2); P.dot(u + sw + 1, y - h - tall - 1, [128, 220, 132], 2); P.dot(u + sw - 1, y - h - tall * 0.5, [96, 190, 112], 2); } else P.dot(u, y - h - tall - 1, [128, 220, 132]); }
+  }
+  const dusk = (k) => P.shade([lerp(0.96, 0.52, k), lerp(0.84, 0.46, k), lerp(0.92, 0.74, k)]);
+
+  function sail(t) { // the last mile of the Greywater
+    const hz = 132; evening(t, hz); terraces(t, 378 - t * 3, hz + 14, 0.36, () => 0.7, 1);
+    dusk(0.25); const x = 96 + t * 13, y = 208, b = Math.round(1.6 * Math.sin(t * 1.9));
+    P.glow(x, y - 18, 46, JADE, 0.2); P.blit(art.s_ships[2], x, y + b, { scale: 1 }); P.glow(x - 38, y + b - 15, 19, LAMP, 0.7 + 0.15 * Math.sin(t * 9)); P.dot(x - 39, y + b - 16, HOT, 2);
+    for (let i = 0; i < 7; i++) P.rect(x - 41 + Math.round(2 * Math.sin(t * 3 + i * 1.7)), y + 2 + i * 2, 7, 1, LAMP, 0.5 - i * 0.06); for (let i = 0; i < 9; i++) P.rect(x - (30 + i * 6) - 5, y - 1 + (i % 3), 9, 1, [215, 230, 255], 0.7 - i * 0.07);
+    snow.snow(t, [226, 222, 240], -16, 20, 0.7);
+    if (t >= 1) { const q = t - 1, k = ramp(q, 0, 0.5) * (1 - ramp(t, 5.3, 5.9)); P.glow(W / 2, 74, 170, [30, 90, 60], 0.4 * k, 1.5); P.text('ACT I  -  262 D.', W / 2, 54, { c: JADE, k, n: Math.floor(q * 22) }); P.title('THE GREENSTEP', W / 2, 98, { size: 38, k, shine: q < 3.4 ? ramp(q, 0.7, 2.6) * 1.2 - 0.1 : -1, cols: [[236, 255, 226], [150, 240, 170], [60, 180, 120], [24, 96, 84]], edge: [10, 22, 30] }); }
+    P.mosaic(1 + 13 * ramp(t, 5.95, 6.4)); P.fade(ramp(t, 0, 1.2)); P.fade(1 - ramp(t, 6.1, 6.4));
+  }
+  function deck(t) { // sixteen, and a crate
+    const q = t - 6.4, hz = 128 + Math.round(2.4 * Math.sin(t * 1.3)), push = 20 * ease(q / 6.4); evening(t, hz); terraces(t, 262 - push, hz + 62, 0.8, () => 0.7, 1); dusk(0.4);
+    for (let u = -8 + (Math.round(push) % 2); u < W; u += 22) P.rect(u, 170, 4, 46, [84, 56, 44]); P.rect(0, 164, W, 6, [122, 86, 58]); P.rect(0, 164, W, 1, [176, 132, 86]); P.rect(0, 196, W, 3, [96, 66, 48]);     // the rail
+    P.rect(0, 214, W, 20, [70, 48, 40]); for (let v = 214; v < 234; v += 5) P.rect(0, v, W, 1, [46, 32, 34]); for (let u = 14; u < W; u += 46) P.rect(u, 214, 1, 20, [46, 32, 34]);                                  // the deck
+    P.rect(52, 96, 3, 118, [60, 42, 38]); P.rect(52, 96, 16, 2, [60, 42, 38]); P.glow(66, 106, 60, WARM, 0.5 + 0.08 * Math.sin(t * 9)); P.rect(63, 100, 6, 9, [70, 50, 40]); P.rect(64, 102, 4, 5, HOT);            // the ship's lantern
+    const px = 168, py = 232; P.rect(px - 26, py - 3, 56, 4, [30, 20, 34], 0.5); P.blit(wren(), px, py, { mul: [1.02, 0.98, 1] }); crate(t, px - 6, py - 53, 1);
+    P.glow(px + 12, py - 66, 30, [120, 220, 150], 0.14);
+    snow.snow(t, [226, 222, 240], -18, 20, 0.7); P.mosaic(1 + 13 * (1 - ramp(t, 6.4, 6.85))); P.fade(ramp(t, 6.4, 6.9)); P.fade(1 - ramp(t, 12.6, 13.1));
+  }
+  function landfall(t) { // seven lamps, lit as she climbs
+    const q = t - 13.1, hz = 128, k = ramp(t, 13.1, 18.6), on = (i) => clamp((t - 14.3 - i * 0.55) / 0.3), blaze = 1 + 0.5 * ease(ramp(t, 18.2, 18.8)); evening(t, hz);
+    P.rect(120, 223, 66, 3, [84, 56, 44]); P.rect(120, 223, 66, 1, [150, 110, 74]); for (const u of [126, 150, 174]) P.rect(u, 223, 2, 11, [60, 42, 38]);                                    // the jetty
+    const b = Math.round(1.2 * Math.sin(t * 1.7)); P.blit(art.s_ships[2], 78, 229 + b, { scale: 0.8 }); P.line(108, 217 + b, 124, 222, [110, 78, 54], 2);
+    const [fx, fy] = terraces(t, 176, P.BOT, 1, on, blaze); dusk(k);
+    P.glow(48, 217 + b, 15, LAMP, 0.6); P.dot(47, 216 + b, HOT, 2); P.glow(245, hz - 2, 60 * (1 - k) + 16, [255, 120, 60], 0.5 * (1 - k) + 0.1, 2);
+    for (let i = 0; i < 7; i++) if (on(i) > 0) { const x = Math.round(176 + i * 30) + 14, y = [211, 189, 168, 148, 129, 111, 94][i]; P.glow(x, y - 3, 22, LAMP, 0.5 * on(i)); P.dot(x - 1, y - 4, HOT, 2, on(i)); sparks.burst(t - 14.3 - i * 0.55, x, y - 4, 26, 0.4, [HOT, LAMP, JADE], 30, 10); }
+    P.glow(fx, fy - 14, 70 * blaze, [60, 200, 130], 0.5 * k); P.blit(art.s_flame[beat(t, 11, 6)], fx, fy - 3, { scale: 0.52 * blaze, dye: JADE }); if (t >= 18.2) { const g = t - 18.2; P.ring(fx, fy, g * 150, LAMP, 2, 0.3, 1 - ramp(g, 0.2, 1)); }
+    const walk = ease(ramp(t, 13.5, 16.2)), climb = ramp(t, 16.2, 17.2), wx = lerp(112, 184, walk) + 20 * climb, wy = lerp(219, 223, ramp(walk, 0, 0.25)) - 5 * climb - (walk > 0 && climb < 1 && beat(t, 5, 2) ? 1 : 0);
+    P.blit(wren(), wx, wy, { scale: 0.25, mul: [1.15, 1.1, 1.2] }); crate(t, wx, wy - 13, 0.25); P.glow(wx + 4, wy - 17, 12, [150, 240, 190], 0.25);
+    snow.snow(t, [226, 222, 240], -14, 18, 0.7); P.fade(ramp(q, 0, 0.6)); P.fade(1 - ramp(t, 19, 19.9));
+  }
+  P.film('greenstep', 20, ['p_dawn', 'p_isle', 's_ships', 's_flame', 's_wren'], (t) => {
+    P.clear(); (t < 6.4 ? sail : t < 13.1 ? deck : landfall)(t); P.bars();
+    P.captions([[4, 6.1, 'Frostfall. The 312th vigil.'], [7.2, 12.5, 'Wren Odell, sixteen, came ashore', 'with a crate of seedlings.'], [14, 19.2, 'Seven green terraces, and the dusk', 'gathering behind the Shroud.']], t);
+  });
+})();
+  </script>
+</template>

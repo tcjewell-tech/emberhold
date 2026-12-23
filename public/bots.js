@@ -4,6 +4,7 @@ import { TEAM_SIZE, heroDef, visible, nearerMid, mapTerrain, inArena, RELIC_IDS,
 
 import { BOT_DIFFICULTIES } from './rooms.js';
 import { nearestGrove, groveStatus, terrainRaycast, terrainBlocked } from './maps.js';
+import { campaignBotDirective } from './campaign.js';
 
 // Best first. Completing a duo moves a choice up ten places.
 const PRIORITY = {
@@ -321,7 +322,9 @@ export function botInput(s, i, spend = true, difficulty = s.botDifficulty ?? 'st
   const hurt = h.hp < h.max * 0.35;
   // What a player on the team has called for, while the call stands: 'defend' brings every bot home, wherever it is; 'core'
   // and 'raid' send every roaming bot, the Cog and the Forge too, to the Core (if one stands) or to the Ember the team raids.
-  const call = s.teams[h.team].ping?.kind;
+  // In the campaign the mission may call too, or name a place (order.x, order.y); a player's call comes before its call.
+  const order = s.campaign ? campaignBotDirective(s, i) : null;
+  const call = s.teams[h.team].ping?.kind ?? order?.call;
   // By day, anyone close enough to help comes home when something hostile reaches the Ember.
   const defend = night || call === 'defend' || (dist2(h.x, h.y, em.x, em.y) < 1200 * 1200 && nearestHostile(s, h.team, em.x, em.y, ALARM) !== null);
 
@@ -424,9 +427,14 @@ export function botInput(s, i, spend = true, difficulty = s.botDifficulty ?? 'st
   const escort = s.convoy && ((h.kind === 'forge' || h.kind === 'patch') && dartMate || h.kind === 'cog' && !nextPiece(s, h, reserve));
   const convoy = roam && (raider || h.kind === 'prism' || escort) && !call && s.convoy && (!s.core || gap(h, s.convoy) <= gun.range) &&
     gap(h, s.convoy) < def.speed * (s.convoy.ttl ?? 30);
-  // Don't stop for Mend or a grove while exposed. Spitters can still hit
-  // Cinder just beyond flamethrower range, so back out of their reach too.
-  if (h.kind === 'cinder' && defend && hurt && !h.shield && foe && foeD < Math.max(gun.range, ENEMIES[foe.type]?.range ?? 0)) {
+  // An order needs a hero that is not hurt, and Cinder's retreat one that is, so the two never compete.
+  if (order && !hurt && Number.isFinite(order.x) && Number.isFinite(order.y)) {
+    goal = order;
+    stopAt = order.stopAt ?? 40;
+    transit = order.transit !== false;
+  } else if (h.kind === 'cinder' && defend && hurt && !h.shield && foe && foeD < Math.max(gun.range, ENEMIES[foe.type]?.range ?? 0)) {
+    // Don't stop for Mend or a grove while exposed. Spitters can still hit
+    // Cinder just beyond flamethrower range, so back out of their reach too.
     goal = away(h, foe);
     stopAt = 0;
   } else if (grove && gap(h, grove) < 550 && !groveStatus(grove, s.heroes).contested) {
