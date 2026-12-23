@@ -471,7 +471,7 @@ export function snapshot(s) {
     })),
     wrecks: s.wrecks.map((w) => ({ id: w.id, x: r2(w.x), y: r2(w.y), scrap: w.scrap, ...(w.drop && { drop: true }) })),
     pickups: s.pickups.map((p) => ({ id: p.id, kind: p.kind, x: r2(p.x), y: r2(p.y), ttl: r2(p.ttl) })),
-    fx: s.fx.map((f) => ({ id: f.id, kind: f.kind, x: r2(f.x), y: r2(f.y), r: r2(f.r), team: f.team, ttl: r2(f.ttl), owner: f.owner, aim: f.aim == null ? undefined : r2(f.aim) })),
+    fx: s.fx.map((f) => ({ id: f.id, kind: f.kind, x: r2(f.x), y: r2(f.y), r: r2(f.r), team: f.team, ttl: r2(f.ttl), owner: f.owner, aim: f.aim == null ? undefined : r2(f.aim), cone: f.cone })),
     sandbox: s.sandbox, ...(s.scenario && { scenario: s.scenario }), scenarioProgress: rounded(s.scenarioProgress), disabledStructs: s.disabledStructs,
     campaign: s.campaign && campaignSnapshot(s),
     hazards: rounded(s.hazards), zones: rounded(s.zones), convoy: rounded(s.convoy), solar: s.solar,
@@ -2218,6 +2218,7 @@ function fireCone(s, h, g, dmg, arcVolley) {
   };
   const effect = addFx(s, 'flame', h.x, h.y, g.range, h.team);
   effect.aim = h.aim;
+  effect.cone = g.cone;
   effect.ttl = 0.18;
   // Sweep the cone against units. The centre ray also scorches the first solid object.
   let centre, closest = Infinity;

@@ -171,7 +171,7 @@ function mainPlan(req) {
 export async function startServer({
   port = 3000, host = '127.0.0.1', seed = Date.now() & 0x7fffffff, newGame = createGame,
   grace = 60, beat = 5000, maxClients = 40, lag = 0, jitter = 0, anyHost = false, trustProxy = false, maxRooms = 32, leaderboardPath = null,
-  maxPerIp = 10, maxRoomsPerIp = 2, passWindow = 60_000,
+  maxPerIp = 10, maxRoomsPerIp = 6, passWindow = 60_000,
 } = {}) {
   await loadMissionPacks(); // before any campaign match is made
   const manager = createRoomManager({ maxRooms });
@@ -222,14 +222,24 @@ export async function startServer({
     return rt;
   }
   const main = addRoom(manager.createRoom({ code: MAIN, name: 'Main' })); // hostless: nobody can configure or kick in it
-  const roomLimit = (addr) => [...runtimes.values()].filter(rt => rt.ownerAddr === addr).length >= maxRoomsPerIp;
+  /**
+   * May this connection's address open one more room? The room it would close by leaving does not count, and at the
+   * limit the room that has stood empty longest gives way: a page that reloads has a new key, so it leaves such rooms behind.
+   */
+  function roomFor(ws) {
+    const own = [...runtimes.values()].filter((rt) => rt.ownerAddr === ws.addr && !(rt === ws.rt && rt.clients.size === 1));
+    if (own.length < maxRoomsPerIp) return true;
+    const [empty] = own.filter((rt) => !rt.clients.size).sort((a, b) => a.rec.lastActiveAt - b.rec.lastActiveAt); // last touched as its last member went
+    if (empty) dropRoom(empty);
+    return Boolean(empty);
+  }
 
   const playersIn = (rt) => (rt === main ? rt.seats.size : rt.rec.members.size);
   const statusOf = (rt) => (!rt.game ? 'lobby' : rt.game.phase === 'over' ? 'over' : 'playing');
   const publicRooms = () => manager.listPublic().map((r) => {
     const rt = runtimes.get(r.code);
     return rt ? { ...r, players: playersIn(rt), status: statusOf(rt) } : r;
-  });
+  }).filter((r) => r.code === MAIN || r.players || r.status !== 'lobby'); // an empty lobby is only kept for its host to come back to
   const boardView = (board, limit) => {
     const name = typeof board === 'string' ? board.slice(0, 80) : '';
     return { board: name, entries: leaderboard.getBoard(name, { limit }), boards: leaderboard.listBoards() };
@@ -297,7 +307,7 @@ export async function startServer({
   /** What a member sees of a room: never its passcode, nor anyone's key. */
   const roomView = (rt, ws) => ({
     ...summarizeRoom(rt.rec), players: playersIn(rt), status: statusOf(rt), scenario: rt.scenarioId,
-    host: !!ws?.key && ws.key === rt.rec.hostKey, rematch: rematchStatus(rt.rec),
+    host: !!ws?.key && ws.key === rt.rec.hostKey, rematch: { ...rematchStatus(rt.rec), voted: rt.rec.rematchVotes.has(ws?.key) },
     members: [...rt.rec.members].map(([key, member]) => ({
       id: rt.memberIds.get(key), playerName: member.playerName, host: key === rt.rec.hostKey,
       slot: [...rt.seats].find(([, seat]) => seat.key === key)?.[0] ?? null,
@@ -486,7 +496,7 @@ export async function startServer({
   function createRoom(ws, m) {
     if (!goodKey(m.key)) return deny(ws, 'key');
     if (m.passcode !== undefined && (typeof m.passcode !== 'string' || m.passcode.length > 64)) return deny(ws, 'bad');
-    if (roomLimit(ws.addr)) return deny(ws, 'slow_down');
+    if (!roomFor(ws)) return deny(ws, 'rooms');
     const rec = manager.createRoom({ name: m.name, passcode: m.passcode ?? '', public: m.public, mutators: m.mutators, hostKey: m.key });
     if (!rec) return deny(ws, 'full');
     manager.joinRoom(rec.code, { key: m.key, passcode: m.passcode ?? '', playerName: m.playerName });
@@ -501,7 +511,7 @@ export async function startServer({
     const id = m.id;
     if (id !== 'tutorial' && id !== 'sandbox' && !SCENARIO_IDS.includes(id)) return deny(ws, 'bad');
     if (!goodKey(m.key)) return deny(ws, 'key');
-    if (roomLimit(ws.addr)) return deny(ws, 'slow_down');
+    if (!roomFor(ws)) return deny(ws, 'rooms');
     const rec = manager.createRoom({ name: id, public: false, hostKey: m.key, mutators: { maxPlayers: 1 } }); // unlisted, and nobody else fits
     if (!rec) return deny(ws, 'full');
     manager.joinRoom(rec.code, { key: m.key, playerName: m.playerName });
@@ -574,7 +584,7 @@ export async function startServer({
     }
     if (!goodKey(m.key)) return deny(ws, 'key');
     if (m.passcode !== undefined && (typeof m.passcode !== 'string' || m.passcode.length > 64)) return deny(ws, 'bad');
-    if (roomLimit(ws.addr)) return deny(ws, 'slow_down'); // only a new room counts: the next mission above reuses this one
+    if (!roomFor(ws)) return deny(ws, 'rooms'); // only a new room counts: the next mission above reuses this one
     const passcode = m.passcode ?? '';
     const rec = manager.createRoom({ name: getMission(launch.missionId).title, passcode, public: launch.public, hostKey: m.key, mutators: { maxPlayers: launch.maxPlayers } });
     if (!rec) return deny(ws, 'full');
@@ -793,7 +803,6 @@ export async function startServer({
       const rt = ws.rt, seated = ws.slot >= 0;
       rt.clients.delete(ws);
       let changed = removeMember(rt, ws);
-      if (rt !== main && !rt.clients.size && !rt.game) return dropRoom(rt);
       if (changed) recheckRematch(rt);
       if (seated) {
         unseat(rt, ws); // a bot takes the hero over

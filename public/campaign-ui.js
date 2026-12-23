@@ -97,6 +97,7 @@ export const CAMPAIGN_NOTES = Object.freeze({
   key: 'The server did not know this browser. Reload the page.',
   full: 'The server has no room for another campaign right now.',
   slow_down: 'Too many rooms are open from your address. Leave one, or wait a minute and try again.',
+  rooms: 'Too many rooms are open on your network. Leave one, or try again soon.',
   not_host: 'Only the host can do that.',
   campaign: 'The mission sets the rules of this room.',
   canon: 'The story fixes the heroes of this mission. Turn on the Traveler\'s Pack to take another.',

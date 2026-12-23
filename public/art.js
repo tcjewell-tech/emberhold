@@ -1022,7 +1022,7 @@ export function createArt(g) {
       const col = FX_COL[kind] ?? TEAMS[f.team]?.color ?? (kind === 'shrine' ? GOLD : '#e58cff'); // an AI enemy's (team -1) is theirs; a shrine nobody's team took pays in gold
       const rad = r * (kind === 'dash' ? 1 : 0.3 + 0.7 * p) * (kind === 'fall' ? 1.6 : 1);
       g.globalAlpha = 1 - p;
-      ring(x, y, rad, col, { thick: kind === 'fall' ? 4 : 2, gap: p > 0.6 ? 2 : 1 });
+      if (f.aim == null) ring(x, y, rad, col, { thick: kind === 'fall' ? 4 : 2, gap: p > 0.6 ? 2 : 1 }); // one with a bearing strikes along it, not all round
       if (kind === 'heal' || kind === 'pop' || kind === 'blast' || kind === 'brood') { g.globalAlpha = (1 - p) * 0.25; S.E(x, y, rad, rad, col); }
       if (kind === 'scrap' || kind === 'heal') for (let k = 0; k < 5; k++) { g.globalAlpha = 1 - p; S.R(x - 8 + hash(k, f.id) * 16, y - p * 16 - hash(k, 5) * 8, 2, 2, col); }
       if (kind === 'arc') { // forks of lightning from the middle out to the ring, struck afresh six times as it fades

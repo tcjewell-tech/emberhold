@@ -334,6 +334,7 @@ test('the match insights, the trend chart, a blueprint\'s thumbnail and the map\
 
 test('a dropped line goes back to its room, typing is not playing, and the small review fixes hold', () => {
   assert.ok(client.includes('const was = room?.code;') && client.includes('...(was && { code: was, passcode: roomPass, playerName: playerName() })'), 'a reconnect names the room it fell out of, with its passcode');
+  assert.ok(client.includes("else if (slot < 0 && was && !room) send({ t: 'joinRoom', code: was, key, passcode: roomTried = roomPass"), 'so does one who had not picked a seat');
   assert.ok(client.includes("roomPass = m.room.locked ? roomTried : ''") && (client.match(/roomPass = '';/g) ?? []).length === 2, 'the passcode is kept only while in a locked room');
   assert.ok(client.includes('if (slot >= 0 && !confirmed) unseat();'), 'a room that will not have us back sends us to hero select');
   assert.ok(client.includes('if (slot >= 0 && !(stood && frozen)) killFeed.observe('), 'the kill feed reads our own running match only');
@@ -465,6 +466,6 @@ test('the campaign wiring: packs before the auto-join, the next mission from the
   assert.match(join, /campAsked = true;\s+campaignPacks\(\)\.then\([\s\S]*ws\.readyState !== 1[\s\S]*slot >= 0\) return;[\s\S]*t: 'join'/);
   assert.match(client, /campaignStore\.launch\(nextMissionId\(campOutcome\?\.missionId\)\)/);
   const denials = /const LAUNCH_DENIALS = \[(.*?)\]/.exec(client)[1].match(/\w+/g);
-  assert.ok(denials.includes('slow_down'));
+  assert.ok(denials.includes('rooms'));
   for (const why of denials) assert.ok(Object.hasOwn(CAMPAIGN_NOTES, why), `no words for ${why}`);
 });

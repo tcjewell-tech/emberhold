@@ -718,7 +718,7 @@ test('an address may open only so many mission rooms, and the next mission in on
   const { room: code } = await lobby;
   const guest = await connect(port), other = await connect(port);
   assert.equal((await guest.ask({ t: 'join', slot: 12, code, key: 'guest' }, 'joined')).slot, 12);
-  assert.equal((await other.ask(begin({ key: 'other' }), 'denied')).why, 'slow_down');
+  assert.equal((await other.ask(begin({ key: 'other' }), 'denied')).why, 'rooms');
 
   // The debrief's Next Mission: a launch from the host's save, with what it has bought since.
   const moved = guest.next((m) => m.t === 'joined'), entered = guest.next((m) => m.t === 'lobby' && m.info?.campaign.missionId === next);
