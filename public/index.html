@@ -671,6 +671,7 @@
   /* a mission: its goals and horn go under the build bar; who is speaking goes on the left, low enough to clear a scene's top bar */
   body.touch #campaignHud { top: 232px; transform: none; }
   body.touch .campComms { position: fixed; left: var(--s8); top: 184px; width: 216px; }
+  body.touch #achToast { top: 232px; } /* a trophy's toast too goes under the build bar */
   /* a phone on its side is short: shrink the HUD and the screens to fit */
   @media (max-height: 520px) {
     #hud, #corner, .overlay .sheet, #killFeed, #spectatorBar, #tutorialPanel, #sandboxDrawer, #theater, #campaignHud { zoom: 0.6; } .overlay { place-items: start center; }
@@ -679,6 +680,7 @@
     /* a trophy's toast is cut down to its name, well clear of the hero in the middle of the screen */
     #achToast { top: 104px; width: 208px; grid-template-columns: 32px minmax(0, 1fr); gap: 0 var(--s8); padding: var(--s4) var(--s8); }
     #achToast canvas { width: 32px; height: 32px; } #achToast small { display: none; } #achToast b { font-size: var(--s); }
+    body.touch #achToast { top: 140px; } /* the same place: the build bar is zoomed and the toast is not */
     .heroBanner { min-height: 92px; }
   }
 
