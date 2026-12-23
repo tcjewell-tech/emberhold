@@ -1065,7 +1065,7 @@ export const MISSION_SCRIPTS = {
       say('corin', 'tired', 'Ninety Keepers lit the last Citadel. Twenty-seven nights. I walked off the Rise with eleven.'),
       say('corin', 'dry', "To ask for the hands you must first say, to two peoples, that the thing isn't yours. It turns out people would rather pick up a hammer."),
       say('tamsin', 'grave', 'Every hold has it. All three boxes have the same hammer in them. Ask Tallow.'),
-      say('tamsin', 'grave', 'Tomorrow is the third Tyrant and the red moon on one night. Get some sleep.'),
+      say('tamsin', 'grave', 'Tonight is the third Tyrant and the red moon on one night. Steady.'),
       say('wren', 'curious', "What's the third Tyrant?"),
       say('tamsin', 'grave', 'The only thing out there with a mind.'),
     ],

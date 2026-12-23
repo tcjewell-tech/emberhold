@@ -1320,7 +1320,8 @@ function updateZones(s, dt) {
 }
 
 function rollRelics(s, h, previous = []) {
-  const unowned = RELIC_IDS.filter((id) => !hasRelic(h, id));
+  const allowed = s.campaign?.canonLock && !s.campaign?.travelerPack ? RELIC_IDS.filter((id) => !(id in EXTRA_RELICS)) : RELIC_IDS;
+  const unowned = allowed.filter((id) => !hasRelic(h, id));
   const fresh = unowned.filter((id) => !previous.includes(id));
   const pool = fresh.length >= 3 ? fresh : unowned;
   const choices = [];
