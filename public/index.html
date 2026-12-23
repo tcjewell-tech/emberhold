@@ -705,9 +705,9 @@
   /* the stacked corner then runs down past the kill feed's top: the feed starts below its three buttons (on touch the corner stays a row) */
   @media (max-width: 1292px) { body:not(.touch) #hud:not([hidden]) ~ #killFeed { top: 120px; } }
   /* in a mission the strip has the right edge: the kill feed goes under the squad, on the left (#campaignHud stands before it in the page for this) */
-  body #hud:not([hidden]) ~ #campaignHud:not([hidden]) ~ #killFeed { left: var(--s8); right: auto; top: 196px; }
-  body.touch #hud:not([hidden]) ~ #campaignHud:not([hidden]) ~ #killFeed { top: 72px; } /* on touch between the top panel and who is speaking */
-  #campaignHud:not([hidden]) ~ #killFeed .killFeed { justify-items: start; text-align: left; }
+  body:not(.touch) #hud:not([hidden]) ~ #campaignHud:not([hidden]) ~ #killFeed { left: var(--s8); right: auto; top: 196px; }
+  body.touch #killFeed { left: var(--s8); right: auto; top: 64px; } /* on touch the build bar has the right in every match: the feed goes under the top panel, above who is speaking */
+  #campaignHud:not([hidden]) ~ #killFeed .killFeed, body.touch .killFeed { justify-items: start; text-align: left; }
 </style>
 </head>
 <body>
