@@ -776,7 +776,8 @@ export async function startServer({
     if (rt.recorder) {
       try {
         const stats = game.heroes.map((h) => ({ ...h.stats }));
-        rt.replayData = exportReplay(rt.recorder.finalize({ durationTicks: rt.recorder.tickCount(), winner: game.winner ?? null, wave: game.wave, stats }));
+        rt.recorder.seal({ durationTicks: rt.recorder.tickCount(), winner: game.winner ?? null, wave: game.wave, stats });
+        rt.replayData = exportReplay(rt.recorder);
       } catch { /* a summary the format refuses: no replay, but the match still counts */ }
       Object.assign(rt, { recorder: null, liveReplay: null });
     }
@@ -819,7 +820,9 @@ export async function startServer({
       return seat ? doneTo(seat) : 0;
     });
     const msg = `{"t":"state","n":${rt.tickCount},"paused":${rt.paused},"skip":[${rt.skipVotes.size},${rt.seats.size}],"acks":${JSON.stringify(acks)},"done":${JSON.stringify(done)},"humans":${JSON.stringify(humans(rt))},"s":${snapshot(game)}}`;
-    for (const ws of rt.clients) if (ws.bufferedAmount < 1e6) post(ws, msg); // skip clients that cannot keep up
+    // Skip clients that cannot keep up, and any whose last snapshot still waits to be compressed (bufferedAmount does not
+    // count that): on a busy host those piled up until it ran out of memory. Each is the whole state, so the next one makes up for it.
+    for (const ws of rt.clients) if (ws.bufferedAmount < 1e6 && !ws.z.writableLength) post(ws, msg);
   }
 
   let last = performance.now();

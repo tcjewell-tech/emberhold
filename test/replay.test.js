@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import {
   REPLAY_VERSION, REPLAY_SPEEDS, CAMERA_MODES,
   createReplayRecorder, exportReplay, parseReplay, createReplayPlayer,
@@ -99,6 +101,18 @@ test('steady held samples take one row and changed fields only take one value', 
   assert.equal(r.deltas.length, 2);
   assert.equal(r.deltas[1][1].length, 3);
   assert.ok(rec.sizeEstimate() < 300);
+});
+
+test('a recording costs the server about as much memory as its file, not many times that', () => {
+  setFlagsFromString('--expose-gc');
+  const gc = runInNewContext('gc');
+  const heap = () => (gc(), process.memoryUsage().heapUsed);
+  const before = heap(), rec = createReplayRecorder({ seed: 3 });
+  for (let i = 0; i < 20000; i++) rec.recordTick(i, Array.from({ length: 15 }, (_, k) => ({ mx: Math.sin(i + k), my: 0.5, aim: (i * 0.01 + k) % 3, fire: i % 7 === k })));
+  const kept = heap() - before, text = exportReplay(rec);
+  assert.ok(text.length > 1e6, 'a file worth measuring');
+  assert.ok(kept < text.length * 4, `${kept} bytes kept for a file of ${text.length}`); // as arrays it was about 15 times the file
+  assert.equal(text, JSON.stringify(rec.toObject()), 'the text and the object are the same file');
 });
 
 test('seek restores cursor and state from nearest cached checkpoint in both directions', () => {

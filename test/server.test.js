@@ -5,6 +5,7 @@ import http from 'node:http';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { mkdtemp, rm, readFile, readdir, writeFile } from 'node:fs/promises';
+import { DeflateRaw } from 'node:zlib';
 import WS from 'ws';
 import { startServer } from '../server.js';
 import { createUnpacker } from '../public/net.js';
@@ -436,6 +437,29 @@ test('a match outlives a short loss of its last player, who gets their hero back
   const after = (await back.next(isState, 'a state')).s;
   assert.ok(after.t > before.t, 'the same match, further on');
   await back.close();
+});
+
+test('updates do not pile up behind a compressor that has fallen behind: a player gets the newest, not a queue of old ones', async (t) => {
+  const { port } = await withServer(t);
+  const a = await connect(port);
+  a.send({ t: 'join', slot: AMBER_DART });
+  await a.next(isState, 'play');
+  // The compressor stalls, as on a host with no processor time to spare: each piece of work waits until it is let go.
+  const { _transform } = DeflateRaw.prototype, held = [];
+  let stalled = true;
+  t.mock.method(DeflateRaw.prototype, '_transform', function (...args) {
+    const work = () => _transform.apply(this, args);
+    if (stalled) held.push(work);
+    else work();
+  });
+  await new Promise((resolve) => setTimeout(resolve, 600)); // about 18 updates' time
+  const got = a.inbox.filter(isState).length;
+  stalled = false;
+  held.forEach((work) => work());
+  await a.next(isState, 'the updates to go on');
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  assert.ok(a.inbox.filter(isState).length - got < 8, `${a.inbox.filter(isState).length - got} updates came at once after the stall`);
+  await a.close();
 });
 
 test('a player whose line went dead takes their seat back with their key; nobody else can', async (t) => {
