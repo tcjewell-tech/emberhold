@@ -4,6 +4,7 @@
 import { TEAMS, WORLD, CELL, ARENA, STRUCTS, CORE_DEF, inArena, clamp } from './sim.js';
 import * as sim from './sim.js'; // for a table that may not be there yet (SHRINE_DEF): a missing name read this way is undefined, not an error
 import { bindArt, clearExtra, terrain, aspectTrim, createExtraArt, EXTRA_RELIC_ICONS, EXTRA_HERO_ART, EXTRA_HERO_WIDE, EXTRA_ENEMY_ART } from './art-extra.js';
+import { createCampaignArt } from './campaign-art.js';
 
 export const PX = 0.5; // art pixels per world unit
 export const TILE = CELL * PX;
@@ -612,6 +613,7 @@ export function createArt(g) {
   return {
     ...extra, // the expansion's painters: mortar, relay, jumppad, hazard, zone, conduit, convoy, merchant, grove, pingWheel, pingBeacon, heatmap,
     // ambient (a biome's air over the view), blueprintPreview (a blueprint card's thumbnail) and analyticsChart (the end screen's trend)
+    ...createCampaignArt(g), // the campaign's: cradle, beacon, portrait, warTable and cutsceneBackdrop
     S, meter, ring, pip, glow,
     /**
      * x, y: where the hero's feet are. h is the hero from the snapshot. flash: it was hit this frame. sprint: it is

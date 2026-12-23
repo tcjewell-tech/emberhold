@@ -507,8 +507,8 @@ export const MISSION_SCRIPTS = {
       ],
     },
     debriefing: [
-      say('wren', 'frank', 'I lost the well.'),
-      say('tamsin', 'fair', 'You took a mantle, emptied three crates and lost a pull to Brazier Rise. That is a day.'),
+      say('wren', 'frank', 'The wellfire felt like standing inside a bell.'),
+      say('tamsin', 'fair', 'You took a mantle, emptied crates and stood at the Hearthwell against Brazier Rise. That is a day.'),
       say('dart', 'wry', "Five people who couldn't find anything else to do. Best thing I was ever part of. Don't repeat that."),
       say('tamsin', 'stern', 'Something new always comes on the second night. Up.'),
     ],

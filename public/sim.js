@@ -1769,7 +1769,8 @@ function spawnRing(s, center, team, type, count, radius, eliteLast = false, avoi
       x = lx;
       y = ly;
     }
-    const elite = eliteLast && i === count - 1 ? ELITE_IDS[Math.floor(rand(s) * ELITE_IDS.length)] : null;
+    const elites = s.campaign?.era === '187D' ? ELITE_IDS.filter((id) => id !== 'frost') : ELITE_IDS;
+    const elite = eliteLast && i === count - 1 ? elites[Math.floor(rand(s) * elites.length)] : null;
     spawnEnemy(s, type, team, x, y, elite);
   }
 }
@@ -2418,7 +2419,7 @@ function solarPulse(s, elapsed, dt) {
   }
 }
 
-function pack(wave, boss, breakers = 1, size = 1, night = wave) {
+function pack(wave, boss, breakers = 1, size = 1, night = wave, classicOnly = false) {
   const list = [];
   const add = (type, n) => {
     for (let k = 0; k < Math.round(n * size); k++) list.push(type);
@@ -2428,7 +2429,7 @@ function pack(wave, boss, breakers = 1, size = 1, night = wave) {
   add('breaker', Math.round(Math.max(0, 2 * (wave - 2))) * breakers);
   // Trade a few light slots for specialists. Preserve Iron Tide's Breaker count and wave cadence.
   const specials = ['leech', 'sapper', 'hexer', 'burrower'];
-  const types = night >= 4 ? 4 : night >= 3 ? 3 : night >= 2 ? 1 : 0;
+  const types = classicOnly ? 0 : night >= 4 ? 4 : night >= 3 ? 3 : night >= 2 ? 1 : 0;
   const light = list.indexOf('breaker') < 0 ? list.length : list.indexOf('breaker');
   const count = Math.min(light, Math.round(types * size));
   for (let i = 0; i < count; i++) list[Math.floor((i + 0.5) * light / count)] = specials[i % types];
@@ -2452,13 +2453,14 @@ export function startNight(s) {
   if (eclipse) s.eclipse = s.lastEclipse = eclipse;
   if (s.map === 'caldera') s.dusk = s.t;
   const boss = s.wave % 5 === 0 ? bossForWave(s.wave) : null;
-  const list = pack(level(s), boss, eclipsed(s, 'breakers'), (s.citadel ? 1.3 : 1) * s.waveScale, s.wave);
+  const list = pack(level(s), boss, eclipsed(s, 'breakers'), (s.citadel ? 1.3 : 1) * s.waveScale, s.wave, Boolean(s.campaign?.canonLock && !s.campaign?.travelerPack));
   hook(s, 'pack', list);
   const gap = Math.min(0.45, 16 / list.length);
   const extra = s.stake >= 1 && s.wave >= 2;
   const count = (s.wave >= 10 ? 3 : s.wave >= 6 ? 2 : s.wave >= 3 || extra ? 1 : 0) + Number(extra);
   // Space the elite slots through the pack so later waves include ranged and heavy elites.
   const slots = new Set(Array.from({ length: count }, (_, i) => Math.floor((i + 0.5) * list.length / count)));
+  const elites = s.campaign?.era === '187D' ? ELITE_IDS.filter((id) => id !== 'frost') : ELITE_IDS;
   list.forEach((type, k) => {
     s.teams.forEach((T, team) => {
       if (!T.alive) return;
@@ -2470,7 +2472,7 @@ export function startNight(s) {
       }
       // Spread spawns randomly within each 120° flank sector around the centre-facing bearing so all approaches stay on land.
       if (s.citadel) sp.angle = FACING[0] + (k % 3) * (2 * Math.PI / 3) + (rand(s) - 0.5) * (2 * Math.PI / 3);
-      if (!ENEMIES[sp.type].boss && slots.has(k)) sp.elite = ELITE_IDS[Math.floor(rand(s) * ELITE_IDS.length)];
+      if (!ENEMIES[sp.type].boss && slots.has(k)) sp.elite = elites[Math.floor(rand(s) * elites.length)];
       s.spawn.push(sp);
     });
   });

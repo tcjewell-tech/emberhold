@@ -61,7 +61,7 @@ const difficultyOf = c => DIFFICULTIES[c.difficulty] ?? DIFFICULTIES.veteran;
 
 /** src is a file name in public/. `canon` films are the three the game already ships; `campaign` films belong to later waves. */
 export const CAMPAIGN_FILMS = freeze({
-  crossing: freeze({ id: 'crossing', title: 'The Crossing', src: 'crossing.mp4', kind: 'campaign', mission: 'c01_landfall', when: 'start' }),
+  crossing: freeze({ id: 'crossing', title: 'The Crossing', src: 'crossing.mp4', kind: 'campaign', mission: 'p1_cradle', when: 'start' }),
   greenstep: freeze({ id: 'greenstep', title: 'The Greenstep', src: 'greenstep.mp4', kind: 'campaign', mission: 'c01_landfall', when: 'end' }),
   hearthwell: freeze({ id: 'hearthwell', title: 'The Hearthwell', src: 'hearthwell.mp4', kind: 'campaign', mission: 'c05_wellfire', when: 'end' }),
   citadel: freeze({ id: 'citadel', title: 'The Sixteenth Citadel', src: 'citadel.mp4', kind: 'campaign', mission: 'c12_citadel', when: 'end' }),
@@ -128,7 +128,7 @@ const M = (id, title, summary, more) => ({
 
 const PROLOGUE = [
   M('p1_cradle', 'The Cradle', 'Day 1, 187 D. Ninety-one people carry a fallen star up to the north hearthstone.', {
-    team: TEAM_AMBER, hero: 0, scrap: 90, salvage: 30, place: 'well', chapter: 'lore/chapters/06-the-anvil.md',
+    team: TEAM_AMBER, hero: 0, scrap: 90, salvage: 30, place: 'well', film: { start: 'crossing' }, chapter: 'lore/chapters/06-the-anvil.md',
     bonus: [{ id: 'chain', kind: 'cradle', label: 'Bring the cradle in above 60% health', target: 60 }, falls(3), { id: 'gather', kind: 'scrap', label: 'Gather 40 Scrap on the way', target: 40 }],
     phases: [
       { id: 'chains', label: 'Take up the chains', clock: 'held', rally: 'well', objectives: [{ id: 'muster', kind: 'hold', label: 'Stand with the cradle', target: 4, at: 'well', r: 150 }],
@@ -167,7 +167,7 @@ const PROLOGUE = [
 
 const ACT_1 = [
   M('c01_landfall', 'Landfall', 'Day 1, 262 D. Wren Odell steps off the boat at the Greenstep, the youngest Keeper by forty years.', {
-    hero: 1, scrap: 100, salvage: 30, place: 'greenstep', records: ['rec_01_fall'], film: { start: 'crossing', end: 'greenstep' }, chapter: 'lore/chapters/01-landfall.md',
+    hero: 1, scrap: 100, salvage: 30, place: 'greenstep', records: ['rec_01_fall'], film: { end: 'greenstep' }, chapter: 'lore/chapters/01-landfall.md',
     bonus: [hearth(90), falls(2), { id: 'gather', kind: 'scrap', label: 'Gather 70 Scrap', target: 70 }],
     phases: [
       { id: 'shore', label: 'The seven terraces', clock: 'held', beacons: [
@@ -623,7 +623,7 @@ function startCradle(ctx, def) {
 
 function moveCradle(ctx) {
   const { s, c, rt, dt } = ctx, k = c.cradle;
-  if (!k) return;
+  if (!k || k.hp <= 0) return;
   const hands = near(standing(s), k, CRADLE_REACH).length, foes = near(s.enemies, k, CRADLE_THREAT).length;
   k.carriers = hands;
   if (!foes && hands) k.hp = Math.min(k.max, k.hp + 4 * dt);
@@ -980,8 +980,8 @@ export function createCampaignGame(seed = 1, opts = {}) {
     for (let n = 0; n < mission.kit; n++) ctx.helpers.grantRelic(h, pool.splice(Math.floor(ctx.random() * pool.length), 1)[0]);
   }
   for (const id of launch.relicVault) ctx.relic(id, s.heroes[launch.slot]);
-  raiseWalls(s, team, fx.walls ?? 0);
   mission.hooks.onStart?.(ctx);
+  if (!s.disabledStructs?.includes('wall')) raiseWalls(s, team, fx.walls ?? 0);
   enterPhase(ctx, 0);
   if (mission.film?.start) {
     ctx.film(mission.film.start);
