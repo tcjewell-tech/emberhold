@@ -11,7 +11,8 @@ Each dawn your hero drafts a Relic, so no two matches play the same. A match is 
 of four maps, in the open match every server has or in a room of your own. Emberhold can also be installed as a web app on mobile and desktop (with adaptive icons, splash art, and a manifest).
 
 The story behind it all (where the Ember came from, who the five heroes are and why three
-teams fight over one fire) is in [the lore](lore/README.md).
+teams fight over one fire) is in [the lore](lore/README.md). You can play it in the
+[Story Campaign](#story-campaign).
 
 ## Heroes
 
@@ -124,6 +125,50 @@ lag compensation, and how many players fit (up to 15). The host can remove a pla
 ends, Play again is a vote: more than half the room starts the next match with the same heroes and
 seats. A player whose team the host has removed goes back to hero select when the next match
 starts. When the host leaves, another member becomes host. **Leave** goes back to the open match.
+
+## Story Campaign
+
+**Campaign** on the hero select screen opens **The War Table**, an island map of the story. The core
+campaign is 15 chapters in two eras: the Prologue (187 D., the Crossing and the Sundering) and
+*Spark's Road* (262 D.), twelve chapters that end at the sixteenth Citadel. Each chapter opens the
+next.
+
+| Part | Chapters |
+|---|---|
+| Prologue: The Sundering | The Cradle, The First Night, The Sundering |
+| Act I: Spark on the Road | Landfall, The Count, The Mantle, Blood Moon |
+| Act II: Warden of the Well | The Wellfire, The Anvil, The Colossus, The Raid |
+| Act III: Through the Thirds | The Matriarch, The Stakes, The Sovereign |
+| Act IV: The Sixteenth Citadel | The Sixteenth Citadel |
+
+**Travelers' Tales** are an optional Expansion Pack of four side expeditions, outside the story's
+canon: The Sunken Causeway, The Caldera Vents, The Overgrown Terraces, and Iron and Void. They open
+with the **Traveler's Pack** on, after The Mantle, The Wellfire, The Raid and The Sovereign. The pack
+also lets the story use Cinder, Prism and Bramble, the Flame Mortar, Scrap Relay and Jump Pad, and
+the later Relics and AI enemies. With it off, a mission keeps to the chronicle.
+
+**Play it alone or in co-op** (1 to 5 players; bots take the empty places). **Drop-in Co-op** makes
+a room: friends join by its link (`?room=CODE`), before or during a mission. The host alone moves
+dialogue on, skips cutscenes, retries the checkpoint, starts the next mission and switches the
+Traveler's Pack (for the next mission). Anyone seated can blow a **horn call** to the bots, one call
+for the crew every 10 seconds: **Hearth** (come home), **Well** (the Wellfire), **Raid**, and in chapter 12, **Level**.
+
+**Difficulty** belongs to the save:
+
+| Difficulty | Ember Stake | Enemy health / damage | Boss health | Scrap | Cradle health | Salvage |
+|---|---|---|---|---|---|---|
+| Keeper | 0 | 0.75 / 0.7 | 0.65 | 1.25 | 1.35 | 1 |
+| Veteran | I | 1 / 1 | 1 | 1 | 1 | 1.25 |
+| Iron Vow | IV | 1.2 / 1.15 | 1.2 | 0.85 | 0.8 | 1.5 |
+
+A won mission gives a medal: gold for every optional objective with no retry, silver for half of
+them, else bronze. It also pays **Salvage**, which buys 12 **Hold Upgrades** (each once a save).
+Silver or better puts the mission's Relics in the **Relic Vault**; you carry one into a mission, or
+up to three with upgrades. The **Salvage Record** Codex holds 12 documents, the Remembrances (whose
+each Relic was) and the Traveler's Journal.
+
+There are 3 save slots, kept in your browser. **Export profile** in the trophy Codex carries them in
+its `EHP1.` line, and **Import profile** merges them in.
 
 ## Leaderboards
 
@@ -375,11 +420,15 @@ name, and "Elite AI enemies in this wave".
 
 ## Films
 
-Three short films tell the story, each playing by itself once: **The Sundering** on your first
-visit, **Nightfall** before your first match (the match waits for it) and **The Last Ember** after
-your first win. Escape or **Skip** ends one. The **Films** row on the hero select screen plays them
-again. None starts by itself if your system asks for reduced motion, or when a shared link takes you
-to a room. Their sources are in [`cinematics/`](cinematics/README.md).
+Seven short films tell the story. Three play by themselves once in a normal game: **The Sundering**
+on your first visit, **Nightfall** before your first match (the match waits for it) and **The Last
+Ember** after your first win. The **Films** row on the hero select screen plays them again. The
+campaign adds four: **The Crossing** (opens The Cradle), **The Greenstep** (opens Landfall), **The
+Hearthwell** (opens The Wellfire) and **The Sixteenth Citadel** (ends the last chapter). It also shows
+**The Sundering** and **Nightfall** in its own story; **The Last Ember** is the classic skirmish
+ending. The War Table's **Films** tab plays them again. Escape or **Skip**
+ends a film. None starts by itself if your system asks for reduced motion, and The Sundering does not
+when a shared link takes you to a room. Their sources are in [`cinematics/`](cinematics/README.md).
 
 ## Music and feedback
 
@@ -412,14 +461,16 @@ wave.
 
 ## Trophies, titles and the Codex
 
-There are 64 trophies, kept on that computer, in six categories: First Steps, Combat, World +
+There are 72 trophies, kept on that computer, in six categories: First Steps, Combat, World +
 Siege, Heroes, Maps + Mastery (the maps, the new structures, scenario medals, Blueprints and
-replays), and Endless + Secrets, whose four secrets show only a hint until they are unlocked. One unlocked slides in at the side of the screen, and the end screen lists the ones
+replays, and eight for the campaign: one for each of its five parts, all 12 Salvage Records, the
+last chapter on Iron Vow, and all four Tales), and Endless + Secrets, whose four secrets show only a
+hint until they are unlocked. Emberlord, for every other trophy, needs the other 71. One unlocked slides in at the side of the screen, and the end screen lists the ones
 that match unlocked. **Trophies** (top right, or U, on hero select too) opens the Codex: how far
 along you are, the three trophies nearest to done, every trophy by category with its progress,
 and the Ember Stakes you have opened.
 
-Trophies open titles, at 0, 1, 5, 10, 15, 20, 30, 48 and all 64: Spark, Kindled, Ember Guard,
+Trophies open titles, at 0, 1, 5, 10, 15, 20, 30, 48 and all 72: Spark, Kindled, Ember Guard,
 Siegebreaker, Eclipse Walker, Warden of Ash, Ashen Sovereign, Flame Architect, Grand Emberlord. Pick any that is open in the
 Codex; it shows on hero select and beside your hero's name in a match (in full in its tooltip).
 **Reset progress** erases every trophy, on a second click within four seconds. **Export profile**
@@ -640,9 +691,10 @@ authoritative match a room (`public/rooms.js` holds the room rules, profiles and
 `public/theater.js`;
 `public/net.js` keeps the picture smooth and your own hero responsive over a slow connection;
 `public/art.js` draws the in-game pixel art and `public/sound.js` makes the sound effects and the music,
-both in code with no in-game sprite or audio files (the three films, app icons, manifest, social preview, and desktop/mobile key art live in `public/` and `public/assets/`); `public/achievements.js` keeps the trophies,
+both in code with no in-game sprite or audio files (the seven films, app icons, manifest, social preview, and desktop/mobile key art live in `public/` and `public/assets/`); `public/achievements.js` keeps the trophies,
 `public/gamepad.js` reads a controller and `public/telemetry.js` gathers the end screen's chart;
 `public/pings.js`, `public/blueprints.js`, `public/replay.js` and `public/scenarios.js` hold the ping
-wheel and kill feed, the blueprints, the replay format and the scenarios. Each match wears one of three colour moods (Frostfall, Thaw, Dusk).
+wheel and kill feed, the blueprints, the replay format and the scenarios; `public/campaign.js` runs the
+Story Campaign, with its missions, screens, art and sound in the other `public/campaign-*.js` files. Each match wears one of three colour moods (Frostfall, Thaw, Dusk).
 Big moments (an Ember falling, a boss going down) throw sparks and shake the screen. Settings has
 "Screen shake: off" to keep the camera still; it starts off if your system asks for reduced motion.

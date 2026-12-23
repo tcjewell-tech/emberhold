@@ -4,6 +4,7 @@
 // browser's localStorage and nowhere else: the server never hears of it.
 import { ENEMIES, ECLIPSE_IDS, BOSS_IDS, MAP_IDS, SCAV_RANGE, hasRelic, heroSynergies, computeAdjacencies } from './sim.js';
 import { encodeProfile, decodeProfile } from './rooms.js';
+import { CAMPAIGN_ACHIEVEMENT_EVENTS, MISSION_IDS, TALE_IDS, RECORD_IDS } from './campaign.js';
 
 const PICKUP_R = 26; // sim.js keeps its own to itself
 const NEW_STRUCTS = ['mortar', 'relay', 'jumppad'];
@@ -25,7 +26,7 @@ export const TITLES = [
   { id: 'warden_of_ash', name: 'Warden of Ash', at: 20 },
   { id: 'ashen_sovereign', name: 'Ashen Sovereign', at: 30 },
   { id: 'flame_architect', name: 'Flame Architect', at: 48 },
-  { id: 'grand_emberlord', name: 'Grand Emberlord', at: 64 },
+  { id: 'grand_emberlord', name: 'Grand Emberlord', at: 72 },
 ];
 
 /** The trophies that open each Ember Stake, by its number (0 is the standard game, I is open from the start). */
@@ -95,6 +96,14 @@ export const ACHIEVEMENTS = [
   A('scenario_gold', 'Gold Standard', 'Earn a Gold medal in a Challenge scenario.', 'mastery_worlds', 'medal', 1),
   A('blueprint_architect', 'Blueprint Architect', 'Stamp a saved or starter base Blueprint.', 'mastery_worlds', 'blueprint', 1),
   A('historian', 'Historian', 'Watch a match replay in Theater mode.', 'mastery_worlds', 'replay', 1),
+  A('campaign_prologue', 'The Sundering', 'Finish the campaign prologue, 187 D.', 'mastery_worlds', 'flame', 1),
+  A('campaign_act1', 'Spark on the Road', 'Finish Act I of the campaign.', 'mastery_worlds', 'moon', 1),
+  A('campaign_act2', 'Warden of the Well', 'Finish Act II of the campaign.', 'mastery_worlds', 'core', 1),
+  A('campaign_act3', 'Through the Thirds', 'Finish Act III of the campaign.', 'mastery_worlds', 'flag', 1),
+  A('campaign_complete', 'Sixteenth Citadel', 'Finish the last mission of the campaign.', 'mastery_worlds', 'crown', 1),
+  A('campaign_records', 'Archivist of the Dusk', 'Recover all 12 Salvage Records.', 'mastery_worlds', 'relic', 12),
+  A('campaign_iron_vow', 'Vow Keeper', 'Finish the last mission of the campaign on Iron Vow.', 'mastery_worlds', 'shield', 1),
+  A('campaign_tales', 'Ringwater Listener', "Finish all 4 Travelers' Tales.", 'mastery_worlds', 'map', 4),
 
   A('night_owl', 'Night Owl', 'Reach Night 10 in Endless mode with your Ember standing.', 'endless_secret', 'star', 10),
   A('eternal_flame', 'Eternal Flame', 'Reach Night 15 in Endless mode with your Ember standing.', 'endless_secret', 'fire', 15),
@@ -103,7 +112,7 @@ export const ACHIEVEMENTS = [
   A('unscathed_ember', 'Unscathed Hearth', 'Win a normal match with your Ember at three quarters of its health or more.', 'endless_secret', 'shield', 1, 'Win a normal match without letting your Ember lose a quarter of its flame.'),
   A('against_all_odds', 'From Dying Coals', 'Win a match after your Ember fell below a quarter of its health.', 'endless_secret', 'fire', 1, 'Win a match after your Ember burned below a quarter health.'),
   A('over_empowered', 'Masterwork', 'Empower a Relic during a match.', 'endless_secret', 'relic', 1, 'Empower a Relic during a match.'),
-  A('emberlord', 'Emberlord', 'Unlock every other trophy.', 'endless_secret', 'trophy', 63, 'Master every trial in the Codex.'),
+  A('emberlord', 'Emberlord', 'Unlock every other trophy.', 'endless_secret', 'trophy', 71, 'Master every trial in the Codex.'),
 ];
 const BY_ID = new Map(ACHIEVEMENTS.map((a) => [a.id, a]));
 
@@ -165,6 +174,7 @@ const VALUE = {
   scenario_gold: (c) => c.stats.scenarioGolds,
   blueprint_architect: (c) => c.stats.blueprintStamps,
   historian: (c) => c.stats.replaysWatched,
+  ...Object.fromEntries(CAMPAIGN_ACHIEVEMENT_EVENTS.map((e) => [e.id, (c) => e.value({ missions: c.stats.campaignMissions, records: c.stats.campaignRecords, ironVow: c.stats.campaignIronVow })])),
   night_owl: (c) => c.endlessNight,
   eternal_flame: (c) => c.endlessNight,
   stake_climber: (c) => +(c.stats.maxStakeCleared >= 1),
@@ -184,14 +194,16 @@ export function selectedTitle(store) {
 
 const KEY = 'emberhold-achievements-v1';
 const SAVE_EVERY = 2000; // ms between writes while only counts are moving: a medic's healing changes with every snapshot
-const blank = () => ({ unlocked: {}, progress: {}, stats: { kills: 0, scrap: 0, built: 0, upgraded: 0, tier3Built: 0, dropsScavenged: 0, powerups: 0, relics: 0, synergies: 0, maxStakeCleared: 0, scenarioMedals: 0, scenarioGolds: 0, blueprintStamps: 0, replaysWatched: 0, eclipsesSeen: [], bossesSeen: [], mapsSeen: [], newStructs: [] }, title: null, resetAt: 0 });
-const LISTS = { eclipsesSeen: ECLIPSE_IDS, bossesSeen: BOSS_IDS, mapsSeen: MAP_IDS, newStructs: NEW_STRUCTS };
+const blank = () => ({ unlocked: {}, progress: {}, stats: { kills: 0, scrap: 0, built: 0, upgraded: 0, tier3Built: 0, dropsScavenged: 0, powerups: 0, relics: 0, synergies: 0, maxStakeCleared: 0, scenarioMedals: 0, scenarioGolds: 0, blueprintStamps: 0, replaysWatched: 0, eclipsesSeen: [], bossesSeen: [], mapsSeen: [], newStructs: [], campaignMissions: [], campaignRecords: [], campaignIronVow: [] }, title: null, resetAt: 0 });
+const LISTS = { eclipsesSeen: ECLIPSE_IDS, bossesSeen: BOSS_IDS, mapsSeen: MAP_IDS, newStructs: NEW_STRUCTS, campaignMissions: [...MISSION_IDS, ...TALE_IDS], campaignRecords: RECORD_IDS, campaignIronVow: MISSION_IDS };
 /** The trophies won outside a match (recordExternal), by the event that counts towards them and the stat it adds to. */
 const EXTERNAL = {
   scenario_medal: (p) => (MEDALS.includes(p?.medal) ? { scenarioMedals: 1, ...(p.medal === 'gold' && { scenarioGolds: 1 }) } : null),
   blueprint_stamp: () => ({ blueprintStamps: 1 }),
   replay_watch: () => ({ replaysWatched: 1 }),
+  campaign_progress: (p) => ({ campaignMissions: p?.missions ?? [], campaignRecords: p?.records ?? [], campaignIronVow: p?.ironVow ?? [] }),
 }; // the stats that are lists, and what each may hold
+const EXTERNAL_IDS = ['scenario_clear', 'scenario_gold', 'blueprint_architect', 'historian', ...CAMPAIGN_ACHIEVEMENT_EVENTS.map((e) => e.id), 'emberlord'];
 const count = (v) => (Number.isFinite(v) && v > 0 ? v : 0);
 const size = (held) => (Array.isArray(held) ? held.length : 0);
 const stakeOf = (v) => Math.min(MAX_STAKE, Math.floor(count(v)));
@@ -344,15 +356,16 @@ export function createAchievementStore(storage) {
     },
     /**
      * A trophy earned outside a match: 'scenario_medal' ({ medal: 'bronze' | 'silver' | 'gold' }), 'blueprint_stamp' or
-     * 'replay_watch'. payload.now: the time (ms), in place of the clock. Returns the ids it unlocked, Emberlord included.
+     * 'replay_watch', or 'campaign_progress' (the campaign store's progress(): { missions, records, ironVow }, lists of ids, so
+     * sending the same again counts nothing twice). payload.now: the time (ms), in place of the clock. Returns the ids it unlocked, Emberlord included.
      */
     recordExternal(event, payload = {}) {
       const adds = Object.hasOwn(EXTERNAL, event) ? EXTERNAL[event](payload) : null;
       if (!adds) return [];
       const now = payload?.now ?? Date.now();
-      for (const [k, n] of Object.entries(adds)) data.stats[k] += n;
+      for (const [k, n] of Object.entries(adds)) data.stats[k] = LISTS[k] ? LISTS[k].filter((id) => data.stats[k].includes(id) || Array.isArray(n) && n.includes(id)) : data.stats[k] + n;
       const c = { stats: data.stats, others };
-      const { earned } = settle((id) => VALUE[id](c), now, ['scenario_clear', 'scenario_gold', 'blueprint_architect', 'historian', 'emberlord']);
+      const { earned } = settle((id) => VALUE[id](c), now, EXTERNAL_IDS);
       save(now);
       return earned.map((a) => a.id);
     },
@@ -370,7 +383,8 @@ export function createAchievementStore(storage) {
       const res = decodeProfile(str);
       if (!res.ok) return { ok: false, error: res.error, unlocked: [] };
       const a = res.data.achievements;
-      if (a === undefined && res.data.dailyBest === undefined) return { ok: false, error: 'empty', unlocked: [] };
+      const campaign = res.data.campaign; // for the campaign store's importCampaignBlock: this store only passes it on
+      if (a === undefined && res.data.dailyBest === undefined && !campaign) return { ok: false, error: 'empty', unlocked: [] };
       const kept = Array.isArray(a)
         ? { unlocked: Object.fromEntries(a.map((id) => [id, now])) }
         : a && typeof a === 'object' && !a.unlocked && !a.stats && !a.progress
@@ -384,10 +398,10 @@ export function createAchievementStore(storage) {
       if (raw) mergeFromDisk(restore(raw));
       const before = new Set(Object.keys(data.unlocked));
       mergeFromDisk(incoming);
-      settle((id) => VALUE[id]({ stats: data.stats, others }), now, ['emberlord']);
+      settle((id) => VALUE[id]({ stats: data.stats, others }), now, [...CAMPAIGN_ACHIEVEMENT_EVENTS.map((e) => e.id), 'emberlord']);
       const dailyBest = mergeDaily(res.data.dailyBest);
       save(now);
-      return { ok: true, unlocked: Object.keys(data.unlocked).filter((id) => !before.has(id)), title: selectedTitle(data).id, dailyBest };
+      return { ok: true, unlocked: Object.keys(data.unlocked).filter((id) => !before.has(id)), title: selectedTitle(data).id, dailyBest, ...(campaign && { campaign }) };
     },
     /** Wear a title that is open. Returns whether it was. */
     selectTitle(id) {
@@ -491,13 +505,13 @@ export function createAchievementStore(storage) {
       // The most held at once, over every match: kept for trophies to come.
       add(stats, 'relics', size(me.relics) - stats.relics);
       add(stats, 'synergies', duos - stats.synergies);
-      const over = cont && prev.phase !== 'over' && next.phase === 'over', won = over && next.winner === me.team;
+      const over = cont && prev.phase !== 'over' && next.phase === 'over', story = !!next.campaign, won = over && !story && next.winner === me.team; // a campaign mission is scripted: it wins no match trophy and clears no Stake
       if (over && MAP_IDS.includes(next.map) && !stats.mapsSeen.includes(next.map)) { stats.mapsSeen.push(next.map); dirty = true; }
       const teamLinks = (s) => computeAdjacencies(s.structs ?? []).links.filter((l) => l.team === me.team).length;
       // A Stake is cleared by a normal win, or by Night 10 of a match with no such end falling while we watch with our
       // Ember standing: joining a match already past it clears nothing.
       const long = next.endless === true || next.citadel === true;
-      if (long ? cont && T.alive && prev.wave < 10 && next.wave >= 10 : won) add(stats, 'maxStakeCleared', stakeOf(next.stake) - stats.maxStakeCleared);
+      if (!story && (long ? cont && T.alive && prev.wave < 10 && next.wave >= 10 : won)) add(stats, 'maxStakeCleared', stakeOf(next.stake) - stats.maxStakeCleared);
 
       const c = {
         stats, run, dawn, won, kind: me.kind, endless: next.endless === true, standing: T.alive, ember: T.ember.hp / T.ember.max,
@@ -506,14 +520,14 @@ export function createAchievementStore(storage) {
         shrined: fresh.some((f) => f.kind === 'shrine' && f.team === me.team),
         awakened: cont && duos > heroSynergies(was).length, // one a bot in this seat already had is not ours
         tier2: next.structs.filter((st) => st.team === me.team && (st.tier ?? 1) >= 2).length,
-        endlessNight: next.endless && T.alive ? next.wave : 0,
-        citadelNight: next.citadel && T.alive ? next.wave : 0,
+        endlessNight: !story && next.endless && T.alive ? next.wave : 0,
+        citadelNight: !story && next.citadel && T.alive ? next.wave : 0,
         tier3: next.structs.filter((st) => st.team === me.team && st.tier === 3).length,
         goldrush: fresh.some((f) => f.kind === 'goldrush' && f.team === me.team) || (cont && (T.goldrush ?? 0) > 0 && !((prev?.teams?.[me.team]?.goldrush ?? 0) > 0)),
         unity: fresh.some((f) => f.kind === 'unity' && f.team === me.team) || (cont && (T.unity ?? 0) > 0 && !((prev?.teams?.[me.team]?.unity ?? 0) > 0)),
         empowered: cont && size(me.empowered) > size(was.empowered),
         duos, aspect: me.aspect, map: next.map, veteran: next.botDifficulty === 'veteran',
-        night5: cont && T.alive && prev.wave < 5 && next.wave >= 5,
+        night5: !story && cont && T.alive && prev.wave < 5 && next.wave >= 5,
         convoy: fresh.some((f) => f.kind === 'convoy' && f.team === me.team), // the convoy's arrival carries team -1
         merchant: prev?.shrine?.kind === 'merchant_anvil' && fresh.some((f) => f.kind === 'shrine' && f.team === me.team),
         linked: !data.unlocked.adjacency_craft && cont && teamLinks(next) > teamLinks(prev),

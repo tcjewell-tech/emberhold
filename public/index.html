@@ -244,7 +244,7 @@
   #career b, #rank b, #mvp b { color: var(--gold); }
 
   /* end screen and scoreboard */
-  #select .sheet, #end .sheet, #achievements .sheet, #lbSheet .sheet, #bpSheet .sheet, #scenarioSheet .sheet { max-height: calc(100vh - 32px); overflow: auto; } /* taller than a short window: the sheet scrolls, so its top is never out of reach */
+  #select .sheet, #end .sheet, #achievements .sheet, #lbSheet .sheet, #bpSheet .sheet, #scenarioSheet .sheet, #campaignHub .sheet, #campaignDebrief .sheet { max-height: calc(100vh - 32px); overflow: auto; } /* taller than a short window: the sheet scrolls, so its top is never out of reach */
   #bests, #endRelics, #endUnlocks { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s8) var(--s16); }
   #bests:empty, #endRelics:empty, #endUnlocks:empty { display: none; }
   #endUnlocks b { color: var(--gold); }
@@ -283,7 +283,7 @@
   #corner { position: fixed; top: var(--s8); right: var(--s8); display: flex; align-items: flex-start; gap: var(--s8); }
   #corner .panel { padding: var(--s4) var(--s8); }
   #achBtn { color: var(--gold); }
-  #scores:not([hidden]) ~ #corner, #end:not([hidden]) ~ #corner, #lbSheet:not([hidden]) ~ #corner, #bpSheet:not([hidden]) ~ #corner, #scenarioSheet:not([hidden]) ~ #corner { display: none; } /* their sheets reach the corner it sits in */
+  #scores:not([hidden]) ~ #corner, #end:not([hidden]) ~ #corner, #lbSheet:not([hidden]) ~ #corner, #bpSheet:not([hidden]) ~ #corner, #scenarioSheet:not([hidden]) ~ #corner, #campaignHub:not([hidden]) ~ #corner, #campaignDebrief:not([hidden]) ~ #corner { display: none; } /* their sheets reach the corner it sits in */
   #pauseOverlay { background: var(--scrim-light); }
   #pauseOverlay .sheet { justify-items: center; text-align: center; }
 
@@ -397,7 +397,7 @@
   .promptTitle { color: var(--gold); }
 
   /* the leaderboard, blueprint library and scenarios sheets sit above Settings, which opens them */
-  #lbSheet, #bpSheet, #scenarioSheet { z-index: 1; }
+  #lbSheet, #bpSheet, #scenarioSheet, #campaignHub, #campaignDebrief { z-index: 1; }
   .boardHead, .bpHead, .th-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s8); }
   .boardTabs, .sortToggle, .tabs { display: flex; flex-wrap: wrap; gap: var(--s4); }
   .boardTable { white-space: nowrap; }
@@ -535,6 +535,101 @@
   .specBuffs { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--s2); }
   .specControls { display: flex; gap: var(--s4); }
 
+  /* ---- the campaign: the War Table sheet, the strip a mission shows over the match, and the debrief (campaign-ui.js) */
+  #campaignInfo { color: var(--dim); flex: 1; min-width: 0; }
+  .campHead { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s4) var(--s16); }
+  .campHead h2 { font-size: var(--l); line-height: 1.1; letter-spacing: 0.04em; color: var(--ember); text-shadow: var(--drop); }
+  .campSalvage, .campActTitle, .campBest, .campRoomCode { color: var(--gold); }
+  .campSlots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s8); }
+  .campSlot { display: grid; gap: var(--s4); align-content: start; background: var(--well); border: var(--in) solid var(--edge); padding: var(--s4) var(--s8); min-width: 0; }
+  .campSlot.active { border-color: var(--gold); background: var(--chosen); }
+  .campSlot.empty .campSlotName, .campSlotDetail { color: var(--dim); }
+  .campSlotName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .campNew, .campDiff, .campMantle, .campParty, .campPack, .campDiffBox, .campBriefing, .campSide, .campMap, .campDialogue, .campShelves, .campShelf, .campReader, .campPane { display: grid; gap: var(--s8); align-content: start; min-width: 0; }
+  .campNameInput { width: 100%; }
+  .ui .tick { display: flex; align-items: flex-start; gap: var(--s4); cursor: pointer; }
+  .campRoom { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s8); border: var(--in) solid var(--gold); padding: var(--s4) var(--s8); }
+  .campRoomLink { flex: 1; user-select: text; }
+  .campTable { grid-template-columns: minmax(0, 400px) minmax(0, 1fr); gap: var(--s16); }
+  .campMapCanvas { display: block; width: 100%; aspect-ratio: 1; image-rendering: pixelated; border: var(--out) solid var(--line); background: var(--map); }
+  .campMapCanvas.hot { cursor: pointer; }
+  .campTip { min-height: 32px; }
+  .campMissions { display: grid; gap: var(--s4); }
+  .campMission { display: grid; gap: var(--s2); background: var(--well); border: var(--in) solid var(--edge); padding: var(--s4) var(--s8); }
+  .campMission.next { border-color: var(--gold); }
+  .campMission.locked, .campMission.locked p, .campEntry.sealed, .campUpgrade:not(.open):not(.owned) b { color: var(--fallen); }
+  .campMission .tag { justify-self: start; border-color: var(--gold); color: var(--gold); }
+  .ui .campMissionBtn, .ui .campEntry { white-space: normal; text-align: left; }
+  .medal-none { display: none; }
+  .campBriefTitle { margin-right: auto; }
+  .ui .campBriefSub { color: var(--gold); }
+  .campRegion { border-left: var(--out) solid var(--accent); padding-left: var(--s8); }
+  .campRegion b { color: var(--accent); }
+  .campLine { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s8); align-items: start; }
+  .portrait { image-rendering: pixelated; background: var(--panel2); border: var(--in) solid var(--speaker, var(--edge)); }
+  .campWho { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s8); }
+  .campName { color: var(--speaker, var(--gold)); }
+  .campTitle { color: var(--dim); font-style: normal; }
+  .ui .campText, .campPara, .ui .campMemory { color: var(--text); font: 400 var(--s)/1.5 var(--plain); text-shadow: none; }
+  .ui .campBonus { list-style: square inside; color: var(--dim); }
+  .campSetup { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s12) var(--s16); border-top: var(--in) solid var(--edge); padding-top: var(--s8); }
+  .ui h4 { margin: 0; color: var(--gold); }
+  .ui .campLaunch { justify-self: start; padding: var(--s8) var(--s24); }
+  .campUpgrades, .campRelics, .campFilmGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(232px, 1fr)); gap: var(--s8); }
+  .campUpgrade, .campRelic, .campFilmCard { display: grid; gap: var(--s4); align-content: start; justify-items: start; background: var(--well); border: var(--in) solid var(--edge); padding: var(--s8); }
+  .campUpgrade.owned, .campRelic.equipped { border-color: var(--good); }
+  .campUpgrade.open { border-color: var(--gold); }
+  .campNeeds, .campHint, .campFilmNote, .campOwner, .campMeta { color: var(--dim); font-style: normal; }
+  .campRelicText, .campSummary { color: var(--good); }
+  .campCodex { display: grid; grid-template-columns: minmax(0, 280px) minmax(0, 1fr); gap: var(--s8) var(--s16); align-items: start; }
+  .campCodex > .note { grid-column: 1 / -1; }
+  .campShelves { max-height: 56vh; overflow: auto; }
+  .campEntries { display: grid; gap: var(--s2); }
+  .campReader { background: var(--well); border: var(--in) solid var(--edge); padding: var(--s12) var(--s16); max-height: 56vh; overflow: auto; user-select: text; }
+  .ui .campArchive { color: var(--ember); border-bottom: var(--in) solid var(--edge); padding-bottom: var(--s4); }
+  .campMargin { border-left: var(--out) solid var(--arcane); padding-left: var(--s8); }
+  .campMargin b { color: var(--arcane); }
+  /* an objective: a square that fills when it is done; a guard holds (gold) or is missed (red) */
+  .campObjs { display: grid; gap: var(--s2); margin: 0; padding: 0; list-style: none; }
+  .campObj { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; gap: 0 var(--s4); align-items: baseline; }
+  .campObj::before { content: ""; width: 8px; height: 8px; background: var(--well); border: var(--in) solid currentColor; }
+  .campObj.done { color: var(--good); } .campObj.done::before { background: var(--good); }
+  .campObj.holding .campObjTally { color: var(--gold); } .campObj.holding::before { background: var(--gold); }
+  .campObj.missed { color: var(--bad); }
+  .campObj.optional:not(.done):not(.missed) { color: var(--dim); }
+  .campObjTally { font-variant-numeric: tabular-nums; }
+  /* the mission's strip: one narrow column on the right edge, under the kill feed. Only its buttons take the mouse */
+  #campaignHud { position: fixed; right: var(--s8); top: 50%; transform: translateY(-50%); width: min(216px, calc(100% - 16px)); pointer-events: none; }
+  .campHud { grid-template-columns: minmax(0, 1fr); gap: var(--s4); }
+  .campHud .panel { padding: var(--s4); }
+  .campHud .campObjLabel { font: 400 var(--s)/1.25 var(--plain); text-shadow: none; } /* plain letters: an objective fits a line or two of the narrow column */
+  .campHud button { pointer-events: auto; padding: var(--s2) var(--s4); }
+  .campStrip { display: grid; gap: var(--s4); }
+  .campPhase { color: var(--gold); }
+  .campRoomTag { justify-self: start; color: var(--dim); }
+  .campComms { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s4) var(--s8); align-items: start; border-color: var(--speaker, var(--line)); }
+  .campWords { display: grid; gap: var(--s2); min-width: 0; }
+  .campAdvance { margin-left: auto; }
+  .campTtl { display: block; height: 2px; width: var(--left, 0%); background: var(--speaker, var(--gold)); }
+  .campHorn { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+  .campHornLabel { color: var(--dim); margin-right: auto; }
+  .ui .campRetry { justify-self: end; background: var(--panel); border-color: var(--bad); color: var(--bad); }
+  /* the debrief */
+  .campDebriefHead { display: flex; align-items: center; justify-content: space-between; gap: var(--s16); }
+  .campDebriefHead h2 { font-size: var(--l); line-height: 1.1; letter-spacing: 0.04em; text-shadow: var(--drop); }
+  .campDebrief.won h2 { color: var(--gold); } .campDebrief.lost h2, .ui .campFailure { color: var(--bad); }
+  .campDebriefHead .medal { font-size: var(--m); padding: var(--s4) var(--s12); }
+  .campStats { display: flex; flex-wrap: wrap; gap: var(--s4) var(--s24); }
+  .campStat dt { color: var(--dim); } .campStat dd { font-size: var(--m); font-weight: 700; }
+  .campRewards { display: grid; gap: var(--s2); }
+  .campReward { display: flex; gap: var(--s8); align-items: baseline; }
+  .campRewardLabel { color: var(--dim); } .campReward b { color: var(--gold); }
+  @media (max-width: 760px) {
+    .campTable, .campCodex, .campSetup, .campSlots { grid-template-columns: minmax(0, 1fr); }
+    #campaignHud { width: min(176px, calc(100% - 16px)); }
+    .campHud .campObj.optional { display: none; } /* a phone shows the phase's own objectives only */
+  }
+
   /* ---- touch: shown once a touch screen is detected (body.touch) */
   .touchonly { display: none; }
   body.touch .touchonly { display: block; }
@@ -564,8 +659,8 @@
   body.touch #minimap { grid-area: 4 / 1 / 5 / 2; }
   /* a phone on its side is short: shrink the HUD and the screens to fit */
   @media (max-height: 520px) {
-    #hud, #corner, .overlay .sheet, #killFeed, #spectatorBar, #tutorialPanel, #sandboxDrawer, #theater { zoom: 0.6; } .overlay { place-items: start center; }
-    #select .sheet, #end .sheet, #achievements .sheet, #lbSheet .sheet, #bpSheet .sheet, #scenarioSheet .sheet { max-height: none; } /* the overlay scrolls here, from the top */
+    #hud, #corner, .overlay .sheet, #killFeed, #spectatorBar, #tutorialPanel, #sandboxDrawer, #theater, #campaignHud { zoom: 0.6; } .overlay { place-items: start center; }
+    #select .sheet, #end .sheet, #achievements .sheet, #lbSheet .sheet, #bpSheet .sheet, #scenarioSheet .sheet, #campaignHub .sheet, #campaignDebrief .sheet { max-height: none; } /* the overlay scrolls here, from the top */
     /* a trophy's toast is cut down to its name, well clear of the hero in the middle of the screen */
     #achToast { top: 104px; width: 208px; grid-template-columns: 32px minmax(0, 1fr); gap: 0 var(--s8); padding: var(--s4) var(--s8); }
     #achToast canvas { width: 32px; height: 32px; } #achToast small { display: none; } #achToast b { font-size: var(--s); }
@@ -641,6 +736,7 @@
 <aside id="sandboxDrawer" class="panel ui" aria-label="Sandbox commands" hidden></aside>
 <div id="killFeed" aria-label="Kill feed"></div>
 <div id="spectatorBar" class="panel ui" aria-label="Spectating" hidden></div>
+<div id="campaignHud" hidden></div>
 <div id="stick" class="stick" hidden><i></i></div>
 <div id="rotate">
   <picture class="rotateBg">
@@ -668,6 +764,7 @@
       <header><img class="brandIcon" src="/assets/icon-48.png" width="36" height="36" alt=""><h1>Emberhold</h1><h2 id="selectTitle">Choose your hero and team</h2></header>
     </div>
     <p id="tip">Three teams each guard an Ember. AI enemies attack every night; rival heroes can attack any time. The last Ember standing wins. Bots play every hero nobody picks. From the second dawn you draft a Relic (Day 1 has none: the first comes after Night 1), and a draft you miss waits for you rather than being lost. Two that match make a Duo Synergy.</p>
+    <div id="campaignRow" class="row"><button id="campaignBtn" class="btn primary" title="The story of the Ember, from the Sundering to the Sixteenth Citadel">Campaign</button><span id="campaignInfo">The story of the Ember: a prologue, four acts and the Travelers' Tales. Alone, or with friends who drop in.</span></div>
     <div id="modes">
       <label title="Play on until every Ember has fallen. Each night is harder than the last."><input type="checkbox" id="endless"> Endless mode</label>
       <label title="Co-op against the AI alone: every player defends Team Amber's Ember, for as many nights as it lasts."><input type="checkbox" id="citadel"> Citadel</label>
@@ -735,8 +832,10 @@
 <section id="lbSheet" class="overlay" aria-label="Leaderboards" hidden><div class="sheet panel medium"><div id="lbBox" class="ui"></div></div></section>
 <section id="bpSheet" class="overlay" aria-label="Blueprint library" hidden><div class="sheet panel medium"><div id="bpBox" class="ui"></div></div></section>
 <section id="scenarioSheet" class="overlay" aria-label="Scenarios" hidden><div class="sheet panel medium"><div id="scenarioBox" class="ui"></div></div></section>
+<section id="campaignHub" class="overlay" aria-label="Campaign" hidden><div class="sheet panel"><div id="campaignBox"></div></div></section>
+<section id="campaignDebrief" class="overlay" aria-label="Mission debrief" hidden><div class="sheet panel medium"><div id="debriefBox"></div></div></section>
 <div id="corner">
-  <button id="achBtn" class="panel" title="Your trophies (U)">Trophies 0/64</button>
+  <button id="achBtn" class="panel" title="Your trophies (U)">Trophies 0/72</button>
   <button id="pauseBtn" class="panel" title="Pause the match (P). Only while you are the one player in it." hidden>Pause</button>
   <button id="gear" class="panel">Settings</button>
 </div>

@@ -1,0 +1,70 @@
+<template>
+  <style>
+    #root { position: relative; width: 1920px; height: 1080px; overflow: hidden; background: #000; }
+    #root canvas { display: block; width: 1920px; height: 1080px; image-rendering: pixelated; }
+  </style>
+  <div id="root" data-composition-id="citadel" data-width="1920" data-height="1080" data-duration="22.5">
+    <canvas id="citadel-screen" width="480" height="270" data-layout-allow-overflow></canvas>
+  </div>
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+  <script src="assets/art/art.js"></script>
+  <script src="px.js"></script>
+  <script>
+// The Sixteenth Citadel (262 D.): the hammer is laid down on the sixteenth day, ninety-four lanterns come up Brazier Rise, and the whole Ember burns.
+(() => {
+  const P = PX, { art, W, H, ramp, ease, lerp, clamp } = P;
+  const AMBER = [255, 179, 71], AZURE = [90, 176, 255], JADE = [79, 214, 156], WARM = [255, 190, 90], HOT = [255, 246, 214], GOLDEN = [[255, 250, 200], [255, 206, 96], [240, 140, 50]];
+  const ash = P.motes(90, 4), fires = P.motes(80, 6), wide = P.motes(110, 41), sparks = P.motes(120, 21);
+  const beat = (t, fps, n) => Math.floor(t * fps) % n, flash = (t, at, len) => (t >= at ? 1 - ramp(t, at, at + len) : 0);
+  let bare;                                                                             // Wren with her hands empty: frame 0 with the hammer cut away
+  const wren = () => bare ??= (() => { const s = art.s_wren[0], a = s.a.slice(), d = s.d.slice(), wood = (j) => d[j * 3] - d[j * 3 + 2] >= 20; for (let y = 36; y < 63; y++) for (let x = 66; x < s.w; x++) a[y * s.w + x] = 0;
+    for (const [x0, y0, x1, y1] of [[44, 58, 60, 64], [36, 69, 42, 73]]) for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const j = y * s.w + x; if (!wood(j)) continue; let k = j; while (wood(k)) k--; d.set(d.subarray(k * 3, k * 3 + 3), j * 3); }   // and the grip left in her hands painted over
+    return { ...s, a, d }; })();
+  /** Somebody carrying a lantern, feet at (x, y), s times nine pixels tall. */
+  function bearer(t, x, y, s, j) { const h = Math.max(4, Math.round(9 * s)), w = Math.max(2, Math.round(4 * s)), up = Math.sin(t * 7 + j * 1.9) > 0 ? 1 : 0; x = Math.round(x); y = Math.round(y) - up;
+    P.rect(x - w / 2, y - h, w, h, [24, 22, 44]); P.rect(x - w / 2, y - h, w, Math.max(1, Math.round(2.4 * s)), [124, 104, 108]); P.glow(x + w, y - h * 0.6, 6 * s + 2, WARM, 0.42); P.dot(x + w / 2 + 1, y - Math.round(h * 0.7), HOT, s > 0.8 ? 2 : 1); }
+
+  function hammer(t) { // noon never comes
+    const cx = lerp(22, 44, ease(t / 6.5)), cy = 42; P.view(art.p_block, cx, cy); const ax = 376 - cx, ay = 156 - cy, down = t >= 3.3, f = t < 1.8 ? 2 : t < 2.6 ? 1 : 0, calm = ease(ramp(t, 3.3, 5.5)), tense = 1 - ramp(t, 1.2, 1.9);
+    P.glow(ax, ay - 34, 150, [190, 116, 40], 0.78 - 0.2 * calm + 0.06 * Math.sin(t * 7), 1.3); P.blit(art.s_blaze[beat(t, 10, 6)], ax, ay + 4, { scale: 0.56 - 0.05 * calm }); fires.embers(t, ax, ay - 8, 50, 130, GOLDEN);
+    const px = 236 - cx + (f === 2 ? 12 : 0), py = 270 - cy; P.rect(px - 24, py - 2, 50, 4, [30, 20, 50], 0.5);
+    P.blit(down ? wren() : art.s_wren[f], px + (f === 1 ? 14 : f === 2 ? Math.round(tense * Math.sin(t * 50)) : 0), py - (down && beat(t, 1.3, 2) ? 1 : 0), { mul: [1.05, 0.98, 0.95] });
+    if (down) { const hx = Math.round(336 - cx), hy = 159 - cy, g = t - 3.3;                                       // the hammer, on the anvil, where the next one will find it
+      P.rect(hx - 31, hy - 2, 34, 5, [44, 30, 36]); P.rect(hx - 30, hy - 1, 32, 3, [150, 104, 66]); P.rect(hx - 30, hy - 1, 32, 1, [214, 164, 104]); P.rect(hx + 2, hy - 8, 15, 16, [34, 34, 48]); P.rect(hx + 3, hy - 7, 13, 14, [140, 144, 162]); P.rect(hx + 3, hy - 7, 13, 3, [232, 234, 242]); P.rect(hx + 3, hy + 4, 13, 3, [92, 96, 116]);
+      if (g < 0.9) { const k = 1 - g / 0.9; P.glow(hx + 9, hy, 30, HOT, k); P.line(hx + 9 - 18 * k, hy, hx + 9 + 18 * k, hy, HOT); P.line(hx + 9, hy - 18 * k, hx + 9, hy + 18 * k, HOT); } P.ring(hx + 9, hy + 2, g * 120, [255, 226, 160], 1.5, 0.3, 1 - ramp(g, 0.1, 1.2)); }
+    ash.snow(t, [255, 240, 214], -8, 14, 0.6); P.shake(t, 2 * tense * (t < 1.9 ? 1 : 0)); P.fade(ramp(t, 0, 1)); P.fade(1 - 0.3 * tense * ramp(t, 0, 1), [255, 246, 214]); P.fade(1 - ramp(t, 6.1, 6.5));
+  }
+  const PATH = (u) => [lerp(552, 196, u), 177 + 16 * u + 13 * Math.sin(u * 9.5) * (1 - u * 0.6)];                 // on p_hold: from the far shore to the hearthstone
+  function rise(t) { // not Keepers: the boat crews, who watch every vigil from the water
+    const q = t - 6.5, cx = Math.round(lerp(74, 24, ease(ramp(t, 6.5, 14)))), cy = 50, head = lerp(0.06, 1.14, ramp(t, 6.7, 14)), leap = ease(ramp(t, 13.4, 14.4)), dawn = ease(ramp(t, 9, 14.6));
+    P.view(art.p_hold, cx, cy); P.shade([lerp(0.82, 1, dawn), lerp(0.8, 0.9, dawn), lerp(0.96, 0.92, dawn)]); P.glow(470 - cx, 140 - cy, 150, [200, 90, 50], 0.12 + 0.3 * dawn, 2.6);
+    [[0, 312, 161, 0.34, AMBER], [1, 408, 164, 0.4, AZURE], [2, 506, 160, 0.34, JADE]].forEach(([f, x, y, s, c]) => { const b = Math.round(Math.sin(t * 1.7 + f * 2)), u = x - cx, v = y - cy + b; P.glow(u, v - 8, 22, c, 0.2); P.blit(art.s_ships[f], u, v, { scale: s }); P.glow(u - 13, v - 5, 8, WARM, 0.7); P.dot(u - 14, v - 6, HOT);
+      for (let i = 0; i < 4; i++) P.rect(u - 16 + Math.round(1.5 * Math.sin(t * 3 + i * 1.7 + f)), v + 1 + i * 2, 5, 1, WARM, 0.5 - i * 0.1); });
+    const bx = 131 - cx, by = 166 - cy, fl = 0.85 + 0.15 * Math.sin(t * 13) * Math.sin(t * 5), list = [];
+    for (let j = 0; j < 94; j++) { const u = head - j * 0.0125; if (u < 0) continue; const a = -0.5 + (j * 0.61) % 4.2, slot = [131 + Math.cos(a) * (62 + (j % 3) * 9), 196 + Math.sin(a) * (15 + (j % 3) * 3)], k = ease(clamp((u - 1) / 0.07)), p = PATH(Math.min(1, u)), x = lerp(p[0], slot[0], k), y = lerp(p[1], slot[1], k); list.push([x - cx, y - cy, lerp(0.5, 1.15, clamp((y - 172) / 44)), j]); }
+    list.sort((a, b) => a[1] - b[1]); const back = list.filter((p) => p[1] < by + 26);
+    for (const [x, y, s, j] of back) bearer(t, x, y, s, j);
+    P.glow(bx, by - 14, 50 + 90 * leap, [220, 130, 50], (0.45 + 0.4 * leap) * fl); P.blit((leap > 0.05 ? art.s_blaze : art.s_flame)[beat(t, 11, 6)], bx, by + 2, { scale: leap > 0.05 ? 0.24 + 0.3 * leap : 0.6 }); fires.embers(t, bx, by - 6, 26, 60 + 90 * leap, GOLDEN);
+    for (const [x, y, s, j] of list) if (y >= by + 26) bearer(t, x, y, s, j);
+    if (t >= 13.4) { const g = t - 13.4; P.ring(bx, by + 8, g * 200, [255, 220, 150], 3, 0.3, 1 - ramp(g, 0.2, 1)); sparks.burst(g, bx, by - 10, 120, 1, P.FIRE, 100, 60); P.shake(t, 4 * (1 - ramp(g, 0, 0.4))); }
+    ash.snow(t, [215, 222, 245], -16, 22, 0.7); P.mosaic(1 + 13 * (1 - ramp(t, 6.5, 6.95))); P.fade(ramp(q, 0, 0.5)); P.fade(1 - ramp(t, 13.9, 14.6), [255, 246, 214]);
+  }
+  function whole(t) { // one fire, on the first hearthstone
+    const q = t - 14.6, cy = Math.round(lerp(34, 12, ease(ramp(q, 0.4, 7)))), cx = 42; P.view(art.p_dawn, cx, cy); const x = 282 - cx, y = 121 - cy, br = 1 + 0.03 * Math.sin(t * 3), tall = ease(ramp(q, 0.6, 3.6));
+    for (let i = 0; i < 14; i++) { const a = i * 0.449 + t * 0.06, c = Math.cos(a), s = Math.sin(a); for (let d = 40; d < 300; d += 2) if (y - 50 + s * d < 205 - cy) P.dot(x + c * d, y - 50 + s * d, [255, 226, 150], 2, 0.13 * (1 - d / 300)); }
+    P.rect(x - 7 - 5 * tall, 0, 14 + 10 * tall, y - 30, [255, 206, 110], 0.16 + 0.12 * tall); P.rect(x - 3, 0, 6, y - 30, HOT, 0.2 + 0.15 * tall); P.glow(x, y - 50, 170 + 40 * tall, [200, 128, 44], 0.55 * br, 1.4);
+    const ring = Array.from({ length: 94 }, (_, j) => { const a = j / 94 * 6.2832 + 0.03, v = Math.sin(a); return [x + Math.cos(a) * (118 + 6 * Math.sin(j * 2.4)), y + 30 + v * (27 + 2 * Math.sin(j * 1.7)), 0.8 + 0.3 * (v + 1) / 2, j, v]; }).sort((a, b) => a[1] - b[1]);
+    for (const [u, v, s, j, back] of ring) if (back < 0) bearer(0, u, v, s, j);
+    P.blit(art.s_blaze[beat(t, 10, 6)], x, y + 3, { sx: 0.62 + 0.1 * tall, sy: 0.62 + 0.42 * tall }); P.glow(x, y - 30 - 30 * tall, 50, [255, 230, 160], 0.4 * br);
+    fires.embers(t, x, y - 10, 90, 170 + 60 * tall, GOLDEN, 0.7); wide.embers(t + 9, x, y + 20, 260, 170, [[255, 240, 180], [255, 200, 90], [220, 130, 60]], 0.4);
+    for (const [u, v, s, j, back] of ring) if (back >= 0) bearer(0, u, v, s, j);
+    if (q >= 3) { const g = q - 3, k = ramp(g, 0, 0.35); P.text('THE SIXTEENTH', W / 2, 180, { size: 16, c: HOT, k, n: Math.floor(g * 20) }); P.title('CITADEL', W / 2, 222, { size: 40, k: ramp(g, 0.5, 0.9), shine: ramp(g, 1.1, 2.6) * 1.2 - 0.1 }); if (g >= 0.5) { P.shake(t, 4 * (1 - ramp(g, 0.5, 0.9))); P.flare(0.7 * flash(t, 18.1, 0.5), [255, 250, 230]); } }
+    ash.snow(t, [255, 236, 196], -8, 12, 0.5); P.fade(ramp(q, 0, 1.2), [255, 246, 214]); P.fade(1 - ramp(t, 21.4, 22.4));
+  }
+  P.film('citadel', 22.5, ['p_block', 'p_hold', 'p_dawn', 's_wren', 's_ships', 's_flame', 's_blaze'], (t) => {
+    P.clear(); (t < 6.5 ? hammer : t < 14.6 ? rise : whole)(t); P.bars();
+    P.captions([[3.4, 6.2, 'On the sixteenth day,', 'Wren laid the hammer down.'], [7.4, 13.2, 'Ninety-four lanterns came up', 'Brazier Rise from the Ringwater.'], [15.4, 21.2, 'It burned the colour of honey,', 'whole against the Long Dusk.']], t);
+  });
+})();
+  </script>
+</template>

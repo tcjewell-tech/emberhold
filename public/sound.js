@@ -1,9 +1,11 @@
 // Emberhold's score and effects, made on the spot from tones and filtered noise.
 // Everything runs through a low-pass filter and a short echo so it sits soft rather than shrill.
 // The newer effects, the boss leitmotifs, the biome beds and the adaptive stems are in sound-extra.js.
+// The campaign's loops, horn-calls and chimes are in campaign-sound.js.
 import {
   EXTRA_THEMES, EXTRA_VARY_PITCH, BIOMES, cleanPan, easeIntensity, extraEffects, stemLevels, stemNotes, stingerFor,
 } from './sound-extra.js';
+import { CAMPAIGN_SOUNDS, CAMPAIGN_THEMES } from './campaign-sound.js';
 
 export { panFromWorld } from './sound-extra.js';
 
@@ -78,6 +80,7 @@ const themes = {
     ],
   },
   ...EXTRA_THEMES,
+  ...CAMPAIGN_THEMES,
 };
 const hz = (midi) => 440 * 2 ** ((midi - 69) / 12);
 const varyPitch = new Set(['Pulse rifle', 'Scattergun', 'Needler', 'Rivet gun', 'Nailgun', 'Turret', 'Spit', 'Hit', ...EXTRA_VARY_PITCH]);
@@ -249,6 +252,8 @@ export function createSound() {
     Pause: () => seq([659, 494], 0.055, { type: 'sine', attack: 0.004, vol: 0.12 }),
     Click: () => note({ type: 'square', f: 880, to: 660, attack: 0.003, len: 0.045, vol: 0.045 }),
     ...extraEffects({ note, seq, chord }),
+    // The campaign's are lists of notes. Each goes through `note`, so they share the pitch, gain, pan and the one noise buffer.
+    ...Object.fromEntries(Object.entries(CAMPAIGN_SOUNDS).map(([name, notes]) => [name, () => notes.forEach(note)])),
   };
 
   function playStep(theme, t, tick) {

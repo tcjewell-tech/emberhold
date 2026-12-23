@@ -2,6 +2,7 @@
 // an import the modules do not export, a page element the script expects and the page lacks.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { CAMPAIGN_NOTES } from '../public/campaign-ui.js';
 import { existsSync, readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -458,4 +459,13 @@ test('icons, manifest, social metadata, banners and splash art exist with declar
   }
   assert.deepEqual(icoSizes, ['16x16', '32x32', '48x48'], 'favicon.ico holds 16, 32 and 48 PNGs');
   assert.ok(client.includes("meta[name=\"theme-color\"]"), 'wear() updates theme-color meta');
+});
+
+test('the campaign wiring: packs before the auto-join, the next mission from the save, and a refusal in words', () => {
+  const join = client.slice(client.indexOf('room?.campaign && slot < 0 && m.running'), client.indexOf("m.t === 'joined'"));
+  assert.match(join, /campAsked = true;\s+campaignPacks\(\)\.then\([\s\S]*ws\.readyState !== 1[\s\S]*slot >= 0\) return;[\s\S]*t: 'join'/);
+  assert.match(client, /campaignStore\.launch\(nextMissionId\(campOutcome\?\.missionId\)\)/);
+  const denials = /const LAUNCH_DENIALS = \[(.*?)\]/.exec(client)[1].match(/\w+/g);
+  assert.ok(denials.includes('rooms'));
+  for (const why of denials) assert.ok(Object.hasOwn(CAMPAIGN_NOTES, why), `no words for ${why}`);
 });
