@@ -16,7 +16,7 @@ The films start at 0, 51.5 and 91.1 seconds of it; cut there for single files.
 The game plays small copies from `public/`. 960x540 is two pixels to each art pixel, so nothing is lost. For each film:
 
 ```bash
-ffmpeg -i renders/sundering.mp4 -vf scale=960:540:flags=area -c:v libx264 -preset slow -crf 24 -pix_fmt yuv420p -c:a aac -b:a 128k -movflags +faststart ../public/sundering.mp4
+ffmpeg -i renders/sundering.mp4 -vf scale=960:540:flags=area -c:v libx264 -preset slow -crf 24 -pix_fmt yuv420p -c:a copy -movflags +faststart ../public/sundering.mp4
 ```
 
 ## Files
