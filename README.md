@@ -461,25 +461,39 @@ wave.
 
 ## Trophies, titles and the Codex
 
-There are 72 trophies, kept on that computer, in six categories: First Steps, Combat, World +
+There are 89 trophies, kept on that computer, in seven categories: First Steps, Combat, World +
 Siege, Heroes, Maps + Mastery (the maps, the new structures, scenario medals, Blueprints and
 replays, and eight for the campaign: one for each of its five parts, all 12 Salvage Records, the
-last chapter on Iron Vow, and all four Tales), and Endless + Secrets, whose four secrets show only a
-hint until they are unlocked. Emberlord, for every other trophy, needs the other 71. One unlocked slides in at the side of the screen, and the end screen lists the ones
+last chapter on Iron Vow, and all four Tales), Chronicles (the lore you have read), and Endless +
+Secrets. Seven of them are secret and show only a hint until they are unlocked. Emberlord, for every
+other trophy, needs the other 88. One unlocked slides in at the side of the screen, and the end screen lists the ones
 that match unlocked. **Trophies** (top right, or U, on hero select too) opens the Codex: how far
 along you are, the three trophies nearest to done, every trophy by category with its progress,
 and the Ember Stakes you have opened.
 
-Trophies open titles, at 0, 1, 5, 10, 15, 20, 30, 48 and all 72: Spark, Kindled, Ember Guard,
-Siegebreaker, Eclipse Walker, Warden of Ash, Ashen Sovereign, Flame Architect, Grand Emberlord. Pick any that is open in the
+Trophies open titles, at 0, 1, 5, 10, 15, 20, 30, 48, 64 and all 89: Spark, Kindled, Ember Guard,
+Siegebreaker, Eclipse Walker, Warden of Ash, Ashen Sovereign, Flame Architect, Chronicler, Grand Emberlord. Pick any that is open in the
 Codex; it shows on hero select and beside your hero's name in a match (in full in its tooltip).
-**Reset progress** erases every trophy, on a second click within four seconds. **Export profile**
-writes your progress (trophies, title and Daily Run best) as one line of text to copy; **Import
+**Reset progress** erases every trophy and Chronicle entry, on a second click within four seconds. **Export profile**
+writes your progress (trophies, Chronicles, title and Daily Run best) as one line of text to copy; **Import
 profile** on another browser merges it in, keeping the earlier unlock and the higher count of each.
 An import cannot be undone.
 
 Only what your own hero does while you are in its seat counts: not what a bot did there before
 you joined, and nothing while the connection is down.
+
+### Lore Fragments and the Chronicles
+
+A glowing scroll (or a rune tablet, from the Phantom Fog or a Core) on the ground is a **Lore Fragment**:
+walk over it to read it. One lies somewhere on the map from 16 seconds into each day; more are left
+by wrecks and Scrap drops you scavenge, a Convoy destroyed, a boss killed, a shrine's offering, a
+whole Core capture and a Phantom Fog night. Each lies for 75 seconds, at most four at once, and
+shows as a violet dot on the minimap. Other entries are found just by playing: a Relic or Duo
+Synergy taken, and the hero, the Eclipse, the bosses and the specialists of a night you survive.
+Each find shows a badge (`Lore: <title>`). The 72 entries, one of them secret, are kept with your
+trophies; switch the Codex to **Chronicles** to read them by shelf (World + Shrines, Heroes,
+Relics + Synergies, Bestiary, Eclipses, Field Notes + Origins). An entry not yet found says where to look.
+The [Story Campaign](#story-campaign) has no Lore Fragments and opens no entries: its pages are the Salvage Records.
 
 ## Blueprints
 
@@ -691,7 +705,7 @@ authoritative match a room (`public/rooms.js` holds the room rules, profiles and
 `public/theater.js`;
 `public/net.js` keeps the picture smooth and your own hero responsive over a slow connection;
 `public/art.js` draws the in-game pixel art and `public/sound.js` makes the sound effects and the music,
-both in code with no in-game sprite or audio files (the seven films, app icons, manifest, social preview, and desktop/mobile key art live in `public/` and `public/assets/`); `public/achievements.js` keeps the trophies,
+both in code with no in-game sprite or audio files (the seven films, app icons, manifest, social preview, and desktop/mobile key art live in `public/` and `public/assets/`); `public/achievements.js` keeps the trophies and `public/lore.js` the Chronicles,
 `public/gamepad.js` reads a controller and `public/telemetry.js` gathers the end screen's chart;
 `public/pings.js`, `public/blueprints.js`, `public/replay.js` and `public/scenarios.js` hold the ping
 wheel and kill feed, the blueprints, the replay format and the scenarios; `public/campaign.js` runs the

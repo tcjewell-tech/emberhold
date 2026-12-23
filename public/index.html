@@ -298,7 +298,8 @@
   #achToast b { display: block; font-size: var(--m); }
   #achToast small, .ach small { display: block; color: var(--dim); font: 400 var(--s)/1.35 var(--plain); text-shadow: none; }
   @media (prefers-reduced-motion: reduce) { #achToast { transition: none; } }
-  #achievements .sheet { gap: var(--s12); }
+  #achievements { grid-template-rows: minmax(0, auto) auto; align-content: center; } /* the Codex gives way to the profile box under it, so its head and Close stay on the screen */
+  #achievements .sheet { gap: var(--s12); max-height: 100%; }
   #achievements h3 { color: var(--gold); }
   #achievements .bar { --team: var(--gold); }
   .row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s8); }
@@ -314,6 +315,16 @@
   .ach em { color: var(--dim); }
   .ach.done { border-color: var(--gold); } .ach.done canvas { filter: none; } .ach.done em { color: var(--good); }
   .ach.next { border-color: var(--text); } .ach.next canvas { filter: none; }
+  /* the Codex's Chronicles: one card a lore entry, its text once read, a hint for a secret, how to uncover the rest */
+  .loreGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); gap: var(--s8); }
+  .loreCard { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: var(--s4) var(--s8); align-content: start; background: var(--well); border: var(--in) solid var(--edge); padding: var(--s8) var(--s12); }
+  .loreCard > * { grid-column: 2; }
+  .loreCard canvas { grid-column: 1; grid-row: 1 / span 3; width: 32px; height: 32px; image-rendering: pixelated; filter: grayscale(1) brightness(0.75); }
+  .loreCard em { color: var(--dim); }
+  .loreCard small { display: block; color: var(--dim); font: 400 var(--s)/1.35 var(--plain); text-shadow: none; }
+  .loreCard.done { border-color: var(--arcane); } .loreCard.done canvas { filter: none; } .loreCard.done b { color: var(--gold); } .loreCard.done em { color: var(--arcane); }
+  .loreCard.secret { border-style: dashed; }
+  .loreBody { color: var(--text); font: 400 var(--s)/1.5 var(--plain); text-shadow: none; white-space: pre-line; }
   #settings .btn { padding: var(--s8) var(--s12); }
   .choices { display: grid; gap: var(--s8); margin-top: var(--s4); }
   .slide { display: grid; grid-template-columns: 1fr auto; gap: var(--s4) var(--s8); }
@@ -660,7 +671,7 @@
   /* a phone on its side is short: shrink the HUD and the screens to fit */
   @media (max-height: 520px) {
     #hud, #corner, .overlay .sheet, #killFeed, #spectatorBar, #tutorialPanel, #sandboxDrawer, #theater, #campaignHud { zoom: 0.6; } .overlay { place-items: start center; }
-    #select .sheet, #end .sheet, #achievements .sheet, #lbSheet .sheet, #bpSheet .sheet, #scenarioSheet .sheet, #campaignHub .sheet, #campaignDebrief .sheet { max-height: none; } /* the overlay scrolls here, from the top */
+    #select .sheet, #end .sheet, #achievements .sheet, #lbSheet .sheet, #bpSheet .sheet, #scenarioSheet .sheet, #campaignHub .sheet, #campaignDebrief .sheet { max-height: none; } #achievements { grid-template-rows: max-content auto; align-content: start; } /* the overlay scrolls here, from the top */
     /* a trophy's toast is cut down to its name, well clear of the hero in the middle of the screen */
     #achToast { top: 104px; width: 208px; grid-template-columns: 32px minmax(0, 1fr); gap: 0 var(--s8); padding: var(--s4) var(--s8); }
     #achToast canvas { width: 32px; height: 32px; } #achToast small { display: none; } #achToast b { font-size: var(--s); }
@@ -838,7 +849,7 @@
 <section id="campaignHub" class="overlay" aria-label="Campaign" hidden><div class="sheet panel"><div id="campaignBox"></div></div></section>
 <section id="campaignDebrief" class="overlay" aria-label="Mission debrief" hidden><div class="sheet panel medium"><div id="debriefBox"></div></div></section>
 <div id="corner">
-  <button id="achBtn" class="panel" title="Your trophies (U)">Trophies 0/72</button>
+  <button id="achBtn" class="panel" title="Your trophies (U)">Trophies 0/89</button>
   <button id="pauseBtn" class="panel" title="Pause the match (P). Only while you are the one player in it." hidden>Pause</button>
   <button id="gear" class="panel">Settings</button>
 </div>
