@@ -610,7 +610,7 @@ export function createScenarioGame(id, createGameFn, opts = {}) {
   const { seed = 1, helpers = {}, ...options } = opts;
   const s = createGameFn(seed, { ...options, ...def.opts, sandbox: false });
   s.scenario = id;
-  delete s.sandbox;
+  s.sandbox = undefined;
   const slot = s.heroes.findIndex(h => h.team === 0 && h.kind === def.role);
   s.scenarioProgress = {
     slot: Math.max(0, slot),
@@ -872,8 +872,8 @@ function toggleScrap(s, team, params, helpers) {
     t.infiniteScrap = true;
   } else if (!enabled && t.infiniteScrap) {
     t.scrap = t.savedScrap;
-    delete t.savedScrap;
-    delete t.infiniteScrap;
+    t.savedScrap = undefined;
+    t.infiniteScrap = undefined;
   }
   return success({ enabled });
 }
@@ -895,7 +895,7 @@ function toggleGod(h, params) {
     h.godmode = true;
     restoreHero(h);
   } else {
-    delete h.godmode;
+    h.godmode = undefined;
   }
   return success({ enabled });
 }

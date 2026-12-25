@@ -39,6 +39,11 @@ function assertSane(g) {
   const cells = new Set(g.structs.map((st) => st.cy * S.COLS + st.cx));
   assert.equal(cells.size, g.structs.length, `two structures share a cell${at}`);
   for (const st of g.structs) assert.ok(st.hp > 0 && st.hp <= st.max && g.teams[st.team].alive, `bad structure ${JSON.stringify(st)}${at}`);
+  // One layout for each kind: an optional field is undefined, never deleted or added late ("State is plain JSON" in CLAUDE.md).
+  for (const [kind, list] of Object.entries({ hero: g.heroes, enemy: g.enemies, shot: g.shots, structure: g.structs, effect: g.fx })) {
+    const layouts = new Set(list.map((o) => Object.keys(o).join()));
+    assert.ok(layouts.size <= 1, `${kind}s have ${layouts.size} layouts${at}: ${[...layouts].join(' | ')}`);
+  }
 }
 
 test('bot draft preferences vary by role, favour a completed duo and leave the state untouched', () => {

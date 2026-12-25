@@ -782,18 +782,18 @@ test('a snapshot is JSON for the client, with a count in place of the spawn queu
 
 test('a ping stands on the caller\'s team for eight seconds; a hero that is down can make one; nothing else is taken for one', () => {
   const g = arena(), dart = g.heroes[AMBER + DART];
-  assert.ok(g.teams.every((T) => !('ping' in T)), 'a new match has none, so none is in the snapshot');
+  assert.ok(g.teams.every((T) => T.ping === undefined), 'a new match has none, so none is in the snapshot');
   run(g, DT, { [dart.i]: { ping: 'core' } });
   assert.deepEqual([g.teams[0].ping.kind, Math.round(g.teams[0].ping.ttl)], ['core', S.PING_TTL]);
-  assert.ok(!('ping' in g.teams[1]) && !('ping' in g.teams[2]), 'only its own team');
+  assert.ok(g.teams[1].ping === undefined && g.teams[2].ping === undefined, 'only its own team');
   run(g, 5);
   Object.assign(dart, { alive: false, hp: 0, respawn: 100 });
   run(g, DT, { [dart.i]: { ping: 'raid' } });
   assert.deepEqual([g.teams[0].ping.kind, Math.round(g.teams[0].ping.ttl)], ['raid', S.PING_TTL], 'a new call takes the old one\'s place, with its own eight seconds');
   run(g, S.PING_TTL);
-  assert.ok(!('ping' in g.teams[0]), 'and then it is gone from the state, not left there empty');
+  assert.ok(g.teams[0].ping === undefined, 'and then it is gone from the state, not left there empty');
   for (const junk of ['attack', 7, true, null, {}, ['core']]) run(g, DT, { [dart.i]: { ping: junk } });
-  assert.ok(!('ping' in g.teams[0]), 'only the three known calls count');
+  assert.ok(g.teams[0].ping === undefined, 'only the three known calls count');
 });
 
 // ---------------------------------------------------------------- Anvil's shield
@@ -936,7 +936,7 @@ test('the burst of a hero\'s Q or R names its hero, so that hero\'s client can t
   S.spawnEnemy(g, 'skitter', 0, MID.x + 120, MID.y).hp = 0.1;
   g.heroes[me].aim = 0;
   for (let k = 0; k < 60 && !g.fx.length; k++) run(g, DT, { [me]: { fire: true, aim: 0 } });
-  assert.ok(g.fx.length && g.fx.every((f) => !('owner' in f)), 'nothing else carries one: it would only be bytes in every snapshot');
+  assert.ok(g.fx.length && g.fx.every((f) => f.owner === undefined), 'nothing else carries one: it would only be bytes in every snapshot');
 });
 
 test('canCast, heroSpeed and heroFireMult say what step itself will do (the client predicts by them)', () => {
@@ -1157,7 +1157,7 @@ test('Tier 3 Spikes slow AI enemies briefly after contact and preserve longer sl
   approx(e.frost, 0.5 - DT);
   place(e, MID.x + 100, MID.y);
   run(g, 0.5);
-  assert.ok(!('frost' in e));
+  assert.ok(e.frost === undefined);
 });
 
 test('Tier 3 Shield Generators lend a six-second barrier after leaving the field', () => {
@@ -1320,7 +1320,7 @@ test('Ash Storm: Turrets see three quarters as far, and AI enemies come with a s
   approx(e.shield, 26 - damage(30));
   assert.equal(e.hp, e.max);
   run(g, 1);
-  assert.ok(!('shield' in e));
+  assert.ok(e.shield === undefined);
   approx(e.max - e.hp, damage(90) - 26);
   assert.equal(S.spawnEnemy(Object.assign(arena(), { eclipse: null }), 'breaker', 0, MID.x, MID.y).shield, undefined, 'no shield on another night');
 });
@@ -1884,7 +1884,7 @@ test('elite counts follow wave thresholds for each living team, avoid bosses and
       assert.ok(elites.every((sp) => S.ELITE_IDS.includes(sp.elite) && sp.type !== 'colossus'));
       g.t = g.spawn.at(-1).at;
       S.step(g);
-      assert.deepEqual(g.enemies.filter((e) => 'elite' in e).map((e) => e.elite), elites.map((sp) => sp.elite));
+      assert.deepEqual(g.enemies.filter((e) => e.elite !== undefined).map((e) => e.elite), elites.map((sp) => sp.elite));
       return g;
     }
     assert.deepEqual(night(), night());
@@ -2285,7 +2285,7 @@ test('Frost Pylons require construction, slow and damage enemies, chill only riv
     hit(g, h, e, 10);
     approx(hp - e.hp, 10 * taken);
     run(g, 0.3);
-    assert.ok(!('frost' in e) && !('brittle' in e) && !('deepBrittle' in e));
+    assert.ok(e.frost === undefined && e.brittle === undefined && e.deepBrittle === undefined);
   }
 });
 
@@ -2569,7 +2569,7 @@ test('Spikes scale with max HP, cap boss damage, shred follow-up hits and partia
     hit(g, g.heroes[PATCH], e, 10);
     approx(e.max - e.hp, dmg + 11.5);
     run(g, 1.5);
-    assert.ok(!('shred' in e));
+    assert.ok(e.shred === undefined);
     st.hp = 50;
     S.startDay(g);
     assert.equal(st.hp, stake ? 150 : 250);
@@ -2600,7 +2600,7 @@ test('Vanguard lunge follows aim or tiny move vectors, respects walls and taunts
   run(g, 1.8);
   assert.ok(e.x < x, 'moves toward Anvil despite a nearer Patch');
   run(g, 1.8);
-  assert.ok(!('taunt' in e) && !('tauntTtl' in e));
+  assert.ok(e.taunt === undefined && e.tauntTtl === undefined);
 });
 
 test('Fortify slows AI movement only within 150 units', () => {
@@ -2668,7 +2668,7 @@ test('Reforge pulses shields and tempers repaired Spikes against wear', () => {
   S.step(g);
   approx(120 - st.hp, (30 + e.max * 0.02) * DT * 0.4 * 0.8);
   run(g, 5);
-  assert.ok(!('temper' in st));
+  assert.ok(st.temper === undefined);
 });
 
 function collect(g, h, kind) {
@@ -3121,7 +3121,7 @@ test('team pings copy valid points for every call and discard invalid or stale p
   S.step(g, { [PATCH]: { ping: 'heal', pingPos: { x: -1, y: NaN } } });
   assert.ok(!('pingPos' in g.teams[0].ping));
   run(g, S.PING_TTL + DT);
-  assert.ok(!('ping' in g.teams[0]));
+  assert.ok(g.teams[0].ping === undefined);
 });
 
 test('Glass Cannon doubles shots once in both directions and Zero Turrets invalidates the structure cache', () => {
@@ -3249,7 +3249,7 @@ test('Ember Heart heals, Aegis Weave expires and Phoenix Protocol gives a shorte
   assert.equal(h.shield, 31.25);
   run(g, 3.8);
   assert.equal(h.shield, 0);
-  assert.ok(!('weave' in h));
+  assert.ok(h.weave === undefined);
   hit(g, g.heroes[AZURE + PATCH], h, 1000);
   assert.equal(h.respawn, S.RESPAWN - 2);
   run(g, h.respawn + DT);
@@ -3350,10 +3350,10 @@ test('match stats retain the most recent 64 deaths in compact chronological orde
 test('ambient lore waits 16 seconds, coexists with objectives and resets at dawn without consuming a draw', () => {
   for (const map of S.MAP_IDS) {
     const g = S.createGame(83, { map }), seed = g.seed, first = g.nextId;
-    assert.ok(!('lore' in g || 'loreSpawned' in g));
+    assert.ok(!(g.lore !== undefined || g.loreSpawned !== undefined));
     g.timer = g.dayLength - S.LORE_FRAGMENT_DEF.spawnDelay + 2 * DT;
     S.step(g);
-    assert.ok(!('lore' in g || 'loreSpawned' in g));
+    assert.ok(!(g.lore !== undefined || g.loreSpawned !== undefined));
     assert.equal(g.nextId, first);
     const copy = structuredClone(g);
     S.step(g);
@@ -3371,7 +3371,7 @@ test('ambient lore waits 16 seconds, coexists with objectives and resets at dawn
     for (const wave of [1, 2]) {
       g.wave = wave;
       S.startDay(g);
-      assert.ok(!('loreSpawned' in g));
+      assert.ok(g.loreSpawned === undefined);
       g.timer = g.dayLength - S.LORE_FRAGMENT_DEF.spawnDelay;
       S.step(g);
       assert.ok(wave === 1 ? g.core : g.shrine);
@@ -3390,7 +3390,7 @@ test('Phantom Fog adds two distinct fragments at dusk, leaving the wave RNG unto
   for (const state of [g, clear, repeat]) S.startNight(state);
   assert.equal(g.seed, clear.seed);
   assert.deepEqual(g.spawn, clear.spawn);
-  assert.ok(!('lore' in clear));
+  assert.ok(clear.lore === undefined);
   assert.deepEqual(g.lore, repeat.lore);
   assert.equal(g.lore.length, 2);
   assert.ok(gap(...g.lore) > 0);
@@ -3414,7 +3414,7 @@ test('scavenging uses separate deterministic wreck and drop odds and places the 
       assert.equal(g.wrecks.length, 0);
       const expected = loreHash(g.mapSeed, id * 17 + g.wave * 131) < (drop ? 0.5 : 0.35);
       outcomes.add(expected);
-      assert.equal('lore' in g, expected);
+      assert.equal(g.lore !== undefined, expected);
       if (!expected) continue;
       assert.equal(g.lore[0].src, drop ? 'drop' : 'wreck');
       approx(g.lore[0].x, w.x);
@@ -3435,7 +3435,7 @@ test('only a full Core capture and a completed shrine leave fragments, with no e
     assert.equal(g.core, null);
     assert.equal(g.seed, seed);
     assert.equal(g.teams[0].scrap - before, Math.round(S.CORE_DEF.scrapReward * (dusk ? S.CORE_DEF.dusk : 1)));
-    if (dusk) assert.ok(!('lore' in g));
+    if (dusk) assert.ok(g.lore === undefined);
     else assert.deepEqual(g.lore, [{ id: g.nextId - 1, x: MID.x, y: MID.y, src: 'core', ttl: 75 - DT }]);
   }
   const g = arena(), h = shrineAtMid(g, 'merchant_anvil', S.SHRINE_DEF.channelTime);
@@ -3509,7 +3509,7 @@ test('a campaign mission lays no lore, by day or from a boss', () => {
   boss.stun = 1;
   hit(g, g.heroes.find(Boolean), boss, 1e6);
   assert.ok(boss.dead && g.t > 16);
-  assert.ok(!('lore' in g || 'loreSpawned' in g));
+  assert.ok(!(g.lore !== undefined || g.loreSpawned !== undefined));
 });
 
 test('lore reach stacks Swiftstep and Scrap Magnet independently of power-ups, and expires without an FX', () => {
@@ -3529,7 +3529,7 @@ test('lore reach stacks Swiftstep and Scrap Magnet independently of power-ups, a
   p.ttl = DT;
   place(h, p.x, p.y);
   S.step(g);
-  assert.ok(!('lore' in g));
+  assert.ok(g.lore === undefined);
   assert.ok(!g.fx.some(f => f.kind === 'lore'));
 });
 
@@ -3541,7 +3541,7 @@ test('lore collection ignores downed heroes and resolves equal distances by posi
     Object.assign(place(g.heroes[PATCH], MID.x, MID.y), { alive: false, hp: 0, respawn: 2 });
     g.lore = [{ id: g.nextId++, x: MID.x, y: MID.y, src: 'wreck', ttl: 1 }];
     S.step(g);
-    assert.ok(!('lore' in g));
+    assert.ok(g.lore === undefined);
     assert.equal(g.seed, seed);
     assert.equal(g.pickups.length, 0);
     assert.equal(g.fx.length, 1);

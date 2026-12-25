@@ -593,7 +593,7 @@ function makeContext(s) {
     /** Put this crew's heroes round a place. */
     rally(at) {
       const to = place(at);
-      if (to) crew(s).forEach((h, k) => { const a = k * 2 * Math.PI / TEAM_SIZE; Object.assign(h, { x: to.x + Math.cos(a) * 70, y: to.y + Math.sin(a) * 70 }); delete h.drift; });
+      if (to) crew(s).forEach((h, k) => { const a = k * 2 * Math.PI / TEAM_SIZE; Object.assign(h, { x: to.x + Math.cos(a) * 70, y: to.y + Math.sin(a) * 70 }); h.drift = undefined; });
     },
     scrap(n) { const T = s.teams[ctx.team]; T.scrap = Math.max(0, T.scrap + Math.round(finite(n))); },
     /** Give a Relic to one hero, or to the whole crew. */
@@ -1018,7 +1018,7 @@ export function restoreCheckpoint(s) {
   const kept = checkpoints.get(s);
   if (!kept || !s.campaign) return false;
   const { sv, nextId } = s, retries = s.campaign.rt.retries + 1, back = JSON.parse(kept.json);
-  for (const k of Object.keys(s)) delete s[k];
+  for (const k of Object.keys(s)) if (!(k in back)) s[k] = undefined; // not deleted: sim.js keeps one layout for the state
   Object.assign(s, back, { sv: Math.max(sv, back.sv) + 1, nextId: Math.max(nextId, back.nextId) });
   s.campaign.rt.retries = retries;
   const fire = s.campaign.cradle ?? s.teams[s.campaign.team].ember;

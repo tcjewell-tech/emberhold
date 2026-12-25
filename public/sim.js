@@ -365,9 +365,13 @@ export function createGame(seed = 1, opts = {}) {
     shrine: null, shrineSpawned: false,
     teams: TEAMS.map((T, k) => ({
       scrap, alive: k < teams, overclock: 0, aegis: 0, coreBuff: 0, goldrush: 0, unity: 0,
-      ember: { x: T.x, y: T.y, hp: k < teams ? EMBER_HP : 0, max: EMBER_HP },
+      ember: { x: T.x, y: T.y, hp: k < teams ? EMBER_HP : 0, max: EMBER_HP, shield: undefined },
+      ping: undefined,
     })),
     heroes: [], enemies: [], shots: [], structs: [], wrecks: [], pickups: [], fx: [], spawn: [],
+    // Optional fields start as undefined and go back to it, never `delete`: an object that keeps one layout stays fast, and JSON leaves
+    // undefined out. Here and on every entity they stand in the snapshot's order.
+    hazards: undefined, zones: undefined, convoy: undefined, solar: undefined, lore: undefined, loreSpawned: undefined, dusk: undefined, convoySpawned: undefined,
   };
   if (opts.scenario === 'tutorial') s.scenario = 'tutorial';
   if (opts.sandbox === true) s.sandbox = true;
@@ -379,10 +383,11 @@ export function createGame(seed = 1, opts = {}) {
       const def = heroDef({ kind, aspect }), hp = def.hp, shield = def.shield?.max ?? 0;
       const alive = s.teams[team].alive;
       s.heroes.push({
-        i, team, kind, ...(aspect && { aspect }), ...post(team, k), aim: 0, hp: alive ? hp : 0, max: hp, alive, out: !alive, respawn: 0,
+        i, team, kind, aspect, ...post(team, k), aim: 0, hp: alive ? hp : 0, max: hp, alive, out: !alive, respawn: 0,
         shield, shieldMax: shield, shieldCd: 0, fieldShield: 0, fieldTtl: 0, fireCd: 0, qCd: 0, ult: 0, fortify: 0, overdrive: 0, rush: 0, fury: 0, sprint: 0, sprintCd: 0, stun: 0, scav: 0, scavId: 0,
         relics: [], empowered: [], draft: null, pendingDrafts: undefined, tempo: undefined, haste: undefined, chill: 0, streak: 0, streakTtl: 0, shotsFired: 0,
         stats: { dmg: 0, heal: 0, scrap: 0, kills: 0, pvp: 0, deaths: 0 },
+        drift: undefined, burn: undefined, root: undefined, snared: undefined, jumpCd: undefined, weave: undefined, adrenaline: undefined, warp: undefined, phoenix: undefined, pendingCaps: undefined,
       });
     });
   }
@@ -466,7 +471,11 @@ export function snapshot(s) {
       turrets: rounded(e.turrets), beam: rounded(e.beam), mirage: timer(e.mirage), ...(e.mini && { mini: true }),
       escort: e.escort, dummy: e.dummy,
     })),
-    shots: s.shots.map((sh) => ({ ...sh, x: r2(sh.x), y: r2(sh.y), vx: r2(sh.vx), vy: r2(sh.vy), ttl: r2(sh.ttl), dmg: r2(sh.dmg), pierce: sh.pierce === undefined ? undefined : r2(sh.pierce) })),
+    shots: s.shots.map((sh) => ({
+      id: sh.id, x: r2(sh.x), y: r2(sh.y), vx: r2(sh.vx), vy: r2(sh.vy), ttl: r2(sh.ttl), dmg: r2(sh.dmg), team: sh.team, owner: sh.owner,
+      rail: sh.rail, bounces: sh.bounces, ricochet: sh.ricochet, pierce: sh.pierce === undefined ? undefined : r2(sh.pierce), arc: sh.arc,
+      shatter: sh.shatter, chill: sh.chill, hitId: sh.hitId, hits: sh.hits, source: sh.source, scenarioScaled: sh.scenarioScaled,
+    })),
     structs: s.structs.map((st) => ({
       id: st.id, type: st.type, team: st.team, cx: st.cx, cy: st.cy, x: st.x, y: st.y, hp: r2(st.hp), max: r2(st.max),
       cd: r2(st.cd), aim: r2(st.aim), ttl: r2(st.ttl), wait: r2(st.wait), cost: st.cost, placedAt: r2(st.placedAt), tier: st.tier, temper: st.temper > 0 ? r2(st.temper) : undefined,
@@ -581,7 +590,8 @@ const blocks = (st) => st !== undefined && STRUCTS[st.type].blocks;
 
 export function addStruct(s, type, team, cx, cy, ttl = 0) {
   const hp = STRUCTS[type].hp;
-  const st = { id: s.nextId++, type, team, cx, cy, x: cx * CELL + CELL / 2, y: cy * CELL + CELL / 2, hp, max: hp, cd: 0, aim: 0, ttl, wait: STRUCTS[type].buildTime ?? 0, cost: STRUCTS[type].cost, placedAt: s.t };
+  const st = { id: s.nextId++, type, team, cx, cy, x: cx * CELL + CELL / 2, y: cy * CELL + CELL / 2, hp, max: hp, cd: 0, aim: 0, ttl, wait: STRUCTS[type].buildTime ?? 0, cost: STRUCTS[type].cost, placedAt: s.t,
+    tier: undefined, temper: undefined, accrued: undefined, dead: undefined };
   s.structs.push(st);
   s.sv++;
   return st;
@@ -710,8 +720,7 @@ function nearestEmber(s, x, y) {
 
 /** Hero slot for personal Q, R and relic effects, so a client can identify its own. */
 function addFx(s, kind, x, y, r, team, owner) {
-  const f = { id: s.nextId++, kind, x, y, r, team, ttl: 0.45 };
-  if (owner !== undefined) f.owner = owner;
+  const f = { id: s.nextId++, kind, x, y, r, team, ttl: 0.45, owner, aim: undefined, cone: undefined, tag: undefined };
   s.fx.push(f);
   if (s.campaign) campaignFx(s, kind, team, owner);
   return f;
@@ -777,7 +786,7 @@ function hurtEnemy(s, e, dmg, team, owner, source) {
   const soaked = Math.min(e.shield ?? 0, dmg); // an Ash Storm's shield goes first
   const dealt = Math.min(dmg, e.hp + soaked);
   credit(s, owner, dealt, team, source);
-  if (soaked && !(e.shield -= soaked)) delete e.shield;
+  if (soaked && !(e.shield -= soaked)) e.shield = undefined;
   e.hp -= dmg - soaked;
   if (e.hp > 0) {
     if (e.type === 'void_weaver' && !e.splitDone && !e.mirage) splitWeaver(s, e);
@@ -843,12 +852,12 @@ function hurtHero(s, h, dmg, team, owner, chill = 0, source) {
   if (h.shieldMax) h.shieldCd = shieldOf(h).delay; // any hit, absorbed or not, restarts the wait
   const soaked = Math.min(h.shield, dmg);
   h.shield -= soaked;
-  if (h.phoenix && (h.phoenix -= soaked) <= 0) delete h.phoenix;
+  if (h.phoenix && (h.phoenix -= soaked) <= 0) h.phoenix = undefined;
   h.hp -= dmg - soaked;
   if (h.hp > 0) return;
   Object.assign(h, { hp: 0, alive: false, respawn: RESPAWN, fieldShield: 0, fieldTtl: 0, fortify: 0, overdrive: 0, rush: 0, fury: 0, sprint: 0, sprintCd: 0, stun: 0, scav: 0, scavId: 0, chill: 0, streak: 0, streakTtl: 0 });
   h.tempo = h.haste = undefined;
-  for (const key of ['burn', 'root', 'snared', 'weave', 'phoenix', 'adrenaline', 'warp', 'jumpCd', 'drift']) delete h[key];
+  for (const key of ['burn', 'root', 'snared', 'weave', 'phoenix', 'adrenaline', 'warp', 'jumpCd', 'drift']) h[key] = undefined;
   if (hasDuo(h, 'phoenix_protocol')) h.respawn -= SYNERGIES.phoenix_protocol.effect.respawnCut;
   h.stats.deaths++;
   const deaths = s.matchStats.deaths;
@@ -887,7 +896,7 @@ function hurtEmber(s, k, dmg, team, owner, source) {
   const T = s.teams[k];
   if (!T.alive || T.ember.hp <= 0) return;
   const absorbed = Math.min(T.ember.shield ?? 0, dmg);
-  if (absorbed && !(T.ember.shield -= absorbed)) delete T.ember.shield;
+  if (absorbed && !(T.ember.shield -= absorbed)) T.ember.shield = undefined;
   s.matchStats.teams[k].mitigated += absorbed;
   credit(s, owner, Math.min(dmg, T.ember.hp + absorbed), team, source);
   dmg -= absorbed;
@@ -938,7 +947,9 @@ function eliminate(s, k) {
 }
 
 function shoot(s, x, y, angle, speed, range, dmg, team, owner) {
-  const sh = { id: s.nextId++, x, y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, ttl: range / speed, dmg, team, owner };
+  const sh = { id: s.nextId++, x, y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, ttl: range / speed, dmg, team, owner,
+    rail: undefined, bounces: undefined, ricochet: undefined, pierce: undefined, arc: undefined, shatter: undefined, chill: undefined,
+    hitId: undefined, hits: undefined, source: undefined, dead: undefined };
   s.shots.push(sh);
   return sh;
 }
@@ -953,8 +964,8 @@ export function moveHero(s, h, dx, dy, dt = 1 / 60) {
     dx += ((h.drift?.x ?? 0) * dt - dx) * keep;
     dy += ((h.drift?.y ?? 0) * dt - dy) * keep;
     if (Math.abs(dx) + Math.abs(dy) > 0.001) h.drift = { x: dx / dt, y: dy / dt };
-    else delete h.drift;
-  } else if (h.drift) delete h.drift;
+    else h.drift = undefined;
+  } else if (h.drift) h.drift = undefined;
   // shortcut: collides on the hero's centre point, so a body can overlap a wall edge by its radius
   const c = cache(s), here = cellOf(h.y) * COLS + cellOf(h.x);
   const open = (x, y) => {
@@ -1124,7 +1135,7 @@ function ability(s, h, mx, my) {
     for (const o of s.heroes) if (o.alive && o.team === h.team && dist2(h.x, h.y, o.x, o.y) <= q.r * q.r) {
       heal(s, h, o, q.heal, true);
       o.chill = o.stun = 0;
-      if (o.root) delete o.root;
+      if (o.root) o.root = undefined;
       o.haste = 2.5;
     }
     addFx(s, 'heal', h.x, h.y, q.r, h.team, h.i);
@@ -1203,7 +1214,7 @@ function ultimate(s, h) {
 // ---------------------------------------------------------- timed area effects
 
 function decay(unit, dt, keys) {
-  for (const key of keys) if (unit[key] != null && (unit[key] -= dt) <= 0) delete unit[key];
+  for (const key of keys) if (unit[key] != null && (unit[key] -= dt) <= 0) unit[key] = undefined;
 }
 
 function zone(s, kind, h, x, y, ttl, extra) {
@@ -1235,7 +1246,7 @@ function ignite(o, h) {
 function tickBurn(s, o, dt) {
   const burn = o.burn, h = s.heroes[burn.owner];
   hitUnit(s, o, Math.min(dt, burn.ttl) * heroDef(h).gun.burn.dps, h.team, h.i, 'gun');
-  if ((burn.ttl -= dt) <= 0) delete o.burn;
+  if ((burn.ttl -= dt) <= 0) o.burn = undefined;
   return o.dead || o.alive === false;
 }
 
@@ -1281,7 +1292,7 @@ function updateZones(s, dt) {
       z.radius = r.r * (1 - Math.max(0, z.ttl) / 0.6);
       foesIn(s, z.team, z, z.radius, o => {
         if (!o.burn || dist2(z.x, z.y, o.x, o.y) < previous ** 2) return;
-        delete o.burn;
+        o.burn = undefined;
         hitUnit(s, o, r.dmg, z.team, z.owner, 'ability');
         addFx(s, 'nova', o.x, o.y, r.splashR, z.team);
         foesIn(s, z.team, o, r.splashR, other => {
@@ -1323,7 +1334,7 @@ function updateZones(s, dt) {
     }
   }
   compact(s.zones, hasTtl);
-  if (!s.zones.length) delete s.zones;
+  if (!s.zones.length) s.zones = undefined;
 }
 
 function rollRelics(s, h, previous = []) {
@@ -1397,7 +1408,7 @@ function pickRelic(s, h, index) {
     const cap = h.pendingCaps?.shift();
     if (!--h.pendingDrafts) {
       h.pendingDrafts = undefined;
-      delete h.pendingCaps;
+      h.pendingCaps = undefined;
     }
     dealDraft(s, h, cap);
   }
@@ -1603,7 +1614,7 @@ function updateStructs(s, dt) {
         h.shield = Math.min(h.shield, h.shieldMax);
       }
     }
-    if (T.ping && (T.ping.ttl -= dt) <= 0) delete T.ping; // gone, not null: a team nobody has called to carries no ping in the snapshot
+    if (T.ping && (T.ping.ttl -= dt) <= 0) T.ping = undefined; // gone, not null: a team nobody has called to carries no ping in the snapshot
   }
   for (let k = 0; k < s.structs.length; ) {
     const st = s.structs[k];
@@ -1616,7 +1627,7 @@ function updateStructs(s, dt) {
       continue;
     }
     k++;
-    if (st.temper > 0 && (st.temper -= dt) <= 0) delete st.temper;
+    if (st.temper > 0 && (st.temper -= dt) <= 0) st.temper = undefined;
     if (s.teams[st.team].unity > 0) st.hp = Math.min(st.max, st.hp + UNITY_BUFF.structRepair * dt);
     if (st.wait > 0) {
       st.wait = Math.max(0, st.wait - dt);
@@ -1719,7 +1730,11 @@ function spawnPoint(s, team, type, fixedAngle = null) {
 export function spawnEnemy(s, type, team, x, y, elite = null) {
   const def = ENEMIES[type], armored = def.boss && s.stake >= 4;
   const hp = def.hp * enemyScale(s, 0.25, 1) * (ELITES[elite]?.hpMult ?? 1) * (armored ? 1.35 : 1) * (s.campaign ? campaignEnemyHp(s, def) : 1);
-  const e = { id: s.nextId++, type, team, x, y, hp, max: hp, cd: 0, stun: 0 };
+  const e = { id: s.nextId++, type, team, x, y, hp, max: hp, cd: 0, stun: 0,
+    slam: undefined, brood: undefined, blink: undefined, shield: undefined, elite: undefined, frost: undefined, brittle: undefined, deepBrittle: undefined,
+    shred: undefined, burn: undefined, root: undefined, snared: undefined, fuse: undefined, channel: undefined, hex: undefined, tunnel: undefined,
+    turrets: undefined, beam: undefined, mirage: undefined, mini: undefined, escort: undefined, dummy: undefined,
+    beamCd: undefined, hexCd: undefined, digCd: undefined, taunt: undefined, tauntTtl: undefined, splitDone: undefined, dead: undefined };
   keepIn(e, ENEMIES[type].r + 4); // a spawn point out over the water comes ashore at the edge
   if (pillar(s, e.x, e.y)) {
     // Sandbox and scripted spawns can land on a Ruin pillar. Find open ground toward mid.
@@ -1846,7 +1861,7 @@ function channelHex(s, e, aura, dt) {
     addFx(s, 'hex', e.x, e.y, aura.r, -1).ttl = aura.channel;
   }
   if ((e.channel -= dt) <= 0) {
-    delete e.channel;
+    e.channel = undefined;
     e.hexCd = aura.every;
     const distance = o => dist2(e.x, e.y, o.x, o.y);
     const pack = s.enemies.filter(o => o !== e && !o.dead && distance(o) <= aura.r ** 2);
@@ -1867,7 +1882,7 @@ function burrow(s, e, em, tunnel, dt) {
     if (!cache(s).wall[cellOf(t.y) * COLS + cellOf(t.x)]) Object.assign(e, { x: t.x, y: t.y });
     addFx(s, 'burrow', e.x, e.y, tunnel.r, -1);
     for (const h of s.heroes) if (dist2(h.x, h.y, e.x, e.y) < tunnel.r ** 2) hurtHero(s, h, tunnel.dmg, -1, -1);
-    delete e.tunnel;
+    e.tunnel = undefined;
     e.digCd = tunnel.every;
     return true;
   }
@@ -1934,8 +1949,8 @@ function splitWeaver(s, e) {
     const clone = spawnEnemy(s, e.type, e.team, e.x + dy * side, e.y - dx * side);
     clone.hp = clone.max = mirageHp;
     clone.mirage = ENEMIES.void_weaver.split.ttl;
-    delete clone.shield;
-    delete clone.beamCd;
+    clone.shield = undefined;
+    clone.beamCd = undefined;
   }
   addFx(s, 'split', e.x, e.y, 100, -1);
 }
@@ -1956,7 +1971,7 @@ function sweepBeam(s, e, config, dt) {
   for (const h of s.heroes) if (h.alive && inLane(lane, h, config.range, config.width + 2 * HERO_R))
     hurtHero(s, h, config.dps * dt, -1, -1);
   if (beam.age >= config.time) {
-    delete e.beam;
+    e.beam = undefined;
     e.beamCd = config.every;
   }
   return true;
@@ -1971,14 +1986,14 @@ function updateEnemy(s, e, dt) {
     return;
   }
   if (e.hex || e.root || e.snared) decay(e, dt, ['hex', 'root', 'snared']);
-  if (e.shred !== undefined && (e.shred -= dt) <= 0) delete e.shred;
+  if (e.shred !== undefined && (e.shred -= dt) <= 0) e.shred = undefined;
   if (e.tauntTtl !== undefined && (e.tauntTtl -= dt) <= 0) {
-    delete e.taunt;
-    delete e.tauntTtl;
+    e.taunt = undefined;
+    e.tauntTtl = undefined;
   }
-  if (e.frost !== undefined && (e.frost -= dt) <= 0) delete e.frost;
-  if (e.brittle !== undefined && (e.brittle -= dt) <= 0) delete e.brittle;
-  if (e.deepBrittle !== undefined && (e.deepBrittle -= dt) <= 0) delete e.deepBrittle;
+  if (e.frost !== undefined && (e.frost -= dt) <= 0) e.frost = undefined;
+  if (e.brittle !== undefined && (e.brittle -= dt) <= 0) e.brittle = undefined;
+  if (e.deepBrittle !== undefined && (e.deepBrittle -= dt) <= 0) e.deepBrittle = undefined;
   const under = structAt(s, cellOf(e.x), cellOf(e.y));
   if (under && under.type === 'spikes') {
     const spikes = STRUCTS.spikes, pct = def.boss ? Math.min(0.005, spikes.pctDps) : spikes.pctDps;
@@ -2271,12 +2286,12 @@ function continueShot(s, sh, struck, h) {
   sh.hitId = hitKey(struck);
   if (sh.rail) {
     sh.dmg *= heroDef(h).gun.pierceMult;
-    if (!--sh.rail) delete sh.rail;
+    if (!--sh.rail) sh.rail = undefined;
     return true;
   }
   if (sh.pierce) {
     sh.dmg *= sh.pierce;
-    delete sh.pierce;
+    sh.pierce = undefined;
     return true;
   }
   const g = heroDef(h).gun;
@@ -2289,11 +2304,11 @@ function continueShot(s, sh, struck, h) {
   sh.ttl = (range + 40) / speed;
   if (sh.bounces) {
     sh.dmg *= g.bounceMult;
-    if (!--sh.bounces) delete sh.bounces;
+    if (!--sh.bounces) sh.bounces = undefined;
   } else {
     sh.dmg *= stat(h, 'ricochet', 'bounceDmg');
     sh.source = 'relic';
-    delete sh.ricochet;
+    sh.ricochet = undefined;
   }
   return true;
 }
@@ -2309,13 +2324,13 @@ function reflect(s, sh, x, y) {
     sh.owner = z.owner;
     sh.source = 'ability';
     sh.ttl = Math.max(sh.ttl, 0.8);
-    delete sh.arc;
-    delete sh.rail;
-    delete sh.bounces;
-    delete sh.ricochet;
-    delete sh.pierce;
-    delete sh.hitId;
-    delete sh.hits;
+    sh.arc = undefined;
+    sh.rail = undefined;
+    sh.bounces = undefined;
+    sh.ricochet = undefined;
+    sh.pierce = undefined;
+    sh.hitId = undefined;
+    sh.hits = undefined;
     addFx(s, 'reflect', sh.x, sh.y, 30, z.team);
     break;
   }
@@ -2348,7 +2363,7 @@ function updateShots(s, dt) {
       else hurtHero(s, o, dmg, sh.team, sh.owner, sh.chill, sh.source);
       if (sh.arc) {
         arc(s, sh, o);
-        delete sh.arc;
+        sh.arc = undefined;
       }
       if (continueShot(s, sh, o, h)) continue;
     }
@@ -2461,7 +2476,7 @@ export function startNight(s) {
   }
   s.core = null; // nobody took it in time
   s.shrine = null;
-  delete s.solar;
+  s.solar = undefined;
   if (s.convoy) retireConvoy(s);
   const eclipse = upcomingEclipse(s, s.wave);
   if (eclipse) s.eclipse = s.lastEclipse = eclipse;
@@ -2497,12 +2512,12 @@ export function startDay(s) {
   s.phase = 'day';
   for (const T of s.teams) T.coreBuff = 0;
   s.timer = s.dayLength;
-  delete s.hazards;
-  delete s.dusk;
-  delete s.convoySpawned;
-  delete s.loreSpawned;
+  s.hazards = undefined;
+  s.dusk = undefined;
+  s.convoySpawned = undefined;
+  s.loreSpawned = undefined;
   if (upcomingEclipse(s, s.wave + 1) === 'solar_flare') s.solar = true;
-  else delete s.solar;
+  else s.solar = undefined;
   s.eclipse = null;
   s.coreSpawned = false;
   s.shrineSpawned = false;
@@ -2637,7 +2652,7 @@ function spawnConvoy(s, x = CONVOY_DEF.route[0].x, y = CONVOY_DEF.route[0].y) {
 }
 
 function retireConvoy(s) {
-  delete s.convoy;
+  s.convoy = undefined;
   for (const e of s.enemies) if (e.escort) e.dead = true;
 }
 
@@ -2685,7 +2700,7 @@ function updateTerrain(s, dt) {
     },
   });
   if (view.hazards) s.hazards = view.hazards;
-  else if (s.hazards) delete s.hazards;
+  else if (s.hazards) s.hazards = undefined;
 }
 
 function dropScrap(s) {
@@ -2883,7 +2898,7 @@ export function step(s, inputs, dt = 1 / 60) {
       f.tag = p.ref ? `${p.src}:${p.ref}` : p.src;
     }
     compact(s.lore, hasTtl);
-    if (!s.lore.length) delete s.lore;
+    if (!s.lore.length) s.lore = undefined;
   }
   for (const f of s.fx) f.ttl -= dt;
   compact(s.fx, hasTtl);
