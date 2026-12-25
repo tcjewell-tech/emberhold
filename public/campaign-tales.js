@@ -134,7 +134,7 @@ function strangers(ctx) {
     h.max += hp - was.hp; // a difference, because a Relic of the kit may have raised either already
     h.shieldMax -= was.shield?.max ?? 0; // none of the three carries one of their own
     Object.assign(h, { kind, hp: h.max, shield: h.shieldMax });
-    delete h.aspect;
+    h.aspect = undefined;
   }
 }
 
@@ -525,7 +525,7 @@ const t02CalderaVents = {
         ctx.say(T02('merchant_offer')[0]);
       }
       if (phase.id === 'struck_sun') {
-        delete s.shrine;
+        s.shrine = undefined;
         s.solar = true;
       }
       if (phase.id === 'teeth') holdDawn(ctx);
@@ -913,7 +913,7 @@ const t04IronAndVoid = {
         holdDawn(ctx);
         for (const h of ctx.heroes()) h.ult = Math.min(100, h.ult + 50);
       }
-      if (phase.id === 'second_page') delete s.convoy;
+      if (phase.id === 'second_page') s.convoy = undefined;
     },
     onStep(ctx) {
       const { ice } = ctx.vars;

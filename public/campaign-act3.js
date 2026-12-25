@@ -331,7 +331,7 @@ const c08TheRaid = {
         helpers.addFx(s, 'relic', dart.x, dart.y, 60, ctx.team, dart.i);
         nextMorning(ctx);
         s.shrineSpawned = s.coreSpawned = true;
-        delete dart.draft; // the rod is what the fire holds out to Dart today
+        dart.draft = undefined; // the rod is what the fire holds out to Dart today
         vars.fxSeen = s.nextId;
       }
       if (phase.id === 'note') {
@@ -687,7 +687,7 @@ function twoDarts(ctx) {
   const spent = ctx.ember.hp < ctx.ember.max * 0.45 && clock > 6; // no story is worth holding her at the glass for
   if (vars.fallen || !((low && clock > 20 && quiet(ctx)) || spent || clock > 45)) return;
   vars.fallen = true;
-  delete venn.godmode;
+  venn.godmode = undefined;
   helpers.hurtEmber(s, TEAM_AZURE, Infinity, -1, -1);
   // Their Tyrant sits down on what it came for. A little of the rest turns round.
   let left = LEFT_BEHIND[ctx.difficulty.id];
