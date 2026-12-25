@@ -1059,7 +1059,7 @@ test('room limits count scenarios, and at the limit an empty room gives way to a
   const { s } = await b.next(isState);
   assert.equal(s.scenario, 'tutorial');
   assert.equal(s.citadel, true);
-  assert.ok(!('scenarioProgress' in s));
+  assert.equal(s.scenarioProgress, undefined);
   const c = await connect(port);
   c.send({ t: 'createRoom', key: 'c' });
   assert.equal((await c.next(isDenied)).reason, 'rooms', 'a room somebody is in stays');

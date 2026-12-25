@@ -585,7 +585,7 @@ function walkWithMaren(ctx) {
   mark.prog = Math.min(1, (mark.prog ?? 0) + ctx.dt / MARK_SECONDS);
   if (mark.prog < 1) return;
   mark.done = true;
-  delete mark.prog;
+  mark.prog = undefined;
   ctx.say(FELL.find(f => f.id === mark.id).say);
   advance(ctx, 'pace');
 }
@@ -603,7 +603,7 @@ function standRoundMaren(ctx) {
     b.prog = (b.prog ?? 0) + ctx.dt / PLACE_SECONDS;
     if (b.prog < 1) continue;
     b.done = true;
-    delete b.prog;
+    b.prog = undefined;
   }
   if (near(ctx.heroes().filter(h => h.i % 5 === ANVIL), PLACES.well, 90).length) tell(ctx, C6, 'phase_1');
   ctx.objective('formation', ctx.clock > 30 ? { done: true } : { cur: ctx.c.beacons.filter(b => b.done).length });

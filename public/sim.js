@@ -366,12 +366,14 @@ export function createGame(seed = 1, opts = {}) {
     teams: TEAMS.map((T, k) => ({
       scrap, alive: k < teams, overclock: 0, aegis: 0, coreBuff: 0, goldrush: 0, unity: 0,
       ember: { x: T.x, y: T.y, hp: k < teams ? EMBER_HP : 0, max: EMBER_HP, shield: undefined },
-      ping: undefined,
+      ping: undefined, infiniteScrap: undefined, savedScrap: undefined,
     })),
     heroes: [], enemies: [], shots: [], structs: [], wrecks: [], pickups: [], fx: [], spawn: [],
     // Optional fields start as undefined and go back to it, never `delete`: an object that keeps one layout stays fast, and JSON leaves
     // undefined out. Here and on every entity they stand in the snapshot's order.
+    sandbox: undefined, scenario: undefined, scenarioProgress: undefined, disabledStructs: undefined, campaign: undefined,
     hazards: undefined, zones: undefined, convoy: undefined, solar: undefined, lore: undefined, loreSpawned: undefined, dusk: undefined, convoySpawned: undefined,
+    onlyEclipse: undefined,
   };
   if (opts.scenario === 'tutorial') s.scenario = 'tutorial';
   if (opts.sandbox === true) s.sandbox = true;
@@ -388,6 +390,7 @@ export function createGame(seed = 1, opts = {}) {
         relics: [], empowered: [], draft: null, pendingDrafts: undefined, tempo: undefined, haste: undefined, chill: 0, streak: 0, streakTtl: 0, shotsFired: 0,
         stats: { dmg: 0, heal: 0, scrap: 0, kills: 0, pvp: 0, deaths: 0 },
         drift: undefined, burn: undefined, root: undefined, snared: undefined, jumpCd: undefined, weave: undefined, adrenaline: undefined, warp: undefined, phoenix: undefined, pendingCaps: undefined,
+        godmode: undefined, damageDealtMult: undefined, damageTakenMult: undefined,
       });
     });
   }
@@ -474,7 +477,7 @@ export function snapshot(s) {
     shots: s.shots.map((sh) => ({
       id: sh.id, x: r2(sh.x), y: r2(sh.y), vx: r2(sh.vx), vy: r2(sh.vy), ttl: r2(sh.ttl), dmg: r2(sh.dmg), team: sh.team, owner: sh.owner,
       rail: sh.rail, bounces: sh.bounces, ricochet: sh.ricochet, pierce: sh.pierce === undefined ? undefined : r2(sh.pierce), arc: sh.arc,
-      shatter: sh.shatter, chill: sh.chill, hitId: sh.hitId, hits: sh.hits, source: sh.source, scenarioScaled: sh.scenarioScaled,
+      shatter: sh.shatter, chill: sh.chill, hitId: sh.hitId, hits: sh.hits, source: sh.source, scenarioScaled: sh.scenarioScaled, dead: sh.dead,
     })),
     structs: s.structs.map((st) => ({
       id: st.id, type: st.type, team: st.team, cx: st.cx, cy: st.cy, x: st.x, y: st.y, hp: r2(st.hp), max: r2(st.max),
@@ -949,7 +952,7 @@ function eliminate(s, k) {
 function shoot(s, x, y, angle, speed, range, dmg, team, owner) {
   const sh = { id: s.nextId++, x, y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, ttl: range / speed, dmg, team, owner,
     rail: undefined, bounces: undefined, ricochet: undefined, pierce: undefined, arc: undefined, shatter: undefined, chill: undefined,
-    hitId: undefined, hits: undefined, source: undefined, dead: undefined };
+    hitId: undefined, hits: undefined, source: undefined, scenarioScaled: undefined, dead: undefined };
   s.shots.push(sh);
   return sh;
 }
@@ -1734,7 +1737,7 @@ export function spawnEnemy(s, type, team, x, y, elite = null) {
     slam: undefined, brood: undefined, blink: undefined, shield: undefined, elite: undefined, frost: undefined, brittle: undefined, deepBrittle: undefined,
     shred: undefined, burn: undefined, root: undefined, snared: undefined, fuse: undefined, channel: undefined, hex: undefined, tunnel: undefined,
     turrets: undefined, beam: undefined, mirage: undefined, mini: undefined, escort: undefined, dummy: undefined,
-    beamCd: undefined, hexCd: undefined, digCd: undefined, taunt: undefined, tauntTtl: undefined, splitDone: undefined, dead: undefined };
+    beamCd: undefined, hexCd: undefined, digCd: undefined, taunt: undefined, tauntTtl: undefined, splitDone: undefined, empoweredElite: undefined, dead: undefined };
   keepIn(e, ENEMIES[type].r + 4); // a spawn point out over the water comes ashore at the edge
   if (pillar(s, e.x, e.y)) {
     // Sandbox and scripted spawns can land on a Ruin pillar. Find open ground toward mid.
@@ -2405,12 +2408,12 @@ function spawnWrecks(s) {
       const r = 220 + rand(s) * (Math.cos(a) < 0 ? 150 : 580);
       for (const side of [-1, 1]) {
         const pt = clearSpot(em.x + side * Math.sin(a) * r, em.y + Math.cos(a) * r);
-        s.wrecks.push({ id: s.nextId++, x: pt.x, y: pt.y, scrap: Math.round(8 + r / 60) });
+        s.wrecks.push({ id: s.nextId++, x: pt.x, y: pt.y, scrap: Math.round(8 + r / 60), drop: undefined, dead: undefined });
       }
     }
     for (const side of [-1, 1]) {
       const pt = clearSpot(mid.x + side * 120, mid.y);
-      s.wrecks.push({ id: s.nextId++, x: pt.x, y: pt.y, scrap: 40 });
+      s.wrecks.push({ id: s.nextId++, x: pt.x, y: pt.y, scrap: 40, drop: undefined, dead: undefined });
     }
     return;
   }
@@ -2418,9 +2421,9 @@ function spawnWrecks(s) {
     const r = Math.sqrt(220 ** 2 + rand(s) * (900 ** 2 - 220 ** 2)), a = rand(s) * Math.PI * 2;
     const trio = TEAMS.map((T, k) => ({ x: T.x + Math.cos(FACING[k] + a) * r, y: T.y + Math.sin(FACING[k] + a) * r }));
     if (!trio.every(inWorld)) continue;
-    for (const p of trio) s.wrecks.push({ id: s.nextId++, ...p, scrap: Math.round(8 + r / 60) });
+    for (const p of trio) s.wrecks.push({ id: s.nextId++, ...p, scrap: Math.round(8 + r / 60), drop: undefined, dead: undefined });
   }
-  FACING.forEach((f) => s.wrecks.push({ id: s.nextId++, x: ARENA.x - Math.cos(f) * 120, y: ARENA.y - Math.sin(f) * 120, scrap: 40 }));
+  FACING.forEach((f) => s.wrecks.push({ id: s.nextId++, x: ARENA.x - Math.cos(f) * 120, y: ARENA.y - Math.sin(f) * 120, scrap: 40, drop: undefined, dead: undefined }));
 }
 
 function twinMoon(s, list) {
@@ -2720,7 +2723,7 @@ function dropScrap(s) {
     const scale = clamp((Math.sqrt(nearest) - D.minEmberDist) / (ARENA.r - D.minEmberDist), 0, 1);
     const scrap = Math.round(D.minScrap + scale * (D.maxScrap - D.minScrap));
     if (retire >= 0) s.wrecks.splice(retire, 1);
-    s.wrecks.push({ id: s.nextId++, x, y, scrap, drop: true });
+    s.wrecks.push({ id: s.nextId++, x, y, scrap, drop: true, dead: undefined });
     addFx(s, 'scrapdrop', x, y, 42, -1);
     return;
   }

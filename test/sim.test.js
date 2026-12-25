@@ -1240,7 +1240,7 @@ test('every third night falls under an Eclipse, never the same one twice running
 });
 
 test('a match told to play one Eclipse has it on every Eclipse night, and no match is told so unless something sets it', () => {
-  assert.ok(!('onlyEclipse' in S.createGame(1)), 'not a field of a match as it is made, so not in the snapshot');
+  assert.equal(S.createGame(1).onlyEclipse, undefined, 'off in a match as it is made');
   const g = Object.assign(arena(), { onlyEclipse: 'volatile', wave: 2 }), seen = [];
   for (let night = 3; night <= 8; night++) {
     S.startNight(g);
