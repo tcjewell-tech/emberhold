@@ -3573,3 +3573,18 @@ test('active lore and tagged collection FX survive the rounded snapshot and JSON
   assert.equal(state.fx[0].owner, 0);
   assert.equal(S.snapshot(JSON.parse(JSON.stringify(g))), wire);
 });
+
+test('a state back from JSON is rebuilt with the layouts of a running match and the same values', () => {
+  const g = S.createGame(3);
+  S.addStruct(g, 'turret', AMBER, MID.cx, MID.cy);
+  for (let i = 0; i < 120; i++) S.step(g, g.heroes.map(() => ({ mx: 0, my: 0, aim: 0, fire: true })), DT);
+  S.spawnEnemy(g, 'skitter', AMBER, MID.x, MID.y);
+  const back = S.reshape(JSON.parse(JSON.stringify(g)));
+  assert.equal(JSON.stringify(back), JSON.stringify(g));
+  assert.deepEqual(Object.keys(back), Object.keys(g));
+  assert.deepEqual(Object.keys(back.teams[0]), Object.keys(g.teams[0]));
+  for (const list of ['heroes', 'enemies', 'shots', 'structs', 'wrecks']) {
+    assert.ok(g[list].length, list);
+    assert.deepEqual(Object.keys(back[list][0]), Object.keys(g[list][0]), list);
+  }
+});

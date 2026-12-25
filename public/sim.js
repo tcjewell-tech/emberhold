@@ -498,6 +498,31 @@ export function snapshot(s) {
 
 // Derived data (cell lookup, wall grid, flow fields) is kept out of the state and rebuilt
 // whenever s.sv changes, so the state itself stays plain JSON.
+let samples; // one object of each kind as its own literal makes it, from a scratch match
+
+/**
+ * Gives a state that came back from JSON the layouts of a running match, and returns it rebuilt. JSON leaves the
+ * `undefined` fields out, and an object without them is a new layout to V8. Every value is as it was.
+ */
+export function reshape(s) {
+  if (!Array.isArray(s?.teams)) return s; // not a match of ours: a replay player may be given another game
+  if (!samples) {
+    const g = createGame(1);
+    samples = { state: g, team: g.teams[0], ember: g.teams[0].ember, heroes: g.heroes[0], wrecks: g.wrecks[0],
+      enemies: spawnEnemy(g, 'skitter', 0, ARENA.x, ARENA.y), shots: shoot(g, ARENA.x, ARENA.y, 0, 1, 1, 0, 0, 0),
+      structs: addStruct(g, 'wall', 0, 0, 0), fx: addFx(g, 'hit', ARENA.x, ARENA.y, 1, 0) };
+  }
+  const like = (sample, o) => {
+    const out = { ...sample };
+    for (const k in out) out[k] = o[k];
+    return Object.assign(out, o); // and any field the sample has not
+  };
+  const out = like(samples.state, s);
+  out.teams = s.teams.map(T => ({ ...like(samples.team, T), ember: like(samples.ember, T.ember) }));
+  for (const list of ['heroes', 'enemies', 'shots', 'structs', 'fx', 'wrecks']) if (Array.isArray(s[list])) out[list] = s[list].map(o => like(samples[list], o));
+  return out;
+}
+
 const caches = new WeakMap();
 function sameBytes(a, b) {
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
