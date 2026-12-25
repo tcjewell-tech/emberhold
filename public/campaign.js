@@ -648,7 +648,7 @@ function lightBeacons(ctx) {
     b.prog = Math.min(1, (b.prog ?? 0) + dt / (spec?.hold ?? 3));
     if (b.prog < 1) continue;
     b.done = true;
-    delete b.prog;
+    b.prog = undefined;
     rt.events.push({ on: 'beacon', id: b.id });
   }
 }
@@ -720,7 +720,7 @@ function measure(ctx) {
 }
 
 function runComms(c, rt, dt) {
-  if (c.comms && (c.comms.ttl -= dt) <= 0) delete c.comms;
+  if (c.comms && (c.comms.ttl -= dt) <= 0) c.comms = undefined;
   if (!c.comms && rt.queue.length) c.comms = rt.queue.shift();
 }
 
@@ -741,10 +741,10 @@ function enterPhase(ctx, index) {
   Object.assign(c, { phaseIndex: index, phaseLabel: line(phase.label, 60) });
   Object.assign(rt, { clock: 0, waves: [], missed: {}, go: null, emberHp: ctx.ember.hp });
   c.objectives = [...(phase.objectives ?? []).map(o => ({ ...row(o), optional: o.optional === true })), ...kept];
-  delete c.film;
-  delete c.beacons;
-  if (phase.beacons) c.beacons = phase.beacons.map(b => ({ id: b.id, ...(place(b.at) ?? { x: b.x, y: b.y }), label: line(b.label, 40), kind: b.kind ?? 'beacon', done: false }));
-  if (phase.cradle !== 'keep') delete c.cradle;
+  c.film = undefined;
+  c.beacons = undefined;
+  if (phase.beacons) c.beacons = phase.beacons.map(b => ({ id: b.id, ...(place(b.at) ?? { x: b.x, y: b.y }), label: line(b.label, 40), kind: b.kind ?? 'beacon', done: false, prog: undefined }));
+  if (phase.cradle !== 'keep') c.cradle = undefined;
   if (isRecord(phase.cradle)) startCradle(ctx, phase.cradle);
   if (phase.rally) ctx.rally(phase.rally);
   if (phase.begin === 'night' && s.phase === 'day') ctx.helpers.startNight(s);
@@ -779,7 +779,7 @@ function finish(ctx, outcome, reason) {
     rt.failed = reason;
     c.failure = reason;
   }
-  delete c.cutscene;
+  c.cutscene = undefined;
   mission.hooks.onOutcome?.(ctx, outcome);
   s.phase = 'over';
   s.winner = outcome === 'victory' ? c.team : -1;
@@ -806,7 +806,7 @@ export function campaignStepHook(s, dt = 1 / 60, helpers) {
   if (!c || c.outcome || !getMission(c.missionId)) return;
   const ctx = contextFor(s, helpers, dt), { rt, mission } = ctx;
   if (c.cutscene) { // the match stands still: campaignBegin has already stopped the sim this tick
-    if ((c.cutscene.ttl -= dt) <= 0) delete c.cutscene;
+    if ((c.cutscene.ttl -= dt) <= 0) c.cutscene = undefined;
     return;
   }
   const phase = ctx.phase;
@@ -826,7 +826,7 @@ export function campaignStepHook(s, dt = 1 / 60, helpers) {
   const held = s.phase === 'day' && (phase.clock === 'held' || (phase.clock === 'objective' && !!(s.core || s.shrine)));
   if (held) s.timer += dt; // put back what step() took
   if (held) c.clock = 'held';
-  else delete c.clock;
+  else c.clock = undefined;
 
   const safe = phase.emberSafe ?? !!c.cradle;
   if (safe) ctx.ember.hp = Math.max(ctx.ember.hp, rt.emberHp);
@@ -969,7 +969,8 @@ export function createCampaignGame(seed = 1, opts = {}) {
   s.campaign = {
     missionId: mission.id, act: mission.act, era: mission.era, team, difficulty: d.id, level: mission.level, phaseIndex: 0, phaseLabel: '',
     objectives: mission.bonus.map(o => ({ ...row(o), optional: true })),
-    checkpointPhase: 0, checkpointReady: false, outcome: null, medal: 'none', unlockedRecords: [],
+    cradle: undefined, beacons: undefined, comms: undefined, cutscene: undefined, film: undefined, clock: undefined, // undefined while off, never deleted (sim.js)
+    checkpointPhase: 0, checkpointReady: false, outcome: null, failure: undefined, medal: 'none', unlockedRecords: [],
     travelerPack: launch.travelerPack, upgrades: launch.upgrades, canonLock: !launch.travelerPack,
     rt: { vars: {}, clock: 0, time: 0, sky: 'day', events: [], queue: [], lines: 0, waves: [], fired: [], seen: {}, missed: {}, results: [], retries: 0, hornCd: 0, scrap0: 0, go: null, emberHp: 0 },
   };
@@ -1101,11 +1102,11 @@ export function applyCampaignAction(s, slot, raw, isHost = false) {
   const action = readAction(raw), c = s.campaign, result = { ok: true, type: action.type };
   switch (action.type) {
     case 'advanceComms':
-      delete c.comms;
+      c.comms = undefined;
       runComms(c, c.rt, 0);
       break;
     case 'skipCutscene':
-      delete c.cutscene;
+      c.cutscene = undefined;
       break;
     case 'retryCheckpoint':
       restoreCheckpoint(s);
