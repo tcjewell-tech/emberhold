@@ -2,7 +2,7 @@
 // Tick n is the input that advances state n to state n + 1. A missing slot
 // keeps its last input. A present slot supplies a complete sample ({} stops).
 // Feed the same quantized samples to the original sim for bit-exact playback.
-import { ARENA, BOSS_IDS, CORE_DEF, SHRINE_DEF } from './sim.js';
+import { ARENA, BOSS_IDS, CORE_DEF, SHRINE_DEF, reshape } from './sim.js';
 
 export const REPLAY_VERSION = 1;
 export const REPLAY_SPEEDS = Object.freeze([0.5, 1, 2, 4]);
@@ -555,6 +555,7 @@ export function createReplayPlayer(replay, {
       cursor = { index: 0, held: [] };
     } else {
       ({ state, cursor } = JSON.parse(cache.get(n)));
+      state = reshape(state);
       hits++;
     }
     tick = n;

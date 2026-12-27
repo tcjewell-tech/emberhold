@@ -1018,10 +1018,14 @@ export function createCheckpoint(s) {
 export function restoreCheckpoint(s) {
   const kept = checkpoints.get(s);
   if (!kept || !s.campaign) return false;
-  const { sv, nextId } = s, retries = s.campaign.rt.retries + 1, back = JSON.parse(kept.json);
+  const { sv, nextId } = s, retries = s.campaign.rt.retries + 1, c = s.campaign, back = sim.reshape(JSON.parse(kept.json));
   for (const k of Object.keys(s)) if (!(k in back)) s[k] = undefined; // not deleted: sim.js keeps one layout for the state
   Object.assign(s, back, { sv: Math.max(sv, back.sv) + 1, nextId: Math.max(nextId, back.nextId) });
-  s.campaign.rt.retries = retries;
+  for (const k of Object.keys(c)) c[k] = back.campaign[k]; // the same record, so its layout stays too
+  for (const k of Object.keys(back.campaign)) c[k] = back.campaign[k];
+  c.beacons = c.beacons?.map(b => ({ ...b, prog: b.prog })); // JSON left prog out
+  s.campaign = c;
+  c.rt.retries = retries;
   const fire = s.campaign.cradle ?? s.teams[s.campaign.team].ember;
   fire.hp = fire.max;
   return true;
