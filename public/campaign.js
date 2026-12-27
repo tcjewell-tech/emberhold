@@ -1023,6 +1023,7 @@ export function restoreCheckpoint(s) {
   Object.assign(s, back, { sv: Math.max(sv, back.sv) + 1, nextId: Math.max(nextId, back.nextId) });
   for (const k of Object.keys(c)) c[k] = back.campaign[k]; // the same record, so its layout stays too
   for (const k of Object.keys(back.campaign)) c[k] = back.campaign[k];
+  c.beacons = c.beacons?.map(b => ({ ...b, prog: b.prog })); // JSON left prog out
   s.campaign = c;
   c.rt.retries = retries;
   const fire = s.campaign.cradle ?? s.teams[s.campaign.team].ember;

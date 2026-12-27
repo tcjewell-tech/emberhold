@@ -437,6 +437,16 @@ test('a retry is easier than the try that was lost: the fire comes back whole, a
   assert.equal(c.campaign.cradle.hp, c.campaign.cradle.max, 'and a whole cradle');
 });
 
+test('a retry brings the match back with the fields it is made with, off or on', (t) => {
+  stage(t, { phases: [{ id: 'a', label: 'A', beacons: [{ id: 'one', x: 1800, y: 1800, label: 'One' }], objectives: [wait('one', 60)] }] });
+  const s = launch();
+  run(s, 0.2);
+  const keys = () => [s, s.campaign, s.campaign.beacons[0], s.teams[0], s.heroes[0], s.wrecks[0]].map(o => Object.keys(o));
+  const made = keys();
+  assert.ok(createCheckpoint(s) && restoreCheckpoint(s));
+  assert.deepEqual(keys(), made);
+});
+
 test('the same seed, launch and inputs give the same mission, and a replay repeats its actions', (t) => {
   stage(t, { phases: [{ id: 'a', label: 'A', cutscene: { id: 'x', ttl: 5 }, objectives: [wait('one', 3)] }, { id: 'b', label: 'B', begin: 'night', objectives: [wait('two', 20)] }] });
   const opts = { campaign: { ...sanitizeCampaignLaunch({ missionId: STAGE, difficulty: 'iron_vow', upgrades: ['frost_kale'], relicVault: ['thorns'] }) } };
