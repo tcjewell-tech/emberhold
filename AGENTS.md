@@ -5,10 +5,11 @@ Guidelines for how coding agents and specialized subagents should work in Emberh
 ## Purpose & Reading Order
 
 1. **`AGENTS.md` (this file)** — agent/subagent routing, wave-based parallel orchestration, exclusive file ownership, codebase invariants, git/server safety, and verification rules.
-2. **`CLAUDE.md`** — engineering reference: architecture, netcode contract, snapshot layout, tests, balance harness, and known limits.
+2. **`CLAUDE.md`** — engineering reference: commands, architecture, the rules that apply everywhere, and known limits.
+   - **`.claude/rules/*.md`** — detailed notes for each area (sim, events, bots, netcode, client, campaign, meta, testing). Claude Code loads the matching ones by itself; every other agent must open them.
 3. **`README.md`** — player-facing rules, controls, and modes.
 
-Read the relevant sections of `CLAUDE.md` before changing simulation rules, netcode, HUD layout, or bot behavior. Keep this repository build-free and single-dependency (`ws`, Node v26).
+Read `CLAUDE.md` and the matching file in `.claude/rules/` before changing simulation rules, netcode, HUD layout, or bot behavior. Keep this repository build-free and single-dependency (`ws`, Node v26).
 
 ## Specialized Subagents & Model Routing
 
@@ -17,7 +18,7 @@ Delegate when work spans independent modules or benefits from model specializati
 | Agent / Model | Provider / Target | Primary Ownership |
 | --- | --- | --- |
 | **GPT-6.3-Astra** | `codex` / `gpt-6.3-astra` (reasoning: medium to xhigh, scaled to task complexity) | Core simulation (`public/sim.js`), stateless bot AI & balance (`public/bots.js`, `test/balance.test.js`), authoritative server (`server.js`), pure headless modules (`public/net.js`, `public/interp.js`, `public/gamepad.js`, `public/telemetry.js`), and synthesized Web Audio (`public/sound.js`). |
-| **Claude Opus 5.5** | `claudeAgent` / `claude-opus-5-5` (effort: medium to xhigh, scaled to task complexity) | Standard Claude agent for 16-bit procedural pixel art (`public/art.js`), browser client/HUD/CSS/UX (`public/client.js`, `public/index.html`, `public/touch.js`), trophy/progression UX (`public/achievements.js`), docs (`README.md`, `CLAUDE.md`), and required `medium`-effort read-only review for any subagent that spawns child agents. |
+| **Claude Opus 5.5** | `claudeAgent` / `claude-opus-5-5` (effort: medium to xhigh, scaled to task complexity) | Standard Claude agent for 16-bit procedural pixel art (`public/art.js`), browser client/HUD/CSS/UX (`public/client.js`, `public/index.html`, `public/touch.js`), trophy/progression UX (`public/achievements.js`), docs (`README.md`, `CLAUDE.md`, `.claude/rules/`), and required `medium`-effort read-only review for any subagent that spawns child agents. |
 | **Claude Fable 5.2** | `claudeAgent` / `claude-fable-5-2` (effort: medium to xhigh, scaled to task complexity) | Reserved **only** for the hardest, most challenging tasks requiring deep thought and analysis (to conserve Fable usage). |
 | **Gemini 4 Neon** | `antigravity` / `gemini-4-neon` (high thought) | Read-only cross-model code reviews, bug/desync/security audits, and post-wave invariant checks. |
 
@@ -35,7 +36,7 @@ Run multi-domain changes in waves so concurrent agents never edit the same file:
    - Lock down all cross-file contracts in the Wave 1 briefs upfront (export names, optional snapshot properties, FX event names, SFX identifiers).
 2. **Wave 2 — Client Integration & Docs**
    - Start only after all Wave 1 tasks complete and their exports are confirmed.
-   - Assign `public/client.js`, `public/index.html`, `test/client.test.js`, `README.md`, and `CLAUDE.md` to one owner so HUD budget, static checks, and docs stay coherent.
+   - Assign `public/client.js`, `public/index.html`, `test/client.test.js`, `README.md`, `CLAUDE.md`, and `.claude/rules/` to one owner so HUD budget, static checks, and docs stay coherent.
 3. **Wave 3 — Review & Verification**
    - Run an optional read-only cross-model review (e.g. Gemini 4 Neon) for flat waves, and a **mandatory Claude Opus 5.5 (Medium) review** whenever any subagent spawned child agents, checking the combined diff and invariants.
    - Fix small findings directly; run full automated verification and balance checks after the last edit.
@@ -50,7 +51,7 @@ Coordination hygiene:
 Every agent must preserve these invariants (enforced by tests and runtime contracts):
 
 - **Determinism (`public/sim.js`, `public/bots.js`):** Use only the seeded RNG. Never call `Math.random` or read wall-clock time. Keep `botInput` stateless between calls.
-- **Plain-JSON snapshots & `s.sv`:** Everything in game state must serialize cleanly with `JSON.stringify(state)`. Omit inactive optional fields to keep snapshot bandwidth down. Always add or remove structures through `addStruct` and the existing removal path so `s.sv` bumps and derived caches rebuild.
+- **Plain-JSON snapshots & `s.sv`:** Everything in game state must serialize cleanly with `JSON.stringify(state)`. Keep an inactive optional field `undefined` (JSON leaves it out); never `delete` it or add it late. Always add or remove structures through `addStruct` and the existing removal path so `s.sv` bumps and derived caches rebuild.
 - **Authoritative server & client prediction:** The server is always authoritative (`readInput` rebuilds every client input). Prediction in `public/client.js` / `public/net.js` is visual and feedback only — damage, kills, healing, and Scrap change only from server snapshots.
   - Keep every `buildCost(..., h)` call in `public/client.js` ending in `, h`.
   - Keep `use = keys.has('KeyF')` in `public/client.js` and `<kbd>F</kbd>` in `public/index.html`.
