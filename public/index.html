@@ -47,6 +47,8 @@
     /* a blueprint's cells, one colour a structure */
     --bp-wall: #9a8670; --bp-turret: #e0823f; --bp-spikes: #b9bccb; --bp-shield: #6fc3ff; --bp-frost: #a8f0ff;
     --bp-mortar: #ff5f3a; --bp-relay: #d9b24a; --bp-jumppad: #9d7bff; --bp-empty: #151a2c;
+    --bp-arc: #5ee6ff; --bp-lamp: #ffd57a; --bp-press: #c78b4e;
+    --tide: #3888b8; --root: #6cd688; /* the Thaw: the Marches' water, the Rift's roots */
     /* the spacing scale: every padding and gap is one of these, or 0 */
     --s2: 2px; --s4: 4px; --s8: 8px; --s12: 12px; --s16: 16px; --s24: 24px;
     --out: 4px; --in: 2px; /* outline and inlay thickness */
@@ -98,13 +100,14 @@
   #top, #squad, #me, #build, #draft, #draftToggle, #skipDay { pointer-events: auto; }
   /* HUD panels are the compact panel: the whole HUD may cover at most 12% of a 1366 by 768 window */
   #top, #squad, #me, #build, #bossBar, #draft { padding: var(--s4) var(--s8); }
+  #top, #squad, #me { line-height: 1; }
 
   #top { grid-area: top; justify-self: center; display: flex; gap: var(--s12); align-items: center; }
   #phase { min-width: 148px; white-space: nowrap; }
-  #phaseName { display: block; font-size: var(--m); line-height: 1.2; color: var(--gold); }
+  #phaseName { display: block; font-size: var(--m); color: var(--gold); }
   #phaseInfo { display: block; color: var(--dim); }
   #embers { display: flex; gap: var(--s8); }
-  .ember { width: 96px; white-space: nowrap; }
+  .ember { width: 92px; white-space: nowrap; }
   .ember span { display: flex; justify-content: space-between; gap: var(--s4); }
   .ember b { color: var(--team); overflow: hidden; text-overflow: ellipsis; }
   .ember.mine b { text-decoration: underline; text-underline-offset: 2px; } /* our own Ember */
@@ -152,7 +155,7 @@
   .draftCard.focus { box-shadow: inset 0 0 0 var(--in) var(--gold), var(--drop); transform: translate(-2px, -2px); }
   #draftToggle { border-color: var(--gold); color: var(--gold); }
 
-  #me { grid-area: me; align-self: end; display: grid; grid-template-columns: 208px auto auto; column-gap: var(--s8); align-items: stretch; }
+  #me { grid-area: me; align-self: end; display: grid; grid-template-columns: 208px auto auto; column-gap: var(--s4); align-items: stretch; padding: var(--s2) var(--s8); }
   #hp { white-space: nowrap; align-self: center; }
   #hp .bar { --team: var(--good); }
   #hp > span { display: flex; justify-content: space-between; gap: var(--s8); }
@@ -169,8 +172,9 @@
   #sprint.ready span { color: var(--good); }
   #sprint.on span { color: var(--gold); }
   /* Q and R: two parts of the player panel, each behind a rule */
-  .key { background: none; border: 0; border-left: var(--in) solid var(--line); padding: var(--s4) var(--s8); text-shadow: inherit; text-align: left; cursor: pointer; display: grid; grid-template-columns: auto 1fr; column-gap: var(--s8); align-items: center; align-content: center; }
+  .key { background: none; border: 0; border-left: var(--in) solid var(--line); padding: var(--s2) var(--s4); line-height: inherit; text-shadow: inherit; text-align: left; cursor: pointer; display: grid; grid-template-columns: auto 1fr; column-gap: var(--s4); align-items: center; align-content: center; }
   .key kbd { grid-row: 1 / 3; margin: 0; }
+  .key b { width: min-content; } /* a name of two words takes two lines: the panel is as wide as its longest word */
   .key span { grid-column: 2; min-width: 48px; color: var(--dim); white-space: nowrap; }
   .key:hover { background: var(--panel2); } .key:active { background: var(--well); }
   .key.ready { box-shadow: inset 0 0 0 var(--in) var(--good); }
@@ -185,19 +189,22 @@
   .syn { color: var(--gold); }
   #relicBar .syn { min-width: 16px; height: 16px; padding: 0 var(--s2); display: grid; place-items: center; line-height: 1; text-shadow: none; background: var(--well); border: var(--in) solid var(--gold); animation: glint 1.2s steps(1) infinite; }
   @keyframes glint { 0%, 85% { border-color: var(--gold); } 86%, 100% { border-color: var(--text); } } /* a Duo Synergy's badge glints */
+  /* a Trio Resonance: its crest in a well with a gold rim. The rim is a shadow, so the line is no taller for it */
+  #relicBar .trio { display: flex; align-items: center; gap: var(--s4); padding: 0 var(--s2); background: var(--well); box-shadow: 0 0 0 var(--in) var(--gold); }
+  #relicBar canvas.trioCrest { display: block; }
   /* a Relic a Cursed Forge has empowered: a gold rim that glints as a Duo Synergy's badge does */
   #relicBar canvas.emp, #endRelics canvas.emp { box-sizing: content-box; border: var(--in) solid var(--gold); animation: glint 1.2s steps(1) infinite; }
   @media (prefers-reduced-motion: reduce) { #relicBar .syn, canvas.emp { animation: none; } }
 
-  /* eight pieces in a 4 by 2 grid, the Scrap readout beside them spanning both rows. Each button is two lines at
+  /* eleven pieces in two rows, six over five, the Scrap readout beside them spanning both. Each button is two lines at
      line-height 1 (the name; then the key and the price), and the key cap has no top or bottom rim, so a button is
-     28px tall and the bar no larger than the old single row of five (see the breakpoint's comment) */
-  #build { grid-area: build; justify-self: end; align-self: end; display: grid; grid-template-columns: auto repeat(4, auto); gap: var(--s2); align-items: center; padding: var(--s2) var(--s4); }
+     28px tall (what the bar measures is in the breakpoint's comment) */
+  #build { grid-area: build; justify-self: end; align-self: end; display: grid; grid-template-columns: auto repeat(6, auto); gap: var(--s2); align-items: center; padding: var(--s2); }
   #scrap { grid-column: 1; grid-row: 1 / 3; color: var(--dim); margin-right: var(--s2); }
   #scrap b { display: block; font-size: var(--m); line-height: 1.2; color: var(--gold); }
-  #rm, #auto { grid-column: 6; grid-row: 1 / 3; align-self: stretch; }
+  #rm, #auto { grid-column: 8; grid-row: 1 / 3; align-self: stretch; }
   body.touch.autobuild #auto { grid-column: 2 / -1; }
-  #build button[data-type] { display: grid; grid-template-columns: auto 1fr; column-gap: var(--s2); align-items: center; padding: 0 var(--s2); line-height: 1; }
+  #build button[data-type] { display: grid; grid-template-columns: auto 1fr; column-gap: var(--s2); align-items: center; padding: 0; line-height: 1; }
   #build button[data-type] span { grid-column: 1 / -1; }
   #build kbd { margin: 0; border-width: 0 var(--in); padding: 0 var(--s2); line-height: 1; }
   #build i { color: var(--gold); text-align: right; }
@@ -281,7 +288,7 @@
   /* settings and quick help */
   /* the corner: trophies, the solo pause and settings, outside the grid in the one corner no panel uses */
   #corner { position: fixed; top: var(--s8); right: var(--s8); display: flex; align-items: flex-start; gap: var(--s8); }
-  #corner .panel { padding: var(--s4) var(--s8); }
+  #corner .panel { padding: var(--s4) var(--s8); line-height: 1; }
   #achBtn { color: var(--gold); }
   #scores:not([hidden]) ~ #corner, #end:not([hidden]) ~ #corner, #lbSheet:not([hidden]) ~ #corner, #bpSheet:not([hidden]) ~ #corner, #scenarioSheet:not([hidden]) ~ #corner, #campaignHub:not([hidden]) ~ #corner, #campaignDebrief:not([hidden]) ~ #corner { display: none; } /* their sheets reach the corner it sits in */
   #pauseOverlay { background: var(--scrim-light); }
@@ -368,7 +375,7 @@
   .ui .status.good, .ui .th-status.th-ok { color: var(--good); } .ui .status.bad, .ui .th-status.th-error { color: var(--bad); }
   .ui .empty, .ui .th-empty, .ui .state td { color: var(--fallen); }
 
-  /* hero select: the roster (eight heroes, each with Aspects) above the teams, rooms below them */
+  /* hero select: the roster (every hero, each with Aspects) above the teams, rooms below them */
   .roster, .seatPicker { display: grid; gap: var(--s4); }
   .seatRow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4); border-left: var(--out) solid var(--team); padding-left: var(--s8); }
   .teamName { color: var(--team); font-weight: 700; min-width: 112px; text-shadow: var(--hard); }
@@ -433,6 +440,7 @@
   .bpCell-wall { background: var(--bp-wall); } .bpCell-turret { background: var(--bp-turret); } .bpCell-spikes { background: var(--bp-spikes); }
   .bpCell-shield { background: var(--bp-shield); } .bpCell-frost { background: var(--bp-frost); } .bpCell-mortar { background: var(--bp-mortar); }
   .bpCell-relay { background: var(--bp-relay); } .bpCell-jumppad { background: var(--bp-jumppad); } .bpCell-empty { background: var(--bp-empty); }
+  .bpCell-arc_beacon { background: var(--bp-arc); } .bpCell-lamp { background: var(--bp-lamp); } .bpCell-press { background: var(--bp-press); }
   .bpTier-2 { box-shadow: inset 0 0 0 var(--in) var(--gold); } .bpTier-3 { box-shadow: inset 0 0 0 var(--in) var(--bad); }
   .bpAnchor { outline: var(--in) solid var(--text); outline-offset: -1px; }
   .th-scenarios, .th-card-grid { display: grid; gap: var(--s8); }
@@ -651,7 +659,7 @@
   body.touch .key, body.touch #build .btn { padding: var(--s16) var(--s12); touch-action: manipulation; } /* big enough for a thumb */
   body.touch #sprint { padding: var(--s16) var(--s8); touch-action: manipulation; } /* as tall as the panel's keys leave room for */
   #rm.on { border-color: var(--bad); color: var(--bad); }
-  /* Auto-build style: one button in place of the eight build buttons and Remove */
+  /* Auto-build style: one button in place of the build buttons and Remove */
   #auto { display: none; }
   body.touch.autobuild #auto { display: block; }
   body.touch.autobuild #build button[data-type], body.touch.autobuild #rm { display: none; }
@@ -687,17 +695,12 @@
     .heroBanner { min-height: 92px; }
   }
 
-  /* the one desktop breakpoint. One row along the bottom needs me + 2 x (build + gap) + 2 x edge. The build bar of eight
-     pieces in a 4 by 2 grid, worked out from Silkscreen's own advance widths at 12px (names 400, keys 700) and the 16px
-     Scrap count at four figures, is 303 by 70px: columns of max(name, key + 2 + price) + 8 (Wall/Frost 50, Turret/Mortar
-     62, Spikes/Relay 56, Shield/Jump 54.5), three 2px gaps, the Scrap readout 54 + 4, padding and rim 16; two rows of
-     28px, a 2px gap, padding and rim 12. That is 21,210px², where the old single row of five measured 377 by 56px
-     (21,112px²), and the same sum gives the old row 388px, so the real bar is likely a little smaller than worked out.
-     With the widest player panel (Anvil's, 507px): 507 + 2 x (303 + 8) + 16 = 1145px; narrower than that, the build
-     bar sits in a row of its own above the player panel. COMPUTED, NOT MEASURED in a browser: measure the bar and the
-     HUD's cover again (it was 11.97% at 1366 by 768 with the old bar at its fullest) and move this if it differs.
-     The Sprint strip shares the health bar's row and is held to its 16px, so the player panel is still 507 by 56px */
-  @media (max-width: 1144px) { #hud { grid-template-rows: auto minmax(0, 1fr) auto auto; grid-template-areas: "top top top" "squad mid ." ". . build" "me me me"; } #me { justify-self: center; } }
+  /* the one desktop breakpoint. One row along the bottom needs me + 2 x (build + gap) + 2 x edge. Measured in Chrome with
+     Silkscreen loaded, each at its widest: the build bar of eleven pieces (six over five, a Scrap count of four figures)
+     is 403 by 70px and the player panel (Loom's, with five Relics and a Trio crest) 508 by 56px, so
+     508 + 2 x (403 + 8) + 16 = 1346px. Narrower than that, the build bar sits in a row of its own above the player panel.
+     The HUD and the corner then cover just under 12% of a 1366 by 768 window: measure again after adding to either panel */
+  @media (max-width: 1345px) { #hud { grid-template-rows: auto minmax(0, 1fr) auto auto; grid-template-areas: "top top top" "squad mid ." ". . build" "me me me"; } #me { justify-self: center; } }
   /* stack the post-run chart and source bars before the side-by-side layout cramps either column */
   @media (max-width: 900px) { #endBreakdown { grid-template-columns: minmax(0, 1fr); } }
   /* a narrow window: no room for the squad or the map, and the hero select scrolls */
@@ -714,7 +717,7 @@
   /* and a trophy's toast comes in on the left too, just above the minimap, which is higher where the player panel has a row of its own under it */
   #campaignHud:not([hidden]) ~ #achToast { left: var(--s8); right: auto; top: auto; bottom: 164px; }
   #campaignHud:not([hidden]) ~ #achToast:not(.show) { transform: translateX(calc(-100% - 24px)); }
-  @media (max-width: 1144px) { body:not(.touch) #campaignHud:not([hidden]) ~ #achToast { bottom: 236px; } }
+  @media (max-width: 1345px) { body:not(.touch) #campaignHud:not([hidden]) ~ #achToast { bottom: 236px; } }
   @media (max-height: 520px) { #campaignHud:not([hidden]) ~ #achToast { bottom: 100px; } }
   @media (max-height: 520px) and (max-width: 760px) { body:not(.scene) #campaignHud:not([hidden]) ~ #achToast { bottom: 66px; } } /* no minimap: just above the player panel, but clear of a scene's bottom bar */
 </style>
@@ -758,6 +761,9 @@
     <button class="btn" data-type="mortar"><span>Mortar</span><kbd>6</kbd><i class="num"></i></button>
     <button class="btn" data-type="relay"><span>Relay</span><kbd>7</kbd><i class="num"></i></button>
     <button class="btn" data-type="jumppad"><span>Jump</span><kbd>8</kbd><i class="num"></i></button>
+    <button class="btn" data-type="arc_beacon"><span>Arc</span><kbd>9</kbd><i class="num"></i></button>
+    <button class="btn" data-type="lamp"><span>Lamp</span><kbd>0</kbd><i class="num"></i></button>
+    <button class="btn" data-type="press"><span>Press</span><kbd>-</kbd><i class="num"></i></button>
     <button id="rm" class="btn touchonly">Remove</button>
     <button id="auto" class="btn primary touchonly">Auto-build</button>
   </div>
@@ -810,7 +816,7 @@
     <div id="teams">Connecting…</div>
     <p id="note"></p>
     <div id="roomLobby" class="ui"></div>
-    <p id="touchtip" class="touchonly">Drag anywhere to move. Your hero aims, fires and scavenges wrecks by itself. Tap Q and R for your ability and ultimate, and Shift to sprint. To build, drag Wall, Turret, Spikes, Shield, Frost, Mortar, Relay or Jump onto the ground.</p>
+    <p id="touchtip" class="touchonly">Drag anywhere to move. Your hero aims, fires and scavenges wrecks by itself. Tap Q and R for your ability and ultimate, and Shift to sprint. To build, drag Wall, Turret, Spikes, Shield, Frost, Mortar, Relay, Jump, Arc, Lamp or Press onto the ground.</p>
     <div id="controls">
       <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move</span>
       <span><kbd>Shift</kbd> sprint</span>
@@ -819,7 +825,7 @@
       <span><kbd>R</kbd> ultimate</span>
       <span>Stand near a wreck (or <kbd>F</kbd>) to auto-scavenge</span>
       <span><kbd>N</kbd> start night early</span>
-      <span><kbd>1</kbd>…<kbd>8</kbd> pick a structure (<kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><kbd>4</kbd><kbd>5</kbd><kbd>6</kbd><kbd>7</kbd><kbd>8</kbd>: Wall, Turret, Spikes, Shield, Frost, Mortar, Relay, Jump Pad): click places, again upgrades to Tier 2, then Tier 3, right-click removes</span>
+      <span><kbd>1</kbd>…<kbd>9</kbd>, <kbd>0</kbd>, <kbd>-</kbd> pick a structure (<kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><kbd>4</kbd><kbd>5</kbd><kbd>6</kbd><kbd>7</kbd><kbd>8</kbd><kbd>9</kbd><kbd>0</kbd><kbd>-</kbd>: Wall, Turret, Spikes, Shield, Frost, Mortar, Relay, Jump Pad, Arc Beacon, Hearth Lamp, Scrap Press): click places, again upgrades to Tier 2, then Tier 3, right-click removes</span>
       <span><kbd>B</kbd> Relic draft</span>
       <span>hold <kbd>Tab</kbd> scoreboard</span>
       <span><kbd>Z</kbd><kbd>X</kbd><kbd>C</kbd><kbd>V</kbd><kbd>G</kbd><kbd>H</kbd> call the bots: defend, Core, raid, build, heal, boss</span>
@@ -865,7 +871,7 @@
 <section id="campaignHub" class="overlay" aria-label="Campaign" hidden><div class="sheet panel"><div id="campaignBox"></div></div></section>
 <section id="campaignDebrief" class="overlay" aria-label="Mission debrief" hidden><div class="sheet panel medium"><div id="debriefBox"></div></div></section>
 <div id="corner">
-  <button id="achBtn" class="panel" title="Your trophies (U)">Trophies 0/89</button>
+  <button id="achBtn" class="panel" title="Your trophies (U)">Trophies 0/92</button>
   <button id="pauseBtn" class="panel" title="Pause the match (P). Only while you are the one player in it." hidden>Pause</button>
   <button id="gear" class="panel">Settings</button>
 </div>
@@ -875,7 +881,7 @@
     <div class="touchonly">
       <p>Build style</p>
       <div class="choices">
-        <button class="btn" data-build="drag">Drag to place<small>Drag any of the eight pieces onto the ground</small></button>
+        <button class="btn" data-build="drag">Drag to place<small>Drag any of the eleven pieces onto the ground</small></button>
         <button class="btn" data-build="auto">Auto-build<small>One button builds the next piece of a ready-made base</small></button>
       </div>
     </div>

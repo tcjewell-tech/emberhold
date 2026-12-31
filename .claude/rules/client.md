@@ -29,7 +29,9 @@ paths:
 - **Trophies and telemetry** are fed only for a `confirmed` seat with a `trophySnap` (null after join, close, refusal, new match), so a bot's work never counts as the player's.
 - **DOM builders** (`hud.js`, `theater.js`) keep formatting in pure functions that tests call.
 - **HUD grid.** `#hud` is one CSS grid so panels cannot overlap; only panels take the mouse. `#corner` sits outside the grid and after `#scores` and `#end` in the page (a sibling rule hides it under them).
-- **HUD budget:** 12% of 1366x768 for panels plus corner. Measured 11.84% with five build buttons; the bar now has eight and it has not been measured again, nor the desktop breakpoint (worked out in a stylesheet comment). Measure after adding to the player panel or build bar.
+- **HUD budget:** 12% of 1366x768 for panels plus corner. Measured just under it with eleven build buttons, a full Relic row and a Trio crest, so there is no room left: whatever you add must take the place of something. The desktop breakpoint comes from the same measurement (see the stylesheet comment). Measure both after adding to the player panel or build bar, with Silkscreen loaded.
+- **Biome overlays** (tide, belts, crystals) are drawn straight after `ground`, inside the camera's translate and under every unit. Their motion runs on the frame clock, not the match clock, so it is looks only: what a rule needs comes from the state.
+- **Bunched sounds.** An effect kind that can come many times in one snapshot goes in `SPARING`. A new `addFx` kind needs a line in `FX_SOUND` (tested).
 - **Stylesheet rules** (tested): no colour outside `:root`, spacing from the scale, one `!important`.
 - **Music** is queued ahead on the audio clock so a late timer does not bend tempo. All output goes through a soft limiter.
 - **No `innerHTML`**, `outerHTML`, `insertAdjacentHTML`, `eval` or `new Function` in `client.js`, `hud.js` or `theater.js` (tested).

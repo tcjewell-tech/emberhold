@@ -744,10 +744,10 @@ test('sandbox drawer groups its controls and sends only validated commands', () 
   for (const spec of SANDBOX_COMMANDS) assert.equal(acts(ui.root, spec.id).length, 1, spec.id);
 
   assert.deepEqual(act(ui.root, 'eclipse-select').children.map(o => o.value), ['none', ...ECLIPSE_IDS]);
-  assert.equal(act(ui.root, 'eclipse-select').children.length, 8);
+  assert.equal(act(ui.root, 'eclipse-select').children.length, 10);
   assert.deepEqual(act(ui.root, 'enemy-select').children.map(o => o.value), REGULAR_ENEMY_IDS);
   assert.deepEqual(act(ui.root, 'boss-select').children.map(o => o.value), BOSS_IDS);
-  assert.equal(act(ui.root, 'relic-select').children.length, 24);
+  assert.equal(act(ui.root, 'relic-select').children.length, 32);
   assert.deepEqual(act(ui.root, 'relic-select').children.map(o => o.value), RELIC_IDS);
 
   const status = act(ui.root, 'status');

@@ -2,12 +2,13 @@
 paths:
   - "public/sim.js"
   - "public/content.js"
+  - "public/content-thaw.js"
   - "public/maps.js"
 ---
 
 # Sim rules
 
-- **Tables.** `content.js` holds the expansion's tables and imports nothing from `sim.js`. `sim.js` spreads them into its own (`HEROES`, `STRUCTS`, `ENEMIES` and so on), so a rule reads one table.
+- **Tables.** `content.js` and `content-thaw.js` hold the expansions' tables and import nothing from `sim.js`. `sim.js` spreads them into its own (`HEROES`, `STRUCTS`, `ENEMIES` and so on), so a rule reads one table.
 - **Object layouts.** The rule is in `CLAUDE.md`. Fields that only a scenario, the sandbox or a mission sets follow it too. `reshape(s)` gives a state back from JSON its layouts: a checkpoint retry and a replay seek use it. Zones, lore fragments and a team's `ping` have one layout for each of their own kinds.
 - **Hero slots.** A slot is `team * TEAM_SIZE + k`, `k` a position in `HERO_IDS`; `teamOf(slot)` gives the team. `TEAM_SIZE` stays 5: all of `ALL_HERO_IDS` share those five places. `HERO_IDS[k]` is the slot's default kind, which bots play. `heroChoices` gives a slot another `kind` and `aspect`. Read numbers through `heroDef(h)` (the Aspect applied once, at load), never `HEROES[h.kind]`. Branch on `h.kind`, never the slot. Tests, server seats and client rely on this.
 - **Shield field.** A Shield Generator (and a Forge) raises a nearby hero's `shieldMax`; it lingers after they leave but does not refill above their own max.
@@ -16,15 +17,18 @@ paths:
 - **Upgrades.** A `build` of the same type on your own finished structure upgrades it: `canBuild` returns null until tier 3, `tryBuild` does it, price is `upgradeCost`. A structure that was never upgraded has `tier: undefined`, which keeps it out of the snapshot. No structure is added, so `s.sv` is not bumped. Each tier-3 power is read where it acts.
 - The tier-3 Turret reach (+40) is also written in `client.js` for the build ghost ring. Change both.
 - **Recycling.** Each structure keeps `cost` (Scrap paid) and `placedAt`; `refundAmount` is full for a few seconds, then decays, scaled by HP. An upgrade of a damaged structure keeps its old `placedAt`.
-- **The client repeats upgrade sums.** `place` in `client.js` must give the health `tryBuild` will; a test runs the two against each other. Change both.
+- **The client repeats upgrade sums.** `place` in `client.js` must give the health `tryBuild` will, a Bastion Resonance's third tier included; a test runs the two against each other. Change both.
+- **Hearth Lamp.** It widens where a team may build and has a cap for each team. The client counts Lamps still on their way to the server, or a quick second click draws one the server refuses.
+- **Aspects.** Index 2 exists only for the classic five. What a multiplier cannot say is in `extra`: read it with `aspectExtra(h)`.
+- **Trio Resonance.** Read it from `computeTrioResonances`. It counts different Relics, so a repeated one adds nothing.
 - **Core Blessing.** Only a whole capture sets `T.coreBuff` (not the dusk half). `heroSpeed` and `heroFireMult` read it from the match they are given, so the client must pass `latest` wherever it predicts; without it they give plain numbers.
 - **Scrap drops** are wrecks with `drop: true`. A new one over the cap replaces the oldest drop no one is scavenging.
 - **Role kits.** Speed timers `tempo` and `haste` go into `heroSpeed`, so the client's `follow` walks at them. Anvil's lunge (`vanguardLunge`) and Dart's `dash` are also run by the client, before the burst is drawn. Cog builds faster and `place` gives its stand-in the same wait.
 - **Spikes** wear down at only part of what they deal, and dawn mends them half as much as other structures.
 - **Triage.** `triage` is Patch's speed bonus toward a hurt teammate. It may read only the state and the move, because the client predicts with it. `heroSpeed(h)` alone gives plain speed.
-- **Frost Pylon.** Slow and brittle are short timers on the enemy, renewed each tick. Pylons sit in the derived cache, rebuilt with `s.sv`. Number keys 1 to 8 follow `Object.keys(STRUCTS)` and a test wants a build button for each.
+- **Frost Pylon.** Slow and brittle are short timers on the enemy, renewed each tick. Pylons sit in the derived cache, rebuilt with `s.sv`. The number keys (then 0 and -) follow `Object.keys(STRUCTS)`, and a test wants a build button for each.
 - **Maps.** The layout (`generateMap`) is derived from `s.map` and `s.mapSeed`, cached in the `WeakMap` as `mapTerrain(s)`, never in the state. Each feature is a trio turned a third round the arena so teams get the same. Ruin pillars go in the wall grid. `visible()` is the one sight test.
-- **Ice** carries part of the last step over (`h.drift`); the client slides the same way because it walks with `moveHero`.
+- **Ice** carries part of the last step over (`h.drift`); the client slides the same way because it walks with `moveHero`. Belts and flooded ground act there too, for the same reason.
 - **Vents** recover the night clock from `s.dusk`, so a reloaded state agrees.
 - **Convoy** opens on `convoyWindow` days; its escorts leave with it.
 - **Ultimate rule.** Supernova and Orbital Beam save the caster's `h.ult` before their hits and restore it after. An Ultimate never charges the next one.

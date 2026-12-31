@@ -1,3 +1,5 @@
+import { ECLIPSES } from './sim.js';
+
 // Screen coordinates, radians clockwise from the positive x axis.
 // Half-open sectors share endpoints. Zero belongs to the first sector.
 const tau = Math.PI * 2;
@@ -236,6 +238,8 @@ const bossNames = {
   sovereign: 'Ash Sovereign',
   leviathan: 'Iron Leviathan',
   void_weaver: 'Void Weaver',
+  chorus: 'The Chorus',
+  hollow_star: 'The Hollow Star',
 };
 const teamNames = ['Amber', 'Azure', 'Jade'];
 const teamName = (team) => teamNames[team] ?? 'Team ' + team;
@@ -352,7 +356,7 @@ function objectiveEvents(prev, next, emit) {
   }
 
   if (next.eclipse && next.eclipse !== prev.eclipse) {
-    emit({ kind: 'eclipse', eclipse: next.eclipse, text: 'Eclipse · ' + title(next.eclipse) });
+    emit({ kind: 'eclipse', eclipse: next.eclipse, text: 'Eclipse · ' + (ECLIPSES[next.eclipse]?.name ?? title(next.eclipse)) });
   }
 }
 

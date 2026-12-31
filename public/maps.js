@@ -15,8 +15,10 @@ const CORE_CLEARANCE = 180;
 const HALF_DIAGONAL = CELL / Math.SQRT2;
 const TURN = 2 * Math.PI / 3;
 const EPS = 1e-8;
+// A tide level at or above this floods the flats. Night is level 1.
+const TIDE_FLOOD = 0.5;
 
-export const MAP_IDS = ['glacier', 'ruin', 'caldera', 'spire'];
+export const MAP_IDS = ['glacier', 'ruin', 'caldera', 'spire', 'marches', 'barge', 'hearthvein'];
 
 // Neutral values let a caller apply a multiplier without special-casing
 // every biome. A zero cycle disables that hazard entirely.
@@ -32,6 +34,17 @@ const BASE = {
   ventDamageHero: 0,
   ventDamageEnemy: 0,
   fogVisionMult: 0.5,
+  tideSpeedMult: 1,
+  conveyorSpeed: 0,
+  craneCycle: 0,
+  craneTelegraph: 0,
+  craneDuration: 0,
+  craneRadius: 0,
+  craneDamageHero: 0,
+  craneDamageEnemy: 0,
+  craneScrap: 0,
+  crystalRange: 0,
+  fissureHealPerSec: 0,
 };
 
 // mood indexes art.MOODS. The extra palette is for biome-specific ground
@@ -112,7 +125,85 @@ export const MAPS = {
     brushRevealRange: 112,
     groveHealPerSec: 8,
   },
+  marches: {
+    ...BASE,
+    name: 'The Sunk Marches',
+    tagline: 'Keep to the viaducts when the tide comes in.',
+    description: 'Low flats lie across and between the lanes. At night they flood and slow anyone who wades through. The raised stone viaducts stay dry.',
+    mood: 1,
+    ambientTrack: 'marches',
+    palette: {
+      ground: '#8a9a8c',
+      shadow: '#4a5c5e',
+      edge: '#d8cfae',
+      accent: '#6fd0c0',
+      water: '#2a4f5c',
+    },
+    featureFlags: { tidalFlats: true, viaducts: true },
+    tideSpeedMult: 0.7,
+  },
+  barge: {
+    ...BASE,
+    name: 'The Provident Deck',
+    tagline: 'Ride the belts and watch the cranes.',
+    description: 'Moving belts carry anyone who stands on them. After dusk the cranes drop crates on marked pads. Step clear, then scavenge the wreck.',
+    mood: 0,
+    ambientTrack: 'barge',
+    palette: {
+      ground: '#8e8f96',
+      shadow: '#4b4f5c',
+      edge: '#e8d9a8',
+      accent: '#ffb347',
+      water: '#27425e',
+    },
+    featureFlags: { conveyors: true, cranePads: true },
+    conveyorSpeed: 70,
+    craneCycle: 10,
+    craneTelegraph: 1.5,
+    craneDuration: 0.4,
+    craneRadius: 80,
+    craneDamageHero: 45,
+    craneDamageEnemy: 45,
+    // Scrap in the small wreck a dropped crate leaves.
+    craneScrap: 12,
+  },
+  hearthvein: {
+    ...BASE,
+    name: 'The Hearthvein Rift',
+    tagline: 'Build by the crystals and rest in the roots.',
+    description: 'Crystal veins answer structures built close by with a pulse of shield and warmth. Living fissures slowly mend any hero who stands in them.',
+    mood: 2,
+    ambientTrack: 'hearthvein',
+    palette: {
+      ground: '#7d6a7c',
+      shadow: '#3f2f4a',
+      edge: '#f4d9b0',
+      accent: '#ffb86b',
+      water: '#3d2c4d',
+    },
+    featureFlags: { crystals: true, rootFissures: true },
+    crystalRange: 120,
+    fissureHealPerSec: 3,
+  },
 };
+
+// Vents and crane pads share one timeline: a warning, one impact, a quiet
+// gap. Each list runs on its own biome's numbers.
+const VENT = {
+  key: 'vents', kind: 'vent', id: 'ventId', active: 'eruption',
+  cycle: MAPS.caldera.ventCycle,
+  telegraph: MAPS.caldera.ventTelegraph,
+  duration: MAPS.caldera.ventDuration,
+  radius: MAPS.caldera.ventRadius,
+};
+const CRANE = {
+  key: 'cranePads', kind: 'crane', id: 'padId', active: 'drop',
+  cycle: MAPS.barge.craneCycle,
+  telegraph: MAPS.barge.craneTelegraph,
+  duration: MAPS.barge.craneDuration,
+  radius: MAPS.barge.craneRadius,
+};
+const pulseOf = (map) => map?.id === 'caldera' ? VENT : map?.id === 'barge' ? CRANE : null;
 
 const mapIdOf = (id) => MAP_IDS.includes(id) ? id : 'glacier';
 const distance2 = (x, y, p) => (x - p.x) ** 2 + (y - p.y) ** 2;
@@ -253,8 +344,84 @@ function spire(map, rand) {
   });
 }
 
-const LAYOUTS = { glacier, ruin, caldera, spire };
-const FEATURES = ['pillars', 'bridges', 'ice', 'brush', 'groves', 'vents'];
+const wrapAngle = (a) => ((a % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+const angleGap = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+
+// A deck has a heading as well as a place. heading is measured from the
+// outward radial of the first copy. The stored angle is in screen radians
+// (the direction of its long axis, and of a belt's travel) and turns with
+// each copy.
+function orbitDecks(list, radius, angle, heading, properties) {
+  const trio = [];
+  orbit(trio, radius, angle, properties);
+  for (const [k, p] of trio.entries()) {
+    list.push({ ...p, angle: wrapAngle(angle - Math.PI / 2 + heading + k * TURN) });
+  }
+}
+
+function marches(map, rand) {
+  // Each lane crosses a flat. The deck over it stays dry at high tide, so
+  // a runner picks the narrow viaduct or a slow wade round it.
+  const side = rand() < 0.5 ? -1 : 1;
+  const lane = between(rand, 490, 550);
+  const width = 120, length = between(rand, 320, 400);
+  orbitDecks(map.viaducts, lane, 0, 0, {
+    width, length, r: Math.hypot(width, length) / 2,
+  });
+  orbit(map.tidalFlats, lane, 0, { r: between(rand, 140, Math.min(180, length / 2 - 4)) });
+  orbit(map.tidalFlats, between(rand, 640, 720), side * between(rand, 0.95, 1.14), {
+    r: between(rand, 130, 160),
+  });
+  orbit(map.tidalFlats, between(rand, 960, 1050), side * between(rand, 0.42, 0.58), {
+    r: between(rand, 125, 155),
+  });
+  orbit(map.tidalFlats, between(rand, 1270, 1350), -side * between(rand, 0.4, 0.56), {
+    r: between(rand, 100, 125),
+  });
+}
+
+function barge(map, rand) {
+  const { conveyorSpeed: speed, craneRadius: r, craneCycle } = MAPS.barge;
+  const side = rand() < 0.5 ? -1 : 1;
+  const width = 96;
+  const belt = (length) => ({ width, length, speed, r: Math.hypot(width, length) / 2 });
+  // A lane belt runs to or from the Core, the same way for every team.
+  orbitDecks(map.conveyors, between(rand, 470, 540), 0, rand() < 0.5 ? 0 : Math.PI,
+    belt(between(rand, 240, 300)));
+  // The belts between lanes all turn the same way round the Core.
+  orbitDecks(map.conveyors, between(rand, 760, 850), side * between(rand, 0.98, 1.12),
+    side * Math.PI / 2, belt(between(rand, 300, 380)));
+  // As with vents, an offset belongs to a whole orbit of pads.
+  orbit(map.cranePads, between(rand, 590, 650), side * between(rand, 0.46, 0.56), {
+    r, offset: 0,
+  });
+  orbit(map.cranePads, between(rand, 1000, 1090), -side * between(rand, 0.4, 0.55), {
+    r, offset: craneCycle / 2,
+  });
+}
+
+function hearthvein(map, rand) {
+  // r is a crystal's own footprint. Its reach is MAPS.hearthvein.crystalRange.
+  const side = rand() < 0.5 ? -1 : 1;
+  orbit(map.crystals, between(rand, 520, 600), side * between(rand, 0.5, 0.66), {
+    r: between(rand, 42, 54),
+  });
+  orbit(map.crystals, between(rand, 930, 1010), -side * between(rand, 0.42, 0.56), {
+    r: between(rand, 42, 54),
+  });
+  orbit(map.rootFissures, between(rand, 680, 770), between(rand, 0.97, 1.12), {
+    r: between(rand, 90, 110),
+  });
+  orbit(map.rootFissures, between(rand, 1180, 1270), side * between(rand, 0.4, 0.55), {
+    r: between(rand, 85, 105),
+  });
+}
+
+const LAYOUTS = { glacier, ruin, caldera, spire, marches, barge, hearthvein };
+const FEATURES = [
+  'pillars', 'bridges', 'ice', 'brush', 'groves', 'vents',
+  'tidalFlats', 'viaducts', 'conveyors', 'cranePads', 'crystals', 'rootFissures',
+];
 
 /** Each call returns independent JSON, including a fresh night clock. */
 export function generateMap(mapId, seed = 1) {
@@ -270,6 +437,12 @@ export function generateMap(mapId, seed = 1) {
     brush: [],
     groves: [],
     vents: [],
+    tidalFlats: [],
+    viaducts: [],
+    conveyors: [],
+    cranePads: [],
+    crystals: [],
+    rootFissures: [],
     props: [],
     hazards: {},
   };
@@ -283,6 +456,9 @@ const PROPS = {
   ruin: ['stoneSlab', 'pottery', 'reeds'],
   caldera: ['basalt', 'embers', 'cinderRock'],
   spire: ['fern', 'mushroom', 'fallenLog'],
+  marches: ['barnacleRock', 'driftwood', 'tidalPool'],
+  barge: ['rivetPlate', 'cargoCrate', 'mooringBollard'],
+  hearthvein: ['glassSpire', 'pearRoot', 'veinShard'],
 };
 
 // Reserve the whole footprint, including the most distant corner of a
@@ -362,7 +538,8 @@ export function isSafeSpawnCell(map, cx, cy) {
   if (cx < 0 || cy < 0 || cx >= COLS || cy >= ROWS) return false;
   const x = center(cx), y = center(cy);
   if (!clearGround(x, y, HALF_DIAGONAL) || terrainBlocked(map, cx, cy)) return false;
-  return !map?.vents?.some((v) => distance2(x, y, v) <= (v.r + HALF_DIAGONAL) ** 2);
+  const struck = (v) => distance2(x, y, v) <= (v.r + HALF_DIAGONAL) ** 2;
+  return !map?.vents?.some(struck) && !map?.cranePads?.some(struck);
 }
 
 function onBridge(b, x, y) {
@@ -374,6 +551,16 @@ function onBridge(b, x, y) {
     Math.abs(dx * v - dy * u) <= length * b.width / 2 + EPS;
 }
 
+// A viaduct or belt carries its own heading, unlike a radial bridge.
+function onDeck(d, x, y) {
+  const c = Math.cos(d.angle), s = Math.sin(d.angle);
+  const u = x - d.x, v = y - d.y;
+  return Math.abs(u * c + v * s) <= d.length / 2 + EPS &&
+    Math.abs(v * c - u * s) <= d.width / 2 + EPS;
+}
+
+const deckAt = (list, x, y) => list?.find((d) => onDeck(d, x, y)) ?? null;
+
 export function inBrush(map, x, y) {
   return discAt(map?.brush, x, y) !== null;
 }
@@ -382,19 +569,58 @@ export function onIce(map, x, y) {
   return discAt(map?.ice, x, y) !== null;
 }
 
+export function onViaduct(map, x, y) {
+  return deckAt(map?.viaducts, x, y) !== null;
+}
+
+/** A flat is wet at night, or at a tide level (0 to 1) given in place of
+ * the phase. A viaduct over it stays dry. */
+export function inFloodedTide(map, x, y, phase) {
+  const level = typeof phase === 'number' ? phase : phase === 'night' ? 1 : 0;
+  return level >= TIDE_FLOOD && discAt(map?.tidalFlats, x, y) !== null && !onViaduct(map, x, y);
+}
+
+/** The push of a belt in units per second, zero off every belt. */
+export function conveyorForce(map, x, y) {
+  const belt = deckAt(map?.conveyors, x, y);
+  if (!belt) return { vx: 0, vy: 0 };
+  return { vx: belt.speed * Math.cos(belt.angle), vy: belt.speed * Math.sin(belt.angle) };
+}
+
+/** The crystal whose centre is within radius, nearest first. The caller
+ * decides which structures count. */
+export function nearCrystalVein(map, x, y, radius = MAPS.hearthvein.crystalRange) {
+  const crystal = nearest(map?.crystals, x, y);
+  return crystal && distance2(x, y, crystal) <= radius ** 2 + EPS ? crystal : null;
+}
+
+export function inRootFissure(map, x, y) {
+  return discAt(map?.rootFissures, x, y) !== null;
+}
+
 /** zone is the actual feature record (null on open ground or water).
- * A vent remains identifiable between blasts. Only pillars block land. */
+ * A vent or crane pad remains identifiable between blasts. A deck names
+ * the zone over a flat. Only pillars block land. */
 export function zoneAt(map, x, y) {
   const land = inArena(x, y);
   const pillar = pillarAtCell(map, cell(x), cell(y));
   const bridge = map?.bridges?.find((b) => onBridge(b, x, y));
+  const viaduct = deckAt(map?.viaducts, x, y);
+  const conveyor = deckAt(map?.conveyors, x, y);
   const ice = discAt(map?.ice, x, y);
   const brush = discAt(map?.brush, x, y);
   const grove = discAt(map?.groves, x, y);
   const vent = discAt(map?.vents, x, y);
-  const zone = pillar ?? bridge ?? ice ?? brush ?? grove ?? vent;
-  const kind = pillar ? 'pillar' : bridge ? 'bridge' : ice ? 'ice' :
-    brush ? 'brush' : grove ? 'grove' : vent ? 'vent' : land ? 'ground' : 'water';
+  const tidalFlat = discAt(map?.tidalFlats, x, y);
+  const cranePad = discAt(map?.cranePads, x, y);
+  const crystal = discAt(map?.crystals, x, y);
+  const rootFissure = discAt(map?.rootFissures, x, y);
+  const zone = pillar ?? bridge ?? viaduct ?? conveyor ?? ice ?? brush ?? grove ?? vent ??
+    tidalFlat ?? cranePad ?? crystal ?? rootFissure;
+  const kind = pillar ? 'pillar' : bridge ? 'bridge' : viaduct ? 'viaduct' :
+    conveyor ? 'conveyor' : ice ? 'ice' : brush ? 'brush' : grove ? 'grove' :
+    vent ? 'vent' : tidalFlat ? 'tidalFlat' : cranePad ? 'cranePad' :
+    crystal ? 'crystal' : rootFissure ? 'rootFissure' : land ? 'ground' : 'water';
   return {
     kind,
     zone,
@@ -404,6 +630,12 @@ export function zoneAt(map, x, y) {
     grove: Boolean(grove),
     bridge: Boolean(bridge),
     vent: Boolean(vent),
+    tidalFlat: Boolean(tidalFlat),
+    viaduct: Boolean(viaduct),
+    conveyor: Boolean(conveyor),
+    cranePad: Boolean(cranePad),
+    crystal: Boolean(crystal),
+    rootFissure: Boolean(rootFissure),
     blocked: Boolean(pillar),
   };
 }
@@ -596,92 +828,98 @@ function stepGroves(state, dt, hooks) {
   }
 }
 
+// One impact: every live unit inside the circle is reported once.
+function strike(state, zone, hooks, heroDamage, enemyDamage) {
+  for (const h of state.heroes ?? []) {
+    if (living(h) && contains(zone, h.x, h.y)) hooks.onHazardDamageHero?.(h, heroDamage, zone);
+  }
+  for (const e of state.enemies ?? []) {
+    if (living(e) && contains(zone, e.x, e.y)) hooks.onHazardDamageEnemy?.(e, enemyDamage, zone);
+  }
+}
+
 function erupt(state, vent, hooks) {
   const def = MAPS.caldera;
   hooks.onEruption?.(vent);
   hooks.onFx?.('ventEruption', vent.x, vent.y, vent.r, def.ventDuration);
-  for (const h of state.heroes ?? []) {
-    if (living(h) && contains(vent, h.x, h.y)) {
-      hooks.onHazardDamageHero?.(h, def.ventDamageHero, vent);
-    }
+  strike(state, vent, hooks, def.ventDamageHero, def.ventDamageEnemy);
+}
+
+// The crate lands after the hits, so the wreck it leaves is never hurt.
+function dropCrate(state, pad, hooks) {
+  const def = MAPS.barge;
+  hooks.onFx?.('craneDrop', pad.x, pad.y, pad.r, def.craneDuration);
+  strike(state, pad, hooks, def.craneDamageHero, def.craneDamageEnemy);
+  hooks.onCraneCrate?.(pad);
+}
+
+// Timeline in seconds from dusk. Damage is a single impulse at the start
+// of the active window. The rest of that window is visual only.
+function pulseTiming(pulse, offset, elapsed) {
+  const { cycle, telegraph, duration } = pulse;
+  if (elapsed + EPS < offset) {
+    return { phase: 'cooldown', remaining: offset - elapsed, next: offset + telegraph };
   }
-  for (const e of state.enemies ?? []) {
-    if (living(e) && contains(vent, e.x, e.y)) {
-      hooks.onHazardDamageEnemy?.(e, def.ventDamageEnemy, vent);
-    }
+  const count = Math.floor((elapsed + EPS - offset) / cycle);
+  const warning = offset + count * cycle;
+  const hit = warning + telegraph;
+  if (elapsed + EPS < hit) {
+    return { phase: 'telegraph', remaining: Math.min(telegraph, hit - elapsed), next: hit };
   }
+  const expires = hit + duration;
+  if (elapsed + EPS < expires) {
+    return { phase: pulse.active, remaining: Math.min(duration, expires - elapsed), next: hit + cycle };
+  }
+  return { phase: 'cooldown', remaining: warning + cycle - elapsed, next: hit + cycle };
 }
 
 /**
- * Vent timeline in seconds from dusk. Damage is a single impulse at the
- * start of eruption. The remaining eruption window is visual only.
+ * Vent timeline in seconds from dusk: 'cooldown', 'telegraph' or 'eruption'.
  * Returning the next deadline lets an AI plan an escape and a renderer
  * animate the warning without serializing a countdown on every vent.
  */
 export function ventTiming(vent, elapsed) {
-  const { ventCycle, ventTelegraph, ventDuration } = MAPS.caldera;
-  if (elapsed + EPS < vent.offset) {
-    return {
-      phase: 'cooldown',
-      remaining: vent.offset - elapsed,
-      nextBlast: vent.offset + ventTelegraph,
-    };
-  }
-  const cycle = Math.floor((elapsed + EPS - vent.offset) / ventCycle);
-  const warning = vent.offset + cycle * ventCycle;
-  const blast = warning + ventTelegraph;
-  if (elapsed + EPS < blast) {
-    return {
-      phase: 'telegraph',
-      remaining: Math.min(ventTelegraph, blast - elapsed),
-      nextBlast: blast,
-    };
-  }
-  const expires = blast + ventDuration;
-  if (elapsed + EPS < expires) {
-    return {
-      phase: 'eruption',
-      remaining: Math.min(ventDuration, expires - elapsed),
-      nextBlast: blast + ventCycle,
-    };
-  }
-  return {
-    phase: 'cooldown',
-    remaining: warning + ventCycle - elapsed,
-    nextBlast: blast + ventCycle,
-  };
+  const { phase, remaining, next } = pulseTiming(VENT, vent.offset, elapsed);
+  return { phase, remaining, nextBlast: next };
 }
 
-/** Compact snapshot records. A client can use ventId to find the immutable
- * source zone or paint the record directly without a copy of the layout. */
+/** The same for a crane pad: 'cooldown', 'telegraph' or 'drop'. */
+export function craneTiming(pad, elapsed) {
+  const { phase, remaining, next } = pulseTiming(CRANE, pad.offset, elapsed);
+  return { phase, remaining, nextDrop: next };
+}
+
+/** Compact snapshot records. A client can use ventId or padId to find the
+ * immutable source zone or paint the record directly without the layout. */
 export function activeMapHazards(map) {
+  const pulse = pulseOf(map);
   const elapsed = map?.hazards?.elapsed;
-  if (map?.id !== 'caldera' || elapsed == null) return [];
+  if (!pulse || elapsed == null) return [];
   const active = [];
-  for (const [ventId, v] of map.vents.entries()) {
-    const { phase } = ventTiming(v, elapsed);
+  for (const [id, p] of map[pulse.key].entries()) {
+    const { phase } = pulseTiming(pulse, p.offset, elapsed);
     if (phase === 'cooldown') continue;
-    active.push({ kind: 'vent', phase, ventId, x: v.x, y: v.y, r: v.r });
+    active.push({ kind: pulse.kind, phase, [pulse.id]: id, x: p.x, y: p.y, r: p.r });
   }
   return active;
 }
 
 // Collect only transitions crossed in (from, to]. Include zero on the
-// first step of a night. Compare with the same tolerance as ventTiming
-// so accumulated 1/60 steps cannot show an eruption before applying it.
-function ventTransitions(vents, from, to) {
-  const { ventCycle, ventTelegraph } = MAPS.caldera;
+// first step of a night. Compare with the same tolerance as pulseTiming
+// so accumulated 1/60 steps cannot show an impact before applying it.
+function pulseTransitions(pulse, list, from, to) {
+  const { cycle, telegraph } = pulse;
   const events = [];
-  const start = Math.max(0, Math.floor(from / ventCycle)) * ventCycle;
-  for (let cycle = start; cycle <= to + EPS; cycle += ventCycle) {
-    for (const vent of vents) {
-      const warning = cycle + vent.offset;
-      const blast = warning + ventTelegraph;
+  const start = Math.max(0, Math.floor(from / cycle)) * cycle;
+  for (let at = start; at <= to + EPS; at += cycle) {
+    for (const zone of list) {
+      const warning = at + zone.offset;
+      const hit = warning + telegraph;
       if (warning > from + EPS && warning <= to + EPS) {
-        events.push({ at: warning, vent, blast: false });
+        events.push({ at: warning, zone, hit: false });
       }
-      if (blast > from + EPS && blast <= to + EPS) {
-        events.push({ at: blast, vent, blast: true });
+      if (hit > from + EPS && hit <= to + EPS) {
+        events.push({ at: hit, zone, hit: true });
       }
     }
   }
@@ -690,33 +928,56 @@ function ventTransitions(vents, from, to) {
   return events.sort((a, b) => a.at - b.at);
 }
 
-function stepVents(state, dt, hooks) {
+function stepPulses(state, dt, hooks, pulse) {
   const map = state.mapState;
   const clock = map.hazards;
   const from = clock.elapsed ?? -1;
   const to = Math.max(0, from) + dt;
-  for (const event of ventTransitions(map.vents, from, to)) {
-    const v = event.vent;
-    if (event.blast) erupt(state, v, hooks);
-    else hooks.onFx?.('ventTelegraph', v.x, v.y, v.r, MAPS.caldera.ventTelegraph);
+  const impact = pulse === VENT ? erupt : dropCrate;
+  for (const event of pulseTransitions(pulse, map[pulse.key], from, to)) {
+    const p = event.zone;
+    if (event.hit) impact(state, p, hooks);
+    else hooks.onFx?.(`${pulse.kind}Telegraph`, p.x, p.y, p.r, pulse.telegraph);
   }
   clock.elapsed = to;
 
+  // Off is undefined, never a deleted key: the state keeps one layout.
   const active = activeMapHazards(map);
   if (active.length) state.hazards = active;
-  else delete state.hazards;
+  else if (state.hazards !== undefined) state.hazards = undefined;
+}
+
+// Gentle and uncontested: every living hero in a fissure mends, rivals
+// too. The sim owns the structure test for a crystal, so each one is
+// only reported with the step.
+function stepRift(state, dt, hooks) {
+  const map = state.mapState;
+  const amount = MAPS.hearthvein.fissureHealPerSec * dt;
+  for (const h of state.heroes ?? []) {
+    if (!living(h)) continue;
+    const fissure = discAt(map.rootFissures, h.x, h.y);
+    const missing = (h.max ?? h.maxHp) - h.hp;
+    if (fissure && missing > 0) hooks.onFissureHealHero?.(h, Math.min(amount, missing), fissure);
+  }
+  if (hooks.onCrystalPulse) for (const c of map.crystals) hooks.onCrystalPulse(c, dt);
 }
 
 /**
  * Advance once per simulation step. Each match owns its own generated
- * mapState. Only mapState.hazards.elapsed and state.hazards are written.
- * Daytime cancels pending warnings and resets the next night's schedule.
+ * mapState. Only mapState.hazards.elapsed, state.hazards and, on the
+ * Marches, state.tideLevel are written. A cleared state.hazards is set to
+ * undefined, never deleted. Daytime cancels pending warnings and resets
+ * the next night's schedule.
  *
  * Optional synchronous callbacks:
- *   onHazardDamageHero(hero, damage, vent)
- *   onHazardDamageEnemy(enemy, damage, vent)
+ *   onHazardDamageHero(hero, damage, zone)     a vent or a crane pad
+ *   onHazardDamageEnemy(enemy, damage, zone)
  *   onGroveHealHero(hero, amount, grove)
- *   onFx(kind, x, y, radius, seconds)
+ *   onFissureHealHero(hero, amount, fissure)
+ *   onCrystalPulse(crystal, dt)                every step, for each crystal
+ *   onCraneCrate(pad)                          after a drop's hits
+ *   onFx(kind, x, y, radius, seconds)          ventTelegraph, ventEruption,
+ *                                              craneTelegraph, craneDrop
  *   onEruption(vent)
  *
  * The simulation alone resolves shields, health, deaths and credit. A
@@ -725,14 +986,21 @@ function stepVents(state, dt, hooks) {
 export function stepMapHazards(state, dt, hooks = {}) {
   if (!state || !(dt > 0) || !Number.isFinite(dt)) return;
   const map = state.mapState;
-  if (map?.id === 'caldera' && state.phase === 'night') {
-    stepVents(state, dt, hooks);
+  const night = state.phase === 'night';
+  // shortcut: the tide is 0 or 1 with the phase, write a ramp here when the art wants a rising tide.
+  if (map?.id === 'marches') state.tideLevel = night ? 1 : 0;
+  const pulse = pulseOf(map);
+  if (pulse && night) {
+    stepPulses(state, dt, hooks, pulse);
     return;
   }
 
-  if (state.hazards !== undefined) delete state.hazards;
+  if (state.hazards !== undefined) state.hazards = undefined;
+  // mapState is derived and never in a snapshot, so its clock may lose the key.
   if (map?.hazards?.elapsed !== undefined) delete map.hazards.elapsed;
-  if (map?.id === 'spire' && state.phase !== 'over') stepGroves(state, dt, hooks);
+  if (state.phase === 'over') return;
+  if (map?.id === 'spire') stepGroves(state, dt, hooks);
+  else if (map?.id === 'hearthvein') stepRift(state, dt, hooks);
 }
 
 // ---------------------------------------------------- layout diagnostics
@@ -754,6 +1022,12 @@ export function mapSummary(map) {
     brush: map.brush.length,
     groves: map.groves.length,
     vents: map.vents.length,
+    tidalFlats: map.tidalFlats.length,
+    viaducts: map.viaducts.length,
+    conveyors: map.conveyors.length,
+    cranePads: map.cranePads.length,
+    crystals: map.crystals.length,
+    rootFissures: map.rootFissures.length,
     activeHazards: activeMapHazards(map).length,
     props: map.props.length,
   };
@@ -785,7 +1059,14 @@ function rotatedCopy(p, list) {
   const x = ARENA.x - dx / 2 - dy * Math.sqrt(3) / 2;
   const y = ARENA.y - dy / 2 + dx * Math.sqrt(3) / 2;
   return list.find((q) => circle(q) && distance2(x, y, q) < EPS ** 2 &&
-    q.r === p.r && q.width === p.width && q.length === p.length && q.offset === p.offset);
+    q.r === p.r && q.width === p.width && q.length === p.length && q.offset === p.offset &&
+    q.speed === p.speed && turnedHeading(p, q));
+}
+
+// A deck's heading turns with it. Angles wrap, so compare round the circle.
+function turnedHeading(p, q) {
+  if (p.angle === undefined || q.angle === undefined) return p.angle === q.angle;
+  return angleGap(q.angle, p.angle + TURN) < 1e-6;
 }
 
 function validateFeature(key, p, label, errors) {
@@ -793,17 +1074,26 @@ function validateFeature(key, p, label, errors) {
     errors.push(`${label} has an invalid footprint or touches protected ground`);
     return false;
   }
-  if (key === 'bridges') {
+  const deck = key === 'viaducts' || key === 'conveyors';
+  if (key === 'bridges' || deck) {
     if (!Number.isFinite(p.width) || !Number.isFinite(p.length) ||
         p.width <= 0 || p.length <= 0 || Math.abs(Math.hypot(p.width, p.length) / 2 - p.r) > EPS) {
       errors.push(`${label} has invalid deck dimensions`);
       return false;
     }
   }
-  if (key === 'vents') {
-    const def = MAPS.caldera;
-    if (p.r !== def.ventRadius || !Number.isFinite(p.offset) ||
-        p.offset < 0 || p.offset + def.ventTelegraph + def.ventDuration > def.ventCycle) {
+  if (deck && !Number.isFinite(p.angle)) {
+    errors.push(`${label} has no heading`);
+    return false;
+  }
+  if (key === 'conveyors' && !(Number.isFinite(p.speed) && p.speed > 0)) {
+    errors.push(`${label} has an invalid belt speed`);
+    return false;
+  }
+  const pulse = key === 'vents' ? VENT : key === 'cranePads' ? CRANE : null;
+  if (pulse) {
+    if (p.r !== pulse.radius || !Number.isFinite(p.offset) ||
+        p.offset < 0 || p.offset + pulse.telegraph + pulse.duration > pulse.cycle) {
       errors.push(`${label} has invalid blast geometry or timing`);
       return false;
     }
@@ -834,7 +1124,8 @@ function validateFeatures(map, errors) {
       }
       // Decks have a bounding circle that can overlap their banks. Test
       // those against the grid below using the actual deck geometry.
-      if (key === 'bridges') continue;
+      // A viaduct is built over a flat on purpose.
+      if (key === 'bridges' || key === 'viaducts') continue;
       for (const other of placed) {
         if (distance2(p.x, p.y, other.p) < (p.r + other.p.r) ** 2) {
           errors.push(`${label} overlaps ${other.label}`);
@@ -847,20 +1138,20 @@ function validateFeatures(map, errors) {
 
 // Rotational symmetry alone would allow all nine vents to fire together.
 // Preserve a quiet interval between groups, including across the boundary
-// between one cycle and the next.
-function validateVentSchedule(vents, errors) {
-  const { ventCycle, ventTelegraph, ventDuration } = MAPS.caldera;
+// between one cycle and the next. Crane pads keep the same rule.
+function validatePulseSchedule(list, pulse, errors) {
+  const { kind, cycle, telegraph, duration } = pulse;
   const groups = new Map();
-  for (const v of vents) {
+  for (const v of list) {
     groups.set(v.offset, (groups.get(v.offset) ?? 0) + 1);
   }
   const times = [...groups.keys()].sort((a, b) => a - b);
-  if (times[0] !== 0) errors.push('expected a vent warning at dusk');
+  if (times[0] !== 0) errors.push(`expected a ${kind} warning at dusk`);
   for (const [i, time] of times.entries()) {
-    if (groups.get(time) !== 3) errors.push(`expected a single vent triplet at ${time}`);
-    const next = times[i + 1] ?? ventCycle + times[0];
-    if (next - time <= ventTelegraph + ventDuration) {
-      errors.push(`missing vent cooldown after ${time}`);
+    if (groups.get(time) !== 3) errors.push(`expected a single ${kind} triplet at ${time}`);
+    const next = times[i + 1] ?? cycle + times[0];
+    if (next - time <= telegraph + duration) {
+      errors.push(`missing ${kind} cooldown after ${time}`);
     }
   }
 }
@@ -885,9 +1176,10 @@ function clipsDeck(x, y, b) {
 function validateRoutes(map, errors) {
   // Two overlapping decks could have valid individual dimensions and
   // rotations but lead to the same lane. Require one crossing per Ember.
-  if (map.id === 'ruin') {
+  const decks = map.id === 'ruin' ? map.bridges : map.id === 'marches' ? map.viaducts : null;
+  if (decks) {
     for (const e of EMBERS) {
-      const crossings = map.bridges.filter((b) =>
+      const crossings = decks.filter((b) =>
         segmentDistance2(b, e.x, e.y, ARENA.x - e.x, ARENA.y - e.y) <= (b.width / 2) ** 2);
       if (crossings.length !== 1) errors.push(`expected one bridge on the lane from ${e.x},${e.y}`);
     }
@@ -943,10 +1235,11 @@ export function validateMapState(map) {
   if (!clock || typeof clock !== 'object' || Array.isArray(clock)) {
     errors.push('missing map hazard clock');
   } else if (clock.elapsed !== undefined &&
-      (map.id !== 'caldera' || !Number.isFinite(clock.elapsed) || clock.elapsed < 0)) {
+      (!pulseOf(map) || !Number.isFinite(clock.elapsed) || clock.elapsed < 0)) {
     errors.push('invalid night elapsed time');
   }
-  if (!errors.length && map.id === 'caldera') validateVentSchedule(map.vents, errors);
+  const pulse = pulseOf(map);
+  if (!errors.length && pulse) validatePulseSchedule(map[pulse.key], pulse, errors);
   if (!errors.length) validateRoutes(map, errors);
   return { ok: errors.length === 0, errors };
 }

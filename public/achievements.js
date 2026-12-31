@@ -12,7 +12,7 @@ export { LORE_CATEGORIES, LORE_CATEGORY_LABELS }; // so the client takes the Cod
 const PICKUP_R = 26; // sim.js keeps its own to itself
 const NEW_STRUCTS = ['mortar', 'relay', 'jumppad'];
 const MEDALS = ['bronze', 'silver', 'gold'];
-const SPECIALIST_IDS = ['leech', 'sapper', 'hexer', 'burrower']; // the AI enemies with a Bestiary entry of their own
+const SPECIALIST_IDS = ['leech', 'sapper', 'hexer', 'burrower', 'warden_husk', 'obelisk_bearer', 'tetherer']; // the AI enemies with a Bestiary entry of their own
 const DAILY_KEY = 'emberhold-daily'; // the client's own record of the Daily Run, { date, best }
 // A boss bursts wider than anything else, at twice its radius. 60 stands in for a boss this build's ENEMIES does not list; a Breaker bursts at 40.
 const BOSS_POP = Math.min(60, ...BOSS_IDS.map((id) => (ENEMIES[id]?.r ?? Infinity) * 2));
@@ -31,7 +31,7 @@ export const TITLES = [
   { id: 'ashen_sovereign', name: 'Ashen Sovereign', at: 30 },
   { id: 'flame_architect', name: 'Flame Architect', at: 48 },
   { id: 'chronicler', name: 'Chronicler', at: 64 },
-  { id: 'grand_emberlord', name: 'Grand Emberlord', at: 89 },
+  { id: 'grand_emberlord', name: 'Grand Emberlord', at: 92 },
 ];
 
 /** The trophies that open each Ember Stake, by its number (0 is the standard game, I is open from the start). */
@@ -59,7 +59,7 @@ export const ACHIEVEMENTS = [
   A('synergy_awakened', 'Synergy Awakened', 'Activate a Duo Synergy.', 'combat', 'star', 1),
   A('streak_master', 'Streak Master', 'Reach a 10x Kill Streak.', 'combat', 'fire', 10),
   A('sprint_runner', 'Flash Step', 'Use Sprint 5 times in a single match.', 'combat', 'fire', 5),
-  A('boss_pentad', 'Boss Pentad', 'Survive Boss nights against all five Bosses.', 'combat', 'boss', BOSS_IDS.length),
+  A('boss_pentad', 'Boss Pentad', 'Survive Boss nights against all seven Bosses.', 'combat', 'boss', BOSS_IDS.length),
   A('leviathan_bane', 'Leviathan Bane', 'Survive a night on which the Iron Leviathan falls.', 'combat', 'skull', 1),
   A('void_weaver_bane', 'Weaver Unwoven', 'Survive a night on which the Void Weaver falls.', 'combat', 'skull', 1),
   A('triple_synergy', 'Trinity of Relics', 'Hold 3 Duo Synergies at once in a single match.', 'combat', 'star', 3),
@@ -67,7 +67,7 @@ export const ACHIEVEMENTS = [
   A('fortress_architect', 'Fortress Architect', 'Have 10 structures of your team at Tier 2 or higher standing at once.', 'world', 'fort', 10),
   A('core_claimer', 'Heart of the Arena', 'Be on the team that takes the Core (grants Core Blessing until dawn).', 'world', 'core', 1),
   A('eclipse_survivor', 'Under Dark Skies', 'Survive an Eclipse night.', 'world', 'moon', 1),
-  A('eclipse_master', 'Eclipse Master', 'Survive all seven Eclipses: Blood Moon, Iron Tide, Ash Storm, Volatile, Solar Flare, Phantom Fog and Twin Moon.', 'world', 'moon', ECLIPSE_IDS.length),
+  A('eclipse_master', 'Eclipse Master', 'Survive all nine Eclipses.', 'world', 'moon', ECLIPSE_IDS.length),
   A('squad_commander', 'Tactician', 'Call your bots (a call key or the ping wheel) and win the match.', 'world', 'flag', 1),
   A('shrine_seeker', 'Shrine Seeker', 'Be on the team that activates a Blood Altar or a Cursed Forge.', 'world', 'shrine', 1),
   A('boss_trinity', 'Boss Trinity', 'Survive Boss nights against all three Bosses: the Colossus, the Hive Matriarch and the Ash Sovereign.', 'world', 'boss', 3),
@@ -83,9 +83,12 @@ export const ACHIEVEMENTS = [
   A('win_cinder', 'Wildfire', 'Win a match as Cinder.', 'heroes', 'flame', 1),
   A('win_prism', 'Refraction', 'Win a match as Prism.', 'heroes', 'prism', 1),
   A('win_bramble', 'Thornwall', 'Win a match as Bramble.', 'heroes', 'bramble', 1),
+  A('win_loom', 'Tidebreaker', 'Win a match as Loom.', 'heroes', 'crown', 1),
+  A('win_vesper', 'Rootkeeper', 'Win a match as Vesper.', 'heroes', 'bramble', 1),
+  A('win_kestrel', 'Skywatcher', 'Win a match as Kestrel.', 'heroes', 'prism', 1),
   A('aspect_victor', 'Other Face', 'Win a match with a hero\'s alternate Aspect.', 'heroes', 'star', 1),
 
-  A('map_explorer', 'Cartographer', 'Finish a match on all four maps: Glacier, Sunken Ruin, Cinder Caldera and Overgrown Spire.', 'mastery_worlds', 'map', MAP_IDS.length),
+  A('map_explorer', 'Cartographer', 'Finish a match on all seven maps.', 'mastery_worlds', 'map', MAP_IDS.length),
   A('caldera_survivor', 'Ash Walker', 'Win, or reach Night 5 with your Ember standing, on Cinder Caldera.', 'mastery_worlds', 'fire', 1),
   A('ruin_tactician', 'Ruin Tactician', 'Win a match on Sunken Ruin.', 'mastery_worlds', 'wall', 1),
   A('spire_stalker', 'Spire Stalker', 'Win a match on Overgrown Spire.', 'mastery_worlds', 'bramble', 1),
@@ -114,15 +117,15 @@ export const ACHIEVEMENTS = [
   A('lore_seeker', 'Ash Reader', 'Collect 10 lore entries in the Codex.', 'lore', 'scroll', 10),
   A('lore_scholar', 'Keeper of the Codex', 'Collect 25 lore entries in the Codex.', 'lore', 'book', 25),
   A('lore_complete', 'Living Chronicle', 'Collect every lore entry in the Codex.', 'lore', 'book', LORE_IDS.length),
-  A('biome_chronicles', 'Atlas of Embers', 'Collect the arena lore for all four maps: Glacier Basin, Sunken Ruin, Cinder Caldera and Overgrown Spire.', 'lore', 'map', LORE_GROUPS.maps.length),
+  A('biome_chronicles', 'Atlas of Embers', 'Collect the arena lore for all seven maps.', 'lore', 'map', LORE_GROUPS.maps.length),
   A('wreck_logs', 'Field Notes', 'Recover 5 lore fragments from wrecks or falling Scrap drops.', 'lore', 'scroll', 5),
   A('convoy_manifest', "Smuggler's Manifest", 'Uncover the Armored Convoy lore entry.', 'lore', 'convoy', 1),
-  A('shrine_apocrypha', 'Shrine Apocrypha', 'Uncover the lore of all three Shrines: Blood Altar, Cursed Forge and Merchant\'s Anvil.', 'lore', 'shrine', LORE_GROUPS.shrines.length),
-  A('relic_curator', 'Reliquary Curator', 'Unlock the lore entries for all 24 Dawn Relics.', 'lore', 'relic', LORE_GROUPS.relics.length),
-  A('duo_inscriptions', 'Bound in Ash', 'Unlock the lore entries for all 10 Duo Synergies.', 'lore', 'star', LORE_GROUPS.synergies.length),
-  A('bestiary_ash', 'Bestiary of Ash', 'Collect the lore for all five Bosses and all four specialist enemies: Leech, Sapper, Hexer and Burrower.', 'lore', 'boss', LORE_GROUPS.bestiary.length),
-  A('eclipse_almanac', 'Eclipse Almanac', 'Collect the chronicle entry for all seven Eclipses.', 'lore', 'moon', LORE_GROUPS.eclipses.length),
-  A('hero_dossiers', 'Faces of the Flame', 'Unlock the lore dossiers for all eight heroes.', 'lore', 'crown', LORE_GROUPS.heroes.length),
+  A('shrine_apocrypha', 'Shrine Apocrypha', 'Uncover the lore of all five Shrines.', 'lore', 'shrine', LORE_GROUPS.shrines.length),
+  A('relic_curator', 'Reliquary Curator', 'Unlock the lore entries for all 32 Dawn Relics.', 'lore', 'relic', LORE_GROUPS.relics.length),
+  A('duo_inscriptions', 'Bound in Ash', 'Unlock the lore entries for all 14 Duo Synergies.', 'lore', 'star', LORE_GROUPS.synergies.length),
+  A('bestiary_ash', 'Bestiary of Ash', 'Collect the lore for all seven Bosses and all seven specialist enemies.', 'lore', 'boss', LORE_GROUPS.bestiary.length),
+  A('eclipse_almanac', 'Eclipse Almanac', 'Collect the chronicle entry for all nine Eclipses.', 'lore', 'moon', LORE_GROUPS.eclipses.length),
+  A('hero_dossiers', 'Faces of the Flame', 'Unlock the lore dossiers for all eleven heroes.', 'lore', 'crown', LORE_GROUPS.heroes.length),
   A('field_expedition', 'Expedition Log', 'Collect 3 lore fragments in a single match and survive to dawn.', 'lore', 'flag', 3),
 
   A('night_owl', 'Night Owl', 'Reach Night 10 in Endless mode with your Ember standing.', 'endless_secret', 'star', 10),
@@ -135,7 +138,7 @@ export const ACHIEVEMENTS = [
   A('whispers_in_fog', 'Whispers in the Fog', 'Recover a lore fragment during a Phantom Fog Eclipse.', 'endless_secret', 'moon', 1, 'Read what can only be found when sight fails.'),
   A('cinder_ledger', 'Scorched Ledger', 'Discover a lore entry while playing on Ember Stake III or higher.', 'endless_secret', 'fire', 1, 'Some pages only surface when the fire burns fierce.'),
   A('first_ember_echo', 'Echo of the First Ember', 'Uncover the hidden First Ember entry.', 'endless_secret', 'core', 1, 'Seek the oldest memory beneath the Core.'),
-  A('emberlord', 'Emberlord', 'Unlock every other trophy.', 'endless_secret', 'trophy', 88, 'Master every trial in the Codex.'),
+  A('emberlord', 'Emberlord', 'Unlock every other trophy.', 'endless_secret', 'trophy', 91, 'Master every trial in the Codex.'),
 ];
 const BY_ID = new Map(ACHIEVEMENTS.map((a) => [a.id, a]));
 
@@ -178,7 +181,8 @@ const VALUE = {
   boss_trinity: (c) => c.stats.bossesSeen.length,
   win_anvil: win('anvil'), win_dart: win('dart'), win_patch: win('patch'), win_cog: win('cog'), win_forge: win('forge'),
   win_cinder: win('cinder'), win_prism: win('prism'), win_bramble: win('bramble'),
-  aspect_victor: (c) => +(c.won && c.aspect === 1),
+  win_loom: win('loom'), win_vesper: win('vesper'), win_kestrel: win('kestrel'),
+  aspect_victor: (c) => +(c.won && c.aspect >= 1),
   boss_pentad: (c) => c.stats.bossesSeen.length,
   leviathan_bane: (c) => +(c.dawn && c.run.fallen.includes('leviathan')),
   void_weaver_bane: (c) => +(c.dawn && c.run.fallen.includes('void_weaver')),

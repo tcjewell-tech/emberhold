@@ -4,7 +4,11 @@
 import { TEAMS, WORLD, CELL, ARENA, STRUCTS, CORE_DEF, inArena, clamp } from './sim.js';
 import * as sim from './sim.js'; // for a table that may not be there yet (SHRINE_DEF): a missing name read this way is undefined, not an error
 import { bindArt, clearExtra, terrain, aspectTrim, createExtraArt, EXTRA_RELIC_ICONS, EXTRA_HERO_ART, EXTRA_HERO_WIDE, EXTRA_ENEMY_ART } from './art-extra.js';
+import { bindThawArt, createThawArt, thawAspectTrim, THAW_HERO_ART, THAW_HERO_WIDE, THAW_ENEMY_ART, THAW_RELIC_ICONS } from './art-thaw.js';
+import { bindThawBiomes, clearThawBiomes, createThawBiomeArt } from './art-thaw-biomes.js';
 import { createCampaignArt } from './campaign-art.js';
+
+export { trioCrestIcon } from './art-thaw.js';
 
 export const PX = 0.5; // art pixels per world unit
 export const TILE = CELL * PX;
@@ -33,6 +37,7 @@ export function setPalette(contrast) {
   TEAMS.forEach((T, k) => (T.color = (marked ? CONTRAST : PLAIN)[k]));
   cache.clear(); // sprites are painted once in their team's colour
   clearExtra();
+  clearThawBiomes();
 }
 
 const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
@@ -58,7 +63,10 @@ const POWER_COL = { rush: '#5ad1ff', fury: ALARM, mend: GOOD, surge: VIOLET, gol
 // A burst's colour when it is not its team's. Heal stays a lighter tint of --good; down is --bad; scrap is --gold.
 const FX_COL = { heal: '#7dffa8', down: ALARM, blast: HOT, scrap: GOLD, ult: WHITE, arc: ICE, relic: GOLD, streak: GOLD, brood: '#b9f27c', blink: VIOLET, sprint: ICE, scrapdrop: GOLD, goldrush: GOLD, unity: GOLD,
   // the expansion's: fire is hot, the void violet, ice ice, the earth brown, whoever's they are
-  flame: HOT, nova: HOT, mortar: HOT, eruption: HOT, ventTelegraph: HOT, shatter: ICE, snare: '#5f8f4a', reflect: '#7dbb55', leech: '#d9423f', hex: VIOLET, beam: VIOLET, split: VIOLET, burrow: '#8a5a34', jump: ICE, convoy: GOLD, lore: GOLD };
+  flame: HOT, nova: HOT, mortar: HOT, eruption: HOT, ventTelegraph: HOT, shatter: ICE, snare: '#5f8f4a', reflect: '#7dbb55', leech: '#d9423f', hex: VIOLET, beam: VIOLET, split: VIOLET, burrow: '#8a5a34', jump: ICE, convoy: GOLD, lore: GOLD, craneTelegraph: ALARM, craneDrop: '#c3ccdb',
+  // the Thaw's: water is cyan, what grows green, the barges' brass gold, the Shroud violet
+  breakwater: ICE, maelstrom: '#4fc3d9', tide_surge: '#4fc3d9', rootling: '#7dbb55', canopy: EMERALD, grove_bloom: '#ffb9cd', harpoon: '#c3ccdb', salvo: HOT, arc_chain: ICE, repair_spark: GOLD, foghorn: '#c99a3f',
+  tether: '#6f6480', obelisk: VIOLET, stance_shift: GOLD, ring_break: VIOLET, shroud_meteor: '#ff6a2a', crystal_pulse: '#ffb454' };
 // popText's letters, 3 x 5: one digit a row, top to bottom, its bits the three pixels (4 left, 2 middle, 1 right).
 const FONT = {
   0: '75557', 1: '26227', 2: '71747', 3: '71717', 4: '55711', 5: '74717', 6: '74757', 7: '71111', 8: '75757', 9: '75717',
@@ -105,13 +113,18 @@ function white(c) {
   }
   return w;
 }
-bindArt({ INK, STEEL, SKIN, GOLD, ALARM, GOOD, ICE, HOT, VIOLET, WHITE, EMERALD, MAGENTA, PX, lit, mix, hash, sprite, newCanvas, pen, scatterX, scatterY, wrap });
+const kit = { INK, STEEL, SKIN, GOLD, ALARM, GOOD, ICE, HOT, VIOLET, WHITE, EMERALD, MAGENTA, PX, lit, mix, hash, sprite, newCanvas, pen, scatterX, scatterY, wrap };
+bindArt(kit);
+bindThawArt(kit);
+bindThawBiomes(kit);
 
-/** A hero, 26 x 31. f: 0 standing, 1 or 2 mid-stride. aspect 1: its alternate aspect, which wears gear of its own (aspectTrim). */
+const HERO_ART = { ...EXTRA_HERO_ART, ...THAW_HERO_ART }, HERO_WIDE = { ...EXTRA_HERO_WIDE, ...THAW_HERO_WIDE }, ENEMY_ART = { ...EXTRA_ENEMY_ART, ...THAW_ENEMY_ART };
+
+/** A hero, 26 x 31. f: 0 standing, 1 or 2 mid-stride. aspect 1 or 2: an alternate aspect, which wears gear of its own (thawAspectTrim or aspectTrim). */
 export function heroSprite(kind, team, f = 0, aspect = 0) {
-  const T = TEAMS[team].color, alt = aspect === 1;
-  return sprite(kind + team + f + (alt ? 'alt' : ''), 26, 31, (s) => {
-    const cx = 13, wide = kind === 'anvil' ? 8 : kind === 'dart' ? 5.5 : kind === 'forge' ? 7 : EXTRA_HERO_WIDE[kind] ?? 6.5;
+  const T = TEAMS[team].color;
+  return sprite(`${kind}${team}${f}a${aspect || 0}`, 26, 31, (s) => {
+    const cx = 13, wide = kind === 'anvil' ? 8 : kind === 'dart' ? 5.5 : kind === 'forge' ? 7 : HERO_WIDE[kind] ?? 6.5;
     const cloth = kind === 'patch' ? '#e9edf2' : T, trousers = '#3d4660';
     [0, 1].forEach((k) => { const up = f === k + 1 ? 1 : 0; s.R(cx - 5 + k * 6, 22, 4, 6 - up, lit(trousers, k ? -0.25 : 0)); s.R(cx - 5 + k * 6, 27 - up, 4, 3, '#272c40'); });
     s.R(cx - wide - 2, 14, 3, 7, lit(cloth, 0.05)); s.R(cx + wide - 1, 14, 3, 7, lit(cloth, -0.35));
@@ -136,13 +149,13 @@ export function heroSprite(kind, team, f = 0, aspect = 0) {
       s.R(cx - 4, 13, 8, 9, '#8a5a34'); s.R(cx - 4, 13, 8, 1, '#b07a48'); s.R(cx - 1, 16, 2, 2, '#f3d06a');
       s.R(cx + 6, 9, 2, 10, '#6b4428'); s.R(cx + 4, 6, 6, 4, STEEL); s.R(cx + 4, 6, 6, 1, lit(STEEL, 0.45));
       s.ball(cx, 7.5, 6, 6, '#4b536e'); s.R(cx - 4, 7, 8, 3, INK); s.R(cx - 3, 8, 6, 1, '#ffb35a');
-    } else if (Object.hasOwn(EXTRA_HERO_ART, kind)) EXTRA_HERO_ART[kind](s, cx, T);
+    } else if (Object.hasOwn(HERO_ART, kind)) HERO_ART[kind](s, cx, T);
     else {
       s.R(cx - 3, 13, 6, 8, lit(T, -0.3)); s.R(cx - 2, 15, 4, 2, '#f3d06a'); s.R(cx - 8, 12, 3, 9, '#8a5a34'); s.R(cx - 8, 12, 3, 1, '#b07a48');
       s.ball(cx, 8, 5.5, 5.5, SKIN); s.E(cx, 4.6, 6.4, 3.6, lit('#e8e2d0', -0.25)); s.E(cx - 0.6, 4, 5.4, 2.8, '#e8e2d0'); s.R(cx - 7, 6, 14, 1, lit('#e8e2d0', -0.35));
       s.R(cx - 4, 8, 3, 2, INK); s.R(cx + 1, 8, 3, 2, INK); s.R(cx - 3, 8, 1, 1, '#9fe6ff'); s.R(cx + 2, 8, 1, 1, '#9fe6ff'); s.R(cx - 1, 9, 2, 1, STEEL);
     }
-    if (alt) aspectTrim(s, kind, team, wide, cx);
+    if (aspect && !thawAspectTrim(s, kind, team, wide, cx, aspect) && aspect === 1) aspectTrim(s, kind, team, wide, cx);
   });
 }
 
@@ -151,13 +164,13 @@ export function heroSprite(kind, team, f = 0, aspect = 0) {
  * the sprite, the right eye being its mirror image; art.eyes reads the same numbers, so the two cannot drift apart.
  */
 const BOSS = { matriarch: { w: 44, h: 38, eye: [17, 30, 3] }, sovereign: { w: 36, h: 44, eye: [14, 10, 2] } };
-for (const [type, d] of Object.entries(EXTRA_ENEMY_ART)) if (d.boss) BOSS[type] = d; // the Leviathan and the Void Weaver
+for (const [type, d] of Object.entries(ENEMY_ART)) if (d.boss) BOSS[type] = d; // the Leviathan, the Void Weaver, the Chorus and the Hollow Star
 /** How many times its sprite's size a big enemy is drawn: twice, or one and a half for a Twin Moon's lesser boss (e.mini). */
 const bigScale = (e) => (e.mini ? 1.5 : 2);
 const isBig = (type) => type === 'colossus' || Object.hasOwn(BOSS, type);
 
 function enemySprite(type, f, stunned) {
-  if (Object.hasOwn(EXTRA_ENEMY_ART, type)) { const d = EXTRA_ENEMY_ART[type]; return sprite(type + f + stunned, d.w, d.h, (s) => d.draw(s, f, stunned)); }
+  if (Object.hasOwn(ENEMY_ART, type)) { const d = ENEMY_ART[type]; return sprite(type + f + stunned, d.w, d.h, (s) => d.draw(s, f, stunned)); }
   if (type === 'matriarch') return sprite('ma' + f + stunned, BOSS.matriarch.w, BOSS.matriarch.h, (s) => { // the Hive Matriarch: a brood-queen seen from above, head towards us
     const P = stunned ? '#7fa8ff' : '#5a3c6e', D = stunned ? '#5d7fd0' : '#3e264f', leg = stunned ? '#4a66b0' : '#4c5230', bone = '#e3d9b0', sac = '#b9f27c';
     // Three jointed legs a side, each [hip, knee, foot] as it is on the left: the back pair reach back, the front pair
@@ -285,7 +298,7 @@ const RELIC_ICONS = {
     s.ball(8, 3.5, 3, 2.5, ICE); s.R(2, 3, 2, 1, ICE); s.R(1, 5, 1, 1, WHITE); s.R(12, 2, 2, 1, ICE); s.R(14, 4, 1, 1, WHITE);
   },
 };
-Object.assign(RELIC_ICONS, EXTRA_RELIC_ICONS);
+Object.assign(RELIC_ICONS, EXTRA_RELIC_ICONS, THAW_RELIC_ICONS);
 /** A relic's icon, 16 x 16, outlined and cached like every sprite. An id with no picture of its own gets a gold star. */
 export function relicIcon(id) {
   const draw = Object.hasOwn(RELIC_ICONS, id) ? RELIC_ICONS[id] : null;
@@ -625,11 +638,23 @@ export function createArt(g) {
     g.globalAlpha = a; g.globalCompositeOperation = 'lighter'; g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2);
     g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
   }
-  const extra = createExtraArt({ g, S, ring, meter, shadow, glow, pip, star, put, heroSprite });
+  const helpers = { g, S, ring, meter, shadow, glow, pip, star, put, heroSprite };
+  const thaw = createThawArt(helpers), thawBiomes = createThawBiomeArt(helpers), extra = createExtraArt({ ...helpers, blueprintTile: thaw.thawBlueprintTile });
   return {
     ...extra, // the expansion's painters: mortar, relay, jumppad, hazard, zone, conduit, convoy, merchant, grove, lore, pingWheel, pingBeacon, heatmap,
     // ambient (a biome's air over the view), blueprintPreview (a blueprint card's thumbnail) and analyticsChart (the end screen's trend)
+    ...thaw, // the Thaw's: arc_beacon, lamp, press, trioCrest and the thaw* painters that the ones below fall back on
+    ...thawBiomes, // tideOverlay, conveyorOverlay, crystalOverlay, weatherThaw and ambientThaw
     ...createCampaignArt(g), // the campaign's: cradle, beacon, portrait, warTable and cutsceneBackdrop
+    /** An area from the snapshot (s.zones). One nobody knows gets a plain dotted ring in its team's colour. */
+    zone(z, x, y, t = 0) {
+      if (extra.zone(z, x, y, t) || thaw.thawZone(z, x, y, t)) return;
+      g.globalAlpha = 0.6; ring(x, y, 12, TEAMS[z.team]?.color ?? GOLD, { gap: 3, a0: t / 600 }); g.globalAlpha = 1;
+    },
+    /** An adjacency synergy's link, from (x1, y1) to (x2, y2). */
+    conduit(x1, y1, x2, y2, kind, t = 0) { extra.conduit(x1, y1, x2, y2, kind, t, thaw.thawConduitColor(kind)); },
+    /** A biome's air over the whole view, W by H. Returns whether it knew the map. */
+    ambient(mapId, W, H, t) { return extra.ambient(mapId, W, H, t) || thawBiomes.ambientThaw(mapId, W, H, t); },
     S, meter, ring, pip, glow,
     /**
      * x, y: where the hero's feet are. h is the hero from the snapshot. flash: it was hit this frame. sprint: it is
@@ -689,6 +714,7 @@ export function createArt(g) {
       if (flash) { g.globalAlpha = 0.85; body(white(c)); g.globalAlpha = 1; struck(x, y - 14, 12, 14); }
       if (!up) gun(h.kind, x, y, aim);
       extra.heroStatus(h, x, y, t);
+      thaw.thawStatus(h, x, y, t, 13);
       if (h.stun > 0) for (let k = 0; k < 3; k++) { const a = t / 200 + k * 2.1; S.R(x + Math.cos(a) * 9 - 1, y - 30 + Math.sin(a) * 3, 2, 2, '#9fd0ff'); }
       meter(x - 9, y - 36, 18, h.hp / h.max, T);
       pip(h.team, x - 15, y - 35);
@@ -768,7 +794,8 @@ export function createArt(g) {
           if (pass) S.R(px, py, scale, scale, d === 0 || d === len - 1 ? ALARM : HOT); else S.R(px - 1, py - 1, scale + 2, scale + 2, INK);
         }
       }
-      extra.enemyOver(e, x, y, t, mid, H, R, scale);
+      if (Object.hasOwn(THAW_ENEMY_ART, e.type)) { extra.enemyStatus(e, x, y, t, H, scale); thaw.thawEnemyOver(e, x, y, t, mid, H, R, scale); } // not enemyOver: it would draw a Void Weaver's beam over a Hollow Star's
+      else { extra.enemyOver(e, x, y, t, mid, H, R, scale); thaw.thawStatus(e, x, y, t, H / 2, scale); }
       if (e.elite === 'plated' || e.elite === 'frenzied' || e.elite === 'frost') put(crownSprite(e.elite, e.elite === 'frenzied' ? Math.floor(t / 120) % 2 : 0), x, y - H - (big ? 8 : 6), scale);
       if (e.hp < e.max) meter(x - 9 * scale, y - H - 3, 18 * scale, e.hp / e.max, '#e58cff', big ? 3 : 2);
       if (e.shield) meter(x - 9 * scale, y - H - (big ? 7 : 6), 18 * scale, e.shield / shieldMax, '#bfe9ff', 2); // an Ash Storm's shield, over the health it guards
@@ -780,8 +807,8 @@ export function createArt(g) {
         for (const px of [ex, w - ex - ew]) S.R(x + (px - w / 2) * z, y + 2 - (h - ey) * z, ew * z, 2 * z, GOLD);
         return;
       }
-      if (Object.hasOwn(EXTRA_ENEMY_ART, e.type)) { // the new ones' are where their sprites have them, as a boss's are
-        const { w, h, eye: [ex, ey] } = EXTRA_ENEMY_ART[e.type], off = w / 2 - ex, up = h - 2 - ey;
+      if (Object.hasOwn(ENEMY_ART, e.type)) { // the new ones' are where their sprites have them, as a boss's are
+        const { w, h, eye: [ex, ey] } = ENEMY_ART[e.type], off = w / 2 - ex, up = h - 2 - ey;
         S.R(x - off, y - up, 2, 2, GOLD); S.R(x + off - 2, y - up, 2, 2, GOLD);
         return;
       }
@@ -913,6 +940,7 @@ export function createArt(g) {
      */
     shrine(sh, x, y, col = GOLD, t = 0) {
       if ((sh.kind ?? sh.type) === 'merchant_anvil') return extra.merchant(x, y, col, t);
+      if (thaw.thawShrine(sh, x, y, t)) return;
       shadow(x, y + 6, 12);
       if ((sh.kind ?? sh.type) === 'blood_altar') {
         const O = '#2b2436', f = Math.floor(t / 110), tall = 8 + (f % 3);
@@ -1033,7 +1061,7 @@ export function createArt(g) {
     },
     /** A burst that grows and fades: f is the effect from the snapshot, r its radius in art pixels. */
     fx(f, x, y, r) {
-      const FX_DUR = { ventTelegraph: 2, hex: 1.2, burrow: 1.1, beam: 1.1, eruption: 0.5, flame: 0.18 };
+      const FX_DUR = { ventTelegraph: 2, hex: 1.2, burrow: 1.1, beam: 1.1, eruption: 0.5, flame: 0.18, craneTelegraph: 1.5, craneDrop: 0.4 };
       const p = clamp(1 - f.ttl / (FX_DUR[f.kind] ?? 0.45), 0, 1), kind = f.kind, id = f.id | 0;
       const col = FX_COL[kind] ?? TEAMS[f.team]?.color ?? (kind === 'shrine' ? GOLD : '#e58cff'); // an AI enemy's (team -1) is theirs; a shrine nobody's team took pays in gold
       const rad = r * (kind === 'dash' ? 1 : 0.3 + 0.7 * p) * (kind === 'fall' ? 1.6 : 1);
@@ -1105,7 +1133,7 @@ export function createArt(g) {
         g.globalAlpha = 1 - p;
         ring(x, y, rad * 0.6, WHITE, { gap: 2 });
         for (let k = 0; k < 6; k++) { const px = x + (scatterX(k + id) - 0.5) * rad * 1.5, py = y - p * 14 - scatterY(k + id) * 8; S.R(px, py, 2, 2, col); S.R(px, py, 1, 1, WHITE); }
-      } else extra.fxMore(f, x, y, rad, r, p, col);
+      } else extra.fxMore(f, x, y, rad, r, p, col) || thaw.thawFx(f, x, y, rad, r, p, col);
       g.globalAlpha = 1;
     },
     /**
@@ -1152,7 +1180,7 @@ export function createArt(g) {
           g.globalAlpha = k % 2 ? 0.85 : 0.55;
           S.R(px, py, size, size, k % 3 ? HOT : GOLD); if (k % 5 === 0) S.R(px, py + 2, 1, 1, ALARM);
         }
-      } else extra.weatherMore(eclipse, W, H, t);
+      } else extra.weatherMore(eclipse, W, H, t) || thawBiomes.weatherThaw(eclipse, W, H, t);
       g.globalAlpha = 1;
     },
     /** The flash at a gun's mouth, (x, y), for the frame or two after it fires: a white heart with four points, and a cone thrown along aim. */

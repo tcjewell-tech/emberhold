@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createSound, panFromWorld } from '../public/sound.js';
 import * as extra from '../public/sound-extra.js';
+import { THAW_THEMES } from '../public/sound-thaw.js';
 
 function mockAudio(t, { panner = false } = {}) {
   const storage = new Map(), listeners = new Set(), timers = new Map();
@@ -424,8 +425,14 @@ const GAMEPLAY = [
   'Sapper', 'Hex', 'Burrow', 'Leech', 'Beam', 'Split', 'Convoy', 'Eruption',
 ];
 const UI = ['Ping', 'PingUrgent', 'Blueprint', 'Medal', 'Lore', 'Victory', 'Defeat', 'ScenarioStart', 'ReplayScrub'];
-const BOSSES = ['boss_colossus', 'boss_matriarch', 'boss_sovereign', 'boss_leviathan', 'boss_void_weaver'];
-const BEDS = ['ambient_glacier', 'ambient_ruin', 'ambient_caldera', 'ambient_spire'];
+const THAW = [
+  'Pressure Lance', 'Spore Repeater', 'Rivet Carbine',
+  'SurgeWave', 'Vortex', 'Rootling', 'Bloom', 'Harpoon', 'Salvo', 'ArcBeacon', 'LampWarmth', 'ScrapPress',
+  'Foghorn', 'Tether', 'Obelisk', 'StanceShift', 'RingBreak', 'TideSurge', 'ShroudMeteor', 'Resonance', 'GroveBloom',
+];
+const BOSSES = ['boss_colossus', 'boss_matriarch', 'boss_sovereign', 'boss_leviathan', 'boss_void_weaver', 'boss_chorus', 'boss_hollow_star'];
+const BEDS = ['ambient_glacier', 'ambient_ruin', 'ambient_caldera', 'ambient_spire', 'ambient_marches', 'ambient_barge', 'ambient_hearthvein'];
+const THEMES = { ...extra.EXTRA_THEMES, ...THAW_THEMES };
 // The voice each stem is played on, told apart from the base band's.
 const counterOf = (list) => list.filter((s) => s.type === 'sawtooth');
 const shakerOf = (list) => list.filter((s) => s.buffer && s.output.frequency.value === 7200);
@@ -434,7 +441,7 @@ const subOf = (list) => list.filter((s) => s.type === 'sine' && s.frequency.valu
 test('every new gun, gameplay and UI effect synthesizes audio and all noise reuses the one buffer', (t) => {
   const { sources, buffers, timers } = mockAudio(t);
   const sound = createSound();
-  for (const name of [...GUNS, ...GAMEPLAY, ...UI]) {
+  for (const name of [...GUNS, ...GAMEPLAY, ...UI, ...THAW]) {
     assert.ok(sound.names.includes(name), name);
     const before = sources.length;
     sound.play(name);
@@ -476,6 +483,14 @@ test('new guns get the per-shot pitch variation, and an urgent ping sits higher 
   sound.play('Railgun');
   const high = sources.filter((s) => s.type === 'square').at(-1).frequency.value;
   assert.deepEqual([low, high], [420 * 0.97, 420 * 1.03]);
+  const lance = [0, 1].map((r) => {
+    advance(0.5);
+    Math.random.mock.mockImplementation(() => r);
+    const before = sources.length;
+    sound.play('Pressure Lance');
+    return sources.slice(before).find((s) => !s.buffer).frequency.value;
+  });
+  assert.ok(Math.abs(lance[1] / lance[0] - 1.03 / 0.97) < 1e-9, 'a Thaw gun varies as much');
   const pitch = (name) => {
     const before = sources.length;
     sound.play(name);
@@ -603,7 +618,7 @@ test('each boss leitmotif and biome bed loops at its own tempo; beds have no kit
     sound.music(name);
     assert.equal(sound.musicMode(), name);
     assert.equal(timers.size, 1);
-    const theme = extra.EXTRA_THEMES[name];
+    const theme = THEMES[name];
     const start = sources.find((s) => s.type === 'triangle').time;
     assert.equal(sources.find((s) => s.type === 'triangle').frequency.value, 440 * 2 ** ((theme.bars[0][0] - 69) / 12), `${name} opens on its root`);
     const end = start + theme.bars.length * 16 * 15 / theme.bpm;
@@ -637,6 +652,12 @@ test('biome swaps the day loop for its bed, ignores unknown maps and clears on n
   assert.equal(sound.biome('caldera'), 'caldera');
   assert.equal(timers.size, 1);
   assert.equal(firstBass(), root(36));
+  for (const id of ['marches', 'barge', 'hearthvein']) {
+    sources.length = 0;
+    assert.equal(sound.biome(id), id);
+    assert.equal(timers.size, 1);
+    assert.equal(firstBass(), root(THAW_THEMES[`ambient_${id}`].bars[0][0]), `${id} plays its own bed`);
+  }
   sources.length = 0;
   assert.equal(sound.biome(null), null);
   assert.equal(firstBass(), root(38), 'the plain day theme again');

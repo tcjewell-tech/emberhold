@@ -1827,6 +1827,14 @@ export const REMEMBRANCE_LORE = {
   scrap_magnet: echo('scrap_magnet', 'Scrap Magnet', 'A lodestone on a cord. Every oar-hand claims to have lost one.'),
   berserker: echo('berserker', 'Berserker', 'A red rag tied on when things go badly. It is said things then go worse for the other side.'),
   chrono_shard: echo('chrono_shard', 'Chrono Shard', 'A splinter that is warm before it should be. The teller never says more.'),
+  pyre_brand: echo('pyre_brand', 'Pyre Brand', 'A crate iron off the Amber boat. What it marks goes on smoking after the iron is put away.'),
+  graft_sap: echo('graft_sap', 'Graft Sap', 'Terrace paint for a cut branch. Some swear it closes skin too, with a good Wall to lean on.'),
+  tidestone: echo('tidestone', 'Tidestone', 'A ballast stone thrown over the side twice. Twice it was back in the bilge, still wet.'),
+  barge_anchor: echo('barge_anchor', 'Barge Anchor', "A fluke off the Provident's smallest anchor. A burden to walk with, a comfort to stand with."),
+  shatter_lens: echo('shatter_lens', 'Shatter Lens', 'A cracked glass. Look at something held fast and the crack lies along the place to hit.'),
+  echo_chime: echo('echo_chime', 'Echo Chime', 'A buoy bell from a port nobody will name. Strike true and it rings you ready again.'),
+  slag_capacitor: echo('slag_capacitor', 'Slag Capacitor', 'A knot of slag that hums when you pick over a wreck. A skiff hand swears to it under oath.'),
+  hearth_compass: echo('hearth_compass', 'Hearth Compass', 'The needle points home and nowhere else. Put home behind you, they say, and your boots go light.'),
 };
 
 // ------------------------------------------------------------------------------------------

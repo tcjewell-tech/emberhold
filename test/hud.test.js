@@ -228,6 +228,10 @@ test('board labels, hero and aspect labels and leaderboard cells', () => {
   assert.equal(hud.heroAspectLabel('anvil', 1), `Anvil · ${HERO_ASPECTS.anvil[1].name}`);
   assert.equal(hud.heroAspectLabel('prism', 'parallax'), `Prism · ${HERO_ASPECTS.prism[1].name}`);
   assert.equal(hud.heroAspectLabel('dart', 0), `Dart · ${HERO_ASPECTS.dart[0].name}`);
+  assert.equal(hud.heroAspectLabel('anvil', 2), `Anvil · ${HERO_ASPECTS.anvil[2].name}`, 'a third Aspect by index');
+  assert.equal(hud.heroAspectLabel('anvil', HERO_ASPECTS.anvil[2].id), `Anvil · ${HERO_ASPECTS.anvil[2].name}`, 'and by id');
+  assert.equal(hud.heroAspectLabel('cinder', 2), `Cinder · ${HERO_ASPECTS.cinder[0].name}`, 'an index the hero lacks');
+  assert.equal(hud.heroAspectLabel('anvil', 'length'), `Anvil · ${HERO_ASPECTS.anvil[0].name}`);
   assert.equal(hud.heroAspectLabel('nobody', 0), '—');
   assert.equal(hud.heroAspectLabel('constructor', 0), '—');
   const c = hud.leaderboardCells({ ...ENTRIES[0], rank: 1, player: 'Zed\u202e\u0007' });
@@ -240,11 +244,11 @@ test('board labels, hero and aspect labels and leaderboard cells', () => {
   assert.equal(hud.leaderboardCells({ medal: 'toString' }).medal, '');
 });
 
-test('heroRosterCards lists all eight heroes with their sixteen Aspects', () => {
+test('heroRosterCards lists all eleven heroes with their 27 Aspects', () => {
   const cards = hud.heroRosterCards([], 0);
   assert.deepEqual(cards.map((c) => c.kind), ALL_HERO_IDS);
-  assert.equal(cards.length, 8);
-  assert.equal(cards.flatMap((c) => c.aspects).length, 16);
+  assert.equal(cards.length, 11);
+  assert.equal(cards.flatMap((c) => c.aspects).length, 27);
   for (const card of cards) {
     assert.equal(card.name, HEROES[card.kind].name);
     assert.equal(card.role, HEROES[card.kind].role);
@@ -258,6 +262,11 @@ test('heroRosterCards lists all eight heroes with their sixteen Aspects', () => 
   assert.equal(chosen.length, 1);
   assert.equal(chosen[0].kind, 'prism');
   assert.equal(chosen[0].aspect, 1);
+  const picked = (kind, aspect) => hud.heroRosterCards({ 0: { kind, aspect } }, 0).find((c) => c.selected).aspect;
+  assert.equal(picked('anvil', 2), 2, 'a third Aspect is kept');
+  assert.equal(picked('cinder', 2), 0);
+  assert.equal(picked('anvil', -1), 0);
+  assert.equal(picked('anvil', 'length'), 0);
   assert.equal(hud.heroRosterCards({ 0: { kind: 'hacker' } }, 0).find((c) => c.selected).kind, 'anvil');
 });
 
@@ -292,6 +301,18 @@ test('blueprintCardInfo measures, prices and lays out a blueprint', () => {
   assert.equal(tiered.cost, 40 + 40 + 60 + 45);
   assert.equal(hud.blueprintCardInfo({ items: [{ dx: 0, dy: 0, type: 'nuke' }] }), null);
   assert.equal(hud.blueprintCardInfo(null), null);
+});
+
+test('blueprintCardInfo tags and draws the Thaw structures', () => {
+  const info = hud.blueprintCardInfo({ name: 'Thaw', items: [{ dx: 0, dy: 0, type: 'arc_beacon' }, { dx: 1, dy: 0, type: 'lamp' }, { dx: 2, dy: 0, type: 'press' }] });
+  assert.deepEqual(info.tags, ['Offense', 'Support', 'Economy']);
+  assert.equal(info.cost, info.baseCost);
+  const ui = hud.createBlueprintUI({});
+  button(ui.root, 'Storm Bastion').click();
+  assert.equal(byClass(ui.root, 'bpCell-arc_beacon')[0].textContent, 'A');
+  button(ui.root, 'Foundry Loop').click();
+  assert.equal(byClass(ui.root, 'bpCell-lamp')[0].textContent, 'L');
+  assert.equal(byClass(ui.root, 'bpCell-press')[0].textContent, 'P');
 });
 
 test('formatSourceBreakdown turns telemetry totals into bars', () => {
@@ -524,15 +545,15 @@ test('leaderboard: tabs, sorting, states and stale answers', () => {
   assert.equal(byClass(ui.root, 'tab').length, 2);
 });
 
-test('roster: eight cards, sixteen Aspect buttons, seats by mode', () => {
+test('roster: eleven cards, 27 Aspect buttons, seats by mode', () => {
   const cb = { onSelectHero: spy(), onSelectSeat: spy() };
   const drawn = [];
   const art = { heroSprite: (kind, team, f, aspect) => { drawn.push([kind, team, aspect]); return hud.el('canvas'); } };
   const ui = hud.createRosterUI({ art, callbacks: cb });
-  assert.equal(byClass(ui.root, 'heroCard').length, 8);
-  assert.equal(byClass(ui.root, 'aspect').length, 16);
+  assert.equal(byClass(ui.root, 'heroCard').length, 11);
+  assert.equal(byClass(ui.root, 'aspect').length, 27);
   assert.deepEqual(byClass(ui.root, 'heroCard').map((c) => c.dataset.kind), ALL_HERO_IDS);
-  assert.equal(drawn.length, 8);
+  assert.equal(drawn.length, 11);
   assert.equal(byClass(ui.root, 'seatRow').length, 3);
   assert.equal(byClass(ui.root, 'seat').length, 15);
   const cinder = byClass(ui.root, 'heroCard').find((c) => c.dataset.kind === 'cinder');
@@ -550,6 +571,11 @@ test('roster: eight cards, sixteen Aspect buttons, seats by mode', () => {
   button(chosen, 'Standard').click(); // the chosen hero's aspect follows the switch
   assert.deepEqual(cb.onSelectHero.calls.at(-1), [0, 'cinder', 0]);
 
+  const anvil = () => byClass(ui.root, 'heroCard').find((c) => c.dataset.kind === 'anvil');
+  button(anvil(), HERO_ASPECTS.anvil[2].name).click();
+  button(anvil(), 'Pick Anvil').click();
+  assert.deepEqual(cb.onSelectHero.calls.at(-1), [0, 'anvil', 2], 'the third Aspect is passed through');
+
   ui.update({ mutators: { teams: 2 }, taken: { 6: true } });
   assert.equal(byClass(ui.root, 'seatRow').length, 2);
   const seats = byClass(ui.root, 'seat');
@@ -561,7 +587,7 @@ test('roster: eight cards, sixteen Aspect buttons, seats by mode', () => {
   assert.equal(byClass(ui.root, 'seatRow').length, 1, 'a Citadel seats Team Amber only');
   assert.equal(ui.slot, 0, 'moved to an open Amber seat');
   const plainUi = hud.createRosterUI({});
-  assert.equal(byClass(plainUi.root, 'placeholder').length, 8, 'a letter stands in without art');
+  assert.equal(byClass(plainUi.root, 'placeholder').length, 11, 'a letter stands in without art');
 });
 
 test('blueprints: preview, transform, save, rename, delete, export and import', async () => {

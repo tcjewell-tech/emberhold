@@ -1,10 +1,10 @@
 // Emberhold browser client: sends this player's input and draws the snapshots the server
 // sends back. No rules live here: canBuild, moveHero and shotHit are the sim's own, imported
 // to colour the build ghost and to predict this player's own steps, shots and builds.
-import { WORLD, CELL, TEAMS, HEROES, HERO_IDS, HERO_R, EMBER_R, STRUCTS, ENEMIES, BOSS_IDS, BUILD_RANGE, NO_BUILD_NEAR_RIVAL, SCAV_TIME, scavRange, visible, enemyShieldMax, canBuild, buildCost, refundAmount, structAt, TIER2, TIER3, upgradeCost, SPRINT, CORE_BUFF, SCRAP_DROP, PICKUP_TTL, ECLIPSES, CORE_DEF, LORE_FRAGMENT_DEF, SHRINES, SHRINE_DEF, STAKES, coreContestants, sovereignStep, moveHero, dash, shotHit, heroFireMult, heroSpeed, canCast, nearestHostile, inArena, ARENA, POWERUPS, RELICS, SYNERGIES, MASTERY_CHOICES, UNITY_BUFF, vanguardLunge, ELITES, heroSynergies, hasRelic, isEmpowered, TEAM_SIZE, teamOf, clamp, dist2, cellOf, ALL_HERO_IDS, heroDef, PINGS, MAP_IDS, MAPS, ECLIPSE_IDS, RELIC_IDS, SHRINE_IDS, HERO_ASPECTS, computeAdjacencies, createGame, step } from './sim.js';
+import { WORLD, CELL, TEAMS, HEROES, HERO_IDS, HERO_R, EMBER_R, STRUCTS, ENEMIES, BOSS_IDS, BUILD_RANGE, NO_BUILD_NEAR_RIVAL, SCAV_TIME, scavRange, visible, enemyShieldMax, canBuild, buildCost, refundAmount, structAt, TIER2, TIER3, upgradeCost, SPRINT, CORE_BUFF, SCRAP_DROP, PICKUP_TTL, ECLIPSES, CORE_DEF, LORE_FRAGMENT_DEF, SHRINES, SHRINE_DEF, STAKES, coreContestants, sovereignStep, moveHero, dash, shotHit, heroFireMult, heroSpeed, canCast, harpoonReach, nearestHostile, inArena, ARENA, POWERUPS, RELICS, SYNERGIES, MASTERY_CHOICES, UNITY_BUFF, vanguardLunge, ELITES, heroSynergies, hasRelic, isEmpowered, TEAM_SIZE, teamOf, clamp, dist2, cellOf, ALL_HERO_IDS, heroDef, PINGS, MAP_IDS, MAPS, ECLIPSE_IDS, RELIC_IDS, SHRINE_IDS, HERO_ASPECTS, aspectExtra, computeAdjacencies, ADJACENCY_SYNERGIES, computeTrioResonances, TRIO_RESONANCES, createGame, step } from './sim.js';
 import { interpolate } from './interp.js';
 import { createTimeline, createPredictor, createGunPredictor, createBuildPredictor, createFxPredictor, createRemovePredictor, createHiddenFireClock, createUnpacker } from './net.js';
-import { PX, TILE, MOODS, GOLD, ALARM, PIPS, setPalette, ground, heroSprite, relicIcon, achievementIcon, createArt } from './art.js';
+import { PX, TILE, MOODS, GOLD, ALARM, PIPS, setPalette, ground, heroSprite, relicIcon, trioCrestIcon, achievementIcon, createArt } from './art.js';
 import { createSound, panFromWorld } from './sound.js';
 import { createTouch } from './touch.js';
 import { botInput, nextPiece } from './bots.js';
@@ -46,10 +46,11 @@ const lightMask = Object.assign(document.createElement('canvas'), { width: 256, 
 }
 
 const VIEW = { w: 704, h: 440 }; // the most art pixels any screen shows, so a big monitor is no advantage
-const FX_SOUND = { ring: 'Shockwave', dash: 'Dash', heal: 'Mend', down: 'Hero down', scrap: 'Scavenge', ult: 'Ultimate', pop: 'Hit', blast: 'Hit', power: 'Power-up', capture: 'Power-up', fix: 'Build', arc: 'Arc', relic: 'Relic', streak: 'Streak', shrine: 'Shrine', blink: 'Blink', sprint: 'Sprint', scrapdrop: 'ScrapDrop', goldrush: 'Goldrush', unity: 'Unity', flame: 'Flame', nova: 'Nova', orbital: 'Orbital', snare: 'Snare', reflect: 'Reflect', shatter: 'Shatter', mortar: 'Mortar', jump: 'JumpPad', eruption: 'Eruption', ventTelegraph: 'Telegraph', hex: 'Hex', burrow: 'Burrow', leech: 'Leech', beam: 'Beam', split: 'Split', convoy: 'Convoy', lore: 'Lore' };
+const FX_SOUND = { ring: 'Shockwave', dash: 'Dash', heal: 'Mend', down: 'Hero down', scrap: 'Scavenge', ult: 'Ultimate', pop: 'Hit', blast: 'Hit', power: 'Power-up', capture: 'Power-up', fix: 'Build', arc: 'Arc', relic: 'Relic', streak: 'Streak', shrine: 'Shrine', blink: 'Blink', sprint: 'Sprint', scrapdrop: 'ScrapDrop', goldrush: 'Goldrush', unity: 'Unity', flame: 'Flame', nova: 'Nova', orbital: 'Orbital', snare: 'Snare', reflect: 'Reflect', shatter: 'Shatter', mortar: 'Mortar', jump: 'JumpPad', eruption: 'Eruption', ventTelegraph: 'Telegraph', hex: 'Hex', burrow: 'Burrow', leech: 'Leech', beam: 'Beam', split: 'Split', convoy: 'Convoy', lore: 'Lore', breakwater: 'SurgeWave', maelstrom: 'Vortex', rootling: 'Rootling', canopy: 'Bloom', harpoon: 'Harpoon', salvo: 'Salvo', arc_chain: 'ArcBeacon', repair_spark: 'ScrapPress', foghorn: 'Foghorn', tether: 'Tether', obelisk: 'Obelisk', stance_shift: 'StanceShift', ring_break: 'RingBreak', shroud_meteor: 'ShroudMeteor', tide_surge: 'TideSurge', crystal_pulse: 'Resonance', grove_bloom: 'GroveBloom', craneTelegraph: 'Telegraph', craneDrop: 'Mortar' };
+const SPARING = new Set(['pop', 'blast', 'arc_chain']); // effects that come in bunches (a hit a pellet, an arc a link): two sounds a snapshot is all of them
 // What each boss winds up to: the countdown its enemy carries, how far the blow reaches (world units; 90 is the brood's burst, as sim.js draws it), and the colour of the warning on the ground.
-// The Leviathan's guns fire without a wind-up (no field); the Void Weaver's beam carries its charge as a negative `age`, and has no ring (reach 0).
-const WINDUP = { colossus: ['slam', ENEMIES.colossus.slam.r, ALARM], matriarch: ['brood', 90, '#b9f27c'], sovereign: ['blink', ENEMIES.sovereign.blink.r, '#c47dff'], leviathan: [null, 0, ALARM], void_weaver: ['beam', 0, '#c47dff'] };
+// The Leviathan's guns fire without a wind-up (no field); the Void Weaver's and the Hollow Star's beam carries its charge as a negative `age`, and has no ring (reach 0). The Chorus changes stance on a clock that is not on the wire (no field): its aura shows which.
+const WINDUP = { colossus: ['slam', ENEMIES.colossus.slam.r, ALARM], matriarch: ['brood', 90, '#b9f27c'], sovereign: ['blink', ENEMIES.sovereign.blink.r, '#c47dff'], leviathan: [null, 0, ALARM], void_weaver: ['beam', 0, '#c47dff'], chorus: [null, 0, GOLD], hollow_star: ['beam', 0, '#c47dff'] };
 /** Seconds until a boss's blow lands, or undefined while it is not winding up (a number countdown, or a beam still charging). */
 const windLeft = (e) => { const f = WINDUP[e.type]?.[0], v = f && e[f]; return typeof v === 'number' ? v : v && v.age < 0 ? -v.age : undefined; };
 const BOSS_POP = Math.min(...BOSS_IDS.map((id) => ENEMIES[id].r)) * 2; // a dying boss bursts at twice its radius: nothing else bursts as wide as the smallest of them
@@ -59,7 +60,10 @@ const WHY = {
   down: 'You are down', range: 'Too far away', occupied: 'Occupied', ember: 'Too close to an Ember',
   rival: 'Too close to a rival Ember', unit: 'Something is standing there', scrap: 'Not enough Scrap', bounds: 'Out over the water',
   terrain: 'The ground there is blocked', type: 'That structure is off in this match',
+  limit: 'Max 3 Hearth Lamps per team',
 };
+// The build bar's keys, in the order of STRUCTS: the label on each and the code it sends.
+const BUILD_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-'], BUILD_CODES = BUILD_KEYS.map((k) => (k === '-' ? 'Minus' : `Digit${k}`));
 // A call to the bots on our team: the key that makes it, and what the badge says while it stands.
 const CALL_KEYS = { KeyZ: 'defend', KeyX: 'core', KeyC: 'raid', KeyV: 'build', KeyG: 'heal', KeyH: 'boss' };
 const CALLS = { defend: 'Bots called home to defend', core: 'Bots called to the Core', raid: 'Bots called to raid', build: 'Bots called to build here', heal: 'Bots called to heal here', boss: 'Bots called to the boss' };
@@ -130,6 +134,10 @@ const BOOM = {
   scrapdrop: { n: 10, speed: 110, life: 0.5, jolt: 0, size: 2, spread: 8, lift: 4, up: 60, cols: [GOLD, '#ffffff'] }, // a Scrap drop landing: a few chips of gold, and no jolt
   goldrush: { n: 16, speed: 140, life: 0.7, jolt: 0, size: 2, spread: 10, lift: 8, up: 70, cols: [GOLD, '#fff2a8'] }, // a Goldrush gem taken: a shower of gold, no jolt
   unity: { n: 18, speed: 60, life: 0.9, jolt: 0, size: 2, spread: 40, lift: 16, up: 80, cols: ['#ffb347', '#ffffff'] }, // Ember Unity: embers rise round whoever took it
+  salvo: { n: 10, speed: 170, life: 0.5, jolt: 0.8, size: 2, spread: 10, lift: 4, up: 60, cols: ['#ff9a4d', GOLD] }, // one bomb of a Kestrel's salvo
+  shroud_meteor: { n: 22, speed: 240, life: 0.8, jolt: 2.5, size: 3, spread: 16, lift: 4, up: 70, cols: ['#ff5f3a', '#ffb347', '#55505a'] }, // a piece of the Shroud coming down
+  ring_break: { n: 26, speed: 300, life: 0.9, jolt: 3, size: 2, spread: 40, lift: 10, up: 30, cols: ['#c47dff', '#ffffff', '#55505a'] }, // a ring of the Hollow Star giving way
+  foghorn: { n: 16, speed: 90, life: 1, jolt: 0, size: 2, spread: 30, lift: 30, up: 40, cols: [GOLD, '#dfe6f0'] }, // the Provident Beacon's horn: brass motes, no jolt
   lore: { n: 14, speed: 120, life: 0.7, jolt: 0, size: 2, spread: 10, lift: 8, up: 75, cols: [GOLD, '#c47dff', '#ffffff'] }, // a Lore Fragment read: gold and violet motes, no jolt
 };
 const sparks = [];
@@ -572,6 +580,16 @@ function relicBadge(id, h = null) {
   c.setAttribute('aria-label', c.title);
   return c;
 }
+/** A Trio Resonance's crest, as a Relic's badge is made, in a gold-rimmed well. */
+function trioBadge(id) {
+  const src = trioCrestIcon(id), R = TRIO_RESONANCES[id], c = Object.assign(document.createElement('canvas'), { width: src.width, height: src.height, className: 'trioCrest' });
+  c.getContext('2d').drawImage(src, 0, 0);
+  c.setAttribute('role', 'img');
+  c.setAttribute('aria-label', R.name);
+  const box = Object.assign(el('span', 'trio'), { title: `Trio ${R.name}: ${R.text}` });
+  box.append(c);
+  return box;
+}
 /** A Duo Synergy's badge: its name, or only its first letter where there is no room, and what it does in the tooltip. */
 const synergyBadge = (id, short) => Object.assign(el('b', 'syn', short ? SYNERGIES[id].name[0] : SYNERGIES[id].name), { title: `Duo Synergy ${SYNERGIES[id].name}: ${SYNERGIES[id].text}` });
 
@@ -661,12 +679,12 @@ function hear(s) {
       guns.set(k, [name, Math.max(guns.get(k)?.[1] ?? 0, near(sh) * (sh.owner === slot ? 1 : 0.6)), sh.owner === slot ? 0 : pan(sh)]); // one sound per shooter, not per pellet
     }
     [...guns.values()].sort((a, b) => b[1] - a[1]).slice(0, 4).forEach(([name, vol, p]) => sound.play(name, vol, p));
-    let pops = 0;
+    const bunched = {};
     for (const f of s.fx) {
       if (f.id <= heard.id || spells.hides(f.id)) continue; // our own Q or R was heard when we pressed it
       const ours = (f.kind === 'relic' || f.kind === 'scrap' || f.kind === 'heal') && f.owner === slot && fresh(pickAt); // our own pick (a Relic or a Mastery card) was heard when we clicked its card
       if (f.kind === 'fall') sound.play('Ember lost', 0.7);
-      else if (!ours && FX_SOUND[f.kind] && ((f.kind !== 'pop' && f.kind !== 'blast') || pops++ < 2)) sound.play(FX_SOUND[f.kind], near(f) * (f.kind === 'pop' ? 0.5 : 1), pan(f));
+      else if (!ours && FX_SOUND[f.kind] && (!SPARING.has(f.kind) || (bunched[f.kind] = (bunched[f.kind] ?? 0) + 1) <= 2)) sound.play(FX_SOUND[f.kind], near(f) * (f.kind === 'pop' ? 0.5 : 1), pan(f));
       if (f.kind === 'streak') { // a kill streak's milestone, called out over whoever is on it
         const on = s.heroes.filter((o) => o.team === f.team && o.alive && o.streak > 0 && o.streak % 5 === 0).sort((a, b) => dist2(a.x, a.y, f.x, f.y) - dist2(b.x, b.y, f.x, f.y))[0];
         const n = on?.streak ?? 5;
@@ -680,6 +698,7 @@ function hear(s) {
       else if (f.kind === 'scrapdrop') later(() => boom('scrapdrop', f));
       else if (f.kind === 'goldrush' || f.kind === 'unity') later(() => boom(f.kind, f));
       else if (f.kind === 'lore') later(() => boom('lore', f));
+      else if (f.kind === 'salvo' || f.kind === 'shroud_meteor' || f.kind === 'ring_break' || f.kind === 'foghorn') later(() => boom(f.kind, f));
       if (f.kind === 'lore' && f.owner === slot) popText(f.x, f.y - 44, 'LORE', GOLD, true, 1000);
       if (f.kind === 'goldrush' && f.team === team) badge(`Goldrush: +${Math.round((POWERUPS.goldrush.mult - 1) * 100)}% Scrap!`, 4000);
       if (f.kind === 'unity' && f.team === team) badge('Ember Unity active!', 4000);
@@ -948,7 +967,7 @@ function hud() {
     const more = (mult) => Math.round((mult - 1) * 100);
     // One word on the badge: the bar is 208px wide, and the full name would wrap it onto a second line beside five Relics. The tooltip has the name and the numbers.
     const blessing = Object.assign(el('b', 'buff', 'Blessed'), { title: `Core Blessing, until dawn: ${more(CORE_BUFF.dmg)}% more gun damage, ${more(CORE_BUFF.rate)}% faster fire, ${more(CORE_BUFF.speed)}% faster on foot` });
-    $('relicBar').replaceChildren(...(blessed ? [blessing] : []), ...h.relics.map((id) => relicBadge(id, h)), ...heroSynergies(h).map((id) => synergyBadge(id, true)), ...worn.map((text) => el('em', '', text)), ...shared.map((text) => el('em', 'gold', text)));
+    $('relicBar').replaceChildren(...(blessed ? [blessing] : []), ...h.relics.map((id) => relicBadge(id, h)), ...heroSynergies(h).map((id) => synergyBadge(id, true)), ...computeTrioResonances(h).active.map(trioBadge), ...worn.map((text) => el('em', '', text)), ...shared.map((text) => el('em', 'gold', text)));
   }
   // Sprint, as Q is shown: one we have just asked for reads as under way at once.
   const ran = (now - sprintAt) / 1000, sprinting = h.sprint > 0 || fresh(sprintAt), sprintCd = h.sprintCd > 0 ? h.sprintCd : fresh(sprintAt) ? SPRINT.cd - ran : 0;
@@ -956,7 +975,7 @@ function hud() {
   $('sprint').classList.toggle('ready', h.alive && !sprinting && sprintCd <= 0);
   $('sprint').lastChild.textContent = !h.alive ? 'Down' : sprinting ? 'Active' : sprintCd > 0 ? `${sprintCd.toFixed(1)}s` : 'Ready';
   // A Q or R we have just pressed reads as used at once, for the second it takes the server to say so (or not).
-  const qCd = h.qCd > 0 ? h.qCd : fresh(qAt) ? d.q.cd * relicMult(h, 'overcharge', 0.82) - (now - qAt) / 1000 : 0, ult = fresh(rAt) && h.ult >= 100 ? 0 : h.ult;
+  const qCd = h.qCd > 0 ? h.qCd : fresh(qAt) ? d.q.cd * relicMult(h, 'overcharge', 0.82) * (computeTrioResonances(h).effects.qHasteMult ?? 1) - (now - qAt) / 1000 : 0, ult = fresh(rAt) && h.ult >= 100 ? 0 : h.ult;
   $('q').classList.toggle('ready', h.alive && qCd <= 0);
   $('q').lastChild.textContent = !h.alive ? 'Down' : qCd > 0 ? `${qCd.toFixed(1)}s` : 'Ready';
   $('r').classList.toggle('ready', h.alive && ult >= 100);
@@ -1085,6 +1104,10 @@ function toggleDraft() {
 // only the threats near us (ECLIPSES.phantom_fog.minimap of the arena's radius). Spectating, a replay and the end screen see all.
 const VISION = { hero: 720, ember: 360 }; // how far our heroes (maps.js's HERO_VISION) and our Ember look before brush, pillars and fog cut it
 let sightMemo = { s: null, see: null };
+/** How far a Hearth Lamp shows its team what is hidden (the sim's lamplit): further beside its Forward Bastion partner. */
+const lampSight = (s, st) => STRUCTS.lamp.revealRadius + (links(s).byId[st.id]?.counts.forward_bastion ? ADJACENCY_SYNERGIES.forward_bastion.effect.lampRevealBonus : 0);
+/** Our team's finished Lamps: each lets us build round it, wherever we stand. */
+const ourLamps = (s) => s.structs.filter((st) => st.type === 'lamp' && st.team === teamOf(slot) && !(st.wait > 0));
 /** null while everything shows; else { hero(i), enemy(id), radar(o) }, worked out once for each snapshot (s: latest). */
 function sightOf(s) {
   const own = slot >= 0 ? s?.heroes[slot] : null;
@@ -1096,7 +1119,7 @@ function sightOf(s) {
   for (const h of s.heroes) if (h.alive && h.team === team) eyes.push([h, VISION.hero]);
   if (T.alive) eyes.push([{ x: T.ember.x, y: T.ember.y, team }, VISION.ember]);
   const near = [...eyes]; // the minimap's radar is round our heroes and our Ember, not our structures
-  for (const st of s.structs) if (st.team === team && !(st.wait > 0)) eyes.push([st, STRUCTS[st.type]?.range ?? CELL * 3]);
+  for (const st of s.structs) if (st.team === team && !(st.wait > 0)) eyes.push([st, st.type === 'lamp' ? lampSight(s, st) : STRUCTS[st.type]?.range ?? CELL * 3]);
   const seen = (o) => eyes.some(([eye, r]) => dist2(eye.x, eye.y, o.x, o.y) <= r * r && visible(s, eye, o, r));
   const heroes = new Set(), enemies = new Set();
   for (const h of s.heroes) if (h.alive && h.team !== team && seen(h)) heroes.add(h.i);
@@ -1126,6 +1149,12 @@ function minimap() {
   for (const w of s.wrecks) dot(w, w.drop ? 3 : 2, w.drop ? GOLD : '#a8744f'); // a Scrap drop shows larger, in gold
   for (const p of s.pickups) dot(p, 3, '#ffffff');
   for (const p of s.lore ?? []) dot(p, 4, '#c89bff'); // Lore Fragments, in violet
+  if (buildType && slot >= 0) for (const st of ourLamps(s)) { // while we build: where our Lamps let us
+    mini.strokeStyle = 'rgba(255,213,122,0.6)';
+    mini.beginPath();
+    mini.arc(st.x * k, st.y * k, STRUCTS.lamp.buildRadiusBonus * k, 0, 7);
+    mini.stroke();
+  }
   if (s.core) dot(s.core, 6, GOLD);
   if (s.shrine) dot(s.shrine, 6, '#e8718f');
   if (s.convoy) dot(s.convoy, 5, '#d9cdb8');
@@ -1211,9 +1240,13 @@ function cast({ q, r }, mx, my) {
     sound.play('Build', 0.7);
     return;
   }
-  const kind = { anvil: 'ring', dart: 'dash', patch: 'heal', forge: 'fix', prism: 'blink' }[h.kind]; // the heroes whose Q bursts as the sim draws it; the rest wait for the server's
+  const kind = { anvil: 'ring', dart: 'dash', patch: 'heal', forge: 'fix', prism: 'blink', loom: 'breakwater', vesper: 'rootling', kestrel: 'harpoon' }[h.kind]; // the heroes whose Q bursts as the sim draws it; the rest wait for the server's
   if (!q || !kind || fresh(qAt) || !canCast(latest, { ...h, ...at }, 'q')) return; // asked of where we stand now, not where the server last saw us
   if (MOVING_Q.has(h.kind) && h.root > 0) return; // rooted: the sim refuses a Q that moves the hero (canCast says so too)
+  const foe = h.kind === 'vesper' ? firstInLane(latest, at, d.q.range) : null;
+  const hook = h.kind === 'kestrel' ? harpoonReach(latest, { ...h, ...at, aim: me.aim }, d.q.range) : null;
+  const gap = hook ? hook.reach : foe ? Math.hypot(foe.x - me.x, foe.y - me.y) : d.q.range;
+  if (hook && !hook.reach) return; // nothing to hook down our aim (foe, pillar or friendly Wall)
   qAt = now;
   qSeq = seq + 1;
   if (h.kind === 'prism') { // Decoy Blink: the decoy stays where we stood, and we hop d.q.dist the way we move (or aim), by the sim's own small steps
@@ -1221,6 +1254,20 @@ function cast({ q, r }, mx, my) {
     me.team = h.team;
     blink(latest, me, mx, my, d.q.dist);
     sound.play(FX_SOUND.blink);
+    return;
+  }
+  if (h.kind === 'loom' || h.kind === 'kestrel') { // both go out along the aim; the hook then pulls Kestrel up beside what it caught
+    spells.cast({ kind, r: h.kind === 'loom' ? d.q.range : gap, ...at, aim: me.aim }, now);
+    if (h.kind === 'kestrel') {
+      me.team = h.team;
+      blink(latest, me, 0, 0, Math.max(0, hook.reach - (hook.hooked ? HERO_R + 16 : 0)));
+    }
+    sound.play(FX_SOUND[kind]);
+    return;
+  }
+  if (h.kind === 'vesper') { // the pod sprouts where it lands. No owner: the sim sends no burst for it, and must not have an older pod's hidden as this one's copy
+    spells.cast({ kind, r: 22, x: me.x + Math.cos(me.aim) * gap, y: me.y + Math.sin(me.aim) * gap, team: h.team }, now);
+    sound.play(FX_SOUND[kind]);
     return;
   }
   if (h.kind === 'anvil') { // the sim lunges first and sends the Shockwave out from where the lunge ends
@@ -1235,7 +1282,17 @@ function cast({ q, r }, mx, my) {
   }
 }
 
-const MOVING_Q = new Set(['anvil', 'dart', 'prism']); // the Qs that move their hero, which a root holds (sim.js canCast)
+const MOVING_Q = new Set(['anvil', 'dart', 'prism', 'kestrel']); // the Qs that move their hero, which a root holds (sim.js canCast)
+/** The nearest foe down our aim, in a lane 90 wide: what the sim's aimedTarget sends a pod or a harpoon to. */
+function firstInLane(s, from, range) {
+  const c = Math.cos(me.aim), t = Math.sin(me.aim), foes = [...s.enemies.filter((e) => !e.dead), ...(s.pvp === false ? [] : s.heroes.filter((o) => o.alive && o.team !== from.team))];
+  let best = null, d = range * range;
+  for (const o of foes) {
+    const x = o.x - from.x, y = o.y - from.y, far = x * x + y * y;
+    if (far <= d && x * c + y * t >= 0 && Math.abs(y * c - x * t) <= 45) [best, d] = [o, far];
+  }
+  return best;
+}
 /** Prism's Decoy Blink as sim.js lunges it: an angle (not mx / length), ten small hops so a rival Wall stops it, no momentum. */
 function blink(s, h, mx, my, distance) {
   const a = mx || my ? Math.atan2(my, mx) : h.aim, hop = distance / 10;
@@ -1248,7 +1305,7 @@ function blink(s, h, mx, my, distance) {
  */
 function sprint() {
   const h = latest?.heroes[slot], now = performance.now();
-  if (!h || !h.alive || h.stun > 0 || paused || latest.campaign?.cutscene || modalOpen() || !me.known || ws.readyState !== 1 || latest.phase === 'over' || h.sprintCd > 0 || fresh(sprintAt)) return;
+  if (!h || !h.alive || h.stun > 0 || h.tethered > 0 || paused || latest.campaign?.cutscene || modalOpen() || !me.known || ws.readyState !== 1 || latest.phase === 'over' || h.sprintCd > 0 || fresh(sprintAt)) return;
   sprintAt = now;
   sprintSeq = seq + 1; // the input about to go out
   spells.cast({ kind: 'sprint', r: 26, x: me.x, y: me.y, team: h.team, owner: slot }, now);
@@ -1261,6 +1318,8 @@ function mayBuild(type, cx, cy) {
   if (builder.has(cx, cy)) return 'occupied';
   const h = latest.heroes[slot], why = canBuild(latest, slot, type, cx, cy), up = structAt(latest, cx, cy);
   const cost = up ? upgradeCost(h.kind, type, (up.tier ?? 1) + 1, h) : buildCost(h.kind, type, h); // a third tier costs half as much again
+  const cap = up ? undefined : STRUCTS[type].maxPerTeam, onTheWay = cap && builder.list().filter((o) => o.type === type && !o.tier && !o.paid).length;
+  if (why === null && onTheWay && latest.structs.filter((st) => st.type === type && st.team === h.team).length + onTheWay >= cap) return 'limit';
   return why === null && latest.teams[h.team].scrap - builder.cost() < cost ? 'scrap' : why;
 }
 
@@ -1272,9 +1331,10 @@ function place(type, cx, cy) {
   // tryBuild's own sum: the health it had before any tier, or a fortified build's if that is more (so the bonus is kept through an upgrade and cannot be earned twice), times the new tier's.
   const prevMult = up?.tier === 2 ? TIER2 : 1, nextTier = up ? (up.tier ?? 1) + 1 : 1, nextMult = nextTier === 3 ? TIER3 : nextTier === 2 ? TIER2 : 1;
   const hp = Math.max(up ? up.max / prevMult : base, base * relicMult(h, 'fortifier', 1.2)) * nextMult;
+  const full = nextTier === 3 ? hp * (computeTrioResonances(h).effects.tier3HpMult ?? 1) : hp; // a Bastion Resonance's third tier
   const cost = up ? upgradeCost(h.kind, type, nextTier, h) : buildCost(h.kind, type, h);
   sendInput({ build: { type, cx, cy } });
-  builder.place({ type, team: h.team, cx, cy, seq, x: cx * CELL + CELL / 2, y: cy * CELL + CELL / 2, hp, max: hp, aim: up ? up.aim : 0, ttl: 0, wait: up ? 0 : (STRUCTS[type].buildTime ?? 0) * (h.kind === 'cog' ? 0.7 : 1), cost, ...(up && { tier: nextTier }) }, performance.now());
+  builder.place({ type, team: h.team, cx, cy, seq, x: cx * CELL + CELL / 2, y: cy * CELL + CELL / 2, hp: full, max: full, aim: up ? up.aim : 0, ttl: 0, wait: up ? 0 : (STRUCTS[type].buildTime ?? 0) * (h.kind === 'cog' ? 0.7 : 1), cost, ...(up && { tier: nextTier }) }, performance.now());
   sound.play(nextTier === 3 ? 'Tier3' : up ? 'Upgrade' : type === 'frost' ? 'Frost' : 'Build', 0.7);
 }
 
@@ -1464,8 +1524,8 @@ addEventListener('keydown', (e) => {
   if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') return void sprint(); // it sends its own input, or none
   if (e.code === 'KeyQ') spectate(-1);
   else if ((e.code === 'KeyE' || e.code === 'Space') && spectate(1)) e.preventDefault();
-  if (/^Digit[1-8]$/.test(e.code)) {
-    const type = Object.keys(STRUCTS)[e.code.at(-1) - 1]; // 1 Wall, 2 Turret, 3 Spikes, 4 Shield, 5 Frost, 6 Mortar, 7 Relay, 8 Jump Pad: the build bar's order
+  if (BUILD_CODES.includes(e.code)) {
+    const type = Object.keys(STRUCTS)[BUILD_CODES.indexOf(e.code)]; // the build bar's order: 1 Wall to 8 Jump Pad, 9 Arc Beacon, 0 Hearth Lamp, - Scrap Press
     if (type) setBuild(buildType === type ? null : type), bpStamp = null;
   }
   const ping = CALL_KEYS[e.code];
@@ -1730,17 +1790,19 @@ function showHelp(open) {
   ].filter(Boolean).join(', ');
   $('help').firstElementChild.replaceChildren(
     head,
-    el('h3', '', `Heroes: ${ALL_HERO_IDS.length}, each with ${HERO_ASPECTS.anvil.length} Aspects`),
+    el('h3', '', `Heroes: ${ALL_HERO_IDS.length}, with 2–3 Aspects each`),
     ...ALL_HERO_IDS.map((k) => HEROES[k]).map((d) => line(`${d.name} (${d.role}).`, `Q ${d.q.name}: ${d.q.text}. R ${d.r.name}: ${d.r.text}.${d.passive && d.passive !== 'None' ? ` Passive: ${d.passive}.` : ''}`)),
     cols(...ALL_HERO_IDS.map((k) => line(`${HEROES[k].name} Aspects.`, `${HERO_ASPECTS[k].map((a) => `${a.name} (${a.roleTag}): ${a.desc}`).join(' ')}`))),
-    el('h3', '', `Structures: keys 1 to ${Object.keys(STRUCTS).length}`),
-    cols(...Object.values(STRUCTS).map((S, k) => line(`${k + 1} ${S.name}.`, `${S.cost} Scrap, ${S.hp} health${S.range ? `, reach ${S.range}` : S.radius ? `, radius ${S.radius}` : ''}${S.blocks === false ? ', walked over' : ''}.`))),
+    el('h3', '', `Structures: keys 1 to 9, 0 and -`),
+    cols(...Object.values(STRUCTS).map((S, k) => line(`${BUILD_KEYS[k]} ${S.name}.`, `${S.cost} Scrap, ${S.hp} health${S.maxPerTeam ? `, at most ${S.maxPerTeam} a team` : ''}${S.range ? `, reach ${S.range}` : S.radius ? `, radius ${S.radius}` : ''}${S.blocks === false ? ', walked over' : ''}.`))),
     el('h3', '', 'Dawn Relic Draft'),
     line('Each dawn from the second', 'your hero is offered Relics (Day 1 has none: the first comes after Night 1). Click one to keep it for the match; Reroll deals new ones. B hides the tray and brings it back by day or night. A draft you have not chosen from is never lost: it waits, and one that comes while another is open queues behind it (shown as +1 queued). Your Relics show under your health.'),
     line('Mastery Draft.', `Once your hero carries six Relics, a draft offers a Mastery card instead, with no reroll: ${Object.values(MASTERY_CHOICES).map((M) => `${M.name} (${M.text})`).join('; ')}.`),
     cols(...Object.values(RELICS).map((R) => line(`${R.name}.`, `${R.text}.`))),
     el('h3', '', 'Duo Synergies: two Relics that make a third power'),
     cols(...Object.values(SYNERGIES).map((S) => line(`${S.name} (${S.req.map((id) => RELICS[id].name).join(' + ')}).`, `${S.text}.`))),
+    el('h3', '', 'Trio Resonances: three Relics of one kind'),
+    cols(...Object.values(TRIO_RESONANCES).map((R) => line(`${R.name}.`, `${R.text}.`))),
     el('h3', '', `Elite AI enemies and the ${BOSS_IDS.length} bosses`),
     ...Object.values(ELITES).map((E) => line(`${E.name}.`, `${elite(E)}.`)),
     line('Every fifth night brings a boss,', `each of the ${BOSS_IDS.length} in turn: ${BOSS_IDS.map((id) => ENEMIES[id].name).join(', ')}. Its name and health are shown at the top of the screen, and a ring fills on the ground for a second before each blow that has one.`),
@@ -1749,6 +1811,8 @@ function showHelp(open) {
     line(`${ENEMIES.sovereign.name}.`, `A violet ring warns of its step: it crosses up to 160 units towards the nearest hero and bursts ${ENEMIES.sovereign.blink.r} units out, taking ${ENEMIES.sovereign.blink.drain} points of shield first.`),
     line(`${ENEMIES.leviathan.name}.`, `A walking fortress of ${ENEMIES.leviathan.hp} health whose guns fire on their own; it hurts structures ${ENEMIES.leviathan.structMult} times as hard.`),
     line(`${ENEMIES.void_weaver.name}.`, `It charges a beam (the warning sounds as it does), and at ${Math.round(ENEMIES.void_weaver.split.at * 100)}% health splits off ${ENEMIES.void_weaver.split.count} smaller copies of itself for ${ENEMIES.void_weaver.split.ttl} s.`),
+    line(`${ENEMIES.chorus.name}.`, 'It takes the Anvil\'s, the Dart\'s and the Patch\'s stance in turn, and its aura shows which: gold while hits do little to it, red and cyan while it is fast, green while it mends.'),
+    line(`${ENEMIES.hollow_star.name}.`, 'Shroud rings turn round it and stop shots: fire through the gaps. It charges a beam as the Void Weaver does.'),
     el('h3', '', `Maps: ${MAP_IDS.length}`),
     cols(...MAP_IDS.map((id) => line(`${MAPS[id].name}.`, `${MAPS[id].tagline}.`))),
     el('h3', '', 'The Core, on every other day from the second'),
@@ -1781,7 +1845,7 @@ function showHelp(open) {
     cols(...Object.values(ECLIPSES).map((E) => line(`${E.name}.`, `${E.text}.`))),
     el('h3', '', 'Keys'),
     cols(
-      line('Shift', `sprint: ${more(SPRINT.mult)}% faster for ${SPRINT.dur} s, once every ${SPRINT.cd} s. The Shift button beside your health bar does the same.`), line(`1 to ${Object.keys(STRUCTS).length}`, 'pick a structure to build; the same again on your own upgrades it.'),
+      line('Shift', `sprint: ${more(SPRINT.mult)}% faster for ${SPRINT.dur} s, once every ${SPRINT.cd} s. The Shift button beside your health bar does the same.`), line('1 to 9, 0 and -', 'pick a structure to build; the same again on your own upgrades it.'),
       line('B', 'the Dawn Relic Draft tray, shown or hidden.'), line('T', 'auto-fire on or off.'),
       line('Z, X, C, V, G, H', `call your bots, for a few seconds: ${PINGS.map((id) => CALLS[id].replace(/^Bots called /, '')).join('; ')}. Build, heal and boss are made where the cursor points.`), line('M', 'sound effects on or off.'),
       line('Alt (held)', 'the ping wheel round the cursor: point at a call and let go (or drag with the middle mouse button).'), line('K', 'the blueprint library: capture, turn, mirror and stamp a layout.'),
@@ -2467,7 +2531,8 @@ function follow(dt, s) {
       const sprint = h.sprint > 0 ? h.sprint : fresh(sprintAt) ? Math.max(0, SPRINT.dur - (performance.now() - sprintAt) / 1000) : 0;
       const v = h.stun > 0 || h.root > 0 ? 0 : heroSpeed({ ...h, x: me.x, y: me.y, sprint }, latest, mx, my) * dt; // from where we predict ourselves, as Triage asks which way we walk; a Bramble's root holds us as the sim does
       me.team = h.team;
-      moveHero(latest, me, mx * v, my * v, dt); // with the frame's dt, so Glacier ice carries the same drift at any refresh rate
+      me.kind = h.kind; // a Kestrel keeps its footing on ice
+      if (!(h.stun > 0 || h.root > 0)) moveHero(latest, me, mx * v, my * v, dt); // with the frame's dt, so Glacier ice carries the same drift at any refresh rate
       me.settle(dt);
     }
     cam.x = me.x;
@@ -2544,7 +2609,8 @@ function nightfall(s, X, Y, shots) {
   };
   for (const T of s.teams) if (T.alive) light(X(T.ember.x), Y(T.ember.y) - 6, 230);
   for (const h of s.heroes) if (h.alive) h.i === slot && me.known ? light(X(me.x), Y(me.y) - 6, 150) : light(X(h.x), Y(h.y) - 6, 95);
-  for (const st of s.structs) if (st.type === 'turret' || st.type === 'shield' || st.type === 'frost') light(X(st.x), Y(st.y), 65);
+  for (const st of s.structs) if (st.type === 'turret' || st.type === 'shield' || st.type === 'frost' || st.type === 'arc_beacon' || st.type === 'press') light(X(st.x), Y(st.y), 65);
+    else if (st.type === 'lamp') light(X(st.x), Y(st.y), st.wait > 0 ? 65 : 130);
   for (const sh of shots) light(X(sh.x), Y(sh.y), 16);
   ctx.drawImage(shadeCanvas, 0, 0);
 }
@@ -2565,9 +2631,12 @@ function drawGhost(X, Y, now) {
   if (third) art.tier3(x, y, now); // the red brackets it would wear, on a gold cell: not the plain red of a cell that cannot be built on
   if (!prefs.rings) return;
   art.ring(X(me.x), Y(me.y), BUILD_RANGE * PX, 'rgba(255,255,255,0.4)', { gap: 5 });
+  for (const st of ourLamps(latest)) art.ring(X(st.x), Y(st.y), STRUCTS.lamp.buildRadiusBonus * PX, 'rgba(255,213,122,0.45)', { gap: 5 }); // and round each of our Lamps, from anywhere
   latest.teams.forEach((T, k) => T.alive && k !== h.team && art.ring(X(T.ember.x), Y(T.ember.y), NO_BUILD_NEAR_RIVAL * PX, 'rgba(255,93,93,0.5)', { gap: 5 })); // no building inside a rival's ring
   const far = buildType === 'turret' && up?.type === 'turret' && (third || up.tier === 3) ? 40 : 0; // a third-tier Turret reaches 40 further
-  const reach = (STRUCTS[buildType].range ?? STRUCTS[buildType].radius) + far; // a Turret's gun, a Shield Generator's field
+  const lamp = buildType === 'lamp' && STRUCTS.lamp;
+  if (lamp) art.ring(x + TILE / 2, y + TILE / 2, lamp.buildRadiusBonus * PX, 'rgba(255,213,122,0.7)', { gap: 3 }); // what we could build round it, inside what it would show us
+  const reach = (lamp ? lamp.revealRadius : STRUCTS[buildType].range ?? STRUCTS[buildType].radius) + far; // a Turret's or an Arc Beacon's reach, a Shield Generator's field, what a Press mends
   if (reach) art.ring(x + TILE / 2, y + TILE / 2, reach * PX, 'rgba(125,255,168,0.6)', { gap: 3 });
 }
 
@@ -2594,14 +2663,15 @@ function nextFoe(s, from, team, range, hits) {
 }
 const FLAT_STRUCTS = new Set(['spikes', 'jumppad']); // pieces drawn on the ground pass, under whoever stands on them
 /** The adjacency synergies between finished structures, as [a, b, kind]: worked out again only when the structures change. */
-let linkMemo = { key: '', list: [] };
-function conduits(s) {
+let linkMemo = { key: '', list: [], byId: {} };
+function links(s) {
   const k = `${s.mapSeed}:${s.sv}:${s.structs.length}`;
   if (linkMemo.key !== k) {
     const byId = new Map(s.structs.map((st) => [st.id, st]));
-    linkMemo = { key: k, list: computeAdjacencies(s.structs).links.map((l) => [byId.get(l.a), byId.get(l.b), l.kind]).filter(([a, b]) => a && b) };
+    const all = computeAdjacencies(s.structs);
+    linkMemo = { key: k, byId: all.byId, list: all.links.map((l) => [byId.get(l.a), byId.get(l.b), l.kind]).filter(([a, b]) => a && b) };
   }
-  return linkMemo.list;
+  return linkMemo;
 }
 
 /** Where a panel of the page stands over the canvas, in art pixels: from the top of a to the foot of its part b. */
@@ -2624,6 +2694,12 @@ function draw(s, now) {
   const inView = (o, pad = 40) => { const x = X(o.x), y = Y(o.y); return x > -pad && y > -pad && x < W + pad && y < H + pad; };
   const terrainMap = mapOf(s), see = sightOf(latest); // what our side can see (by the newest snapshot: the drawn one is a blend made each frame)
   ctx.drawImage(ground(mood, terrainMap), -ox, -oy); // the map's terrain, painted once over the mood's ground and kept
+  ctx.save();
+  ctx.translate(-ox, -oy); // what moves on the Thaw's ground: water, belts, warmth
+  if (s.map === 'marches' && s.tideLevel > 0) art.tideOverlay(terrainMap, s.tideLevel, now);
+  if (s.map === 'barge') art.conveyorOverlay(terrainMap, now);
+  if (s.map === 'hearthvein') art.crystalOverlay(terrainMap, now);
+  ctx.restore();
   for (const gr of terrainMap?.groves ?? []) { // the Spire's groves: ringed in the colour of the team alone in one (it heals them), red while contested
     if (!inView(gr, 140)) continue;
     const g = groveStatus(gr, s.heroes);
@@ -2674,7 +2750,7 @@ function draw(s, now) {
   };
   const drawn = builder.overlay(s.structs).filter((st) => !remover.hides(st)); // with what we have ordered built, and without what we have ordered removed, until the server's word
   for (const st of drawn) paintStruct(st);
-  for (const [a, b, kind] of conduits(s)) if (inView(a, 60) || inView(b, 60)) art.conduit(X(a.cx * CELL) + TILE / 2, Y(a.cy * CELL) + TILE / 2, X(b.cx * CELL) + TILE / 2, Y(b.cy * CELL) + TILE / 2, kind, now); // adjacency synergies
+  for (const [a, b, kind] of links(s).list) if (inView(a, 60) || inView(b, 60)) art.conduit(X(a.cx * CELL) + TILE / 2, Y(a.cy * CELL) + TILE / 2, X(b.cx * CELL) + TILE / 2, Y(b.cy * CELL) + TILE / 2, kind, now); // adjacency synergies
   if (s.convoy && inView(s.convoy, 80)) stand(s.convoy.y, () => art.convoy(s.convoy, X(s.convoy.x), Y(s.convoy.y), now));
   for (const p of s.pickups) if (inView(p)) stand(p.y, () => art.pickup(p, X(p.x), Y(p.y), now));
   for (const p of s.lore ?? []) if (inView(p)) stand(p.y, () => art.lore(p, X(p.x), Y(p.y), now));
@@ -2727,8 +2803,8 @@ function draw(s, now) {
     const x = p ? X(p.x) + Math.cos(m.aim) * len : X(m.x), y = p ? Y(p.y) - 4 + Math.sin(m.aim) * len : Y(m.y);
     if (x > -20 && y > -20 && x < W + 20 && y < H + 20) art.muzzle(x, y, m.aim, undefined, now);
   }
-  for (const f of s.fx) if (!spells.hides(f.id) && inView(f, 200)) art.fx(f, X(f.x), Y(f.y), f.r * PX);
-  for (const f of spells.list()) if (inView(f, 200)) art.fx(f, X(f.x), Y(f.y), f.r * PX);
+  for (const f of s.fx) if (!spells.hides(f.id) && inView(f, Math.max(200, f.r * PX))) art.fx(f, X(f.x), Y(f.y), f.r * PX);
+  for (const f of spells.list()) if (inView(f, Math.max(200, f.r * PX))) art.fx(f, X(f.x), Y(f.y), f.r * PX);
   for (const p of sparks) if (inView(p)) art.spark(p, X(p.x), Y(p.y));
   if (buildType && slot >= 0) drawGhost(X, Y, now);
   if (bpStamp && slot >= 0) { // a blueprint being stamped: each cell it would fill, green to build, gold to upgrade, red where it cannot go
@@ -2822,7 +2898,8 @@ function frame(now) {
   if (slot >= 0 && !paused && !scene) { // our own gun fires here, on screen at once, and orders each volley from the server, whose copies are hidden when they arrive
     const h = latest.heroes[slot], can = firing && h.alive && me.known && !(h.stun > 0) && latest.phase !== 'over';
     const from = can ? { x: me.x, y: me.y, aim: me.aim, team: h.team } : null, def = heroDef(h);
-    const gunDef = hasRelic(h, 'rapidbolt') ? { ...def.gun, speed: def.gun.speed * relicMult(h, 'rapidbolt', 1.12) } : def.gun; // the sim's own shot speed, empowered or not
+    const rail = def.gun.pierce ?? aspectExtra(h).pierce; // a Harpoonist's bolt goes through one
+    const gunDef = hasRelic(h, 'rapidbolt') || rail ? { ...def.gun, pierce: rail, speed: def.gun.speed * relicMult(h, 'rapidbolt', 1.12) } : def.gun; // the sim's own shot speed, empowered or not
     // A shot goes on through a unit it hits while it has a pierce left (Prism's rail, the Pierce Relic), then turns to the
     // nearest unit it has not hit while it has a bounce left (Bramble's chakram, the Ricochet Relic), as the sim's continueShot does.
     const canPierce = hasRelic(h, 'pierce'), ricochet = hasRelic(h, 'ricochet');

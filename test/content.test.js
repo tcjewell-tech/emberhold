@@ -322,7 +322,7 @@ test('eclipse summaries only activate their own rules during the configured phas
 });
 
 test('every synergy has exactly two distinct valid requirements and previews its missing partner', () => {
-  assert.equal(Object.keys(relics).length, 24);
+  assert.equal(Object.keys(relics).length, 32);
   for (const row of Object.values(EXTRA_RELICS)) {
     assert.ok(row.name && row.text && row.tag && [1, 2, 3].includes(row.tier));
     assert.ok(Object.keys(row.stats).length);

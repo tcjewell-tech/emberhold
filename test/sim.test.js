@@ -1232,8 +1232,8 @@ test('every third night falls under an Eclipse, never the same one twice running
   const had = seen.filter(Boolean);
   assert.ok(had.every((id) => S.ECLIPSE_IDS.includes(id)));
   assert.ok(had.every((id, k) => id !== had[k - 1]), `no two running the same: ${had}`);
-  assert.equal(new Set(had).size, 7, 'all seven Eclipses come up');
-  assert.deepEqual(S.ECLIPSE_IDS, ['blood_moon', 'iron_tide', 'ash_storm', 'volatile', 'solar_flare', 'phantom_fog', 'twin_moon']);
+  assert.equal(new Set(had).size, 9, 'all nine Eclipses come up');
+  assert.deepEqual(S.ECLIPSE_IDS, ['blood_moon', 'iron_tide', 'ash_storm', 'volatile', 'solar_flare', 'phantom_fog', 'twin_moon', 'shroud_fall', 'tide_surge']);
 
   const endless = nights(Object.assign(arena(7), { endless: true }), 16).map((id) => id !== null);
   assert.deepEqual(endless.slice(8), [true, false, false, true, false, true, true, true], 'endless mode: nights 9, 12, 14, 15 and 16 of 9 to 16');
@@ -1272,7 +1272,7 @@ test('Blood Moon: AI enemies move a quarter faster and pick up heroes from 60% f
 
 test('Iron Tide: twice the Breakers, and AI enemies hit structures a quarter harder but Embers as before', () => {
   let tides = 0;
-  for (let seed = 1; seed <= 12; seed++) {
+  for (let seed = 1; seed <= 60; seed++) { // nine Eclipses now: the first Iron Tide of a third night is seed 52
     const g = arena(seed);
     g.wave = 2;
     S.startNight(g);
@@ -1344,10 +1344,10 @@ test('an Ash Storm\'s shield and a Volatile burst grow with the night, at half p
 });
 
 test('every rule an Eclipse brings that is not a number is registered against that Eclipse', () => {
-  assert.deepEqual(Object.keys(S.ECLIPSE_HOOKS), ['ash_storm', 'volatile', 'solar_flare', 'phantom_fog', 'twin_moon']);
+  assert.deepEqual(Object.keys(S.ECLIPSE_HOOKS), ['ash_storm', 'volatile', 'solar_flare', 'phantom_fog', 'twin_moon', 'shroud_fall', 'tide_surge']);
   for (const [id, hooks] of Object.entries(S.ECLIPSE_HOOKS)) {
     assert.ok(id in S.ECLIPSES, id);
-    for (const [when, fn] of Object.entries(hooks)) assert.ok(['spawn', 'death', 'vision', 'day', 'pack'].includes(when) && typeof fn === 'function', `${id}.${when}`);
+    for (const [when, fn] of Object.entries(hooks)) assert.ok(['spawn', 'death', 'vision', 'day', 'pack', 'night'].includes(when) && typeof fn === 'function', `${id}.${when}`);
   }
 });
 
@@ -1670,10 +1670,11 @@ function hit(g, h, target, dmg) {
 }
 
 test('seeded drafts skip the opening day, owned relics and eliminated teams, switching to Mastery at six', () => {
-  assert.equal(S.RELIC_IDS.length, 24);
+  assert.equal(S.RELIC_IDS.length, 32);
   assert.equal(S.hasRelic(null, 'thorns'), false);
   assert.deepEqual(S.heroSynergies({ relics: S.RELIC_IDS }), ['stormfire', 'bloodforged', 'gatling', 'architect',
-    'shatter_storm', 'phoenix_protocol', 'chain_lightning', 'iron_fortress', 'greed_engine', 'time_warp']);
+    'shatter_storm', 'phoenix_protocol', 'chain_lightning', 'iron_fortress', 'greed_engine', 'time_warp',
+    'living_bastion', 'tempest_surge', 'apex_hunter', 'skyline_raider']);
   function play() {
     const g = arena(115);
     S.startDay(g);
@@ -2008,9 +2009,9 @@ test('review regressions: same-tick reroll blocks pick, respawn recomputes shiel
 });
 
 test('boss waves rotate once every five nights and never assign an elite slot to a boss', () => {
-  assert.deepEqual(S.BOSS_IDS, ['colossus', 'matriarch', 'sovereign', 'leviathan', 'void_weaver']);
+  assert.deepEqual(S.BOSS_IDS, ['colossus', 'matriarch', 'sovereign', 'leviathan', 'void_weaver', 'chorus', 'hollow_star']);
   assert.equal(S.bossForWave(4), null);
-  for (const [night, type] of [[4, null], [5, 'colossus'], [6, null], [10, 'matriarch'], [15, 'sovereign'], [20, 'leviathan'], [25, 'void_weaver'], [30, 'colossus']]) {
+  for (const [night, type] of [[4, null], [5, 'colossus'], [6, null], [10, 'matriarch'], [15, 'sovereign'], [20, 'leviathan'], [25, 'void_weaver'], [30, 'chorus'], [35, 'hollow_star'], [40, 'colossus']]) {
     const g = S.createGame(11, { stake: 4 });
     g.onlyEclipse = 'blood_moon'; // Twin Moon's extra pair is checked separately.
     g.wave = night - 1;
@@ -2324,7 +2325,7 @@ test('empowerment scales relic bonuses without scaling base stats or independent
   const other = S.spawnEnemy(g, 'skitter', 0, shot.x + 30, shot.y + 85);
   boss.stun = other.stun = 1;
   S.step(g);
-  approx(boss.max - boss.hp, S.HEROES.dart.gun.dmg * 1.35 * 1.15);
+  approx(boss.max - boss.hp, S.HEROES.dart.gun.dmg * 1.35 * 1.15 * S.TRIO_RESONANCES.hunter.effect.eliteBossRivalMult); // three hunter Relics: the Trio Resonance, which empowerment leaves alone
   approx(other.max - other.hp, S.HEROES.dart.gun.dmg * 0.55 * 1.25);
   approx(h.ult, h.stats.dmg * 0.25 * 1.25);
 });
@@ -2761,8 +2762,8 @@ test('expanded choices keep all fifteen seats and apply modifiers without changi
   assert.deepEqual(S.EXTRA_HERO_IDS, ['cinder', 'prism', 'bramble']);
   assert.equal(g.heroes.length, S.SLOTS);
   assert.equal(S.SLOTS, 15);
-  assert.equal(Object.keys(S.STRUCTS).length, 8);
-  assert.equal(Object.keys(S.ENEMIES).length, 12);
+  assert.equal(Object.keys(S.STRUCTS).length, 11);
+  assert.equal(Object.keys(S.ENEMIES).length, 17);
   assert.equal(g.map, 'glacier');
   for (const h of g.heroes) {
     assert.equal(h.team, Math.floor(h.i / 5));
@@ -2773,7 +2774,7 @@ test('expanded choices keep all fifteen seats and apply modifiers without changi
   }
   const wire = JSON.parse(S.snapshot(g));
   assert.equal(wire.heroes[7].aspect, 1);
-  assert.ok(!('aspect' in wire.heroes[8]));
+  assert.ok(!('aspect' in wire.heroes[S.ALL_HERO_IDS.length])); // the first seat past the choices
   assert.ok(!('hazards' in wire || 'convoy' in wire || 'scenario' in wire || 'sandbox' in wire));
   assert.equal(S.createGame(1, { heroChoices: { 1: { kind: '__proto__', aspect: -1 } } }).heroes[1].kind, 'dart');
 });
@@ -3586,5 +3587,686 @@ test('a state back from JSON is rebuilt with the layouts of a running match and 
   for (const list of ['heroes', 'enemies', 'shots', 'structs', 'wrecks']) {
     assert.ok(g[list].length, list);
     assert.deepEqual(Object.keys(back[list][0]), Object.keys(g[list][0]), list);
+  }
+});
+
+// ---------------------------------------------------------------- the Thaw
+
+test('Thaw: the merged tables hold its heroes, Aspects, structures and Relics beside the old ones', () => {
+  assert.deepEqual(S.ALL_HERO_IDS.slice(-3), S.THAW_HERO_IDS);
+  for (const kind of S.ALL_HERO_IDS) assert.equal(S.HERO_ASPECTS[kind].length, S.HERO_IDS.includes(kind) ? 3 : 2, kind);
+  assert.equal(S.aspectOf({ kind: 'anvil', aspect: 2 }).id, 'gatekeeper');
+  assert.equal(S.aspectOf({ kind: 'loom', aspect: 1 }).id, 'riptide');
+  assert.equal(S.aspectOf({ kind: 'cinder', aspect: 2 }).id, 'kindler', 'an Aspect a hero does not have is its standard one');
+  const h = { kind: 'kestrel', aspect: 1 };
+  assert.equal(S.heroDef(h), S.heroDef(h), 'one prepared record for each kind and Aspect');
+  approx(S.heroDef(h).q.range, S.HEROES.kestrel.q.range * 1.2);
+  assert.equal(S.applyAspectToHeroDef({ kind: 'kestrel', aspect: 0 }, S.HEROES.kestrel).q.range, S.HEROES.kestrel.q.range);
+  for (const type of ['arc_beacon', 'lamp', 'press']) assert.ok(S.STRUCTS[type].cost > 0, type);
+  assert.ok(S.ADJACENCY_SYNERGIES.storm_grid && S.ADJACENCY_SYNERGIES.catapult_battery);
+  assert.ok(!S.RELIC_IDS.some((id) => ['pyre', 'bastion', 'hunter', 'tide'].includes(id)), 'archetypes are not Relics');
+  assert.equal(S.RELIC_ARCHETYPES.tidestone, 'tide');
+  assert.deepEqual(S.computeTrioResonances(['thorns', 'salvager', 'graft_sap']).active, ['bastion']);
+  assert.ok(S.TRIO_RESONANCES.hunter.effect.eliteBossRivalMult > 1);
+  assert.deepEqual(S.SHRINE_IDS.slice(-2), ['root_shrine', 'barge_beacon']);
+});
+
+test('Thaw: Loom soaks and shoves with its lance, washes a rival zone away with the Surge and drags a pack into the Well', () => {
+  const { g, h, enemy } = customHero('loom'), def = S.HEROES.loom;
+  const foe = enemy(200), x = foe.x;
+  S.step(g, { 1: { fire: true, aim: 0 } });
+  run(g, 0.4);
+  assert.ok(foe.soaked > 0 && foe.x > x, 'a lance hit soaks and shoves');
+  const mate = place(g.heroes[0], h.x - 100, h.y), hurt = foe.hp, pushed = foe.x;
+  g.zones = [{ id: g.nextId++, kind: 'mine', x: h.x + 150, y: h.y, ttl: 10, team: 1, owner: AZURE + 1 }];
+  S.step(g, { 1: { q: true, aim: 0 } });
+  assert.ok(hurt - foe.hp >= def.q.dmg && foe.x - pushed > def.q.push * 0.9, 'the wave hits and carries what is in front of it');
+  assert.ok(!g.zones.some((z) => z.kind === 'mine'), 'and washes a rival mine off the ground');
+  assert.ok(g.fx.some((f) => f.kind === 'breakwater' && f.aim === 0));
+  assert.ok(mate.phoenix >= def.q.shield && mate.slipstream > 0 && h.slipstream > 0, 'teammates near it get a shield and the slipstream');
+  approx(S.heroSpeed(mate, g) / S.heroDef(mate).speed, def.undertow.speed);
+  run(g, def.q.shieldTime + 0.1);
+  assert.ok(!mate.phoenix && !mate.slipstream, 'both run out');
+
+  const well = customHero('loom'), a = well.enemy(250), b = well.enemy(250, 140);
+  well.h.ult = 100;
+  S.step(well.g, { 1: { r: true, aim: 0 } });
+  const zone = well.g.zones.find((z) => z.kind === 'maelstrom');
+  assert.ok(zone && gap(zone, a) < 1, 'the Well opens on the nearest foe down the aim');
+  const far = gap(zone, b);
+  run(well.g, 1);
+  assert.ok(gap(zone, b) < far - 40 && b.hp < b.max, 'it drags a foe in and hurts it');
+  assert.equal(well.h.ult, 0, 'and charges no Ultimate');
+});
+
+test('Thaw: Vesper pops pollen, grows two Rootlings at most and roots what walks into the Canopy', () => {
+  const { g, h, enemy } = customHero('vesper'), def = S.HEROES.vesper;
+  const foe = enemy(200), beside = enemy(200, 70);
+  const mate = place(g.heroes[0], h.x + 200, h.y - 60);
+  mate.hp = 50;
+  run(g, 1.5, { 1: { fire: true, aim: 0 } });
+  assert.ok(beside.hp < beside.max, 'the third stack bursts on what stands beside the target');
+  assert.ok(mate.hp >= 50 + def.gun.pollen.heal, 'and heals a teammate there');
+  for (let n = 0; n < 3; n++) {
+    h.qCd = 0;
+    S.step(g, { 1: { q: true, aim: 0 } });
+  }
+  assert.equal(g.zones.filter((z) => z.kind === 'rootling').length, def.q.max, 'the oldest Rootling makes room for a third');
+  assert.ok(g.zones.some((z) => z.kind === 'blossom') && g.fx.some((f) => f.kind === 'rootling'), 'bursting into mist');
+  const before = foe.hp + beside.hp;
+  run(g, 3);
+  assert.ok(foe.hp + beside.hp < before, 'Rootlings strike what they reach');
+
+  const bloom = customHero('vesper'), ally = place(bloom.g.heroes[0], bloom.h.x + 50, bloom.h.y);
+  ally.hp = 40;
+  bloom.h.ult = 100;
+  S.step(bloom.g, { 1: { r: true } });
+  const walker = S.spawnEnemy(bloom.g, 'breaker', 0, bloom.h.x - 150, bloom.h.y);
+  run(bloom.g, 1);
+  assert.ok(ally.hp > 40 + def.r.hps * 0.8, 'the Canopy heals a teammate in it');
+  assert.ok(walker.root > 0 || gap(walker, bloom.h) > 140, 'and roots a foe that enters');
+  assert.ok(bloom.g.zones.some((z) => z.kind === 'canopy' && z.hits.length === 1), 'once each');
+});
+
+test('Thaw: Kestrel hooks itself to a foe and marks it, and walks three shells out along its aim', () => {
+  const { g, h, enemy } = customHero('kestrel'), def = S.HEROES.kestrel;
+  const foe = enemy(300), other = enemy(-300);
+  S.step(g, { 1: { q: true, aim: 0 } });
+  assert.ok(foe.marked > 0 && foe.max - foe.hp >= def.q.dmg && gap(h, foe) < 60 && h.highGround > 0);
+  assert.ok(g.fx.some((f) => f.kind === 'harpoon' && f.aim === 0));
+  const rival = g.heroes[AZURE];
+  let hp = foe.hp;
+  hit(g, rival, foe, 10);
+  const marked = hp - foe.hp;
+  hp = other.hp;
+  hit(g, rival, other, 10);
+  approx(marked / (hp - other.hp), def.q.mark.taken);
+  place(h, MID.x, MID.y - 400);
+  h.root = 1;
+  h.qCd = 0;
+  S.step(g, { 1: { q: true, aim: 0 } });
+  assert.equal(h.qCd, 0, 'a rooted Kestrel cannot throw the hook');
+
+  const salvo = customHero('kestrel'), near = salvo.enemy(150), mid = salvo.enemy(260), out = salvo.enemy(600);
+  salvo.h.ult = 100;
+  S.step(salvo.g, { 1: { r: true, aim: 0 } });
+  assert.deepEqual(salvo.g.zones.filter((z) => z.kind === 'salvo').map((z) => Math.round(z.x - salvo.h.x)), [40, 150, 260]);
+  run(salvo.g, def.r.windup + def.r.interval * 2 + 0.1);
+  assert.ok(near.max - near.hp >= def.r.dmg && mid.max - mid.hp >= def.r.dmg && out.hp === out.max);
+  assert.ok(salvo.g.wrecks.some((w) => w.drop && w.scrap === def.r.crateScrap), 'the last shell leaves a crate');
+  assert.equal(salvo.h.ult, 0, 'and the shells charge no Ultimate');
+});
+
+test('Thaw: each classic hero has a third Aspect that plays by its own rule', () => {
+  const gate = customHero('anvil', 2), front = gate.enemy(60), behind = gate.enemy(-60);
+  S.step(gate.g, { 1: { q: true, aim: 0 } });
+  assert.ok(front.hp < front.max && behind.hp === behind.max, 'a Gatekeeper slams only the way it aims');
+
+  const lance = customHero('dart', 2), first = lance.enemy(150), second = lance.enemy(260);
+  approx(S.heroDef(lance.h).gun.range, S.HEROES.dart.gun.range * 1.25);
+  S.step(lance.g, { 1: { fire: true, aim: 0 } });
+  run(lance.g, 0.5);
+  assert.ok(first.hp < first.max && second.hp < second.max, 'a Harpoonist shot goes through one foe into the next');
+
+  const garden = customHero('patch', 2), mate = place(garden.g.heroes[0], garden.h.x + 30, garden.h.y);
+  mate.hp = 20;
+  S.step(garden.g, { 1: { q: true } });
+  const mended = mate.hp;
+  assert.ok(garden.g.zones.some((z) => z.kind === 'blossom'), 'a Botanist leaves a blossom');
+  run(garden.g, 1);
+  assert.ok(mate.hp > mended + 5, 'which goes on healing');
+
+  const barge = customHero('cog', 2), tinker = customHero('cog');
+  for (const c of [barge, tinker]) S.step(c.g, { 1: { q: true } });
+  assert.equal(barge.g.structs.at(-1).linked, true, 'a Bargewright Sentry joins Adjacency Synergies');
+  assert.equal(tinker.g.structs.at(-1).linked, undefined);
+  const pair = (linked) => S.computeAdjacencies([{ id: 1, type: 'lamp', team: 0, cx: 5, cy: 5, hp: 1 }, { id: 2, type: 'turret', team: 0, cx: 6, cy: 5, hp: 1, ttl: 10, linked }]);
+  assert.equal(pair(true).byId[2].effects.bastionRate, 1.15);
+  assert.equal(pair(undefined).byId[2], undefined, 'any other Sentry stays out of them');
+  assert.ok(pair(true).byId[1], 'and a piece with no clock needs no mark');
+
+  const ring = customHero('forge', 2), em = ring.g.teams[0].ember;
+  em.hp = em.max - 100;
+  ring.h.ult = 100;
+  S.step(ring.g, { 1: { r: true } });
+  assert.equal(em.hp, em.max - 40, 'a Ringmaster Aegis restores the Ember');
+  const walls = [S.addStruct(ring.g, 'wall', 0, MID.cx + 2, MID.cy), S.addStruct(ring.g, 'wall', 0, MID.cx + 3, MID.cy)];
+  for (const st of walls) st.hp = 10;
+  place(ring.h, walls[0].x - S.heroDef(ring.h).q.r + 5, walls[0].y);
+  ring.h.qCd = 0;
+  S.step(ring.g, { 1: { q: true } });
+  approx(walls[1].hp - 10, (walls[0].hp - 10) * 0.5);
+});
+
+test('Thaw: an Arc Beacon chains down the nearest foes, a Hearth Lamp lets its team build near it and a Scrap Press mends and pays', () => {
+  const g = arena(), B = S.STRUCTS.arc_beacon;
+  const built = (type, cx, cy) => { // standing, with its building time behind it
+    const st = Object.assign(S.addStruct(g, type, 0, cx, cy), { wait: 0 });
+    g.sv++;
+    return st;
+  };
+  strandAmber(g);
+  const beacon = built('arc_beacon', MID.cx, MID.cy);
+  const foes = [60, 90, 120, 150].map((dx) => Object.assign(S.spawnEnemy(g, 'breaker', 0, beacon.x + dx, beacon.y), { stun: 9 }));
+  foes[0].soaked = 9;
+  S.step(g);
+  const arcs = () => g.fx.filter((f) => f.kind === 'arc_chain');
+  assert.equal(arcs().length, B.chains);
+  assert.ok(arcs().every((f) => Number.isFinite(f.aim)), 'each hop carries its bearing');
+  assert.equal(foes[3].hp, foes[3].max, 'the fourth is one hop too far');
+  approx((foes[0].max - foes[0].hp) / (foes[1].max - foes[1].hp), B.soakMult);
+  built('frost', MID.cx, MID.cy - 1);
+  g.fx = [];
+  beacon.cd = 0;
+  S.step(g);
+  assert.equal(arcs().length, B.chains + 1, 'a Frost Pylon beside it makes a Storm Grid: one more hop');
+  g.enemies.length = 0;
+
+  const cog = place(g.heroes[COG], MID.x, MID.y + 320), far = [MID.cx + 12, MID.cy + 8];
+  assert.equal(S.canBuild(g, cog.i, 'wall', ...far), 'range');
+  const lamp = built('lamp', MID.cx + 10, MID.cy + 8);
+  assert.equal(S.canBuild(g, cog.i, 'wall', ...far), null, 'a finished Lamp lets its team build near it from anywhere');
+  assert.equal(S.canBuild(g, AZURE + COG, 'wall', ...far), 'range', 'its own team only');
+  lamp.wait = 1;
+  assert.equal(S.canBuild(g, cog.i, 'wall', ...far), 'range', 'and not while it is going up');
+  lamp.wait = 0;
+  for (const dx of [1, 2]) built('lamp', MID.cx + dx, MID.cy + 8);
+  assert.equal(S.canBuild(g, cog.i, 'lamp', MID.cx + 3, MID.cy + 8), 'limit', 'three Lamps a team');
+
+  const press = built('press', MID.cx - 8, MID.cy), wall = built('wall', MID.cx - 7, MID.cy);
+  wall.hp -= 40;
+  const hp = wall.hp;
+  run(g, 1);
+  assert.ok(Math.abs(wall.hp - hp - S.STRUCTS.press.repairHps) < 0.3, 'the Press mends the piece beside it');
+  const scrap = g.teams[0].scrap, bounty = S.ENEMIES.skitter.bounty;
+  for (let n = 0; n < 4; n++) hit(g, cog, Object.assign(S.spawnEnemy(g, 'skitter', 0, press.x + 100, press.y), { stun: 9 }), 9999);
+  assert.equal(g.teams[0].scrap - scrap, 4 * bounty + Math.floor(4 * bounty * S.STRUCTS.press.scrapBonus + 1e-9), 'kills near it pay a quarter more, fractions carried');
+});
+
+test('Thaw: its eight Relics, a Duo and a Trio Resonance each change one rule', () => {
+  const surge = (relics) => {
+    const c = customHero('loom'), foe = c.enemy(150), mate = place(c.g.heroes[0], c.h.x - 80, c.h.y);
+    c.h.relics = relics;
+    S.step(c.g, { 1: { q: true, aim: 0 } });
+    return { ...c, foe, mate };
+  };
+  const plain = surge([]), cd = S.HEROES.loom.q.cd;
+  assert.ok(!plain.foe.burn && Math.abs(plain.h.qCd - cd) < 0.02);
+  const brand = surge(['pyre_brand']);
+  assert.equal(brand.foe.burn.dps, S.RELICS.pyre_brand.stats.abilityBurnDps, 'Pyre Brand: an ability sets its target alight');
+  const chime = surge(['echo_chime']);
+  assert.ok(Math.abs(chime.h.qCd - cd * 0.8) < 0.02, 'Echo Chime: a Q that lands gives a fifth of its cooldown back');
+  const tide = surge(['vampiric', 'cryo_core', 'aegis_weave']);
+  approx(tide.mate.phoenix / plain.mate.phoenix, S.TRIO_RESONANCES.tide.effect.shieldHealMult);
+  assert.ok(Math.abs(tide.h.qCd - cd * S.TRIO_RESONANCES.tide.effect.qHasteMult) < 0.02, 'three Tide Relics: a faster Q and stronger shields');
+
+  const { g, h, enemy } = customHero('dart'), foe = enemy(150);
+  const dealt = () => {
+    const hp = foe.hp;
+    hit(g, h, foe, 10);
+    return hp - foe.hp;
+  };
+  const base = dealt();
+  h.relics = ['shatter_lens'];
+  approx(dealt() / base, 1 + S.RELICS.shatter_lens.stats.ccCritBonus);
+  h.relics = ['tidestone'];
+  S.step(g, { 1: { fire: true, aim: 0 } });
+  run(g, 0.3);
+  assert.ok(foe.soaked > 0 && foe.soaked <= S.RELICS.tidestone.stats.soakTime, 'Tidestone: a gun hit soaks');
+
+  const taken = () => {
+    const before = h.hp + h.shield;
+    g.shots.push({ id: g.nextId++, x: h.x, y: h.y, vx: 0, vy: 0, ttl: 1, dmg: 20, team: -1, owner: -1 });
+    S.step(g);
+    return before - h.hp - h.shield;
+  };
+  h.relics = [];
+  const full = taken();
+  h.relics = ['barge_anchor'];
+  run(g, 0.2);
+  assert.ok(h.stationTime > 0);
+  approx(taken() / full, 1 - S.RELICS.barge_anchor.stats.anchorDR);
+  S.step(g, { 1: { mx: 1, my: 0 } });
+  assert.equal(h.stationTime, undefined, 'Barge Anchor holds only while its hero stands');
+
+  h.relics = ['hearth_compass'];
+  approx(S.heroSpeed(h, g) / S.heroDef(h).speed, 1 + S.RELICS.hearth_compass.stats.roamBonus);
+  const em = g.teams[0].ember;
+  place(h, em.x + 120, em.y);
+  approx(S.heroSpeed(h, g), S.heroDef(h).speed);
+
+  place(h, MID.x, MID.y - 300);
+  const wall = S.addStruct(g, 'wall', 0, MID.cx + 2, MID.cy - 7);
+  const mend = (relics) => {
+    h.relics = relics;
+    h.hp = 50;
+    wall.hp = wall.max - 30;
+    run(g, 1);
+    return [h.hp - 50, wall.hp - wall.max + 30];
+  };
+  const [none, still] = mend([]), [sap, alone] = mend(['graft_sap']), [, grown] = mend(['graft_sap', 'fortifier']);
+  assert.ok(Math.abs(sap - none - S.RELICS.graft_sap.stats.nearStructRegen) < 0.3, 'Graft Sap: its hero mends beside a structure');
+  assert.equal(alone, still, 'the structure does not, without the Duo');
+  assert.ok(Math.abs(grown - still - S.SYNERGIES.living_bastion.effect.structRegen) < 0.3, 'Living Bastion: the structure mends too');
+
+  h.relics = ['slag_capacitor'];
+  h.ult = 0;
+  g.wrecks = [{ id: g.nextId++, x: h.x + 20, y: h.y, scrap: 10, drop: true, dead: undefined }];
+  run(g, S.SCAV_TIME + 0.2, { 1: { use: true } });
+  assert.ok(g.wrecks.length === 0 && h.ult >= S.RELICS.slag_capacitor.stats.scavUlt && h.phoenix > 0, 'Slag Capacitor: a wreck gives a shield and charge');
+});
+
+test('Thaw: a canon mission keeps its Relics, Eclipses and specialists out', () => {
+  const g = arena(115);
+  g.campaign = { canonLock: true };
+  g.wave = 3;
+  for (const h of g.heroes) h.relics = [];
+  const seen = new Set();
+  for (let n = 0; n < 40; n++) {
+    S.startDay(g);
+    for (const h of g.heroes) {
+      for (const id of h.draft?.choices ?? []) seen.add(id);
+      h.draft = undefined;
+    }
+  }
+  assert.ok(seen.size >= 10 && [...seen].every((id) => S.RELIC_IDS.indexOf(id) < 12), 'only the first twelve: ' + [...seen]);
+  const nights = new Set(), walkers = new Set();
+  for (let wave = 2; wave < 60; wave++) {
+    g.wave = wave;
+    S.startNight(g);
+    nights.add(g.eclipse);
+    for (const x of g.spawn) walkers.add(x.type);
+    g.spawn.length = 0;
+  }
+  assert.ok(nights.has('blood_moon') && !nights.has('shroud_fall') && !nights.has('tide_surge'), [...nights].join());
+  assert.ok(!['warden_husk', 'obelisk_bearer', 'tetherer'].some((id) => walkers.has(id)), [...walkers].join());
+});
+
+test('Thaw: the Marches flood at night, the Deck carries what stands on its belts and drops crates, and the Rift mends and answers a structure', () => {
+  const marsh = S.createGame(3, { map: 'marches' }), flats = S.mapTerrain(marsh).tidalFlats;
+  const wet = flats.flatMap((f) => [0, 1, 2, 3].map((k) => ({ x: f.x + Math.cos(k * 1.57) * f.r / 2, y: f.y + Math.sin(k * 1.57) * f.r / 2 })))
+    .find((p) => S.inFloodedTide(S.mapTerrain(marsh), p.x, p.y, 1));
+  const wader = place(marsh.heroes[DART], wet.x, wet.y), speed = S.heroDef(wader).speed;
+  S.step(marsh);
+  assert.equal(marsh.tideLevel, 0);
+  approx(S.heroSpeed(wader, marsh), speed);
+  Object.assign(marsh, { timer: 0.01 });
+  run(marsh, 0.1);
+  assert.equal(marsh.phase, 'night');
+  assert.equal(JSON.parse(S.snapshot(marsh)).tideLevel, 1, 'the tide is in the snapshot');
+  place(wader, wet.x, wet.y);
+  S.step(marsh);
+  approx(S.heroSpeed(wader, marsh), speed * S.MAPS.marches.tideSpeedMult);
+  assert.ok(wader.soaked > 0, 'wading soaks');
+
+  const deck = S.createGame(3, { map: 'barge' }), belt = S.mapTerrain(deck).conveyors[0], pad = S.mapTerrain(deck).cranePads[0];
+  deck.wrecks = [];
+  deck.dropTimer = 1e9;
+  const rider = place(deck.heroes[DART], belt.x, belt.y);
+  run(deck, 0.5);
+  const moved = { x: rider.x - belt.x, y: rider.y - belt.y };
+  assert.ok(Math.abs(moved.x * Math.cos(belt.angle) + moved.y * Math.sin(belt.angle) - belt.speed * 0.5) < 3, 'a belt carries a hero who stands on it');
+  // No belt holds an AI enemy back: whichever Ember it walks to, a Breaker (slower than a belt) still makes half its pace.
+  const walkers = S.mapTerrain(deck).conveyors.flatMap((c) => [0, 1, 2].map((team) => S.spawnEnemy(deck, 'breaker', team, c.x, c.y)));
+  const from = walkers.map((e) => ({ x: e.x, y: e.y }));
+  run(deck, 1);
+  walkers.forEach((e, k) => assert.ok(gap(e, from[k]) >= S.ENEMIES.breaker.speed / 2 - 1, 'a Breaker on belt ' + Math.floor(k / 3) + ' moved ' + gap(e, from[k])));
+  deck.enemies.length = 0;
+  deck.timer = 0.01;
+  const under = place(deck.heroes[COG], pad.x, pad.y);
+  run(deck, 0.1);
+  assert.ok(deck.dusk !== undefined, 'the night clock the cranes run on');
+  let warned = false;
+  for (let n = 0; n < 60 * (S.MAPS.barge.craneCycle + 2) && !deck.wrecks.some((w) => w.drop); n++) {
+    place(under, pad.x, pad.y);
+    under.hp = under.max;
+    S.step(deck);
+    warned ||= deck.hazards?.some((v) => v.kind === 'crane') ?? false;
+  }
+  assert.ok(warned, 'a crane warns on its pad first');
+  const crate = deck.wrecks.find((w) => w.drop);
+  assert.ok(crate && crate.scrap === S.MAPS.barge.craneScrap && gap(crate, pad) < 1, 'and leaves a crate where it drops');
+  assert.ok(under.hp < under.max, 'on whoever stood there');
+  assert.ok(deck.wrecks.filter((w) => w.drop).length <= S.SCRAP_DROP.maxActive);
+
+  const rift = S.createGame(3, { map: 'hearthvein' }), map = S.mapTerrain(rift), fissure = map.rootFissures[0], crystal = map.crystals[0];
+  const resting = place(rift.heroes[DART], fissure.x, fissure.y);
+  resting.hp = 40;
+  run(rift, 1);
+  assert.ok(Math.abs(resting.hp - 40 - S.MAPS.hearthvein.fissureHealPerSec) < 0.2, 'a fissure mends a hero in it');
+  S.addStruct(rift, 'wall', 0, Math.floor(crystal.x / S.CELL) + 1, Math.floor(crystal.y / S.CELL));
+  const warmed = place(rift.heroes[COG], crystal.x + 30, crystal.y + 30), rival = place(rift.heroes[AZURE + COG], crystal.x - 30, crystal.y + 30);
+  warmed.hp = rival.hp = 40;
+  rift.timer = 0.01;
+  rift.onlyEclipse = 'blood_moon';
+  for (let n = 0; n < 60 * 9 && !rift.fx.some((f) => f.kind === 'crystal_pulse'); n++) {
+    for (const o of [warmed, rival]) Object.assign(place(o, o.x, o.y), { hp: 40 });
+    place(warmed, crystal.x + 30, crystal.y + 30);
+    place(rival, crystal.x - 30, crystal.y + 30);
+    S.step(rift);
+  }
+  assert.ok(warmed.hp > 40 && warmed.phoenix > 0, 'a crystal pulses for the team that built beside it');
+  assert.ok(!rival.phoenix, 'and for no other');
+});
+
+/** A match in which the next night falls at once under one Eclipse, on the third night. */
+function duskUnder(eclipse, opts) {
+  const g = Object.assign(S.createGame(9, opts), { onlyEclipse: eclipse, wave: 2, timer: 0.01, dropTimer: 1e9, wrecks: [] });
+  run(g, 0.1);
+  assert.equal(g.eclipse, eclipse);
+  return g;
+}
+
+test('Thaw: Shroud Fall drops a marked piece near each team, and a King Tide slows waders and pays more', () => {
+  const g = duskUnder('shroud_fall'), E = S.ECLIPSES.shroud_fall;
+  const meteors = () => g.zones?.filter((z) => z.kind === 'shroud_meteor') ?? [];
+  run(g, E.every - 0.2);
+  assert.equal(meteors().length, 0, 'none before the first is due');
+  run(g, 0.3);
+  assert.equal(meteors().length, 3, 'one for each standing team');
+  for (const z of meteors()) assert.ok(g.heroes.some((h) => gap(h, z) <= 121) && z.r === E.r && z.team === -1);
+  const z = meteors()[0], victim = place(g.heroes[DART], z.x, z.y), before = victim.hp + victim.shield;
+  const drops = g.wrecks.length;
+  for (let n = 0; n < 60 * E.windup + 6; n++) {
+    place(victim, z.x, z.y);
+    S.step(g);
+  }
+  assert.ok(before - victim.hp - victim.shield >= E.dmg - 1e-6, 'it hurts whoever stays under it');
+  assert.ok(g.fx.some((f) => f.kind === 'shroud_meteor'));
+  assert.ok(g.wrecks.length > drops && g.wrecks.filter((w) => w.drop).every((w) => w.scrap === E.scrapDrop), 'and leaves Scrap where it lands');
+
+  const tide = duskUnder('tide_surge'), T = S.ECLIPSES.tide_surge, h = tide.heroes[DART], speed = S.heroDef(h).speed;
+  place(h, S.ARENA.x + S.ARENA.r - T.ringInward / 2, S.ARENA.y);
+  approx(S.heroSpeed(h, tide), speed * (1 - T.slow));
+  place(h, S.ARENA.x + S.ARENA.r - T.ringInward - 40, S.ARENA.y);
+  approx(S.heroSpeed(h, tide), speed);
+  const scrap = tide.teams[0].scrap;
+  hit(tide, h, Object.assign(S.spawnEnemy(tide, 'breaker', 0, h.x - 200, h.y), { stun: 9 }), 99999);
+  assert.equal(tide.teams[0].scrap - scrap, Math.round(S.ENEMIES.breaker.bounty * T.scrapMult));
+  let rolled = false;
+  for (let n = 0; n < 60 * 7 && !rolled; n++) {
+    S.step(tide);
+    rolled = tide.fx.some((f) => f.kind === 'tide_surge');
+  }
+  assert.ok(rolled, 'the water is shown coming in');
+});
+
+test('Thaw: an Aegis-Husk turns shots on its plate, a Cinder-Spire raises an Obelisk and a Mire-Dragger holds a hero', () => {
+  const nights = (wave) => {
+    const g = Object.assign(S.createGame(1), { wave: wave - 1, onlyEclipse: 'blood_moon' });
+    S.startNight(g);
+    return new Set(g.spawn.map((x) => x.type));
+  };
+  assert.deepEqual(['warden_husk', 'obelisk_bearer', 'tetherer'].map((id) => [3, 4, 5, 6].find((w) => nights(w).has(id))), [4, 5, 6]);
+
+  const { g, h } = customHero('dart'), husk = Object.assign(S.spawnEnemy(g, 'warden_husk', 0, h.x + 200, h.y), { stun: 9, aim: Math.PI });
+  const shoot = (from) => {
+    const hp = husk.hp;
+    g.shots.push({ id: g.nextId++, x: husk.x - from * 12, y: husk.y, vx: from * 600, vy: 0, ttl: 1, dmg: 10, team: 0, owner: 1 });
+    S.step(g);
+    return hp - husk.hp;
+  };
+  approx(shoot(1), 10 * (1 - S.ENEMIES.warden_husk.frontalDR));
+  approx(shoot(-1), 10);
+  g.enemies.length = 0;
+
+  const O = S.ENEMIES.obelisk_bearer, spire = S.spawnEnemy(g, 'obelisk_bearer', 0, h.x, h.y + 500);
+  run(g, O.plantEvery / 2 + O.plantTime + 0.2);
+  const obelisk = g.zones.find((z) => z.kind === 'obelisk');
+  assert.ok(obelisk && obelisk.hp === O.obelisk.hp && obelisk.team === -1, 'the Obelisk stands');
+  const runner = S.spawnEnemy(g, 'skitter', 0, obelisk.x + 40, obelisk.y);
+  S.step(g);
+  assert.ok(runner.haste > 0 && spire.hexCd > 0, 'and hastens the AI enemies round it');
+  hit(g, h, obelisk, O.obelisk.hp + 1);
+  S.step(g);
+  assert.ok(!g.zones?.some((z) => z.kind === 'obelisk'), 'until a hero shoots it down');
+  g.enemies.length = 0;
+
+  const D = S.ENEMIES.tetherer.tether, drag = S.spawnEnemy(g, 'tetherer', 0, h.x + 150, h.y);
+  run(g, D.windup + 0.1);
+  assert.ok(h.tethered > 0 && drag.tetherTarget && g.fx.some((f) => f.kind === 'tether' && Number.isFinite(f.aim)), 'the line goes on after its wind-up');
+  const far = gap(h, drag);
+  S.step(g, { 1: { sprint: true, mx: -1, my: 0 } });
+  assert.ok(!(h.sprint > 0), 'a held hero cannot sprint');
+  run(g, 0.5);
+  assert.ok(gap(h, drag) < far, 'and is drawn in');
+  hit(g, h, drag, 99999);
+  assert.equal(h.tethered, undefined, 'its death lets go');
+});
+
+test('Thaw: the Chorus changes stance and the Hollow Star hides behind turning rings', () => {
+  const { g, h } = customHero('patch'), C = S.ENEMIES.chorus; // a gun with no rule of its own against bosses
+  const chorus = S.spawnEnemy(g, 'chorus', 0, h.x + 400, h.y);
+  const lose = (target, dmg, dx = 0) => {
+    const hp = target.hp;
+    g.shots.push({ id: g.nextId++, x: target.x + dx, y: target.y, vx: 0, vy: 0, ttl: 1, dmg, team: 0, owner: 1 });
+    S.step(g);
+    return hp - target.hp;
+  };
+  S.step(g);
+  assert.equal(chorus.stance, 'anvil');
+  const shrugged = lose(chorus, 100);
+  run(g, C.stanceEvery);
+  assert.equal(chorus.stance, 'dart');
+  approx(shrugged / lose(chorus, 100), C.stanceRules.anvil.taken);
+  run(g, C.stanceEvery);
+  assert.equal(chorus.stance, 'patch');
+  assert.ok(g.fx.some((f) => f.kind === 'stance_shift'));
+  const pup = S.spawnEnemy(g, 'breaker', 0, chorus.x + 60, chorus.y);
+  pup.hp -= 50;
+  const hp = chorus.hp, pupHp = pup.hp;
+  run(g, 1);
+  assert.ok(chorus.hp - hp > C.stanceRules.patch.regen * 0.9 && pup.hp > pupHp, 'in its Patch stance it mends itself and the pack');
+  g.enemies.length = 0;
+
+  const star = S.spawnEnemy(g, 'hollow_star', 0, h.x + 400, h.y), R = S.ENEMIES.hollow_star.rings;
+  assert.deepEqual(star.rings, [R.hp, R.hp, R.hp]);
+  assert.equal(lose(star, 50, 10), 0, 'a shot that meets a ring is spent on it');
+  assert.equal(star.rings[0], R.hp - 50);
+  assert.equal(lose(star, 50, -10), 50, 'one that comes between two rings lands');
+  const left = star.rings[0];
+  assert.ok(Math.abs(lose(star, left + 80, 10) - 80) < 0.5 && star.rings[0] === 0, 'a shot that breaks a ring goes on with what is left (the ring mends a little first)');
+  assert.ok(g.fx.some((f) => f.kind === 'ring_break'));
+  assert.equal(lose(star, 50, 10), 50, 'and the gap stays open');
+  assert.ok(star.spin > 0, 'the rings turn');
+  for (let n = 0; n < 60 * 9 && !star.beam; n++) S.step(g);
+  assert.ok(star.beam && Number.isFinite(star.beam.aim + star.beam.start), 'it sweeps a beam as the Void Weaver does');
+});
+
+test('Thaw: the Pear Sapling grows a grove for 30 Scrap and the Provident Beacon calls down crates and trouble', () => {
+  const g = arena(), h = shrineAtMid(g, 'root_shrine'), R = S.SHRINES.root_shrine, T = g.teams[0];
+  T.scrap = R.cost - 1;
+  run(g, S.SHRINE_DEF.channelTime + 0.5);
+  assert.ok(g.shrine && T.scrap === R.cost - 1, 'it waits for a team that can pay');
+  T.scrap = R.cost + 5;
+  S.step(g);
+  assert.equal(T.scrap, 5);
+  assert.ok(!g.shrine && h.draft, 'the Scrap is taken and a hero with nothing to reforge drafts');
+  const grove = g.zones.find((z) => z.kind === 'living_grove');
+  assert.ok(grove && grove.team === 0 && gap(grove, T.ember) < 1 && g.fx.some((f) => f.kind === 'grove_bloom'));
+  const mate = place(g.heroes[COG], T.ember.x + 100, T.ember.y), rival = place(g.heroes[AZURE], T.ember.x - 100, T.ember.y);
+  mate.hp = rival.hp = 30;
+  run(g, 1);
+  assert.ok(Math.abs(mate.hp - 30 - R.healPerSec) < 0.3 && rival.hp <= 30.01, 'the grove heals its own team');
+  S.startDay(g);
+  S.step(g);
+  assert.ok(!g.zones?.some((z) => z.kind === 'living_grove'), 'until the next dawn');
+
+  const b = arena(), lit = shrineAtMid(b, 'barge_beacon');
+  lit.x += 70; // in the ring, clear of the Tear that opens at its middle
+  const drops = () => b.wrecks.filter((w) => w.drop);
+  run(b, S.SHRINE_DEF.channelTime + 0.1);
+  assert.equal(drops().length, S.SHRINES.barge_beacon.drops);
+  assert.ok(drops().every((w) => w.scrap === S.SCRAP_DROP.maxScrap && Math.abs(gap(w, MID) - 70) < 1));
+  assert.equal(b.pickups.length, 1, 'a Tear opens');
+  assert.ok(b.enemies.length >= 5 && b.fx.some((f) => f.kind === 'foghorn') && lit.alive, 'and the foghorn is heard');
+});
+
+test('Thaw: its fields ride the snapshot and come back from JSON in the one layout', () => {
+  const g = duskUnder('shroud_fall', { map: 'marches', heroChoices: { 1: { kind: 'loom' }, 2: { kind: 'vesper' }, 6: { kind: 'kestrel', aspect: 1 }, 5: { kind: 'anvil', aspect: 2 } } });
+  for (const type of ['warden_husk', 'obelisk_bearer', 'tetherer', 'hollow_star', 'chorus']) S.spawnEnemy(g, type, 0, MID.x, MID.y);
+  const bots = (s) => Object.fromEntries(s.heroes.map((h) => [h.i, { fire: true, q: h.i % 2 === 0, aim: h.i }]));
+  for (const h of g.heroes) h.ult = 100;
+  S.step(g, Object.fromEntries(g.heroes.map((h) => [h.i, { r: true, q: true, aim: 0 }])));
+  run(g, 9, bots);
+  const wire = JSON.parse(S.snapshot(g));
+  assert.equal(wire.tideLevel, 1);
+  assert.ok(wire.zones.length && wire.zones.every((z) => z.kind && Number.isFinite(z.x + z.y + z.ttl)));
+  assert.ok(wire.enemies.some((e) => e.rings) && wire.enemies.some((e) => e.stance) && wire.enemies.some((e) => e.aim !== undefined));
+  const back = S.reshape(JSON.parse(JSON.stringify(g)));
+  for (const list of ['heroes', 'enemies', 'structs', 'wrecks', 'zones', 'fx']) {
+    assert.ok(g[list].length, list);
+    assert.equal(new Set(g[list].map((o) => Object.keys(o).join())).size, 1, list + ' share a layout');
+    assert.deepEqual(Object.keys(back[list][0]), Object.keys(g[list][0]), list);
+  }
+  assert.deepEqual(Object.keys(back), Object.keys(g));
+  run(g, 3, bots);
+  run(back, 3, bots);
+  assert.equal(JSON.stringify(back), JSON.stringify(g), 'and the match plays on from it as it would have');
+});
+
+test('Thaw edge rules: Pyre Brand/Resonance, fireCone decoys, Gatekeeper barrier, Tide shields, Ringmaster guard, Tidestone empower, lampReach recycle, crane drops, harpoonReach', () => {
+  // 1. Pyre Brand burn ticks do not charge Ultimate (even after Loom's Maelstrom Well).
+  {
+    const { g, h } = customHero('loom');
+    h.relics.push('pyre_brand');
+    h.ult = 100;
+    const dummy = S.spawnEnemy(g, 'breaker', 0, h.x + 120, h.y);
+    dummy.stun = 9;
+    S.step(g, { [h.i]: { r: true, aim: 0 } });
+    run(g, 3);
+    assert.equal(h.ult, 0, 'Pyre Brand burns from an Ultimate must not refill Ult');
+  }
+
+  // 2. Pyre Resonance boosts burn tick damage by 1.15x.
+  {
+    const burnTotal = (extraRelics) => {
+      const { g, h } = customHero('cinder');
+      h.relics.push(...extraRelics);
+      const dummy = S.spawnEnemy(g, 'breaker', 0, h.x + 120, h.y);
+      dummy.stun = 9;
+      dummy.burn = { owner: h.i, ttl: 1, dps: undefined };
+      const before = dummy.hp;
+      run(g, 1.1);
+      return before - dummy.hp;
+    };
+    approx(burnTotal(['pyre_brand', 'overcharge', 'arc_coil']) / burnTotal([]), 1.15);
+  }
+
+  // 3. Cinder fireCone damages an Obelisk and a rival Rootling.
+  {
+    const { g, h } = customHero('cinder');
+    const ob = { id: g.nextId++, kind: 'obelisk', x: h.x + 110, y: h.y, ttl: 10, team: -1, owner: -1, hp: 90, max: 90 };
+    g.zones = [ob];
+    run(g, 0.5, { [h.i]: { fire: true, aim: 0 } });
+    assert.ok(ob.hp < 90, 'fireCone damages Obelisk');
+    const rival = g.heroes[AZURE];
+    const root = { id: g.nextId++, kind: 'rootling', x: h.x + 110, y: h.y, ttl: 10, team: rival.team, owner: rival.i, hp: 70, max: 70 };
+    g.zones = [root];
+    run(g, 0.5, { [h.i]: { fire: true, aim: 0 } });
+    assert.ok(root.hp < 70, 'fireCone damages rival Rootling');
+  }
+
+  // 4. Gatekeeper Q raises a 60-point barrier for 3 s, scaled by Tide Resonance.
+  {
+    const gate = (relics) => {
+      const { g, h } = customHero('anvil', 2);
+      h.relics.push(...relics);
+      const baseMax = h.shieldMax;
+      S.step(g, { [h.i]: { q: true, aim: 0 } });
+      return { g, h, gained: h.shieldMax - baseMax };
+    };
+    const plain = gate([]), tide = gate(['vampiric', 'tidestone', 'cryo_core']);
+    approx(plain.gained, 60);
+    approx(tide.gained, 60 * 1.15);
+    run(plain.g, 3.1);
+    assert.equal(plain.h.shieldMax, 100, 'Gatekeeper barrier expires after 3 s');
+  }
+
+  // 5. Tide Resonance scales Forge Q, Aegis Weave, and Slag Capacitor shields.
+  {
+    const { g, h } = customHero('forge');
+    h.relics.push('vampiric', 'aegis_weave', 'tidestone', 'slag_capacitor');
+    S.addStruct(g, 'wall', h.team, Math.floor(h.x / S.CELL), Math.floor(h.y / S.CELL)).hp = 100;
+    h.shieldMax = 200;
+    h.shield = 0;
+    h.shieldCd = 9;
+    S.step(g, { [h.i]: { q: true, aim: 0 } });
+    const mult = S.TRIO_RESONANCES.tide.effect.shieldHealMult;
+    approx(h.shield, (25 + S.RELICS.aegis_weave.stats.qShield) * mult);
+    g.wrecks.push({ id: g.nextId++, x: h.x, y: h.y, scrap: 10 });
+    h.phoenix = h.phoenixTtl = undefined;
+    const maxBefore = h.shieldMax;
+    run(g, S.SCAV_TIME + 0.1, { [h.i]: { use: true } });
+    approx(h.shieldMax - maxBefore, S.RELICS.slag_capacitor.stats.scavShield * mult);
+  }
+
+  // 6. Ringmaster Aegis does not revive a dead Ember.
+  {
+    const { g, h } = customHero('forge', 2);
+    g.teams[h.team].ember.hp = 0;
+    h.ult = 100;
+    S.step(g, { [h.i]: { r: true } });
+    assert.equal(g.teams[h.team].ember.hp, 0);
+  }
+
+  // 7. Empowered Tidestone slows more than unempowered Tidestone and clears on expiry.
+  {
+    const soakSpeed = (emp) => {
+      const { g, h } = customHero('dart');
+      h.relics.push('tidestone');
+      if (emp) h.empowered.push('tidestone');
+      const e = Object.assign(S.spawnEnemy(g, 'breaker', 0, h.x + 120, h.y), { stun: 0 });
+      g.shots.push({ id: g.nextId++, x: e.x - 10, y: e.y, vx: 600, vy: 0, ttl: 1, dmg: 1, team: 0, owner: h.i });
+      S.step(g);
+      const x1 = e.x, y1 = e.y;
+      S.step(g);
+      return { g, e, speed: Math.hypot(e.x - x1, e.y - y1) / DT };
+    };
+    const plain = soakSpeed(false), emp = soakSpeed(true);
+    assert.ok(emp.speed < plain.speed - 0.5 && emp.e.soaked > 0);
+    run(emp.g, 3);
+    assert.equal(emp.e.soaked, undefined);
+    assert.equal(emp.e.soakSlow, undefined);
+  }
+
+  // 8. tryRemove recycles a structure inside lampReach outside BUILD_RANGE.
+  {
+    const { g, h } = customHero('cog');
+    const lcx = Math.floor((h.x + S.BUILD_RANGE - 40) / S.CELL), lcy = Math.floor(h.y / S.CELL);
+    S.addStruct(g, 'lamp', h.team, lcx, lcy).wait = 0;
+    const wcx = lcx + 3, wcy = lcy;
+    const wall = S.addStruct(g, 'wall', h.team, wcx, wcy);
+    assert.ok(gap(h, wall) > S.BUILD_RANGE);
+    const scrapBefore = g.teams[h.team].scrap;
+    S.step(g, { [h.i]: { remove: { cx: wcx, cy: wcy } } });
+    assert.equal(S.structAt(g, wcx, wcy), undefined);
+    assert.ok(g.teams[h.team].scrap > scrapBefore);
+  }
+
+  // 9. Crane crates (12 Scrap) never evict richer 20 Scrap drops when the cap is full.
+  {
+    const g = S.createGame(42, { map: 'barge' });
+    g.timer = g.dropTimer = 1e9;
+    const m = S.mapTerrain(g);
+    g.wrecks = Array.from({ length: S.SCRAP_DROP.maxActive }, (_, k) => ({
+      id: g.nextId++, x: MID.x + k * 20, y: MID.y, scrap: 20, drop: true, dead: undefined,
+    }));
+    S.startNight(g);
+    run(g, S.MAPS.barge.craneCycle + 1);
+    assert.ok(m.cranePads.length > 0);
+    assert.ok(g.wrecks.filter((w) => w.drop).every((w) => w.scrap === 20), '12 Scrap crane crates did not evict 20 Scrap drops');
+  }
+
+  // 10. harpoonReach stops at a friendly blocking Wall in front of a foe.
+  {
+    const { g, h } = customHero('kestrel');
+    h.aim = 0;
+    const foe = S.spawnEnemy(g, 'breaker', 0, h.x + 220, h.y);
+    const cx = Math.floor((h.x + 120) / S.CELL), cy = Math.floor(h.y / S.CELL);
+    S.addStruct(g, 'wall', h.team, cx, cy).wait = 0;
+    const res = S.harpoonReach(g, h, S.HEROES.kestrel.q.range);
+    assert.equal(res.hooked, null);
+    assert.ok(res.reach < Math.hypot(foe.x - h.x, foe.y - h.y));
   }
 });

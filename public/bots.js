@@ -6,7 +6,7 @@ import { BOT_DIFFICULTIES } from './rooms.js';
 import { nearestGrove, groveStatus, terrainRaycast, terrainBlocked } from './maps.js';
 import { campaignBotDirective } from './campaign.js';
 
-// Best first. Completing a duo moves a choice up ten places.
+// Best first. Completing a duo moves a choice up fifteen places: ten in the lists as written here, which the Thaw's eight make half as long again.
 const PRIORITY = {
   anvil: ['thorns', 'vampiric', 'overcharge', 'salvager', 'capacitor', 'rapidbolt', 'executioner', 'hollowpoint', 'pierce', 'arc_coil', 'swiftstep', 'fortifier'],
   dart: ['rapidbolt', 'swiftstep', 'capacitor', 'salvager', 'vampiric', 'thorns', 'overcharge', 'executioner', 'arc_coil', 'pierce', 'hollowpoint', 'fortifier'],
@@ -18,6 +18,10 @@ const PRIORITY = {
   // The marksman's rail already outdamages every other gun from beyond their reach: it drafts to stay alive, damage last.
   prism: ['swiftstep', 'vampiric', 'capacitor', 'overcharge', 'salvager', 'thorns', 'fortifier', 'rapidbolt', 'hollowpoint', 'arc_coil', 'executioner', 'pierce'],
   bramble: ['rapidbolt', 'arc_coil', 'hollowpoint', 'overcharge', 'executioner', 'capacitor', 'swiftstep', 'vampiric', 'pierce', 'thorns', 'fortifier', 'salvager'],
+  // Loom and Vesper work through their Q, so its cooldown comes first. Kestrel lives on its gun and its legs.
+  loom: ['capacitor', 'swiftstep', 'overcharge', 'rapidbolt', 'thorns', 'vampiric', 'arc_coil', 'hollowpoint', 'salvager', 'pierce', 'executioner', 'fortifier'],
+  vesper: ['capacitor', 'overcharge', 'swiftstep', 'rapidbolt', 'fortifier', 'hollowpoint', 'arc_coil', 'vampiric', 'salvager', 'thorns', 'pierce', 'executioner'],
+  kestrel: ['rapidbolt', 'swiftstep', 'executioner', 'capacitor', 'hollowpoint', 'vampiric', 'overcharge', 'pierce', 'salvager', 'arc_coil', 'thorns', 'fortifier'],
 };
 // Interleave the expansion picks by role. The tail includes every remaining
 // option in catalog order so a new card never gets the implicit rank -1.
@@ -30,10 +34,28 @@ const specials = {
   cinder: ['aegis_weave', 'cryo_core', 'berserker', 'ricochet', 'chrono_shard', 'phase_cloak'],
   prism: ['aegis_weave', 'phase_cloak', 'adrenaline', 'scrap_magnet', 'chrono_shard', 'ricochet'],
   bramble: ['cryo_core', 'ricochet', 'chrono_shard', 'adrenaline', 'aegis_weave', 'bounty_hunter'],
+  loom: ['chrono_shard', 'aegis_weave', 'cryo_core', 'ricochet', 'adrenaline', 'phase_cloak'],
+  vesper: ['chrono_shard', 'aegis_weave', 'ember_heart', 'cryo_core', 'ricochet', 'phase_cloak'],
+  kestrel: ['adrenaline', 'aegis_weave', 'bounty_hunter', 'ricochet', 'scrap_magnet', 'phase_cloak'],
+};
+// The Thaw's eight, best first for each hero: every third place from the fourth, after the picks above are in.
+const thaw = {
+  anvil: ['barge_anchor', 'graft_sap', 'pyre_brand', 'tidestone', 'shatter_lens', 'slag_capacitor', 'echo_chime', 'hearth_compass'],
+  dart: ['hearth_compass', 'slag_capacitor', 'tidestone', 'shatter_lens', 'echo_chime', 'pyre_brand', 'graft_sap', 'barge_anchor'],
+  patch: ['graft_sap', 'echo_chime', 'tidestone', 'barge_anchor', 'hearth_compass', 'slag_capacitor', 'shatter_lens', 'pyre_brand'],
+  cog: ['graft_sap', 'barge_anchor', 'tidestone', 'echo_chime', 'slag_capacitor', 'shatter_lens', 'pyre_brand', 'hearth_compass'],
+  forge: ['graft_sap', 'barge_anchor', 'echo_chime', 'tidestone', 'slag_capacitor', 'pyre_brand', 'shatter_lens', 'hearth_compass'],
+  cinder: ['pyre_brand', 'graft_sap', 'barge_anchor', 'shatter_lens', 'tidestone', 'slag_capacitor', 'echo_chime', 'hearth_compass'],
+  prism: ['shatter_lens', 'tidestone', 'hearth_compass', 'echo_chime', 'slag_capacitor', 'pyre_brand', 'graft_sap', 'barge_anchor'],
+  bramble: ['shatter_lens', 'pyre_brand', 'echo_chime', 'tidestone', 'graft_sap', 'barge_anchor', 'slag_capacitor', 'hearth_compass'],
+  loom: ['echo_chime', 'tidestone', 'pyre_brand', 'shatter_lens', 'graft_sap', 'barge_anchor', 'slag_capacitor', 'hearth_compass'],
+  vesper: ['graft_sap', 'shatter_lens', 'echo_chime', 'pyre_brand', 'tidestone', 'barge_anchor', 'slag_capacitor', 'hearth_compass'],
+  kestrel: ['hearth_compass', 'shatter_lens', 'tidestone', 'echo_chime', 'slag_capacitor', 'pyre_brand', 'graft_sap', 'barge_anchor'],
 };
 for (const [kind, order] of Object.entries(PRIORITY)) {
   const preferred = specials[kind];
   for (let n = 0; n < preferred.length; n++) order.splice(4 + 2 * n, 0, preferred[n]);
+  for (let n = 0; n < thaw[kind].length; n++) order.splice(3 + 3 * n, 0, thaw[kind][n]);
   order.push(...RELIC_IDS.filter(id => !order.includes(id)));
 }
 
@@ -45,7 +67,7 @@ function draftPick(s, h) {
   let best = 0, score = Infinity;
   h.draft.choices.forEach((id, i) => {
     const duo = Object.values(SYNERGIES).some(({ req }) => req.includes(id) && req.every((r) => r === id || hasRelic(h, r)));
-    const rank = PRIORITY[h.kind].indexOf(id) - (duo ? 10 : 0);
+    const rank = PRIORITY[h.kind].indexOf(id) - (duo ? 15 : 0);
     if (rank < score || rank === score && duo) {
       best = i;
       score = rank;
@@ -178,6 +200,19 @@ function rivalThing(s, h, range, sight) {
   return nearest(s.structs, h.x, h.y, range, (st) => st.team !== h.team && st.type !== 'spikes' && visible(s, h, st, sight));
 }
 
+// The share of a foe's health a bot counts when it picks a target. Less: it must die first. More: shots at it are largely
+// wasted (an Aegis-Husk seen from its plated front, the Chorus while its Anvil stance shrugs most of a hit off).
+const URGENT = { hexer: 0.23, sapper: 0.38, leech: 0.35, obelisk_bearer: 0.3, tetherer: 0.3 };
+function urgency(h, o) {
+  const d = ENEMIES[o.type];
+  if (o.type === 'burrower') return o.tunnel ? 0.18 : 1;
+  if (o.tetherTarget) return 0.15; // it has a hero on its line
+  if (d.frontArc !== undefined && Math.cos(Math.atan2(h.y - o.y, h.x - o.x) - o.aim) > Math.cos(d.frontArc / 2)) return 1 / (1 - d.frontalDR);
+  const stance = d.stanceRules?.[o.stance];
+  if (stance) return stance.taken ? 1 / stance.taken : stance.regen ? 0.6 : 1;
+  return URGENT[o.type] ?? 1;
+}
+
 /**
  * The hostile unit in range with the least health left after weighting elite threats. Of two with the same (two rival
  * Darts, both unhurt) it is the nearer, never the one that comes first in the list of heroes: that favoured the last team.
@@ -188,9 +223,7 @@ function weakestHostile(s, h, range, sight) {
   for (const o of s.enemies) {
     const d2 = dist2(h.x, h.y, o.x, o.y);
     if (d2 > r2 || o.dead || !visible(s, h, o, sight)) continue;
-    const priority = o.type === 'hexer' ? 0.23 : o.type === 'sapper' ? 0.38 :
-      o.type === 'leech' ? 0.35 : o.type === 'burrower' && o.tunnel ? 0.18 : 1;
-    const hp = o.hp * priority * (o.elite ? 0.55 : 1); // favour dangerous elites, but still finish nearly dead foes
+    const hp = o.hp * urgency(h, o) * (o.elite ? 0.55 : 1); // favour dangerous elites, but still finish nearly dead foes
     if (d2 <= r2 && (hp < bestHp || (hp === bestHp && (d2 < bestD2 || d2 === bestD2 && nearerMid(o, best))))) {
       bestHp = hp;
       best = o;
@@ -252,7 +285,8 @@ function escapeHazard(s, h, skill) {
   const margin = 18 * skill.reaction;
   for (const v of s.hazards ?? []) if (gap(h, v) < v.r + margin) return away(h, v);
   for (const z of s.zones ?? []) {
-    if (z.kind === 'solar' && gap(h, z) < z.r + margin) return away(h, z);
+    if ((z.kind === 'solar' || z.kind === 'shroud_meteor') && gap(h, z) < z.r + margin) return away(h, z);
+    if (z.kind === 'salvo' && z.team !== h.team && s.pvp !== false && gap(h, z) < z.r + margin) return away(h, z);
     if (z.kind === 'mortar' && z.team !== h.team && s.pvp !== false && gap(h, z) < STRUCTS.mortar.splashR) return away(h, z);
     if (z.kind === 'orbital' && z.team !== h.team && s.pvp !== false) {
       // A rival Prism's marked lane: step sideways out of it before the beam lands, as anyone watching the mark would.
@@ -269,7 +303,7 @@ function escapeHazard(s, h, skill) {
     if (e.type === 'sapper' && gap(h, e) < ENEMIES.sapper.fuse.r + margin) return away(h, e);
     if (e.tunnel && gap(h, e.tunnel) < ENEMIES.burrower.tunnel.r + margin) return away(h, e.tunnel);
     if (e.beam) {
-      const b = ENEMIES.void_weaver.beam, d = gap(h, e);
+      const b = ENEMIES[e.type].beam, d = gap(h, e);
       if (d > b.range + margin) continue;
       const angle = Math.atan2(h.y - e.y, h.x - e.x);
       const relative = Math.atan2(Math.sin(angle - e.beam.aim), Math.cos(angle - e.beam.aim));
@@ -333,7 +367,7 @@ export function botInput(s, i, spend = true, difficulty = s.botDifficulty ?? 'st
   // transit, on its way to something that matters more than the fight (home when hurt, a patient, a repair), with no detour;
   // hold, keeping its team's count in the Core's ring, where a power-up beside the ring is still worth the step.
   let goal = post(h.team, h.i % TEAM_SIZE), stopAt = 12, wreck = null, transit = hurt, hold = false, raiding = call === 'raid';
-  const striker = h.kind === 'dart' || h.kind === 'prism';
+  const striker = h.kind === 'dart' || h.kind === 'prism' || h.kind === 'kestrel';
   const front = h.kind === 'anvil' || h.kind === 'cinder';
   // Anvil and Dart can break off a raid with Fortify and Dash. Cinder and
   // Prism guard and scavenge unless called out, with Prism also hunting convoys.
@@ -342,7 +376,7 @@ export function botInput(s, i, spend = true, difficulty = s.botDifficulty ?? 'st
   for (const o of s.heroes) {
     if (o.team !== h.team || !o.alive || o === h) continue;
     if (o.kind === 'patch' && closerTo(h, o, medic)) medic = o;
-    if ((o.kind === 'dart' || o.kind === 'prism') && closerTo(h, o, dartMate)) dartMate = o;
+    if ((o.kind === 'dart' || o.kind === 'prism' || o.kind === 'kestrel') && closerTo(h, o, dartMate)) dartMate = o;
     if ((o.kind === 'anvil' || o.kind === 'cinder') && o.hp >= o.max * 0.5 && closerTo(h, o, guard)) guard = o;
     if (h.kind === 'patch' && !hurt && o.hp < o.max * 0.6 && dist2(h.x, h.y, o.x, o.y) < 500 * 500) {
       const f = o.hp / o.max;
@@ -538,7 +572,9 @@ export function botInput(s, i, spend = true, difficulty = s.botDifficulty ?? 'st
   const turret = foeD <= gun.range || !raiding ? null : nearestRivalTurret(s, h, gun.range, sight);
   const focus = rally && gap(h, rally) < gun.range && visible(s, h, rally, sight) ? rally : null;
   const cargo = convoy && foeD > gun.range * 0.55 && gap(h, s.convoy) < gun.range && visible(s, h, s.convoy, sight) ? s.convoy : null;
-  let target = focus || cargo || (foeD <= gun.range ? weakestHostile(s, h, gun.range, sight) : null) || turret || (raiding ? rivalThing(s, h, gun.range, sight) : null);
+  // An Obelisk in range comes down before the pack it hastens, unless something is already at the bot's throat.
+  const obelisk = s.zones && foeD > gun.range * 0.45 ? nearest(s.zones, h.x, h.y, gun.range, (z) => z.kind === 'obelisk' && visible(s, h, z, sight)) : null;
+  let target = focus || cargo || obelisk || (foeD <= gun.range ? weakestHostile(s, h, gun.range, sight) : null) || turret || (raiding ? rivalThing(s, h, gun.range, sight) : null);
   if (target?.turrets?.length) target = nearest(target.turrets, h.x, h.y, gun.range, () => true) ?? target;
   if (target) {
     out.aim = Math.atan2(target.y - h.y, target.x - h.x);
@@ -680,7 +716,26 @@ export function botInput(s, i, spend = true, difficulty = s.botDifficulty ?? 'st
     out.q = foeD < def.q.range + def.q.triggerR;
     out.r = crowd(s, h, def.r.r * 1.7) >= 3 || s.shots.some(sh =>
       sh.team !== h.team && gap(sh, h) < def.r.r + 180 && (sh.x - h.x) * sh.vx + (sh.y - h.y) * sh.vy < 0);
-  } else {
+  } else if (h.kind === 'loom' || h.kind === 'vesper' || h.kind === 'kestrel') {
+    // Their casts land on the nearest foe down the aim, so each counts the pack round the unit it is aiming at.
+    const unit = target && (target.i !== undefined || ENEMIES[target.type]) ? target : null;
+    const pack = (r) => unit ? crowd(s, { x: unit.x, y: unit.y, team: h.team }, r) : 0;
+    const q = def.q;
+    if (h.kind === 'loom') {
+      out.q = foeD < q.range * 0.85;
+      out.r = pack(def.r.r) >= 4;
+    } else if (h.kind === 'vesper') {
+      out.q = foeD < gun.range;
+      // Canopy Bloom is for a pack in its reach, or for two hurt teammates standing in it.
+      let low = 0;
+      for (const o of s.heroes) if (o.team === h.team && o.alive && o.hp < o.max * 0.5 && dist2(h.x, h.y, o.x, o.y) <= def.r.r ** 2) low++;
+      out.r = low >= 2 || crowd(s, h, def.r.r) >= 4;
+    } else {
+      // The hook lands Kestrel beside what it marks, so it is a finisher: a lone target the hit and a volley will kill, while healthy.
+      out.q = !!unit && unit.i === undefined && unit.hp <= q.dmg + gun.dmg * gun.pellets && h.hp >= h.max * 0.75 && gap(h, unit) < q.range && pack(200) <= 2;
+      out.r = pack(def.r.r * 1.3) >= 3 || !!focus;
+    }
+  } else if (h.kind === 'cog') {
     out.q = foeD < 400 && !s.disabledStructs?.includes('turret');
     for (const st of s.structs) {
       if (st.team === h.team && st.type !== 'spikes' && st.hp < st.max * 0.5) {

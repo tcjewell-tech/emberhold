@@ -9,15 +9,15 @@ export const EXTRA_HEROES = {
     name: 'Cinder', role: 'Pyromancer', hp: 155, speed: 180,
     passive: 'Kindling: repeated hits refresh the burn on each foe',
     gun: {
-      name: 'Flamethrower', dmg: 6, pellets: 1, spread: 0.42, rate: 6, range: 235, speed: 660,
-      cone: 0.42, burn: { dps: 12, time: 2 },
+      name: 'Flamethrower', dmg: 4, pellets: 1, spread: 0.42, rate: 6, range: 235, speed: 660,
+      cone: 0.42, burn: { dps: 8, time: 2 },
     },
     q: {
-      name: 'Flame Wall', cd: 10, range: 300, width: 240, depth: 40, time: 4, dps: 22,
+      name: 'Flame Wall', cd: 10, range: 300, width: 240, depth: 40, time: 4, dps: 16,
       text: 'Raise a line of fire that burns foes crossing it',
     },
     r: {
-      name: 'Supernova', r: 420, dmg: 85, splashR: 90, splashDmg: 28,
+      name: 'Supernova', r: 420, dmg: 65, splashR: 90, splashDmg: 28,
       text: 'Detonate burning foes around you, damaging their neighbors',
     },
   },
@@ -164,8 +164,12 @@ export const HERO_ASPECTS = {
   ],
 };
 
-export function aspectOf(h) {
-  return HERO_ASPECTS[h?.kind]?.[h?.aspect === 1 ? 1 : 0] ?? null;
+/** `h.aspect` is a place in the hero's list; anything else is the first, the plain kit.
+ * Pass a larger table (sim.js merges the Thaw Aspects in) to read past this file's two. */
+export function aspectOf(h, aspectsTable = HERO_ASPECTS) {
+  const list = lookup(aspectsTable, h?.kind);
+  if (!list) return null;
+  return list[Number.isInteger(h.aspect) && h.aspect > 0 && h.aspect < list.length ? h.aspect : 0] ?? null;
 }
 
 function scaled(base, mods) {
@@ -177,10 +181,10 @@ function scaled(base, mods) {
 }
 
 /** Pass HEROES[h.kind] for a classic hero. Treat the result as read-only. */
-export function applyAspectToHeroDef(h, base = EXTRA_HEROES[h?.kind]) {
-  const aspect = aspectOf(h);
+export function applyAspectToHeroDef(h, base = EXTRA_HEROES[h?.kind], aspectsTable = HERO_ASPECTS) {
+  const aspect = aspectOf(h, aspectsTable);
   if (!aspect || !base) return null;
-  if (h.aspect !== 1) return base;
+  if (aspect === aspectsTable[h.kind][0]) return base;
   return {
     ...scaled(base, aspect.statMod),
     gun: scaled(base.gun, aspect.gunMod),
@@ -190,10 +194,10 @@ export function applyAspectToHeroDef(h, base = EXTRA_HEROES[h?.kind]) {
 }
 
 /** A loadout comparison, keeping the actual stat numbers alongside the prose. */
-export function describeAspect(h, base = EXTRA_HEROES[h?.kind]) {
-  const aspect = aspectOf(h);
+export function describeAspect(h, base = EXTRA_HEROES[h?.kind], aspectsTable = HERO_ASPECTS) {
+  const aspect = aspectOf(h, aspectsTable);
   if (!aspect) return null;
-  const def = applyAspectToHeroDef(h, base);
+  const def = applyAspectToHeroDef(h, base, aspectsTable);
   const changes = [];
   for (const part of ['stat', 'gun', 'q', 'r']) {
     for (const [key, mult] of Object.entries(aspect[part + 'Mod'])) {
@@ -251,20 +255,32 @@ export const ADJACENCY_SYNERGIES = {
   },
 };
 
-const pairRules = new Map();
-for (const [kind, rule] of Object.entries(ADJACENCY_SYNERGIES)) {
-  for (const [source, target] of rule.pairs) {
-    pairRules.set(source + ':' + target, { kind, target });
-    pairRules.set(target + ':' + source, { kind, target });
+function pairRulesOf(table) {
+  const pairs = new Map();
+  for (const [kind, rule] of Object.entries(table)) {
+    for (const [source, target] of rule.pairs) {
+      pairs.set(source + ':' + target, { kind, target });
+      pairs.set(target + ':' + source, { kind, target });
+    }
   }
+  return { table, pairs };
+}
+const baseRules = pairRulesOf(ADJACENCY_SYNERGIES);
+// One rule set for each extra table, made the first time it is passed.
+const extraRules = new WeakMap();
+function rulesWith(extra) {
+  if (!extra) return baseRules;
+  if (!extraRules.has(extra)) extraRules.set(extra, pairRulesOf({ ...ADJACENCY_SYNERGIES, ...extra }));
+  return extraRules.get(extra);
 }
 
 function geometricOrder(a, b) {
   return a.cy - b.cy || a.cx - b.cx || a.id - b.id;
 }
 
+// A piece on a clock (a Sentry) links only when it is marked `linked`, as a Bargewright's is.
 function finished(st) {
-  return st && !st.dead && st.hp > 0 && (st.wait ?? 0) <= 0 &&
+  return st && !st.dead && st.hp > 0 && (st.wait ?? 0) <= 0 && (!(st.ttl > 0) || st.linked === true) &&
     Number.isInteger(st.team) && st.team >= 0 && Number.isInteger(st.id) &&
     Number.isInteger(st.cx) && Number.isInteger(st.cy);
 }
@@ -275,9 +291,9 @@ function recordNeighbor(row, neighbor, kind) {
   row.counts[kind] = (row.counts[kind] ?? 0) + 1;
 }
 
-function connect(graph, a, b) {
+function connect(graph, a, b, rules) {
   if (a.team !== b.team) return;
-  const rule = pairRules.get(a.type + ':' + b.type);
+  const rule = rules.pairs.get(a.type + ':' + b.type);
   if (!rule) return;
   const { kind, target } = rule;
   const recipient = a.type === target ? a.id : b.id;
@@ -287,7 +303,7 @@ function connect(graph, a, b) {
   counts[kind] = (counts[kind] ?? 0) + 1;
   recordNeighbor(graph.byId[a.id], b.id, kind);
   recordNeighbor(graph.byId[b.id], a.id, kind);
-  Object.assign(graph.byId[recipient].effects, ADJACENCY_SYNERGIES[kind].effect);
+  Object.assign(graph.byId[recipient].effects, rules.table[kind].effect);
 }
 
 /**
@@ -296,8 +312,10 @@ function connect(graph, a, b) {
  * Link endpoints a,b and each neighbor list use row-major geometric order.
  * Team counts count links, including repeated providers for one recipient.
  * Only finished pieces appear in byId, including those with no active link.
+ * `extraSynergies` adds rules of the same shape to this file's own.
  */
-export function computeAdjacencies(structs) {
+export function computeAdjacencies(structs, extraSynergies) {
+  const rules = rulesWith(extraSynergies);
   const graph = { byId: {}, links: [], countsByTeam: {} };
   const { byId, countsByTeam } = graph;
   const cells = new Map();
@@ -318,7 +336,7 @@ export function computeAdjacencies(structs) {
       for (const [dx, dy] of offsets) {
         const next = cells.get((a.cx + dx) + ',' + (a.cy + dy));
         if (!next) continue;
-        for (const b of next) connect(graph, a, b);
+        for (const b of next) connect(graph, a, b, rules);
       }
     }
   }
@@ -326,9 +344,9 @@ export function computeAdjacencies(structs) {
 }
 
 /** List compatible partners for a build ghost or a structure tooltip. */
-export function describeAdjacency(type) {
+export function describeAdjacency(type, extraSynergies) {
   const options = [];
-  for (const [kind, { name, text, pairs }] of Object.entries(ADJACENCY_SYNERGIES)) {
+  for (const [kind, { name, text, pairs }] of Object.entries(rulesWith(extraSynergies).table)) {
     for (const [source, target] of pairs) {
       if (type !== source && type !== target) continue;
       options.push({ kind, name, text, partner: type === source ? target : source, recipient: target });
@@ -625,8 +643,8 @@ export function describeRelic(id, h, relics = EXTRA_RELICS) {
 /** Per-volley numbers are for the first target, before conditional bonuses,
  * burning, splash and bounces. Stats and effects list expansion bonuses only.
  */
-export function heroBuildSummary(h, base = EXTRA_HEROES[h?.kind]) {
-  const def = applyAspectToHeroDef(h, base);
+export function heroBuildSummary(h, base = EXTRA_HEROES[h?.kind], aspectsTable = HERO_ASPECTS) {
+  const def = applyAspectToHeroDef(h, base, aspectsTable);
   if (!def) return null;
   const owned = ownedRelics(h);
   const stats = {};
@@ -636,7 +654,7 @@ export function heroBuildSummary(h, base = EXTRA_HEROES[h?.kind]) {
   const { active, effects } = computeSynergyEffects(h);
   const volley = def.gun.dmg * def.gun.pellets;
   return {
-    kind: h.kind, name: def.name, aspect: aspectOf(h).id,
+    kind: h.kind, name: def.name, aspect: aspectOf(h, aspectsTable).id,
     hp: def.hp, speed: def.speed, range: def.gun.range,
     volley, dps: volley * def.gun.rate, qCooldown: def.q.cd,
     stats, synergies: active, effects,

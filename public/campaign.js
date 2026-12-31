@@ -42,6 +42,7 @@ const ALL_RECORDS = freeze([...RECORD_IDS, ...TALE_RECORD_IDS]);
 const CLASSIC_HEROES = freeze(['anvil', 'dart', 'patch', 'cog', 'forge']);
 const TRAVELER_HEROES = freeze(['cinder', 'prism', 'bramble']);
 const TRAVELER_STRUCTS = freeze(['mortar', 'relay', 'jumppad']);
+const THAW_STRUCTS = freeze(['arc_beacon', 'lamp', 'press']);
 const CLASSIC_RELICS = freeze(['hollowpoint', 'rapidbolt', 'pierce', 'vampiric', 'overcharge', 'thorns', 'swiftstep', 'salvager', 'fortifier', 'executioner', 'capacitor', 'arc_coil']);
 
 // ---------------------------------------------------------------- difficulty
@@ -964,7 +965,7 @@ export function createCampaignGame(seed = 1, opts = {}) {
   for (let k = 0; k < s.teams.length; k++) if (k !== team && !mission.rivals.includes(k) && s.teams[k].alive) closeTeam(s, k);
   s.wave = mission.wave;
   s.onlyEclipse = mission.eclipse?.id ?? 'blood_moon'; // no draw may bring one that changes the pack; campaignStepHook says which nights have one
-  if (!launch.travelerPack) s.disabledStructs = [...TRAVELER_STRUCTS];
+  if (!launch.travelerPack) s.disabledStructs = [...TRAVELER_STRUCTS, ...THAW_STRUCTS];
 
   s.campaign = {
     missionId: mission.id, act: mission.act, era: mission.era, team, difficulty: d.id, level: mission.level, phaseIndex: 0, phaseLabel: '',
@@ -1173,7 +1174,7 @@ export function sanitizeCampaignLaunch(raw) {
   const allowed = CLASSIC_HEROES.includes(kind) || (travelerPack && TRAVELER_HEROES.includes(kind));
   return {
     missionId: mission.id, difficulty: difficultyId(read('difficulty')), slotIndex: whole(read('slotIndex'), 0, 2),
-    upgrades, relicVault: known(read('relicVault'), sim.RELIC_IDS, vaultSize(upgrades)), travelerPack,
+    upgrades, relicVault: known(read('relicVault'), travelerPack ? sim.RELIC_IDS : CLASSIC_RELICS, vaultSize(upgrades)), travelerPack,
     slot, heroKind: allowed ? kind : null, aspect: allowed && read('aspect') === 1 ? 1 : 0, maxPlayers, public: maxPlayers > 1 && read('public') === true,
   };
 }

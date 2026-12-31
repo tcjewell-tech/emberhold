@@ -16,8 +16,10 @@ paths:
 - `transit` and `hold` send a bot straight past the firing band; `transit` also passes power-ups by.
 - Guard posts (`post`) face mid-map per team: before that Amber took 43% of Cores.
 - Until Anvil held the ring, two bot teams were never in it together and neither contest rule fired.
-- **Targets.** `weakestHostile` breaks equal-health ties by distance, and weights Hexer, Sapper, Leech and tunnelling Burrower as more urgent. Iron Leviathan turrets are shot first.
+- **Targets.** `weakestHostile` breaks equal-health ties by distance, and `urgency` weights the rest: specialists count as more urgent, and a foe that shrugs shots off (an Aegis-Husk from the front, the Chorus in its Anvil stance) as less. Iron Leviathan turrets are shot first, and an Obelisk before the pack it hastens unless a foe is close.
+- **Relic picks.** The Thaw's Relics sit at every third place of each list, so the older picks keep their order. A duo's bonus is counted in places: lengthen the lists and it must grow with them.
+- **Kestrel's hook** is a finisher for a healthy bot, because it lands beside what it hits.
 - **Pings.** `defend` counts as Ember under attack for every bot. `core` and `raid` send every roaming bot including Cog and Forge, and Cog stops building. `heal` and `build` send an unhurt Patch or Cog to the point; `boss` rallies unhurt bots. A hurt, exposed or defending bot finishes that first. Bots never send pings.
 - **Pings in the sim.** `readInput` drops unknown words, and a bad `pingPos` drops only the spot. `T.ping` expires, and a team nobody called carries no `ping` in the snapshot.
 - In a campaign mission `campaignBotDirective` may name a place or a call. A player's ping comes first, and a hurt bot looks after itself.
-- Difficulty comes from `BOT_DIFFICULTIES[s.botDifficulty]`. Cinder counts as a front-liner and Prism as a striker for role logic.
+- Difficulty comes from `BOT_DIFFICULTIES[s.botDifficulty]`. Cinder counts as a front-liner, and Prism and Kestrel as strikers, for role logic.

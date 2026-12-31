@@ -491,7 +491,7 @@ test('lore fragments are drawn, heard and mapped, and the Codex reads the Chroni
   assert.match(client, /^import \{[^}]*\bLORE_FRAGMENT_DEF\b[^}]*\} from '\.\/sim\.js';/m, 'and imports it: without it the help sheet throws');
   const css = page.slice(page.indexOf('<style>'), page.indexOf('</style>'));
   for (const rule of ['.loreGrid {', '.loreCard {', '.loreCard.done', '.loreCard.secret', '.loreBody {']) assert.ok(css.includes(rule), `index.html styles ${rule}`);
-  assert.ok(page.includes('Trophies 0/89'), 'the trophy button counts all 89');
+  assert.ok(page.includes('Trophies 0/92'), 'the trophy button counts all 92');
 });
 
 test('icons, manifest, social metadata, banners and splash art exist with declared sizes', () => {
@@ -536,4 +536,48 @@ test('the campaign wiring: packs before the auto-join, the next mission from the
   const denials = /const LAUNCH_DENIALS = \[(.*?)\]/.exec(client)[1].match(/\w+/g);
   assert.ok(denials.includes('rooms'));
   for (const why of denials) assert.ok(Object.hasOwn(CAMPAIGN_NOTES, why), `no words for ${why}`);
+});
+
+test('the Thaw\'s three structures are on the build bar, on 9, 0 and -, and in the help text', async () => {
+  const { STRUCTS } = await import('../public/sim.js');
+  const labels = [...page.matchAll(/data-type="(\w+)"><span>\w+<\/span><kbd>(.)<\/kbd>/g)].map((m) => [m[1], m[2]]);
+  const [keys, codes] = new Function(`${client.match(/const BUILD_KEYS = [^\n]+/)[0]}\nreturn [BUILD_KEYS, BUILD_CODES];`)();
+  assert.deepEqual(labels, Object.keys(STRUCTS).map((type, k) => [type, keys[k]]), 'each button wears the key that picks it, in the order of STRUCTS');
+  assert.deepEqual(codes.slice(-3), ['Digit9', 'Digit0', 'Minus']);
+  assert.ok(client.includes('Object.keys(STRUCTS)[BUILD_CODES.indexOf(e.code)]'), 'and the key handler reads that list');
+  for (const type of Object.keys(STRUCTS)) assert.ok(page.includes(`.bpCell-${type} {`), `no blueprint colour for ${type}`);
+  assert.ok(client.includes(`limit: 'Max ${STRUCTS.lamp.maxPerTeam} Hearth Lamps per team'`), 'the hint says why a fourth Lamp is refused');
+  for (const id of ['controls', 'touchtip']) assert.match(page.slice(page.indexOf(`id="${id}"`)), /^[\s\S]{0,1800}Arc[\s\S]{0,40}Lamp[\s\S]{0,40}Press/, `#${id} names all three`);
+});
+
+test('the Thaw\'s maps, bosses, effects and Trio Resonances reach the screen', async () => {
+  const { BOSS_IDS } = await import('../public/sim.js');
+  for (const call of ["s.map === 'marches' && s.tideLevel > 0) art.tideOverlay(terrainMap, s.tideLevel, now)", "s.map === 'barge') art.conveyorOverlay(terrainMap, now)", "s.map === 'hearthvein') art.crystalOverlay(terrainMap, now)"]) {
+    const at = client.indexOf(call);
+    assert.ok(at > client.indexOf('ctx.drawImage(ground(mood, terrainMap)') && at < client.indexOf('const standing = []'), `${call} is drawn over the ground and under everything that stands`);
+  }
+  const wind = client.match(/const WINDUP = \{([^\n]+)\};/)[1];
+  assert.ok(BOSS_IDS.includes('chorus') && wind.includes('chorus: [null,') && wind.includes("hollow_star: ['beam', 0"), 'the Chorus has no countdown on the wire; the Hollow Star charges a beam');
+  assert.ok(client.includes('computeTrioResonances(h).active.map(trioBadge)') && client.includes('trioCrestIcon(id)') && page.includes('canvas.trioCrest'), 'the crest is on the Relic bar');
+  const sounds = client.match(/const FX_SOUND = \{([^}]+)\}/)[1];
+  const kinds = [...read('public/sim.js').matchAll(/addFx\(s, '(\w+)'/g)].map((m) => m[1]);
+  for (const kind of kinds) assert.ok(new RegExp(`\\b${kind}: '`).test(sounds) || ['fall', 'brood'].includes(kind), `the ${kind} effect makes no sound`);
+});
+
+test('a Bastion Resonance\'s third tier and a Tide Resonance\'s Q are predicted as the sim has them', async () => {
+  const sim = await import('../public/sim.js');
+  const line = client.match(/const full = ([^;]+);/)[1], full = new Function('nextTier', 'hp', 'h', 'computeTrioResonances', `return ${line};`);
+  const relics = Object.keys(sim.RELICS).filter((id) => sim.computeTrioResonances([id]).counts.bastion && id !== 'fortifier').slice(0, 3);
+  const s = sim.createGame(7), h = s.heroes[0], near = [-3, -2, -1, 0, 1, 2, 3];
+  Object.assign(h, { relics, empowered: [] });
+  assert.deepEqual(sim.computeTrioResonances(h).active, ['bastion']);
+  s.teams[0].scrap = 999;
+  const [cx, cy] = near.flatMap((j) => near.map((i) => [sim.cellOf(h.x) + i, sim.cellOf(h.y) + j])).find(([x, y]) => sim.canBuild(s, 0, 'turret', x, y) === null);
+  for (const [tier, mult] of [[1, 1], [2, sim.TIER2], [3, sim.TIER3]]) {
+    sim.step(s, [{ build: { type: 'turret', cx, cy } }], 1 / 60);
+    const st = sim.structAt(s, cx, cy);
+    st.wait = 0;
+    assert.equal(full(tier, sim.STRUCTS.turret.hp * mult, h, sim.computeTrioResonances), st.max, `tier ${tier}`);
+  }
+  assert.ok(client.includes("relicMult(h, 'overcharge', 0.82) * (computeTrioResonances(h).effects.qHasteMult ?? 1)"));
 });

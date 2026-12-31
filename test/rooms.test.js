@@ -43,7 +43,7 @@ test('mutator limits, safe seeds, valid dates and alternate maps', () => {
   for (const daily of ['1900-02-29', '2026-04-31', '2026-13-01', '2026-2-01', '2026-01-00']) {
     assert.equal(sanitizeMutators({ daily }).daily, '');
   }
-  for (const map of ['glacier', 'ruin', 'caldera', 'spire']) assert.equal(sanitizeMutators({ map }).map, map);
+  for (const map of ['glacier', 'ruin', 'caldera', 'spire', 'marches', 'barge', 'hearthvein']) assert.equal(sanitizeMutators({ map }).map, map);
   for (const botDifficulty of ['casual', 'standard', 'veteran']) {
     assert.equal(sanitizeMutators({ botDifficulty }).botDifficulty, botDifficulty);
     assert.ok(Object.isFrozen(BOT_DIFFICULTIES[botDifficulty]));
@@ -271,7 +271,7 @@ test('lobby summary includes numeric aspects and votes without revealing who own
   for (const [key, slot] of [['host-secret', 1], ['guest-secret', 0]]) {
     assert.ok(m.assignSeat('ABCD', key, slot, { kind: 'anvil', aspect: slot }));
   }
-  assert.equal(m.selectHero('ABCD', 'host-secret', 1, { kind: 'anvil', aspect: 2 }), false);
+  assert.equal(m.selectHero('ABCD', 'host-secret', 1, { kind: 'anvil', aspect: 3 }), false);
   m.voteRematch('ABCD', 'host-secret');
   const lobbyView = summarizeLobby(room);
   assert.deepEqual(lobbyView.seats.map(seat => [seat.slot, seat.aspect, seat.host, seat.voted]),
@@ -279,6 +279,8 @@ test('lobby summary includes numeric aspects and votes without revealing who own
   assert.doesNotMatch(JSON.stringify(lobbyView), /secret|key|passcode/i);
   lobbyView.seats[0].kind = 'other';
   assert.equal(room.seats.get(0).kind, 'anvil');
+  assert.ok(m.selectHero('ABCD', 'host-secret', 1, { kind: 'anvil', aspect: 2 }));
+  assert.equal(summarizeLobby(room).seats[1].aspect, 2);
 });
 
 // Form a fresh checksum for hostile but structurally valid envelopes. A checksum
@@ -437,6 +439,10 @@ test('valid boards, exact allowed entry fields, numeric aspects and strict verif
   assert.equal(scenario.verified, true);
   assert.equal(scenario.aspect, 0);
   assert.deepEqual(s.listBoards(), [board, 'scenario:hold_line']);
+  for (const map of ['marches', 'barge', 'hearthvein']) {
+    const row = s.submit(run(map, { board: 'classic', map, aspect: 2 }));
+    assert.deepEqual([row.map, row.aspect], [map, 2]);
+  }
 });
 
 test('per-board retention, removal, pruning and detached results', () => {
