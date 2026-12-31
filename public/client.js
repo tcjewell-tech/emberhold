@@ -22,7 +22,7 @@ import { createForgeStore, encodeForge } from './challenge-forge.js';
 import { createForgeUI } from './forge-ui.js';
 import { createRoomLobbyUI, createLeaderboardUI, createRosterUI, createBlueprintUI, createKillFeedUI, createSpectatorUI, createPostMatchUI, createProfileTransferUI } from './hud.js';
 import { replayDownload, replayOverview, createReplayTheaterUI, createTutorialUI, createScenariosUI, createSandboxUI } from './theater.js';
-import { CAMPAIGN_FILMS, createCampaignStore, doctrineEffect, loadMissionPacks, nextMissionId } from './campaign.js';
+import { CAMPAIGN_FILMS, createCampaignStore, doctrineEffect, getMission, loadMissionPacks, nextMissionId } from './campaign.js';
 import { campaignNote, createCampaignHudUI, createDebriefUI, createWarTableUI } from './campaign-ui.js';
 import { createCampaignArt, drawCampaignWorldOverlay } from './campaign-art.js';
 import { createCutscenePlayer, cutsceneCamera } from './campaign-cutscene.js';
@@ -1009,7 +1009,7 @@ function hud() {
     const E = s.teams[k];
     box.classList.toggle('fallen', !E.alive);
     box.classList.toggle('hit', k === h.team && now < alarmUntil);
-    box.hidden = s.citadel && k > 0; // a co-op match has no rivals to have lost
+    box.hidden = s.campaign ? k !== s.campaign.team && !getMission(s.campaign.missionId).rivals.includes(k) : s.citadel && k > 0; // rivals this match never had have not lost
     box.querySelector('em').textContent = E.alive ? Math.ceil(E.ember.hp) : 'Lost';
     width(box, E.ember.hp / E.ember.max);
   });
