@@ -101,12 +101,16 @@ function hardWaves(ctx) {
   }
 }
 
+/** No dawn, however few of them are left. */
+const holdDawn = ctx => ctx.s.spawn.push({ type: 'skitter', team: ctx.team, at: ctx.s.t + LATER, angle: 0 });
+
 /** The night is over for the Tide and not for anybody else: nothing is left, nothing comes, and it does not get light. */
 function stillNight(ctx) {
   const { s } = ctx;
   s.enemies = [];
   s.shots = [];
-  s.spawn = [{ type: 'skitter', team: ctx.team, at: s.t + LATER, angle: 0 }];
+  s.spawn = [];
+  holdDawn(ctx);
   s.eclipse = null;
   for (const z of s.zones ?? []) if (z.team < 0) z.ttl = 0;
 }
@@ -121,8 +125,21 @@ function everybodyUp(ctx) {
 
 const holdFire = ctx => { for (const st of ctx.s.structs) st.cd = Math.max(st.cd, 1); };
 
+/** A Frost Pylon has no finger to take off a trigger. */
+const unhurt = ctx => { for (const e of ctx.s.enemies) if (!(e.shield > 0)) e.hp = e.max; };
+
 /** Nobody in the crew lifts a hand. */
 const hush = ctx => { for (let k = 0; k < 5; k++) { const h = heroOf(ctx, k); Object.assign(h, { fireCd: 0.5, qCd: Math.max(h.qCd, 0.5), ult: Math.min(h.ult, 99) }); } };
+
+/**
+ * One of the Tide that goes without being killed. A browser shows the last health of whatever has gone as the blow that
+ * did it, so its health is made a barrier a moment before: the sum stays the same, and nothing is left to show.
+ */
+function fade(e) {
+  if (e.hp <= 0.4) return;
+  e.shield = (e.shield ?? 0) + e.hp - 0.4;
+  e.hp = 0.4;
+}
 
 /** One of the Tide by the id the mission kept, while it stands. */
 const kept = (ctx, key) => ctx.s.enemies.find(e => e.id === ctx.vars[key] && !e.dead);
@@ -155,7 +172,7 @@ const STREETS = [
   { id: 'yard', at: { x: 1500, y: 1500 }, name: 'The barge-yard', under: 92 },
 ];
 const COIL_HOLD = 18, WADING = 1 / 3; // seconds to work a coil loose, and how much of that a second is worth under water
-const COOLING = 0.032, COOL_EVERY = 8, COOL_FLOOR = 0.5, COIL_HEAT = 0.08; // shares of the Ember: a cutting off its slag burns itself, a spit at a time
+const COOLING = 0.032, COOL_EVERY = 8, COOL_FLOOR = 0.5, COIL_HEAT = 0.12; // shares of the Ember: a cutting off its slag burns itself, a spit at a time
 const LEANING = { keeper: 7, veteran: 8, iron_vow: 8.5 }; // the two on the last coil have their heels in
 const IN_THE_DARK = 0.5; // and nobody gets them below this until there is a light to see them by
 
@@ -203,7 +220,7 @@ const c17 = {
         { id: 'ropes', kind: 'manual', label: 'Get two Mire-Draggers off the coil', target: 2 },
       ],
       beacons: [marker('tower', TOWER, 'The empty tower', 'lamp', { hold: 14 })],
-      hard: [{ at: 14, every: 16, count: 2, types: { skitter: 5, spitter: 1 }, near: 'hold', radius: 430 }],
+      hard: [{ at: 14, types: { skitter: 5, spitter: 1 }, near: 'hold', radius: 430 }],
       vow: [{ at: 24, types: { breaker: 2 }, near: 'hold', radius: 430 }],
       onStep: twoOnTheRope,
     },
@@ -215,7 +232,7 @@ const c17 = {
       objectives: [{ id: 'lift', kind: 'manual', label: 'Stand under the hook and see four coils aboard', target: 4 }, holdUntilDawn],
       beacons: [marker('hook', HOOK, 'The hook', 'coil', { hold: Infinity }), marker('candle', HOUSE, 'The top window', 'lamp', { hold: 3 })],
       waves: [{ at: 5, every: 13, count: 5, types: { skitter: 6, spitter: 1, tetherer: 1 }, near: 'hold', radius: 430 }],
-      hard: [{ at: 12, types: { breaker: 1, skitter: 4 }, near: 'hold', radius: 430 }],
+      vow: [{ at: 12, types: { breaker: 1, skitter: 4 }, near: 'hold', radius: 430 }],
       onStep: upSheGoes,
     },
 
@@ -256,7 +273,7 @@ const c17 = {
         return left.length ? go(round((k === COG || k === FORGE) && left[1] ? left[1].at : left[0].at, 40, k / 5)) : null;
       }
       if (phase.id === 'tower') {
-        if (k === COG) return null; // somebody stays by the fire
+        if (k === COG || k === PATCH) return null; // somebody stays by the fire
         if (!isDone(ctx, 'lamp') && k !== ANVIL && k !== DART) return go(round(TOWER, 45, k / 5));
         return isDone(ctx, 'ropes') ? null : go(round({ x: 1500, y: 1360 }, 130, k / 5 - 0.35));
       }
@@ -453,6 +470,7 @@ const c18 = {
         tell(ctx, C18, 'cast_off');
         tell(ctx, C18, 'phase_1');
         vars.height = START_AT;
+        holdDawn(ctx);
         vars.roped = {};
         for (const o of ROPES) beaconOf(ctx, o.id).done = true; // nothing on them yet
       }
@@ -700,6 +718,7 @@ function itAsks(ctx) {
   const { s, vars, clock, dt, helpers } = ctx;
   holdFire(ctx);
   hearOut(ctx);
+  if (vars.stepped && quiet(ctx)) ctx.objective('walk', { cur: 100 }); // once it has gone in there is only to let people finish
   if (clock > 7 && once(ctx, 'it_comes')) { // not before the crew has had the time to stand back
     const o = helpers.spawnEnemy(s, 'sovereign', ctx.team, COLD.x, COLD.y);
     o.dummy = true; // the sim leaves it alone: it neither steps nor bursts. This walks it
@@ -708,8 +727,8 @@ function itAsks(ctx) {
   }
   const it = kept(ctx, 'it');
   if (!it) return;
-  const blow = it.max - it.hp;
-  it.hp = it.max;
+  const blow = vars.stepped ? 0 : it.max - it.hp;
+  if (!vars.stepped) it.hp = it.max;
   if (blow > A_BLOW) {
     if (!(vars.hurt > clock)) {
       ctx.objective('gentle', { cur: 0, done: false });
@@ -732,15 +751,11 @@ function itAsks(ctx) {
     ctx.cutscene({ id: 'c19_step', at: LIGHT_EDGE, title: 'It steps up', subtitle: 'The coat goes first. It is not ash by the time it gets as high as the roots. It is something finer, with a glint in it.', speaker: 'ilka', ttl: 7 });
     tell(ctx, C19, 'into_the_light');
     answer(ctx, C19, 'after');
+    fade(it);
+  } else {
     s.enemies = s.enemies.filter(e => e !== it);
     helpers.addFx(s, 'unity', LIGHT_EDGE.x, LIGHT_EDGE.y, 220, ctx.team);
-    return;
   }
-}
-
-/** Once it has gone in there is nothing to do but let people finish. */
-function afterTheStep(ctx) {
-  if (ctx.vars.stepped && quiet(ctx)) ctx.objective('walk', { cur: 100 });
 }
 
 /** A ring a gun has broken comes together again. Only a level note keeps one open. Returns how many guns broke this tick. */
@@ -880,7 +895,7 @@ const c20 = {
       label: 'Three horns, level',
       emberSafe: false,
       objectives: [{ id: 'back', kind: 'manual', label: 'Get everybody back from the hearthstone', target: 5 }],
-      waves: [{ at: 0.5, every: 5, types: { skitter: 9, breaker: 2, spitter: 2 }, near: 'hold', radius: 430 }],
+      waves: [{ at: 0.5, every: 3, types: { skitter: 14, breaker: 3, spitter: 2 }, near: 'hold', radius: 430 }],
       onStep: offTheStone,
     },
 
@@ -941,7 +956,7 @@ const c20 = {
         case 'two_fronts':
           c.beacons = []; // they come down one by one
           vars.raiders = [];
-          s.spawn.push({ type: 'skitter', team: ctx.team, at: s.t + LATER, angle: 0 });
+          holdDawn(ctx);
           break;
         case 'off_the_stone':
           if (ember.hp >= ember.max * 0.6) ctx.objective('hearth', { cur: 1 });
@@ -1038,7 +1053,10 @@ function offTheStone(ctx) {
   const { clock, dt, ember } = ctx, row = ctx.c.objectives.find(o => o.id === 'back');
   ember.hp = Math.max(ember.hp, ember.max * BANKED);
   if (clock > 0.2 && once(ctx, 'rush')) tell(ctx, C20, 'boss_arrival');
-  if (clock > 6) tell(ctx, C20, 'hands_off');
+  if (clock > 6) {
+    tell(ctx, C20, 'hands_off');
+    holdFire(ctx); // everybody means the Turrets too
+  }
   if (near(ctx.heroes(), ember, STONE).length) ctx.objective('back', { cur: 0 });
   else if (!row.done && ctx.vars.once.say_hands_off && quiet(ctx)) ctx.objective('back', { cur: Math.min(row.target, row.cur + dt) });
   if (clock > 60) ctx.objective('back', { done: true });
@@ -1053,9 +1071,13 @@ function everythingStops(ctx) {
   ctx.rally('well');
   s.shots = [];
   s.pickups = [];
-  s.spawn = [{ type: 'skitter', team: ctx.team, at: s.t + LATER, angle: 0 }];
+  s.spawn = [];
+  holdDawn(ctx);
   for (const z of s.zones ?? []) z.ttl = 0;
-  s.enemies = s.enemies.filter(e => e.y < 860); // what was already at the fire. The rest is set out in ranks, so nothing stands in anything else
+  // What was already at the fire stays there, the rest is set out in ranks, and nothing stands in anything else: the sim
+  // pushes two that overlap apart, and today nothing moves.
+  const size = e => sim.ENEMIES[e.type].r * 1.5;
+  s.enemies = s.enemies.filter(e => e.y < 860).reduce((all, e) => (all.some(o => gap(o, e) < size(o) + size(e)) ? all : [...all, e]), []);
   const kinds = ['skitter', 'skitter', 'spitter', 'skitter', 'breaker', 'skitter', 'tetherer', 'skitter', 'skitter', 'obelisk_bearer'];
   for (let n = 0; s.enemies.length < 105; n++) { // in ranks up the slope, with a lane left where somebody could walk
     const rank = Math.floor(n / 10), side = n % 2 ? 1 : -1, out = 60 + Math.floor(n % 10 / 2) * 82 + ctx.random() * 20;
@@ -1076,7 +1098,7 @@ function sheWalksHome(ctx) {
   const { c, vars, clock } = ctx;
   holdFire(ctx);
   hush(ctx); // nobody touch it
-  for (const e of ctx.s.enemies) e.hp = e.max; // a Frost Pylon has no finger to take off a trigger
+  unhurt(ctx);
   for (let k = 0; k < 5; k++) {
     const h = heroOf(ctx, k);
     if (vars.walker === null && (gap(h, vars.stood[k]) > 12 || clock > 9 && k === ctx.mission.hero)) {
@@ -1107,6 +1129,7 @@ function itIsBlue(ctx) {
   const { s, vars, dt, helpers } = ctx;
   holdFire(ctx);
   hush(ctx);
+  unhurt(ctx);
   if (vars.dawn === undefined) {
     if (!quiet(ctx)) return;
     vars.dawn = 3500; // the Greywater side
@@ -1119,11 +1142,10 @@ function itIsBlue(ctx) {
   hearOut(ctx);
   if (!s.enemies.length) return;
   vars.dawn -= DAWN_EDGE * dt;
+  for (const e of s.enemies) if (e.x >= vars.dawn - 200) fade(e);
   const gone = s.enemies.filter(e => e.x >= vars.dawn || vars.dawn < 0);
   for (const e of gone) helpers.addFx(s, 'repair_spark', e.x, e.y, 26, ctx.team);
   if (gone.length) s.enemies = s.enemies.filter(e => !gone.includes(e));
 }
-
-c19.phases[1].onStep = ctx => { itAsks(ctx); afterTheStep(ctx); };
 
 registerMissionPack([c17, c18, c19, c20]);
