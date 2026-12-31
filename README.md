@@ -279,7 +279,7 @@ the furthest night you have reached in it on that computer.
 Stake I is open from the start. The rest open with trophies (2, 5, 10 and 15 of them) or by
 clearing the Stake below: win a normal match on it, or reach night 10 of an Endless or Citadel
 match with your Ember standing. A locked Stake says in the list what opens it. The match's
-Stake, Citadel and Daily Run show as a short tag beside the clock (S3, CIT, DAILY).
+Stake, Citadel and Daily Run show as a short tag beside the clock (S3, CITADEL, DAILY).
 
 ## Cradle March
 
@@ -626,6 +626,10 @@ Relics, your abilities and arcs, your team's structures (Turrets, Spikes, Frost 
 teammates, with your and your team's best five seconds as Peak DPS. It counts what your browser
 saw: join late, or lose the connection for a while, and that part of the chart is missing. Where
 your team's damage came from is the server's own count.
+
+Under the Overview's chart stand your milestones, each at the moment it came: every Relic, every Relic
+empowered, each Duo and Trio, your team's first Tier 2 and Tier 3 structure, and your downs. The same
+milestones follow as a list with their times. An Expedition's Waystation and a mission's debrief show them too.
 
 The end screen's tabs add a heatmap of where heroes went down (yours and rivals', each on or off),
 the damage by source, and an export: **Export Replay** downloads the match as a `.ehrep` file, and

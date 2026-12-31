@@ -329,7 +329,8 @@ test('the world is drawn with its map, zones, convoy, links, calls and the Solar
 test('the match insights, the trend chart, a blueprint\'s thumbnail and the map\'s air reach the page', () => {
   assert.ok(client.includes("import { buildMatchInsights } from './analytics.js'") && client.includes('insights: buildMatchInsights(s, report, slot)'), 'the end screen is given the insights');
   assert.ok(client.includes('if (prefs.shake) art.ambient(s.map, W, H, now)'), 'the map\'s air is drawn, and stilled with screen shake');
-  assert.equal((client.match(/art: \(c\) => createArt\(c\.getContext\('2d'\)\)/g) ?? []).length, 2, 'the blueprint cards and the end screen each get an art factory');
+  assert.match(client, /createBlueprintUI\(\{[^]{0,400}?art: \(c\) => createArt\(c\.getContext\('2d'\)\)/, 'the blueprint cards get an art factory');
+  assert.equal((client.match(/art: canvasArt/g) ?? []).length, 3, 'and so do the three timelines: the end screen\'s, an Expedition stage\'s and a mission\'s');
   for (const cls of ['.trend', '.bpThumb', '.insights', '.grade', '.award']) assert.ok(page.includes(cls), `the stylesheet paints ${cls}`);
 });
 
