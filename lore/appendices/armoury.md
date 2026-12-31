@@ -152,6 +152,10 @@ that first.
 would raid. A call stands for 8 seconds, shows as a badge to your whole team, and moves every bot
 free to roam, the Cog and the Forge too; press again to keep it up. Keyboard only.
 
+There is a fourth, **Level**: one long note, neither rising nor falling. Wren Odell blew it first,
+to three boats. It means *all of you, together, now*, and three horns blow it at once. It has no
+ping of its own.
+
 ## Calling the dusk
 
 When a hold is ready and the day has nothing more to give, its Keepers can bank the fire and call
@@ -222,6 +226,15 @@ Pylons; most Keepers think the trade worth it.
 *In play:* 30 Scrap, 130 health, working 1.5 seconds after it is placed. AI enemies within 150
 units move 45% slower and lose 8 health a second; rival heroes there take the same damage and are
 chilled, 20% slower.
+
+### Hearth Lamp
+
+A lamp lit from the whole fire and set on the slag, where it carries that fire's light to where it
+stands. The Tide does not rise in it. On the thirty-second night of the sixteenth Citadel three were
+lit in one breath, one on each old seat, and the island was quiet for four hours.
+
+*In play:* 30 Scrap, 110 health, working 1.5 seconds after it is placed, three to a team. Your
+team can build within 160 units of it, as it can near its Ember, and it reveals 200 units round it.
 
 ### Raising the works
 

@@ -27,3 +27,5 @@
 *[Margin, beside the 259 D. line:]* Ninety Keepers lit it, thirty to a hold. Eleven walked off the Rise. Nobody carried a whole fire again for three years, because there were not the hands. *T. Lir*
 
 *[Copyist's note:]* The last line is in a new hand, and a young one.
+
+*Next: [Chapter 13](../chapters/13-the-pear-whip.md)*
