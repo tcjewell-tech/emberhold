@@ -311,3 +311,68 @@ test('a real match snapshot carries matchStats the run reads as authoritative', 
   assert.equal(run.summary().authoritative, true);
   assert.deepEqual(Object.keys(run.summary().teamBreakdown), ['gun', 'ability', 'relic', 'struct', 'heal', 'mitigated']);
 });
+
+/** state() with our hero's Relics and downs, and structures; more: anything else of the snapshot. */
+function built(t, { relics = [], empowered = [], deaths = 0, structs = [], ...more } = {}) {
+  const s = { ...state(t), ...more, structs };
+  Object.assign(s.heroes[0], { relics, empowered });
+  s.heroes[0].stats.deaths = deaths;
+  return s;
+}
+function watch(run, ...states) {
+  let prev = null;
+  for (const s of states) { run.observe(prev, s, 0); prev = s; }
+}
+const marks = (run) => run.summary().milestones.map((m) => [m.kind, m.id, m.t]);
+
+test('milestones: Relics, empowerments, Duos, Trios, first tiers and our downs, each at the snapshot that showed it', () => {
+  const run = createRunTelemetry(), tier = (n, team = 0) => ({ team, type: 'wall', tier: n, hp: 1 });
+  watch(run,
+    built(0), built(10, { relics: ['hollowpoint'], phase: 'day' }),
+    built(20, { relics: ['hollowpoint'], structs: [tier(3, 1), tier(undefined)] }), // a rival's tier 3 is not ours
+    built(30, { relics: ['hollowpoint', 'arc_coil'], structs: [tier(2)] }), // Stormfire
+    built(40, { relics: ['hollowpoint', 'arc_coil'], empowered: ['arc_coil'], structs: [tier(2)], deaths: 1 }),
+    built(50, { relics: ['hollowpoint', 'arc_coil', 'overcharge'], empowered: ['arc_coil'], structs: [tier(3)], deaths: 1 }),
+    built(60, { relics: ['hollowpoint', 'arc_coil', 'overcharge'], empowered: ['arc_coil'], structs: [], deaths: 1 }),
+    built(70, { relics: ['hollowpoint', 'arc_coil', 'overcharge'], empowered: ['arc_coil'], structs: [tier(2)], deaths: 2 })); // only the first Tier 2 counts
+  assert.deepEqual(marks(run), [
+    ['relic', 'hollowpoint', 10], ['relic', 'arc_coil', 30], ['duo', 'stormfire', 30], ['tier', 2, 30],
+    ['empowered', 'arc_coil', 40], ['down', null, 40],
+    ['relic', 'overcharge', 50], ['trio', 'pyre', 50], ['tier', 3, 50], ['down', null, 70],
+  ]);
+  assert.deepEqual(run.summary().milestones[0], { kind: 'relic', id: 'hollowpoint', t: 10, wave: 1, day: true });
+  assert.equal(run.summary().seenTo, 70);
+  run.reset();
+  assert.deepEqual(marks(run), []);
+});
+
+test('milestones: what was there when we came, or came while we were away, is not marked', () => {
+  const run = createRunTelemetry(), a = built(100, { relics: ['hollowpoint'], deaths: 4, structs: [{ team: 0, tier: 2 }] });
+  const b = built(110, { relics: ['hollowpoint', 'arc_coil'], deaths: 6, structs: [{ team: 0, tier: 2 }] });
+  const c = built(120, { relics: ['hollowpoint', 'arc_coil', 'pierce'], deaths: 6 });
+  run.observe(null, a, 0);
+  assert.deepEqual(marks(run), [], 'joined halfway');
+  run.observe(null, b, 0); // the line dropped, and a bot played on
+  run.observe(b, c, 0);
+  assert.deepEqual(marks(run), [['relic', 'pierce', 120]]);
+  const stage = built(0, { relics: ['hollowpoint', 'arc_coil', 'pierce'] }); // an Expedition's next stage: the clock starts again
+  run.observe(c, stage, 0);
+  run.observe(stage, built(5, { relics: ['hollowpoint', 'arc_coil', 'pierce', 'rapidbolt'] }), 0);
+  assert.deepEqual(marks(run), [['relic', 'rapidbolt', 5], ['duo', 'gatling', 5]], 'Relics carried in are not milestones');
+});
+
+test('milestones: a long match keeps the last twenty downs and counts the rest, and a swapped Relic is marked once', () => {
+  const run = createRunTelemetry();
+  watch(run, ...Array.from({ length: 501 }, (_, i) => built(i, { deaths: i, relics: i % 2 ? ['pierce'] : [] })));
+  const { milestones, earlierDowns } = run.summary(), downs = milestones.filter((m) => m.kind === 'down');
+  assert.deepEqual([downs.length, downs[0].t, downs.at(-1).t, earlierDowns], [20, 481, 500, 480]);
+  assert.equal(milestones.length, 21);
+});
+
+test('milestones: a mission with the first book\'s kit has no Trios', () => {
+  for (const [missionId, trios] of [['c01_landfall', 0], ['c16_three_weights', 1]]) {
+    const run = createRunTelemetry(), campaign = { missionId, canonLock: true };
+    watch(run, built(0, { campaign }), built(1, { campaign, relics: ['hollowpoint', 'arc_coil', 'overcharge'] }));
+    assert.equal(run.summary().milestones.filter((m) => m.kind === 'trio').length, trios, missionId);
+  }
+});

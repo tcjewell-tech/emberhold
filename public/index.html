@@ -159,7 +159,9 @@
   #hp { white-space: nowrap; align-self: center; }
   #hp .bar { --team: var(--good); }
   #hp > span { display: flex; justify-content: space-between; gap: var(--s8); }
-  #meName { color: var(--team); min-width: 0; max-width: 128px; overflow: hidden; text-overflow: ellipsis; } /* the hero and the title worn: cut short, so the panel keeps its width */
+  /* the hero and the title worn. A title with no room beside the health wraps to a second line that is never shown, so it is there whole or not at all */
+  #meName { color: var(--team); flex: 1; min-width: 0; height: 1em; overflow: hidden; display: flex; flex-wrap: wrap; column-gap: var(--s8); }
+  #meName em { color: var(--dim); }
   #meHp { flex: none; }
   /* Sprint: a strip beside the health bar and no taller than it (16px), so the player panel is the size it was */
   .vital { display: flex; align-items: center; gap: var(--s8); }
@@ -180,20 +182,20 @@
   .key.ready { box-shadow: inset 0 0 0 var(--in) var(--good); }
   .key.ready span { color: var(--good); }
   /* what the hero carries: Relics, Duo Synergies, and what is on it for a few seconds */
-  #relicBar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4); white-space: normal; }
+  #relicBar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4) var(--s2); white-space: normal; } /* 2px apart, eight Relics, two Duos and a Trio stand on one line */
   #relicBar:empty { display: none; }
   #relicBar canvas { width: 16px; height: 16px; image-rendering: pixelated; }
-  #relicBar em { color: var(--dim); white-space: nowrap; }
+  #relicBar em { color: var(--dim); white-space: nowrap; margin-right: var(--s4); }
   #relicBar em.gold { color: var(--gold); } /* what lies on the whole team for a while: Goldrush, Ember Unity */
   #relicBar .buff { color: var(--gold); background: var(--well); box-shadow: inset 0 0 0 var(--in) var(--gold); padding: 0 var(--s4); white-space: nowrap; text-shadow: none; } /* the Core Blessing: one short word in an inlaid gold rim, so the line is no taller for it and seldom wraps */
   .syn { color: var(--gold); }
   #relicBar .syn { min-width: 16px; height: 16px; padding: 0 var(--s2); display: grid; place-items: center; line-height: 1; text-shadow: none; background: var(--well); border: var(--in) solid var(--gold); animation: glint 1.2s steps(1) infinite; }
-  @keyframes glint { 0%, 85% { border-color: var(--gold); } 86%, 100% { border-color: var(--text); } } /* a Duo Synergy's badge glints */
+  @keyframes glint { 0%, 85% { border-color: var(--gold); } 86%, 100% { border-color: var(--text); outline-color: var(--text); } } /* a Duo Synergy's badge glints */
   /* a Trio Resonance: its crest in a well with a gold rim. The rim is a shadow, so the line is no taller for it */
   #relicBar .trio { display: flex; align-items: center; gap: var(--s4); padding: 0 var(--s2); background: var(--well); box-shadow: 0 0 0 var(--in) var(--gold); }
   #relicBar canvas.trioCrest { display: block; }
-  /* a Relic a Cursed Forge has empowered: a gold rim that glints as a Duo Synergy's badge does */
-  #relicBar canvas.emp, #endRelics canvas.emp { box-sizing: content-box; border: var(--in) solid var(--gold); animation: glint 1.2s steps(1) infinite; }
+  /* a Relic a Cursed Forge has empowered: a gold rim that glints as a Duo Synergy's badge does. It is an outline, so it takes no room in the line */
+  #relicBar canvas.emp, #endRelics canvas.emp, .mark canvas.emp { outline: var(--in) solid var(--gold); animation: glint 1.2s steps(1) infinite; }
   @media (prefers-reduced-motion: reduce) { #relicBar .syn, canvas.emp { animation: none; } }
 
   /* eleven pieces in two rows, six over five, the Scrap readout beside them spanning both. Each button is two lines at
@@ -252,6 +254,9 @@
 
   /* end screen and scoreboard */
   #select .sheet, #end .sheet, #achievements .sheet, #draftSheet .sheet, #lbSheet .sheet, #bpSheet .sheet, #scenarioSheet .sheet, #campaignHub .sheet, #campaignDebrief .sheet, #expeditionSheet .sheet, #expeditionCamp .sheet { max-height: calc(100vh - 32px); overflow: auto; } /* taller than a short window: the sheet scrolls, so its top is never out of reach */
+  /* the score table is wider than a phone: it scrolls by itself, so it cannot stretch the rest of the sheet off the screen */
+  #end .sheet { grid-template-columns: minmax(0, 1fr); }
+  #endScores { overflow-x: auto; }
   #bests, #endRelics, #endUnlocks { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s8) var(--s16); }
   #bests:empty, #endRelics:empty, #endUnlocks:empty { display: none; }
   #endUnlocks b { color: var(--gold); }
@@ -502,6 +507,21 @@
   .src-gun { --team: var(--ember); } .src-ability { --team: var(--accent); } .src-relic { --team: var(--arcane); }
   .src-struct { --team: var(--bp-turret); } .src-mitigated { --team: var(--shield); } .src-heal { --team: var(--good); }
   .heatmap, .trend, .bpThumb { display: block; max-width: 100%; background: var(--map); outline: var(--in) solid var(--line); image-rendering: pixelated; }
+  /* the timeline: the trend at twice its size where there is room, the nights' numbers, then the milestones in as many lanes as they need */
+  .runTimeline, .milestoneBox { display: grid; gap: var(--s8); min-width: 0; }
+  .timelineChart { width: min(576px, 100%); }
+  .timelineChart .trend { width: 100%; }
+  .timelineNights { position: relative; height: 24px; color: var(--dim); }
+  .timelineMarks { position: relative; }
+  .timelineNights span, .timelineMarks .mark { position: absolute; transform: translateX(-50%); }
+  .timelineNights span { top: var(--s4); }
+  .mark { display: grid; place-items: center; width: 16px; height: 16px; font-weight: 700; line-height: 1; text-shadow: none; color: var(--gold); }
+  .mark canvas { display: block; width: 16px; height: 16px; image-rendering: pixelated; }
+  .mark-duo, .mark-tier, .mark-down { background: var(--well); border: var(--in) solid currentColor; }
+  .mark-tier { color: var(--accent); } .mark-down { color: var(--bad); }
+  .milestones { columns: 288px; column-gap: var(--s24); }
+  .milestones li { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: var(--s8); align-items: center; padding: var(--s2); break-inside: avoid; }
+  .milestoneBox .note:empty { display: none; }
   .insights, .awards { display: grid; gap: var(--s4); }
   .grade { display: inline-block; padding: 0 var(--s8); border: var(--in) solid currentColor; color: var(--gold); }
   .grade-B { color: var(--good); } .grade-C { color: var(--dim); }
@@ -770,7 +790,7 @@
 
   /* the one desktop breakpoint. One row along the bottom needs me + 2 x (build + gap) + 2 x edge. Measured in Chrome with
      Silkscreen loaded, each at its widest: the build bar of eleven pieces (six over five, a Scrap count of four figures)
-     is 403 by 70px and the player panel (Loom's, with five Relics and a Trio crest) 508 by 56px, so
+     is 403 by 70px and the player panel (Loom's, with eight Relics, two Duos and a Trio crest) 508 by 56px, so
      508 + 2 x (403 + 8) + 16 = 1346px. Narrower than that, the build bar sits in a row of its own above the player panel.
      The HUD and the corner then cover just under 12% of a 1366 by 768 window: measure again after adding to either panel */
   @media (max-width: 1345px) { #hud { grid-template-rows: auto minmax(0, 1fr) auto auto; grid-template-areas: "top top top" "squad mid ." ". . build" "me me me"; } #me { justify-self: center; } }
@@ -946,9 +966,9 @@
 <section id="bpSheet" class="overlay" aria-label="Blueprint library" hidden><div class="sheet panel medium"><div id="bpBox" class="ui"></div></div></section>
 <section id="scenarioSheet" class="overlay" aria-label="Scenarios" hidden><div class="sheet panel medium"><div id="scenarioBox" class="ui"></div></div></section>
 <section id="campaignHub" class="overlay" aria-label="Campaign" hidden><div class="sheet panel"><div id="campaignBox"></div></div></section>
-<section id="campaignDebrief" class="overlay" aria-label="Mission debrief" hidden><div class="sheet panel medium"><div id="debriefBox"></div></div></section>
+<section id="campaignDebrief" class="overlay" aria-label="Mission debrief" hidden><div class="sheet panel medium"><div id="debriefBox"></div><div id="missionTimeline" class="ui"></div></div></section>
 <section id="expeditionSheet" class="overlay" aria-label="Expedition" hidden><div class="sheet panel medium"><div id="expeditionBox" class="ui"></div></div></section>
-<section id="expeditionCamp" class="overlay" aria-label="Waystation" hidden><div class="sheet panel"><div id="expeditionCampBox" class="ui" tabindex="-1"></div></div></section>
+<section id="expeditionCamp" class="overlay" aria-label="Waystation" hidden><div class="sheet panel"><div id="expeditionCampBox" class="ui" tabindex="-1"></div><div id="stageTimeline" class="ui"></div></div></section>
 <div id="corner">
   <button id="achBtn" class="panel" title="Your trophies (U)">Trophies 0/92</button>
   <button id="pauseBtn" class="panel" title="Pause the match (P). Only while you are the one player in it." hidden>Pause</button>

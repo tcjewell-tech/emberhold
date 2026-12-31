@@ -20,7 +20,7 @@ import { parseReplay, createReplayPlayer, createHighlightReel, createReplayLibra
 import { SCENARIO_IDS, evaluateTutorial, evaluateScenarioMedal, createScenarioStore } from './scenarios.js';
 import { createForgeStore, encodeForge } from './challenge-forge.js';
 import { createForgeUI } from './forge-ui.js';
-import { createRoomLobbyUI, createLeaderboardUI, createRosterUI, createBlueprintUI, createKillFeedUI, createSpectatorUI, createPostMatchUI, createProfileTransferUI } from './hud.js';
+import { createRoomLobbyUI, createLeaderboardUI, createRosterUI, createBlueprintUI, createKillFeedUI, createSpectatorUI, createPostMatchUI, createProfileTransferUI, createTimelineUI } from './hud.js';
 import { replayDownload, replayOverview, createReplayTheaterUI, createTutorialUI, createScenariosUI, createSandboxUI } from './theater.js';
 import { CAMPAIGN_FILMS, createCampaignStore, doctrineEffect, getMission, loadMissionPacks, nextMissionId } from './campaign.js';
 import { campaignNote, createCampaignHudUI, createDebriefUI, createWarTableUI } from './campaign-ui.js';
@@ -629,6 +629,9 @@ function trioBadge(id) {
 /** A Duo Synergy's badge: its name, or only its first letter where there is no room, and what it does in the tooltip. */
 const synergyBadge = (id, short) => Object.assign(el('b', 'syn', short ? SYNERGIES[id].name[0] : SYNERGIES[id].name), { title: `Duo Synergy ${SYNERGIES[id].name}: ${SYNERGIES[id].text}` });
 
+/** A milestone's picture on the end screen's timeline: a Relic's icon or a Trio's crest. The rest are letters. */
+const milestoneBadge = (m) => (m.kind === 'trio' ? trioBadge(m.id).firstChild : m.kind === 'relic' ? relicBadge(m.id) : m.kind === 'empowered' ? relicBadge(m.id, { empowered: [m.id] }) : null);
+
 function setupHud() {
   const team = teamOf(slot), d = defAt(slot);
   hudKind = latest?.heroes[slot] ? hudKey(latest) : '';
@@ -962,6 +965,8 @@ function onState(s) {
     showBreakdown();
     const report = telemetry.buildReport();
     postUI.update(report, { team, slot, won: s.winner === team, wave: s.wave, hero: latest.heroes[slot]?.kind, insights: buildMatchInsights(s, report, slot) }); // the grade, the awards and what happened, at the head of the Overview
+    if (s.expedition) stageTimeline.update(report); // these two end on sheets of their own
+    if (s.campaign) missionTimeline.update(report);
     $('endBreakdown').hidden = true; // the Overview draws the waves and the damage by source: the older chart stays only as a fallback
     if (played && SCENARIO_IDS.includes(s.scenario) && !medalDone) scenarioMedal(s);
     if (played && s.scenario === 'forge' && !medalDone) forgeMedal(s);
@@ -989,10 +994,10 @@ function hud() {
   const left = s.enemies.length + s.pending;
   // Under an Eclipse its name leads the line, and the count is cut short to keep it on one. A match that is not the
   // standard one says so in a short tag at the line's end (its Ember Stake, Citadel, the Daily Run), spelled out in the tooltip.
-  const tags = [s.stake > 0 && `S${s.stake}`, s.citadel && !s.expedition && 'CIT', s.march && 'MARCH', s.daily && 'DAILY'].filter(Boolean).join(' '), tag = tags && ` · ${tags}`;
+  const tags = [s.stake > 0 && `S${s.stake}`, s.citadel && !s.expedition && 'CIT', s.march && 'MARCH', s.daily && 'DAILY'].filter(Boolean).join(' ').replace(/^CIT$/, 'CITADEL'), tag = tags && ` · ${tags}`;
   $('phase').title = [s.stake > 0 && STAKES[s.stake].name, s.expedition ? 'Expedition' : s.citadel && 'Citadel', s.march && 'Cradle March', s.daily && `Daily Run ${s.daily}`].filter(Boolean).join(' · ');
   $('phaseInfo').textContent = s.phase === 'night' ? (s.eclipse ? `${ECLIPSES[s.eclipse].name} · ${left} left` : tags ? `${left} left${tag}` : `${left} AI ${left === 1 ? 'enemy' : 'enemies'} left`)
-    : s.phase === 'day' ? (s.campaign?.clock === 'held' ? `The day holds${tag}` : tags ? `${tags.length > 8 ? 'Dusk' : 'Night in'} ${Math.ceil(s.timer)}s${tag}` : `Night falls in ${Math.ceil(s.timer)}s`) : ''; // with all three tags the line is cut to 23 letters: the top panel stays inside the HUD's 12%
+    : s.phase === 'day' ? (s.campaign?.clock === 'held' ? (tags ? `Day held${tag}` : 'The day holds') : tags ? `${tags.length > 6 ? 'Dusk' : 'Night in'} ${Math.ceil(s.timer)}s${tag}` : `Night falls in ${Math.ceil(s.timer)}s`) : ''; // with all three tags the line is cut to 23 letters: the top panel stays inside the HUD's 12%
 
   if (s.march) {
     const M = s.march, [health, way] = $('embers').children, L = TEAMS[M.leg];
@@ -1021,7 +1026,7 @@ function hud() {
     width(row, o.hp / o.max);
   });
 
-  $('meHp').textContent = h.out ? 'Out' : h.alive ? `${Math.ceil(h.hp)} / ${h.max}${h.shieldMax ? ` +${Math.ceil(h.shield)}` : ''}` : `Back in ${Math.ceil(h.respawn)}s`;
+  $('meHp').textContent = h.out ? 'Out' : h.alive ? `${Math.ceil(h.hp)}/${h.max}${h.shieldMax ? ` +${Math.ceil(h.shield)}` : ''}` : `Back in ${Math.ceil(h.respawn)}s`;
   width($('hp'), h.hp / h.max);
   // Under the health bar: the Relics we carry, the Duo Synergies they make, and what is on us for a few seconds.
   const worn = [...['rush', 'fury'].filter((k) => h[k] > 0).map((k) => `${POWERUPS[k].name} ${Math.ceil(h[k])}s`), ...(h.chill > 0 ? ['Chilled'] : []), ...(h.burn > 0 ? ['Burning'] : []), ...(h.root > 0 || h.snared > 0 ? ['Rooted'] : []), ...(h.streak >= 3 ? [`Streak ${h.streak}`] : [])];
@@ -2035,7 +2040,7 @@ function trophyIcon(id) {
 /** Our hero's name in its panel, with the title the player wears: cut short there where it does not fit, and whole in the tooltip. */
 function nameMe() {
   const d = defAt(slot), title = selectedTitle(trophies).name;
-  $('meName').textContent = `${d.name} · ${title}`;
+  $('meName').replaceChildren(el('span', '', d.name), ' ', el('em', '', title));
   $('meName').title = `${d.name} the ${title} · ${d.role}`;
 }
 
@@ -2625,9 +2630,13 @@ const profile = {
     return res;
   },
 };
+const canvasArt = (c) => createArt(c.getContext('2d'));
+const stageTimeline = createTimelineUI({ container: $('stageTimeline'), art: canvasArt, badge: milestoneBadge });
+const missionTimeline = createTimelineUI({ container: $('missionTimeline'), art: canvasArt, badge: milestoneBadge });
 const postUI = createPostMatchUI({
   container: $('postMatch'),
-  art: (c) => createArt(c.getContext('2d')),
+  art: canvasArt,
+  badge: milestoneBadge,
   profileStore: profile,
   callbacks: {
     onExportReplay: () => send({ t: 'getReplay' }),
