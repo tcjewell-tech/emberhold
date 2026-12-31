@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { startServer } from '../server.js';
 import { createUnpacker } from '../public/net.js';
-import { createGame, step, snapshot, startNight, spawnEnemy, addStruct, canBuild, enemyDmg, ENEMIES, RELIC_IDS, STRUCTS, PINGS, HEROES, ALL_HERO_IDS, campaignHelpers } from '../public/sim.js';
+import { createGame, step, snapshot, startNight, spawnEnemy, addStruct, canBuild, buildCost, upgradeCost, lampBuildRadius, heroSpeed, enemyDmg, ENEMIES, RELIC_IDS, STRUCTS, PINGS, HEROES, ALL_HERO_IDS, campaignHelpers } from '../public/sim.js';
 import { botInput } from '../public/bots.js';
 import { EXTRA_ENEMIES, EXTRA_RELICS } from '../public/content.js';
 import { encodeProfile, decodeProfile, summarizeRoom, createRoomManager } from '../public/rooms.js';
@@ -16,7 +16,7 @@ import { SPEAKERS, SALVAGE_RECORDS, TRAVELER_JOURNAL, MISSION_SCRIPTS } from '..
 const {
   CAMPAIGN_ACTS, CAMPAIGN_MISSIONS, TRAVELER_TALES, MISSION_BY_ID, MISSION_IDS, TALE_IDS, DIFFICULTIES, HOLD_UPGRADES, CAMPAIGN_FILMS, CAMPAIGN_ACHIEVEMENT_EVENTS, RECORD_IDS,
   registerMissionPack, loadMissionPacks, getMission, listActMissions, nextMissionId, createCampaignGame, campaignBotDirective, applyCampaignAction, campaignActionError, campaignOrderWord,
-  evaluateCampaignOutcome, createCampaignStore, sanitizeCampaignLaunch, createCheckpoint, restoreCheckpoint, holdEffects, vaultSize,
+  evaluateCampaignOutcome, createCampaignStore, sanitizeCampaignLaunch, createCheckpoint, restoreCheckpoint, holdEffects, vaultSize, usesDoctrine, DOCTRINES, DOCTRINE_IDS,
 } = campaign;
 
 const IDLE = {};
@@ -45,10 +45,12 @@ const gather = (s, at) => crew(s).forEach((h, k) => Object.assign(h, { x: at.x +
 
 // ---------------------------------------------------------------- tables
 
-test('fifteen missions in five acts and four tales, each one whole and each id its own', () => {
-  assert.deepEqual(CAMPAIGN_ACTS.map((a) => a.id), ['act0_prologue', 'act1_landfall', 'act2_hearthwell', 'act3_thirds', 'act4_citadel', 'tales']);
-  assert.deepEqual(CAMPAIGN_MISSIONS.map((m) => m.id), ['p1_cradle', 'p2_first_night', 'p3_sundering', 'c01_landfall', 'c02_the_count', 'c03_the_mantle', 'c04_blood_moon', 'c05_wellfire', 'c06_the_anvil', 'c07_colossus', 'c08_the_raid', 'c09_matriarch', 'c10_the_stakes', 'c11_sovereign', 'c12_citadel']);
-  assert.deepEqual(TRAVELER_TALES.map((m) => m.id), ['t01_sunken_causeway', 't02_caldera_vents', 't03_overgrown_terraces', 't04_iron_and_void']);
+test('two books: twenty-three missions in seven acts and six tales, each one whole and each id its own', () => {
+  assert.deepEqual(CAMPAIGN_ACTS.map((a) => a.id), ['act0_prologue', 'act1_landfall', 'act2_hearthwell', 'act3_thirds', 'act4_citadel', 'act5_thaw', 'act6_skyward', 'tales']);
+  assert.deepEqual(CAMPAIGN_ACTS.map((a) => a.book), [1, 1, 1, 1, 1, 2, 2, 1]);
+  assert.deepEqual(CAMPAIGN_MISSIONS.map((m) => m.id), ['p1_cradle', 'p2_first_night', 'p3_sundering', 'c01_landfall', 'c02_the_count', 'c03_the_mantle', 'c04_blood_moon', 'c05_wellfire', 'c06_the_anvil', 'c07_colossus', 'c08_the_raid', 'c09_matriarch', 'c10_the_stakes', 'c11_sovereign', 'c12_citadel',
+    'c13_pear_whip', 'c14_mooring', 'c15_the_eighty_six', 'c16_three_weights', 'c17_sunk_marches', 'c18_unburnt_band', 'c19_ilkas_voice', 'c20_first_thaw']);
+  assert.deepEqual(TRAVELER_TALES.map((m) => m.id), ['t01_sunken_causeway', 't02_caldera_vents', 't03_overgrown_terraces', 't04_iron_and_void', 't05_barge_ghost', 't06_drowned_bell']);
   assert.deepEqual(CAMPAIGN_ACTS.flatMap((a) => a.missions), [...MISSION_IDS, ...TALE_IDS]);
   for (const a of CAMPAIGN_ACTS) {
     listActMissions(a.id).forEach((m, i) => assert.deepEqual([m.act, m.era, m.index], [a.id, a.era, i], m.id));
@@ -58,17 +60,17 @@ test('fifteen missions in five acts and four tales, each one whole and each id i
     for (const id of m.relics) assert.ok(RELIC_IDS.includes(id), `${m.id}: ${id}`);
     for (const f of Object.values(m.film ?? {})) assert.ok(CAMPAIGN_FILMS[f], `${m.id}: ${f}`);
   }
-  assert.deepEqual(CAMPAIGN_MISSIONS.flatMap((m) => m.records), RECORD_IDS, 'a record for each of the twelve chapters');
+  assert.deepEqual(CAMPAIGN_MISSIONS.flatMap((m) => m.records), RECORD_IDS, 'every record, in the order the story finds them');
   for (const m of TRAVELER_TALES) assert.ok(MISSION_IDS.includes(m.after));
   for (const id of ['nope', '__proto__', 'constructor', undefined, 3]) assert.equal(getMission(id), null);
   assert.deepEqual(listActMissions('nope'), []);
-  assert.deepEqual([nextMissionId('p3_sundering'), nextMissionId('c12_citadel'), nextMissionId('t04_iron_and_void'), nextMissionId('nope')], ['c01_landfall', null, null, null]);
+  assert.deepEqual([nextMissionId('p3_sundering'), nextMissionId('c12_citadel'), nextMissionId('c20_first_thaw'), nextMissionId('t04_iron_and_void'), nextMissionId('nope')], ['c01_landfall', 'c13_pear_whip', null, 't05_barge_ghost', null]);
 });
 
 test('the engine and the lore file call the same things by the same names', () => {
   assert.deepEqual(Object.keys(MISSION_SCRIPTS), [...MISSION_IDS, ...TALE_IDS]);
   assert.deepEqual(Object.keys(SALVAGE_RECORDS), RECORD_IDS);
-  for (const r of Object.values(SALVAGE_RECORDS)) assert.deepEqual(getMission(r.unlockMissionId).records, [r.id]);
+  for (const r of Object.values(SALVAGE_RECORDS)) assert.ok(getMission(r.unlockMissionId).records.includes(r.id), r.id);
   for (const j of Object.values(TRAVELER_JOURNAL)) assert.deepEqual(getMission(j.missionId).records, [j.id]);
   for (const m of [...CAMPAIGN_MISSIONS, ...TRAVELER_TALES]) {
     for (const l of [m, ...m.phases].flatMap((o) => [o.say ?? [], ...(o.triggers ?? []).map((v) => v.say ?? [])]).flat()) assert.ok(SPEAKERS[l.speaker], `${m.id}: ${l.speaker}`);
@@ -78,6 +80,11 @@ test('the engine and the lore file call the same things by the same names', () =
 test('Hold upgrades and trophies name things that exist', () => {
   for (const u of HOLD_UPGRADES) assert.ok(MISSION_IDS.includes(u.needs.mission) && u.cost > 0 && Object.keys(u.effects).length, u.id);
   assert.deepEqual(CAMPAIGN_ACHIEVEMENT_EVENTS.map((e) => e.id).sort(), ['campaign_act1', 'campaign_act2', 'campaign_act3', 'campaign_complete', 'campaign_iron_vow', 'campaign_prologue', 'campaign_records', 'campaign_tales']);
+  assert.equal(new Set(HOLD_UPGRADES.map((u) => u.id)).size, 20);
+  const paid = HOLD_UPGRADES.slice(12);
+  assert.deepEqual(paid.map((u) => [u.name, u.needs.mission.slice(0, 3)]), [['Grafting Knife', 'c13'], ['Barge Beacon', 'c14'], ['Pylon Brass', 'c14'], ['Capstone Shelf', 'c15'], ['Rowers\' Line', 'c16'], ['Tidal Charts', 'c17'], ['Cradle Ribs', 'c18'], ['First Water', 'c19']]);
+  for (const k of ['cost', 'medals']) assert.deepEqual(paid.map((u) => u[k] ?? u.needs[k]), paid.map((u) => u[k] ?? u.needs[k]).sort((a, b) => a - b), k);
+  assert.ok(paid.every((u) => u.cost > 180 && u.needs.medals >= 32 && u.needs.medals <= MISSION_IDS.indexOf(u.needs.mission) * 3), 'and its medal points can be had by then');
   assert.deepEqual([vaultSize([]), vaultSize(['vault_shelf']), vaultSize(['vault_shelf', 'deep_shelf'])], [1, 2, 3]);
   assert.equal(holdEffects(['seed_oil', 'whole_flame', 'nope']).emberHp, 500);
 });
@@ -215,7 +222,7 @@ test('Hold upgrades and the Vault are applied once, at the start', () => {
   assert.equal(h.max, Math.round(bare.heroes[JADE].max * (1 + fx.heroHp)));
   assert.deepEqual([h.ult, h.damageDealtMult, h.damageTakenMult], [fx.ult, 1 + fx.damage, 1 + fx.taken]);
   assert.equal(all.structs.filter((st) => st.type === 'wall' && st.team === 2).length, fx.walls);
-  assert.deepEqual([...all.heroes[11].relics].sort(), ['pierce', 'thorns', 'vampiric'], 'three shelves, so three Relics, for the hero who launched');
+  assert.deepEqual([...all.heroes[11].relics].sort(), ['capacitor', 'pierce', 'thorns', 'vampiric'], 'four shelves, so four Relics, for the hero who launched');
   assert.deepEqual(h.relics, []);
   assert.ok(!('damageDealtMult' in JSON.parse(snapshot(bare)).heroes[JADE]));
 });
@@ -512,7 +519,7 @@ test('a bot\'s directive follows the objective, and a hurt bot looks after itsel
 for (const act of CAMPAIGN_ACTS) {
   test(`bots alone can win every mission of ${act.id} on Keeper, in a snapshot under 80 KB`, () => {
     for (const id of act.missions) {
-      const s = createGame(101, { campaign: { missionId: id, difficulty: 'keeper' } });
+      const s = createGame(101, { campaign: { missionId: id, difficulty: 'keeper', doctrine: 'graft' } });
       let most = 0;
       for (let i = 0; i < 60 * 60 * 20 && s.phase !== 'over'; i++) {
         if (i % 60 === 0) most = Math.max(most, snapshot(s).length);
@@ -530,13 +537,13 @@ test('a launch is rebuilt from scratch: known ids, once each, inside their limit
   for (const raw of [null, undefined, 'c02_the_count', [], {}, { missionId: '__proto__' }, { missionId: ['c02_the_count'] }]) assert.equal(sanitizeCampaignLaunch(raw), null);
   assert.deepEqual(sanitizeCampaignLaunch({
     missionId: STAGE, difficulty: '__proto__', slotIndex: 99, upgrades: ['seed_oil', 'seed_oil', 'nope', {}], relicVault: ['thorns', 'pierce', 'nope'], travelerPack: 'yes', heroKind: 'prism', aspect: 1, slot: 1e9, maxPlayers: 40, public: 1, evil: 'x',
-  }), { missionId: STAGE, difficulty: 'veteran', slotIndex: 2, upgrades: ['seed_oil'], relicVault: ['pierce'], travelerPack: false, slot: 10 + getMission(STAGE).hero, heroKind: null, aspect: 0, maxPlayers: 5, public: false });
+  }), { missionId: STAGE, difficulty: 'veteran', slotIndex: 2, upgrades: ['seed_oil'], relicVault: ['pierce'], travelerPack: false, doctrine: undefined, slot: 10 + getMission(STAGE).hero, heroKind: null, aspect: 0, maxPlayers: 5, public: false });
   for (const difficulty of [['keeper'], { toString: () => 'keeper' }, null, 1]) assert.equal(sanitizeCampaignLaunch({ missionId: STAGE, difficulty }).difficulty, 'veteran', 'only a string names a difficulty');
   assert.equal(createCampaignStore(memory({ version: 1, active: 0, slots: [{ name: 'A', difficulty: ['keeper'] }] })).exportCampaignBlock().slots[0].difficulty, 'veteran');
   const ok = sanitizeCampaignLaunch({ missionId: STAGE, travelerPack: true, heroKind: 'prism', aspect: 1, slot: 2, maxPlayers: 3, public: true });
   assert.deepEqual([ok.heroKind, ok.aspect, ok.slot, ok.maxPlayers, ok.public], ['prism', 1, 12, 3, true]);
   assert.deepEqual(sanitizeCampaignLaunch(ok), ok, 'a clean one is left as it is');
-  const full = { t: 'startCampaign', key: 'k'.repeat(64), playerName: 'n'.repeat(24), passcode: 'p'.repeat(64), ...sanitizeCampaignLaunch({ missionId: 't03_overgrown_terraces', difficulty: 'iron_vow', upgrades: HOLD_UPGRADES.map((u) => u.id), relicVault: RELIC_IDS }) };
+  const full = { t: 'startCampaign', key: 'k'.repeat(64), playerName: 'n'.repeat(24), passcode: 'p'.repeat(64), ...sanitizeCampaignLaunch({ missionId: 't06_drowned_bell', difficulty: 'iron_vow', doctrine: 'seawall', heroKind: 'kestrel', upgrades: HOLD_UPGRADES.map((u) => u.id), relicVault: RELIC_IDS }) };
   assert.ok(JSON.stringify(full).length < 2048, 'the largest there is fits one message');
 });
 
@@ -596,7 +603,7 @@ test('a damaged or old save is read as far as it can be', () => {
   for (const kept of ['{', '[]', 'null', '7', 'x'.repeat(70000), { slots: 'x' }]) assert.equal(createCampaignStore(memory(kept)).active(), null);
   const bad = createCampaignStore(memory({ active: 9, slots: [{ name: 7, difficulty: 'x', salvage: -4, missions: { p1_cradle: { medal: 'platinum' }, nope: { medal: 'gold' }, p2_first_night: { medal: 'gold', clears: 'x' } }, upgrades: ['nope'], vault: ['thorns'], equipped: ['pierce'] }] }));
   bad.select(0);
-  assert.deepEqual(bad.active(), { name: 'Keeper', difficulty: 'veteran', travelerPack: false, salvage: 0, missions: { p2_first_night: { medal: 'gold', clears: 1, best: 0, ironVow: false, paid: 0 } }, records: [], upgrades: [], vault: ['thorns'], equipped: [], pack: [] });
+  assert.deepEqual(bad.active(), { name: 'Keeper', difficulty: 'veteran', travelerPack: false, salvage: 0, missions: { p2_first_night: { medal: 'gold', clears: 1, best: 0, ironVow: false, paid: 0 } }, records: [], upgrades: [], vault: ['thorns'], equipped: [], pack: [], doctrine: null });
   assert.equal(createCampaignStore(memory({ name: 'Bare', missions: { p1_cradle: { medal: 'bronze', clears: 1 } } })).active().name, 'Bare', 'one bare save becomes the first slot');
   const store = createCampaignStore({ getItem() { throw new Error('no'); }, setItem() { throw new Error('no'); } });
   assert.ok(store.create(0), 'without storage it works and forgets');
@@ -641,6 +648,154 @@ test('a room list says which mission a campaign room is on, and nothing new of a
   assert.ok(!('campaign' in summarizeRoom(rec)));
   rec.campaign = { missionId: STAGE, act: 'act1_landfall', title: 'The Count', difficulty: 'veteran', travelerPack: false, hostKey: 'secret' };
   assert.deepEqual(summarizeRoom(rec).campaign, { missionId: STAGE, act: 'act1_landfall', title: 'The Count', difficulty: 'veteran', travelerPack: false });
+});
+
+// ---------------------------------------------------------------- Book II: doctrines, their choice, upgrades and mantles
+
+const SKY = 'c17_sunk_marches';
+/** The same Act VI mission under a doctrine, or none, on dry ground with a held day. */
+function sky(t, more, mission = {}) {
+  const was = getMission(SKY);
+  t.after(() => put(was));
+  registerMissionPack([{ id: SKY, map: undefined, eclipse: null, triggers: [], hooks: {}, phases: [{ id: 'a', label: 'A', clock: 'held', objectives: [wait()] }], ...mission }]);
+  return createCampaignGame(7, { missionId: SKY, ...more });
+}
+/** A finished structure of ours by the Ember. */
+const work = (s, type, dx = 90, dy = 0) => {
+  const em = s.teams[0].ember, st = addStruct(s, type, 0, Math.floor((em.x + dx) / 40), Math.floor((em.y + dy) / 40));
+  st.wait = 0;
+  return st;
+};
+
+test('a doctrine acts in Act VI and its two tales only, and is on the wire', (t) => {
+  for (const id of [...MISSION_IDS, ...TALE_IDS]) {
+    const on = id >= 'c17' && id < 'c21' || id === 't05_barge_ghost' || id === 't06_drowned_bell';
+    assert.equal(usesDoctrine(getMission(id)), on, id);
+    assert.equal(sanitizeCampaignLaunch({ missionId: id, doctrine: 'graft' }).doctrine, on ? 'graft' : undefined, id);
+  }
+  for (const bad of ['nope', '__proto__', 1, ['graft'], null]) assert.equal(sanitizeCampaignLaunch({ missionId: SKY, doctrine: bad }).doctrine, undefined);
+  assert.equal(wire(sky(t, { doctrine: 'alloy' })).doctrine, 'alloy');
+  for (const d of DOCTRINES) assert.ok(d.name && SPEAKERS[d.speaker] && d.want && d.desc && Object.keys(d.effects).length, d.id);
+});
+
+test('Hearthwright Alloy: works take less, and burn a melee enemy that strikes them', (t) => {
+  const struck = (doctrine) => {
+    const s = sky(t, { doctrine }), em = s.teams[0].ember, wall = work(s, 'wall', 0, 200);
+    for (let x = -5; x <= 5; x++) for (let y = -5; y <= 5; y++) if (Math.max(Math.abs(x), Math.abs(y)) === 5 && (x || y !== 5)) work(s, 'wall', x * 40, y * 40); // shut in, so it must come through
+    s.heroes.forEach((h) => { h.x = em.x; h.y = em.y - 120; });
+    const e = spawnEnemy(s, 'breaker', 2, wall.x, wall.y + 45);
+    run(s, 1.5);
+    return { lost: wall.max - wall.hp, burnt: e.max - e.hp };
+  };
+  const bare = struck(), alloy = struck('alloy');
+  assert.ok(bare.lost > 0 && Math.abs(alloy.lost / bare.lost - 0.88) < 0.01, `${alloy.lost} of ${bare.lost}`);
+  assert.equal(bare.burnt, 0);
+  assert.ok(alloy.burnt > 0 && alloy.burnt % 6 === 0, `6 a strike: ${alloy.burnt}`);
+});
+
+test('Tidewarden Seawall: the shield lingers, and a Lamp lets its team build further', (t) => {
+  const none = sky(t), wall = sky(t, { doctrine: 'seawall' });
+  assert.equal(lampBuildRadius(wall, 0) - lampBuildRadius(none, 0), 60);
+  assert.equal(lampBuildRadius(wall, 1), lampBuildRadius(none, 0), 'ours, not a rival\'s');
+  const [far, near] = [wall, none].map((s) => {
+    const lamp = work(s, 'lamp', 0, 200), cx = lamp.cx, cy = lamp.cy + 5; // 200 units from the Lamp
+    Object.assign(s.teams[0], { scrap: 999 });
+    s.heroes[0].x = lamp.x - 900;
+    return canBuild(s, 0, 'wall', cx, cy);
+  });
+  assert.deepEqual([near, far], ['range', null]);
+  const linger = (s) => { const h = s.heroes[0], g = work(s, 'shield', 200); Object.assign(h, { x: g.x + 30, y: g.y }); step(s, IDLE, DT); return h.fieldTtl; };
+  assert.equal(linger(sky(t, { doctrine: 'seawall' })) - linger(sky(t)), 4);
+});
+
+test('Seedkeeper Graft: works near the Ember mend, and each hero has one Relic empowered, drawn from nowhere', (t) => {
+  const none = sky(t), graft = sky(t, { doctrine: 'graft' });
+  assert.equal(graft.seed, none.seed, 'no number was taken from the match');
+  const crewOf = (s) => s.heroes.slice(0, 5);
+  assert.ok(crewOf(none).every((h) => !h.empowered?.length) && crewOf(graft).every((h) => h.empowered.length === 1 && h.relics.includes(h.empowered[0])));
+  assert.deepEqual(crewOf(graft).map((h) => h.relics), crewOf(none).map((h) => h.relics));
+  for (const [s, gain] of [[none, 0], [graft, 6]]) {
+    const near = work(s, 'wall', 0, 200), far = work(s, 'wall', 0, 600);
+    near.hp = far.hp = 50;
+    run(s, 2);
+    assert.ok(Math.abs(near.hp - 50 - gain) < 0.2 && far.hp === 50, `${near.hp}, ${far.hp}`);
+  }
+});
+
+test('Book II\'s upgrades: cheaper works, a faster return, quicker feet in water, a crate at dawn', (t) => {
+  const up = (...upgrades) => sky(t, { upgrades }), bare = up(), brass = up('pylon_brass');
+  const price = (s) => [buildCost('anvil', 'wall', s.heroes[0]), upgradeCost('anvil', 'turret', 3, s.heroes[0])];
+  assert.deepEqual(price(brass), [Math.round(STRUCTS.wall.cost * 0.9), Math.round(Math.round(STRUCTS.turret.cost * 0.9) * 1.5)]);
+  assert.ok(price(bare)[0] > price(brass)[0]);
+  assert.equal(buildCost('anvil', 'wall', JSON.parse(snapshot(brass)).heroes[0]), price(brass)[0], 'the client reads the same price from the wire');
+  const back = (s) => { s.heroes[1].alive = false; s.heroes[1].respawn = 5; let n = 0; while (!s.heroes[1].alive && n++ < 600) step(s, IDLE, DT); return n / 60; };
+  assert.ok(Math.abs(back(up()) - 5) < 0.1 && Math.abs(back(up('rowers_line')) - 4) < 0.1);
+  const wet = (s) => { const h = s.heroes[2], dry = heroSpeed(h, s); Object.assign(h, { soaked: 1, soakSlow: 0.4 }); return heroSpeed(h, s) / dry; };
+  assert.ok(Math.abs(wet(up()) - 0.6) < 1e-9 && Math.abs(wet(up('tidal_charts')) - 0.8) < 1e-9);
+  const dawnScrap = (s) => { s.wrecks.length = 0; s.phase = 'night'; s.wave = 1; s.spawn.length = 0; s.enemies.length = 0; step(s, IDLE, DT); const em = s.teams[0].ember; return s.wrecks.filter((w) => w.drop && Math.hypot(w.x - em.x, w.y - em.y) < 260).map((w) => w.scrap); };
+  const nights = { phases: [{ id: 'a', label: 'A', begin: 'night', objectives: [wait()] }] };
+  const crates = (...upgrades) => { const s = sky(t, { upgrades }, nights); step(s, IDLE, DT); return dawnScrap(s); };
+  assert.deepEqual([crates(), crates('barge_beacon')], [[], [45]]);
+});
+
+test('Book II\'s mantles: the third Aspect with the Thaw\'s kit, and its travelers with the pack', () => {
+  const pick = (missionId, heroKind, travelerPack, aspect = 0) => { const l = sanitizeCampaignLaunch({ missionId, heroKind, travelerPack, aspect }); return [l.heroKind, l.aspect]; };
+  assert.deepEqual([pick(SKY, 'dart', false, 2), pick('c13_pear_whip', 'dart', false, 2)], [['dart', 2], ['dart', 1]].map((v, i) => (i ? pick('c12_citadel', 'dart', false, 2) : v)));
+  for (const kind of ['kestrel', 'loom', 'vesper']) {
+    assert.equal(pick('c13_pear_whip', kind, true)[0], kind);
+    assert.equal(pick('t05_barge_ghost', kind, false)[0], kind, 'a tale has the pack');
+    assert.equal(pick('c13_pear_whip', kind, false)[0], null);
+    assert.equal(pick('c12_citadel', kind, true)[0], null, 'not in Book I');
+  }
+  const store = createCampaignStore(memory());
+  store.create(0);
+  store.recordResult(won('t05_barge_ghost'));
+  assert.ok(['kestrel', 'arc_beacon'].every((id) => store.active().pack.includes(id)), String(store.active().pack));
+});
+
+test('the choice of a doctrine: after chapter 16, before Act VI, and it stands until the story is told', () => {
+  const store = createCampaignStore(memory()), upTo = (id) => { for (const m of MISSION_IDS.slice(0, MISSION_IDS.indexOf(id) + 1)) if (!store.active().missions[m]) store.recordResult(won(m)); };
+  assert.equal(store.doctrineError('graft'), 'empty');
+  store.create(0, { travelerPack: true });
+  upTo('c15_the_eighty_six');
+  assert.deepEqual([store.active().doctrine, store.needsDoctrine(), store.chooseDoctrine('graft')], [null, false, { ok: false, error: 'mission' }]);
+  upTo('c16_three_weights');
+  assert.deepEqual([store.needsDoctrine(), store.nextMission(), store.isUnlocked(SKY), store.launch(SKY)], [true, SKY, false, null]);
+  assert.equal(store.chooseDoctrine('nope').error, 'unknown');
+  assert.deepEqual(store.chooseDoctrine('seawall'), { ok: true });
+  assert.deepEqual([store.needsDoctrine(), store.isUnlocked(SKY), store.launch(SKY).doctrine, store.launch('c16_three_weights').doctrine], [false, true, 'seawall', undefined]);
+  assert.equal(store.chooseDoctrine('graft').error, 'stands');
+  const block = store.exportCampaignBlock(), other = createCampaignStore(memory());
+  other.importCampaignBlock(decodeProfile(encodeProfile({ campaign: block })).data.campaign);
+  assert.equal(other.active().doctrine, 'seawall', 'it travels in a profile');
+  other.erase(0);
+  other.create(0);
+  for (const m of MISSION_IDS.slice(0, 16)) other.recordResult(won(m));
+  other.importCampaignBlock(block);
+  assert.equal(other.active().doctrine, 'seawall', 'and joins a save that had not chosen');
+  upTo('c20_first_thaw');
+  assert.deepEqual([store.chooseDoctrine('graft'), store.active().doctrine, store.nextMission()], [{ ok: true }, 'graft', null]);
+  const early = createCampaignStore(memory({ version: 1, active: 0, slots: [{ name: 'A', missions: {}, doctrine: 'graft' }] }));
+  assert.equal(early.active().doctrine, null, 'a save that is not there yet has none');
+});
+
+test('a checkpoint and a replay keep a mission of Book II as it was, doctrine, upgrades and all', (t) => {
+  const more = { doctrine: 'graft', upgrades: HOLD_UPGRADES.map((u) => u.id), relicVault: ['tidestone', 'thorns'], travelerPack: true, heroKind: 'kestrel', slot: 1 };
+  const s = sky(t, more);
+  run(s, 0.2);
+  const keys = () => [s, s.campaign, s.heroes[0], s.teams[0]].map((o) => Object.keys(o)), made = keys();
+  assert.ok(createCheckpoint(s) && restoreCheckpoint(s));
+  assert.deepEqual(keys(), made);
+  assert.deepEqual([s.campaign.doctrine, s.heroes[0].buildMult, s.heroes[0].empowered.length], ['graft', 0.9, 1]);
+  const opts = { campaign: { ...sanitizeCampaignLaunch({ missionId: SKY, ...more }) }, heroChoices: { 1: { kind: 'kestrel', aspect: 0 } } };
+  const live = createGame(11, opts), rec = createReplayRecorder({ seed: 11, opts });
+  for (let i = 0; i < 600; i++) {
+    rec.recordTick(i, live.heroes.map((h, k) => botInput(live, k)));
+    step(live, rec.getLastInputs(), DT);
+  }
+  const file = parseReplay(exportReplay(rec.finalize({ durationTicks: 600, winner: null, wave: live.wave })));
+  assert.ok(file.ok, file.error);
+  assert.equal(snapshot(createReplayPlayer(file.replay, { createGameFn: createGame, stepFn: step }).seek(600)), snapshot(live));
 });
 
 // ---------------------------------------------------------------- the server
@@ -775,6 +930,22 @@ test('defeat, a retry, victory, and on to the next mission on another hold with 
   assert.equal((await guest.state((s) => s.campaign.missionId === next, 'the next mission')).campaign.outcome, null);
   const { replay } = await host.ask({ t: 'getReplay' }, 'replay');
   assert.ok(replay, 'a mission is recorded');
+});
+
+test('chapter 16 to 17 in one room: refused without a doctrine, and with one the crew goes on under the host\'s', async (t) => {
+  const port = await serve(t), from = 'c16_three_weights', kept = [from, SKY].map(getMission);
+  t.after(() => kept.forEach(put));
+  registerMissionPack([{ id: from, triggers: [], hooks: { onStep: (ctx) => ctx.win() } }]);
+  const host = await connect(port), lobby = host.next((m) => m.t === 'lobby' && m.room !== 'MAIN'), done = host.next((m) => m.t === 'campaignOutcome');
+  host.send(begin({ missionId: from, travelerPack: true, slot: 1, heroKind: 'kestrel' }));
+  const { room: code } = await lobby, guest = await connect(port);
+  await done;
+  await guest.ask({ t: 'join', slot: 2, code, key: 'guest', kind: 'loom' }, 'joined');
+  assert.equal((await host.ask({ t: 'campaignAction', action: 'requestNext' }, 'campaignResult')).error, 'doctrine');
+  const moved = guest.state((s) => s.campaign.missionId === SKY, 'the next mission');
+  host.send(begin({ missionId: SKY, travelerPack: true, doctrine: 'graft', upgrades: ['pylon_brass'], slot: 1, heroKind: 'kestrel' }));
+  const s = await moved;
+  assert.deepEqual([s.campaign.doctrine, s.heroes[1].kind, s.heroes[1].buildMult], ['graft', 'kestrel', 0.9]);
 });
 
 test('a player whose line was down as the mission ended gets the result when they come back', async (t) => {

@@ -10,7 +10,7 @@ import { createDeflateRaw, constants } from 'node:zlib';
 import { WebSocketServer } from 'ws';
 import {
   createGame, dailySeed, startNight, step, snapshot, applySandboxCommand, STRUCTS, TEAMS, TEAM_SIZE, PINGS, STAKES,
-  ALL_HERO_IDS, HERO_ASPECTS, HERO_IDS, MAP_IDS, SCENARIO_IDS, ENEMIES, WORLD, teamOf, clamp, num,
+  ALL_HERO_IDS, HERO_ASPECTS, MAP_IDS, SCENARIO_IDS, ENEMIES, WORLD, teamOf, clamp, num,
 } from './public/sim.js';
 import { botInput, RESERVE } from './public/bots.js';
 import {
@@ -21,7 +21,7 @@ import { createDraft, draftAct, draftTick, draftGone, draftView } from './public
 import { evaluateScenarioMedal } from './public/scenarios.js';
 import { decodeForge, forgeOpts } from './public/challenge-forge.js';
 import {
-  applyCampaignAction, campaignActionError, campaignOrderWord, evaluateCampaignOutcome, getMission, loadMissionPacks, readAction, sanitizeCampaignLaunch,
+  applyCampaignAction, campaignActionError, campaignOrderWord, evaluateCampaignOutcome, getMission, loadMissionPacks, missionHeroes, readAction, sanitizeCampaignLaunch,
 } from './public/campaign.js';
 
 const PUBLIC = join(import.meta.dirname, 'public');
@@ -666,8 +666,8 @@ export async function startServer({
     begin(rt, { opts: { campaign: launch }, mode: null, seed: null });
     for (const [slot, seat] of rt.seats) send(seat.ws, { t: 'joined', slot });
   }
-  /** The campaign keeps to the five of the chronicle unless the Traveler's Pack is on. */
-  const mayPlay = (launch, pick) => launch.travelerPack || HERO_IDS.includes(pick.kind);
+  /** The campaign keeps to the five of the chronicle unless the Traveler's Pack is on, and then to those the mission lets in. */
+  const mayPlay = (launch, pick) => missionHeroes(getMission(launch.missionId), launch.travelerPack).includes(pick.kind);
 
   /** A mission in a room of its own, which friends may join; or, from a campaign room's host, that room's next one. */
   function startCampaign(ws, m) {

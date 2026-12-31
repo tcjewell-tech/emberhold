@@ -167,10 +167,11 @@ and travel in your profile string.
 
 ## Story Campaign
 
-**Campaign** on the hero select screen opens **The War Table**, an island map of the story. The core
-campaign is 15 chapters in two eras: the Prologue (187 D., the Crossing and the Sundering) and
-*Spark's Road* (262 D.), twelve chapters that end at the sixteenth Citadel. Each chapter opens the
-next.
+**Campaign** on the hero select screen opens **The War Table**, an island map of the story. It is told
+in two books of 23 chapters. **Book I** is the Prologue (187 D., the Crossing and the Sundering) and
+*Spark's Road* (262 D.), twelve chapters that end at the sixteenth Citadel. **Book II: The Long Thaw**
+(263 D.) goes on from the Citadel's twenty-eighth night, and opens when The Sixteenth Citadel is done.
+Each chapter opens the next.
 
 | Part | Chapters |
 |---|---|
@@ -179,18 +180,35 @@ next.
 | Act II: Warden of the Well | The Wellfire, The Anvil, The Colossus, The Raid |
 | Act III: Through the Thirds | The Matriarch, The Stakes, The Sovereign |
 | Act IV: The Sixteenth Citadel | The Sixteenth Citadel |
+| Act V: The Twenty-Eighth Night | The Pear Whip, The Provident's Mooring, The Unremembered, Three Captains' Weight |
+| Act VI: The Skyward Crossing | The Sunk Marches, The Unburnt Band, Ilka's Voice, First Thaw |
 
-**Travelers' Tales** are an optional Expansion Pack of four side expeditions, outside the story's
-canon: The Sunken Causeway, The Caldera Vents, The Overgrown Terraces, and Iron and Void. They open
-with the **Traveler's Pack** on, after The Mantle, The Wellfire, The Raid and The Sovereign. The pack
+**The three doctrines.** After Three Captains' Weight three captains ask what to do with the fire, and
+Act VI opens once you have answered one of them. The choice acts in every mission of Act VI and in the
+last two Tales. It stands until First Thaw is done; after that you can change it at will. In co-op the
+host's choice counts.
+
+| Doctrine | Captain | What it does |
+|---|---|---|
+| Hearthwright Alloy | Dessa Cael | Your works take 12% less damage, and burn an enemy that strikes them up close |
+| Tidewarden Seawall | Corin Marrow | A Generator's shield stays on you 4 seconds longer; Hearth Lamps let you build and see further |
+| Seedkeeper Graft | Tamsin Lir | Works near the Ember mend by themselves, and each hero starts with one Relic empowered |
+
+**Travelers' Tales** are an optional Expansion Pack of six side expeditions, outside the story's
+canon: The Sunken Causeway, The Caldera Vents, The Overgrown Terraces, Iron and Void, The Captain Who
+Never Landed, and The Bell Beneath the Quay. They open with the **Traveler's Pack** on, after The
+Mantle, The Wellfire, The Raid, The Sovereign, The Unburnt Band and The Sunk Marches. The pack
 also lets the story use Cinder, Prism and Bramble, the Flame Mortar, Scrap Relay and Jump Pad, and
-the later Relics and AI enemies. With it off, a mission keeps to the chronicle.
+the later Relics and AI enemies. In Book II it lets in Kestrel, Loom and Vesper too, each once a Tale
+has given them. With it off, a mission keeps to the chronicle. From Three Captains' Weight on, the
+five heroes may also take their third Aspect.
 
 **Play it alone or in co-op** (1 to 5 players; bots take the empty places). **Drop-in Co-op** makes
 a room: friends join by its link (`?room=CODE`), before or during a mission. The host alone moves
 dialogue on, skips cutscenes, retries the checkpoint, starts the next mission and switches the
 Traveler's Pack (for the next mission). Anyone seated can blow a **horn call** to the bots, one call
-for the crew every 10 seconds: **Hearth** (come home), **Well** (the Wellfire), **Raid**, and in chapter 12, **Level**.
+for the crew every 10 seconds: **Hearth** (come home), **Well** (the Wellfire), **Raid**, and from
+chapter 12 on, **Level**.
 
 **Difficulty** belongs to the save:
 
@@ -201,9 +219,9 @@ for the crew every 10 seconds: **Hearth** (come home), **Well** (the Wellfire), 
 | Iron Vow | IV | 1.2 / 1.15 | 1.2 | 0.85 | 0.8 | 1.5 |
 
 A won mission gives a medal: gold for every optional objective with no retry, silver for half of
-them, else bronze. It also pays **Salvage**, which buys 12 **Hold Upgrades** (each once a save).
+them, else bronze. It also pays **Salvage**, which buys 20 **Hold Upgrades** (each once a save).
 Silver or better puts the mission's Relics in the **Relic Vault**; you carry one into a mission, or
-up to three with upgrades. The **Salvage Record** Codex holds 12 documents, the Remembrances (whose
+up to four with upgrades. The **Salvage Record** Codex holds 22 documents, the Remembrances (whose
 each Relic was) and the Traveler's Journal.
 
 After a defeat, **Retry Checkpoint** starts the lost part again with the Ember (or the cradle) at full
@@ -511,7 +529,7 @@ Seven short films tell the story. Three play by themselves once in a normal game
 on your first visit, **Nightfall** before your first match (the match waits for it) and **The Last
 Ember** after your first win. The **Films** row on the hero select screen plays them again. The
 campaign adds four: **The Crossing** (opens The Cradle), **The Greenstep** (opens Landfall), **The
-Hearthwell** (opens The Wellfire) and **The Sixteenth Citadel** (ends the last chapter). It also shows
+Hearthwell** (opens The Wellfire) and **The Sixteenth Citadel** (ends Book I). It also shows
 **The Sundering** and **Nightfall** in its own story; **The Last Ember** is the classic skirmish
 ending. The War Table's **Films** tab plays them again. Escape or **Skip**
 ends a film. None starts by itself if your system asks for reduced motion, and The Sundering does not
@@ -550,8 +568,8 @@ wave.
 
 There are 92 trophies, kept on that computer, in seven categories: First Steps, Combat, World +
 Siege, Heroes, Maps + Mastery (the maps, the new structures, scenario medals, Blueprints and
-replays, and eight for the campaign: one for each of its five parts, all 12 Salvage Records, the
-last chapter on Iron Vow, and all four Tales), Chronicles (the lore you have read), and Endless +
+replays, and eight for the campaign: one for each of Book I's five parts, the 12 Salvage
+Records of Book I, its last chapter on Iron Vow, and the first four Tales), Chronicles (the lore you have read), and Endless +
 Secrets. Seven of them are secret and show only a hint until they are unlocked. Emberlord, for every
 other trophy, needs the other 91. One unlocked slides in at the side of the screen, and the end screen lists the ones
 that match unlocked. **Trophies** (top right, or U, on hero select too) opens the Codex: how far

@@ -43,6 +43,7 @@ const ALL_RECORDS = freeze([...RECORD_IDS, ...TALE_RECORD_IDS]);
 
 const CLASSIC_HEROES = freeze(['anvil', 'dart', 'patch', 'cog', 'forge']);
 const TRAVELER_HEROES = freeze(['cinder', 'prism', 'bramble']);
+const THAW_HEROES = freeze(['kestrel', 'loom', 'vesper']); // the second book's travelers
 const TRAVELER_STRUCTS = freeze(['mortar', 'relay', 'jumppad']);
 const THAW_STRUCTS = freeze(['arc_beacon', 'lamp', 'press']);
 const THAW_RELICS = freeze(['pyre_brand', 'graft_sap', 'tidestone', 'barge_anchor', 'shatter_lens', 'echo_chime', 'slag_capacitor', 'hearth_compass']);
@@ -96,6 +97,14 @@ export const HOLD_UPGRADES = freeze([
   U('tempered_mail', 'Tempered Mail', 'Heroes take 8% less damage.', 'c09_matriarch', 130, 22, { taken: -0.08 }),
   U('deep_shelf', 'Deep Shelf', 'Carry a third Relic from the Vault.', 'c10_the_stakes', 150, 26, { vault: 1 }),
   U('whole_flame', 'Whole Flame', 'The Ember holds 300 more health and heroes start with 20% more Ultimate charge.', 'c11_sovereign', 180, 30, { emberHp: 300, ult: 20 }),
+  U('grafting_knife', 'Grafting Knife', 'Patch binds a cut as she binds a branch. Heroes have 10% more health.', 'c13_pear_whip', 190, 32, { heroHp: 0.1 }),
+  U('barge_beacon', 'Barge Beacon', 'The Provident lets a crate of 45 Scrap down beside the hold at each dawn.', 'c14_mooring', 200, 35, { crate: 45 }),
+  U('pylon_brass', 'Pylon Brass', 'Building and raising works costs 10% less Scrap.', 'c14_mooring', 210, 38, { works: -0.1 }),
+  U('capstone_shelf', 'Capstone Shelf', 'Carry one more Relic from the Vault.', 'c15_the_eighty_six', 220, 42, { vault: 1 }),
+  U('rowers_line', 'Rowers\' Line', 'Two rowers hold the other end. Fallen heroes are back a fifth sooner.', 'c16_three_weights', 230, 46, { rescue: 0.25 }),
+  U('tidal_charts', 'Tidal Charts', 'Heroes know where to step. Water slows them half as much.', 'c17_sunk_marches', 240, 50, { water: 0.5 }),
+  U('cradle_ribs', 'Cradle Ribs', 'The cradle has 30% more health.', 'c18_unburnt_band', 250, 55, { cradleHp: 0.3 }),
+  U('first_water', 'First Water', 'The Ember holds 300 more health and heroes start with 20% more Ultimate charge.', 'c19_ilkas_voice', 280, 60, { emberHp: 300, ult: 20 }),
 ]);
 export const HOLD_UPGRADE_IDS = freeze(HOLD_UPGRADES.map(u => u.id));
 /** The effects of a list of upgrades, added together: { [effect]: total }. */
@@ -104,19 +113,39 @@ export function holdEffects(ids) {
   for (const u of HOLD_UPGRADES) if (ids?.includes(u.id)) for (const [k, v] of Object.entries(u.effects)) total[k] = (total[k] ?? 0) + v;
   return total;
 }
+const holds = new WeakMap(); // a list of upgrades -> its effects, so the sim may ask every tick
+/** One number of the upgrades the campaign's crew holds; 0 for any other team, and in any other match. For the rules that act while the match runs. */
+export function holdEffect(s, team, key) {
+  const c = s.campaign;
+  if (!c || c.team !== team || !c.upgrades?.length) return 0;
+  let fx = holds.get(c.upgrades);
+  if (!fx) holds.set(c.upgrades, fx = holdEffects(c.upgrades));
+  return fx[key] ?? 0;
+}
 export const vaultSize = upgrades => 1 + (holdEffects(upgrades).vault ?? 0);
 
 /**
  * Book II's one choice, made after c16: what the three captains want done with a rooted fire. effects are read as an
  * upgrade's are, in Act VI and the two tales after it only. A mission reads ctx.doctrine for what people say.
  */
-const D = (id, name, speaker, desc, effects) => freeze({ id, name, speaker, desc, effects: freeze(effects) });
+const D = (id, name, speaker, want, desc, effects) => freeze({ id, name, speaker, want, desc, effects: freeze(effects) });
 export const DOCTRINES = freeze([
-  D('alloy', 'Hearthwright Alloy', 'dessa', 'Put the heat into metal. Works take 12% less damage and burn what strikes them.', { structTaken: -0.12, structThorns: 6 }),
-  D('seawall', 'Tidewarden Seawall', 'corin', 'Wall it and light it. Shields hold on longer after a Generator, and Hearth Lamps reach further.', { shieldLinger: 4, lampReach: 60 }),
-  D('graft', 'Seedkeeper Graft', 'tamsin', 'Let it grow. Works near the Ember mend by themselves, and each hero starts with one Relic empowered.', { rootMend: 3, empower: 1 }),
+  D('alloy', 'Hearthwright Alloy', 'dessa', 'Put the heat into metal, which travels. Pour it, ship it, warm the cold halls.',
+    'Your works take 12% less damage, and burn what strikes them up close.', { structTaken: -0.12, structThorns: 6 }),
+  D('seawall', 'Tidewarden Seawall', 'corin', 'Wall it and light it. Nothing leaves until we know that nothing follows.',
+    'A Generator\'s shield stays on you 4 seconds longer, and Hearth Lamps let you build and see further.', { shieldLinger: 4, lampReach: 60 }),
+  D('graft', 'Seedkeeper Graft', 'tamsin', 'Take a living cutting up, and light the sky.',
+    'Works near the Ember mend by themselves, and each hero starts with one Relic empowered.', { rootMend: 3, empower: 1 }),
 ]);
 export const DOCTRINE_IDS = freeze(DOCTRINES.map(d => d.id));
+const DOCTRINE_FX = freeze(Object.fromEntries(DOCTRINES.map(d => [d.id, d.effects])));
+/** One number of the doctrine the campaign's crew chose; 0 with none, for any other team, and in any other match. The client asks it too. */
+export function doctrineEffect(s, team, key) {
+  const c = s.campaign;
+  return c?.doctrine && c.team === team ? DOCTRINE_FX[c.doctrine]?.[key] ?? 0 : 0;
+}
+/** The choice opens after the first of these, and stands until the second is done. */
+const DOCTRINE_FROM = 'c16_three_weights', DOCTRINE_UNTIL = 'c20_first_thaw';
 /** The missions a doctrine is asked for and acts in. */
 export const usesDoctrine = m => m?.act === 'act6_skyward' || m?.id === 't05_barge_ghost' || m?.id === 't06_drowned_bell';
 
@@ -474,6 +503,12 @@ export const MISSION_IDS = freeze(CAMPAIGN_MISSIONS.map(m => m.id));
 export const TALE_IDS = freeze(TRAVELER_TALES.map(m => m.id));
 
 export const getMission = id => (typeof id === 'string' && Object.hasOwn(MISSION_BY_ID, id) ? MISSION_BY_ID[id] : null);
+/**
+ * Who may be played in a mission: the five of the chronicle; with the Traveler's Pack its three; and in Book II and its two
+ * tales the Thaw's three as well. That a tale must have given one of those first is the save's own matter.
+ */
+export const missionHeroes = (mission, travelerPack) => (!travelerPack ? CLASSIC_HEROES
+  : [...CLASSIC_HEROES, ...TRAVELER_HEROES, ...(mission?.era === '263D' || usesDoctrine(mission) ? THAW_HEROES : [])]);
 export const listActMissions = actId => (CAMPAIGN_ACTS.find(a => a.id === actId)?.missions ?? []).map(id => MISSION_BY_ID[id]);
 /** The mission after this one in its own run (main story or tales), or null at the end. */
 export function nextMissionId(id) {
@@ -1077,7 +1112,7 @@ export function createCampaignGame(seed = 1, opts = {}) {
   const launch = sanitizeCampaignLaunch(opts);
   if (!launch) throw new Error('unknown_mission');
   const mission = getMission(launch.missionId), d = DIFFICULTIES[launch.difficulty], fx = holdEffects(launch.upgrades);
-  const kinds = launch.travelerPack ? [...CLASSIC_HEROES, ...TRAVELER_HEROES] : CLASSIC_HEROES;
+  const kinds = missionHeroes(mission, launch.travelerPack);
   const choices = { [launch.slot]: launch.heroKind && { kind: launch.heroKind, aspect: launch.aspect }, ...opts.heroChoices }, heroChoices = {};
   for (let k = 0; k < TEAM_SIZE; k++) {
     const slot = mission.team * TEAM_SIZE + k, pick = own(choices, slot);
@@ -1109,6 +1144,7 @@ export function createCampaignGame(seed = 1, opts = {}) {
     h.ult = fx.ult ?? 0;
     if (fx.damage) h.damageDealtMult = 1 + fx.damage;
     if (fx.taken) h.damageTakenMult = 1 + fx.taken;
+    if (fx.works) h.buildMult = 1 + fx.works;
   }
   for (const h of s.heroes) {
     if (h.out) continue;
@@ -1116,6 +1152,8 @@ export function createCampaignGame(seed = 1, opts = {}) {
     for (let n = 0; n < mission.kit; n++) ctx.helpers.grantRelic(h, pool.splice(Math.floor(ctx.random() * pool.length), 1)[0]);
   }
   for (const id of launch.relicVault) ctx.relic(id, s.heroes[launch.slot]);
+  // The Graft's: the last Relic each carries, so a hero's own from the Vault before one of the kit. No draw, so the seed's match is as it was.
+  if (doctrineEffect(s, team, 'empower')) for (const h of crew(s)) if (h.relics.length) ctx.helpers.grantRelic(h, h.relics.at(-1), true);
   mission.hooks.onStart?.(ctx);
   if (!s.disabledStructs?.includes('wall')) raiseWalls(s, team, fx.walls ?? 0);
   enterPhase(ctx, 0);
@@ -1220,7 +1258,10 @@ export function campaignActionError(s, slot, raw, isHost = false) {
     case 'advanceComms': return c.comms ? null : 'nothing_said';
     case 'skipCutscene': return !c.cutscene ? 'no_cutscene' : c.cutscene.skippable ? null : 'not_skippable';
     case 'retryCheckpoint': return c.outcome === 'victory' ? 'won' : checkpoints.has(s) ? null : 'no_checkpoint';
-    case 'requestNext': return c.outcome !== 'victory' ? 'not_won' : nextMissionId(c.missionId) ? null : 'last_mission';
+    case 'requestNext': {
+      const next = getMission(nextMissionId(c.missionId));
+      return c.outcome !== 'victory' ? 'not_won' : !next ? 'last_mission' : usesDoctrine(next) && !c.doctrine ? 'doctrine' : null; // only a save can say which
+    }
     case 'triggerHorn': return c.outcome ? 'over' : !getMission(c.missionId).horns.includes(action.call) ? 'no_such_call' : c.rt.hornCd > 0 ? 'cooling' : null;
     default: return c.act === 'tales' ? 'tales_need_it' : null; // toggleTravelerPack
   }
@@ -1300,7 +1341,7 @@ export function sanitizeCampaignLaunch(raw) {
   const upgrades = known(read('upgrades'), HOLD_UPGRADE_IDS, HOLD_UPGRADE_IDS.length), kind = read('heroKind');
   const maxPlayers = whole(read('maxPlayers'), 1, TEAM_SIZE), first = mission.team * TEAM_SIZE;
   const slot = Number.isInteger(read('slot')) && read('slot') >= 0 && read('slot') < 3 * TEAM_SIZE ? first + read('slot') % TEAM_SIZE : first + mission.hero;
-  const allowed = CLASSIC_HEROES.includes(kind) || (travelerPack && TRAVELER_HEROES.includes(kind));
+  const allowed = missionHeroes(mission, travelerPack).includes(kind);
   return {
     missionId: mission.id, difficulty: difficultyId(read('difficulty')), slotIndex: whole(read('slotIndex'), 0, 2),
     upgrades, relicVault: known(read('relicVault'), travelerPack ? sim.RELIC_IDS : mission.thawKit ? [...CLASSIC_RELICS, ...THAW_RELICS] : CLASSIC_RELICS, vaultSize(upgrades)), travelerPack,
@@ -1315,7 +1356,7 @@ export const CAMPAIGN_KEY = 'emberhold-campaign-v1';
 export const SAVE_SLOTS = 3;
 const SAVE_VERSION = 1;
 const SAVE_MAX = 65536;
-const PACK_IDS = freeze([...TRAVELER_HEROES, ...TRAVELER_STRUCTS]);
+const PACK_IDS = freeze([...TRAVELER_HEROES, ...TRAVELER_STRUCTS, ...THAW_HEROES, ...THAW_STRUCTS]);
 const better = (a, b) => (MEDALS.indexOf(a) >= MEDALS.indexOf(b) ? a : b);
 const count = v => whole(v, 0, 1e9);
 
@@ -1333,6 +1374,7 @@ function cleanSlot(raw) {
     name: line(raw.name, 24) || 'Keeper', difficulty: difficultyId(raw.difficulty),
     travelerPack: raw.travelerPack === true, salvage: count(raw.salvage), missions, records: known(raw.records, ALL_RECORDS), upgrades, vault,
     equipped: known(raw.equipped, vault, vaultSize(upgrades)), pack: known(raw.pack, PACK_IDS),
+    doctrine: missions[DOCTRINE_FROM] && DOCTRINE_IDS.includes(raw.doctrine) ? raw.doctrine : null,
   };
 }
 
@@ -1349,7 +1391,7 @@ function mergeSlots(a, b) {
     const mine = missions[id];
     missions[id] = !mine ? m : { medal: better(mine.medal, m.medal), clears: Math.max(mine.clears, m.clears), best: Math.min(mine.best || m.best, m.best || mine.best), ironVow: mine.ironVow || m.ironVow, paid: Math.max(mine.paid, m.paid) };
   }
-  return cleanSlot({ ...a, missions, salvage: Math.max(a.salvage, b.salvage), travelerPack: a.travelerPack || b.travelerPack,
+  return cleanSlot({ ...a, missions, salvage: Math.max(a.salvage, b.salvage), travelerPack: a.travelerPack || b.travelerPack, doctrine: a.doctrine ?? b.doctrine,
     ...Object.fromEntries(['records', 'upgrades', 'vault', 'pack'].map(k => [k, [...a[k], ...b[k]]])) });
 }
 
@@ -1370,10 +1412,10 @@ export function createCampaignStore(storage) {
   const points = o => Object.values(o.missions).reduce((n, m) => n + MEDALS.indexOf(m.medal), 0);
   const isDone = id => !!slot()?.missions[id];
 
-  /** The first mission is always open, each main one opens the next, and a tale opens after its own main mission with the pack on. */
+  /** The first mission is always open, each main one opens the next, and a tale opens after its own main mission with the pack on. Act VI and its tales want a doctrine too. */
   function isUnlocked(id) {
     const m = getMission(id);
-    if (!m || !slot()) return false;
+    if (!m || !slot() || (usesDoctrine(m) && !slot().doctrine)) return false;
     if (m.act === 'tales') return slot().travelerPack && isDone(m.after);
     const at = MISSION_IDS.indexOf(id);
     return at === 0 || isDone(MISSION_IDS[at - 1]);
@@ -1387,6 +1429,14 @@ export function createCampaignStore(storage) {
     if (!isDone(u.needs.mission)) return 'mission';
     if (points(o) < u.needs.medals) return 'medals';
     return o.salvage < u.cost ? 'salvage' : null;
+  }
+  /** Why this doctrine cannot be chosen, or null if it can: 'empty', 'unknown', 'mission' (too early) or 'stands' (another one does, until the story is told). */
+  function doctrineError(id) {
+    const o = slot();
+    if (!o) return 'empty';
+    if (!DOCTRINE_IDS.includes(id)) return 'unknown';
+    if (!isDone(DOCTRINE_FROM)) return 'mission';
+    return o.doctrine && o.doctrine !== id && !isDone(DOCTRINE_UNTIL) ? 'stands' : null;
   }
   /** All slots together, as the trophies count them. */
   function progress() {
@@ -1438,6 +1488,16 @@ export function createCampaignStore(storage) {
       save();
       return { ok: true, salvage: slot().salvage };
     },
+    doctrineError,
+    /** Whether the story waits for the choice: the captains have been heard, and none of them is chosen. */
+    needsDoctrine: () => !!slot() && isDone(DOCTRINE_FROM) && !slot().doctrine,
+    chooseDoctrine(id) {
+      const error = doctrineError(id);
+      if (error) return { ok: false, error };
+      slot().doctrine = id;
+      save();
+      return { ok: true };
+    },
     /** The Relics of the Vault to carry, as many as there are shelves. Returns what was taken. */
     equip(ids) {
       if (!slot()) return [];
@@ -1468,7 +1528,7 @@ export function createCampaignStore(storage) {
     launch(missionId, choice = {}) {
       const o = slot();
       if (!isUnlocked(missionId)) return null;
-      return { t: 'startCampaign', ...sanitizeCampaignLaunch({ ...choice, missionId, difficulty: o.difficulty, slotIndex: data.active, upgrades: o.upgrades, relicVault: o.equipped, travelerPack: o.travelerPack }) };
+      return { t: 'startCampaign', ...sanitizeCampaignLaunch({ ...choice, missionId, difficulty: o.difficulty, slotIndex: data.active, upgrades: o.upgrades, relicVault: o.equipped, travelerPack: o.travelerPack, doctrine: o.doctrine }) };
     },
     /** The `campaign` block of an EHP1 profile, or null with nothing to carry. */
     exportCampaignBlock: () => (data.slots.some(Boolean) ? copy(data) : null),
