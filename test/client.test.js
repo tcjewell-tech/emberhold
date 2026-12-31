@@ -315,7 +315,7 @@ test('removals, a Cog\'s Sentry and a shot\'s tick are predicted or sent as net.
   assert.ok(client.includes('remover.order(seq, cx, cy, performance.now(), st)') && client.includes('remover.heard(m.s.structs, now, m.done[slot] ?? -1)'), 'a removal is hidden at once and brought back if refused');
   assert.ok(client.includes('builder.overlay(s.structs).filter((st) => !remover.hides(st))'), 'the drawn structures are the server\'s with ours added and ours removed');
   assert.ok(client.includes('builder.orderSentry(qSeq,'), 'a Sentry is drawn at once');
-  assert.ok(client.includes("sendInput({ shoot: true, aimTick: timeline.aimTick() })"), 'each volley says which tick we were drawing');
+  assert.match(client, /send\(\{ t: 'input', .*aim: me\.aim, .*aimTick: timeline\.aimTick\(\)/, 'each aim goes out with the tick we were drawing');
   assert.ok(client.includes('hiddenFire.tick(ms, held, fireMult)'), 'a hidden tab still fires a held trigger');
 });
 

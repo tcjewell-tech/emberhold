@@ -863,6 +863,88 @@ test('skipDay starts night immediately when solo, requires unanimous vote in mul
   await p1.close();
 });
 
+test('a replay with two skipped days and shots aimed in the past ends in the very state of the match', async (t) => {
+  // A few weak enemies, so the first night is over in seconds. The player that replays it starts from the same world.
+  const begin = (seed, opts) => {
+    const g = createGame(seed, opts);
+    g.waveScale = 0.1;
+    for (const h of g.heroes) h.damageDealtMult = 1000;
+    return g;
+  };
+  let live;
+  const { port } = await withServer(t, { newGame: (seed, opts) => (live = begin(seed, opts)) });
+  const a = await connect(port);
+  a.send({ t: 'join', slot: AMBER_DART });
+  const first = await a.next(isState);
+  a.send({ t: 'input', seq: 1, mx: 0, my: 0, aim: 0, skipDay: true }); // an order only the server gives
+  const later = await a.next((m) => isState(m) && m.n >= first.n + 10);
+  assert.equal(later.s.phase, 'day');
+  let seq = 1;
+  const shooting = setInterval(() => {
+    const m = a.inbox.findLast(isState);
+    a.send({ t: 'input', seq: ++seq, mx: Math.sin(seq), my: 0.3, aim: seq / 5, use: false, shoot: true, aimTick: m.n - seq % 9 });
+  }, 40);
+  t.after(() => clearInterval(shooting));
+  a.send({ t: 'skipDay' });
+  await a.next((m) => isState(m) && m.s.phase === 'night' && m.s.wave === 1, 'the first night');
+  await a.next((m) => isState(m) && m.s.phase === 'day', 'the second day', 30000);
+  a.send({ t: 'skipDay' });
+  await a.next((m) => isState(m) && m.s.phase === 'night' && m.s.wave === 2, 'the second night');
+  const { s: { t: dusk } } = a.inbox.findLast(isState);
+  await a.next(stateAfter(dusk + 0.5));
+  clearInterval(shooting);
+  a.send({ t: 'pause' });
+  await a.next((m) => isState(m) && m.paused);
+  a.send({ t: 'getReplay' });
+  const parsed = parseReplay((await a.next((m) => m.t === 'replay')).replay);
+  assert.equal(parsed.ok, true, parsed.error);
+  assert.equal(parsed.replay.version, 2);
+  const player = createReplayPlayer(parsed.replay, { createGameFn: begin, stepFn: step });
+  const inputs = Array.from({ length: parsed.replay.totalTicks }, (_, n) => player.getInputsAt(n)[AMBER_DART]);
+  assert.equal(inputs.filter((i) => i.skipDay).length, 2);
+  assert.ok(inputs.some((i) => i.aimTick > 0));
+  const plain = (s) => JSON.parse(JSON.stringify(s));
+  assert.deepEqual(plain(player.seek(parsed.replay.totalTicks)), plain(live));
+  await a.close();
+});
+
+test('a strafing rival is hit by a slow line that aims true, and is missed with lag compensation off', async (t) => {
+  const duel = async (lagComp) => {
+    let g;
+    const { port } = await withServer(t, { lag: 90, newGame(seed, opts) {
+      g = createGame(seed, { ...opts, mutators: { ...opts.mutators, lagComp } });
+      Object.assign(g, { timer: 1e9, wrecks: [], structs: [], sv: g.sv + 1 });
+      for (const h of g.heroes) if (h.i !== AMBER_DART && h.i !== AZURE_DART) Object.assign(h, { alive: false, out: true });
+      Object.assign(g.heroes[AMBER_DART], { x: ARENA.x, y: ARENA.y });
+      Object.assign(g.heroes[AZURE_DART], { x: ARENA.x + 330, y: ARENA.y - 200, max: 1e4, hp: 1e4 });
+      return g;
+    } });
+    const a = await connect(port), b = await connect(port);
+    b.send({ t: 'join', slot: AZURE_DART });
+    await b.next((m) => m.t === 'joined');
+    a.send({ t: 'join', slot: AMBER_DART });
+    await a.next((m) => m.t === 'joined');
+    b.send({ t: 'input', seq: 1, mx: 0, my: 1, aim: 0 });
+    await a.next((m) => isState(m) && m.s.heroes[AZURE_DART].y > ARENA.y - 150);
+    // Every picture that comes is aimed at as a player would: where the rival will be when the shot gets there.
+    const gun = heroDef(g.heroes[AMBER_DART]).gun;
+    let seq = 0, last = null;
+    a.ws.addEventListener('message', () => {
+      const m = a.inbox.at(-1);
+      if (!isState(m) || m === last || m.s.heroes[AZURE_DART].y > ARENA.y + 200) return;
+      const me = m.s.heroes[AMBER_DART], it = m.s.heroes[AZURE_DART], old = last?.s.heroes[AZURE_DART];
+      const pace = old ? (it.y - old.y) / (m.n - last.n) * 60 : 0, flight = Math.hypot(it.x - me.x, it.y - me.y) / gun.speed;
+      last = m;
+      if (old) a.send({ t: 'input', seq: ++seq, mx: 0, my: 0, aim: Math.atan2(it.y + pace * flight - me.y, it.x - me.x), shoot: true, aimTick: m.n });
+    });
+    await a.next((m) => isState(m) && m.s.heroes[AZURE_DART].y > ARENA.y + 230, 'the rival walks past');
+    await Promise.all([a.close(), b.close()]);
+    return g.matchStats.heroes?.[AMBER_DART] ?? g.heroes[AMBER_DART].stats.dmg;
+  };
+  const [fair, late] = await Promise.all([duel(true), duel(false)]);
+  assert.ok(fair > 20 && fair > late * 3, `${fair} damage with it, ${late} without`);
+});
+
 test('leave ends a solo match immediately for a new mode, and in multiplayer hands the hero to a bot and resolves skip votes', async (t) => {
   const { port } = await withServer(t);
   const a = await connect(port);

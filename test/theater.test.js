@@ -209,8 +209,6 @@ test('replayOverview and replayStatRows summarise a real recording', () => {
   assert.equal(view.tickRate, 10);
   assert.equal(view.winner, 0);
   assert.equal(view.markers, replay.markers);
-  assert.ok(view.highlights.length >= 3);
-  assert.ok(view.highlights.every((h, i, a) => !i || a[i - 1].tick <= h.tick));
   const rows = Object.fromEntries(replayStatRows(view.stats, view.totalTicks, view.tickRate).map(r => [r.label, r.value]));
   assert.equal(rows.Abilities, '1');
   assert.equal(rows.Sprints, '1');
@@ -468,7 +466,7 @@ test('replay theater transport reports presses and shows the state it is given',
   assert.equal(calls.onClose.length, 1);
 });
 
-test('replay theater draws marker ticks that jump to their moment and highlights that jump to their clip', () => {
+test('replay theater draws marker ticks that jump to their moment', () => {
   const container = fakeDom();
   const { calls, callbacks } = spy();
   const ui = createReplayTheaterUI({ container, callbacks });
@@ -488,17 +486,40 @@ test('replay theater draws marker ticks that jump to their moment and highlights
   ui.update({ markers: [...replay.markers] });
   assert.notEqual(acts(ui.root, 'marker')[0], markers[0]);
 
-  const highlights = acts(ui.root, 'highlight');
-  assert.ok(highlights.length >= 3);
-  const boss = highlights.find(n => n.textContent.includes('Colossus'));
-  assert.match(boss.textContent, /^00:04 Boss: Colossus$/);
-  boss.click();
-  assert.deepEqual(calls.onSeek.at(-1), [0], 'the clip starts five seconds before the boss');
+});
+
+test('replay theater shows the search for highlights, then marks and lists them', () => {
+  const { calls, callbacks } = spy();
+  const ui = createReplayTheaterUI({ container: fakeDom(), callbacks });
+  ui.update({ totalTicks: 1200, tickRate: 10, highlights: [], finding: 0.426, stats: replayOverview(recorded()).stats });
+  const next = act(ui.root, 'highlight-next'), watch = act(ui.root, 'highlight-watch');
+  assert.equal(act(ui.root, 'highlights-toggle').textContent, 'Highlights (finding, 42%)');
+  assert.deepEqual([next.disabled, watch.disabled], [true, true]);
+  const highlights = [{ tick: 30, kind: 'save', label: 'Amber Ember saved at 9%', team: 0, slot: null }, { tick: 600, kind: 'constructor', label: '<b>odd</b>', team: 1, slot: 7 }];
+  ui.update({ highlights, finding: null });
+  assert.deepEqual([next.disabled, watch.disabled], [false, false]);
+  const rows = acts(ui.root, 'highlight'), marks = acts(ui.root, 'bookmark');
+  assert.deepEqual(rows.map(n => n.textContent), ['00:03 Amber Ember saved at 9%', '01:00 <b>odd</b>']);
+  assert.deepEqual(marks.map(n => n.style.left), ['2.5%', '50%']);
+  assert.deepEqual(marks.map(n => [n.classes.has('th-marker-ember'), n.classes.has('th-marker-end')]), [[true, false], [false, true]]);
+  assert.equal(marks[0].getAttribute('aria-label'), 'Highlight: Amber Ember saved at 9% at 00:03');
+  rows[0].click();
+  marks[1].click();
+  assert.deepEqual(calls.onSeek, [[0], [550]], 'five seconds before the moment');
+  ui.update({ tick: 9 });
+  assert.equal(acts(ui.root, 'highlight')[0], rows[0], 'not built again each frame');
+  next.click();
+  watch.click();
+  ui.update({ watching: true });
+  assert.equal(watch.getAttribute('aria-pressed'), 'true');
+  watch.click();
+  assert.equal(calls.onNextHighlight.length, 1);
+  assert.deepEqual(calls.onWatchHighlights, [[true], [false]]);
   const toggle = act(ui.root, 'highlights-toggle');
   assert.match(toggle.textContent, /Highlights \(\d+\)/);
   toggle.click();
   assert.equal(toggle.getAttribute('aria-expanded'), 'false');
-  assert.equal(visible(boss), false);
+  assert.equal(visible(rows[0]), false);
   ui.update({ highlights: [] });
   assert.ok(ui.root.textContent.includes('No highlights in this replay.'));
   assert.ok(ui.root.textContent.includes('Abilities'));

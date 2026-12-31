@@ -82,10 +82,10 @@ Keep these files short. Put a new note in the area file it belongs to, and write
 ## Known limits
 
 - Rooms have no accounts or ban list. A passcode is the only lock, and it cannot be changed once the room is made. The room code limit only slows a search.
-- Lag compensation is recorded but not used: hits land where heroes are when the server hears the shot.
+- Lag compensation covers guns against rival heroes, up to 10 ticks back. A slower line still misses by the rest.
 - A predicted shot can differ from the server's, and on a line slower than a second may draw twice.
 - A pause works for a solo player only.
-- A replay drifts after Skip day or a sandbox command, because neither is recorded.
+- A sandbox match is not recorded: its commands change the match outside `step`.
 - Leaderboards are in memory unless the server has `leaderboardPath`. Other progress is browser storage only.
 
 The `architectural-review` skill (in the user's skills folder, not this repo) writes `*_codebase_context.md` bundles in the project root. Do not commit them.

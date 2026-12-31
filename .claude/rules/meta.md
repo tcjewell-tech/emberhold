@@ -24,7 +24,9 @@ paths:
 - The recorder keeps its deltas as JSON text to save memory. End one with `seal` on the server; `finalize` and `toObject` parse the whole file back into arrays, so leave them to the browser and tests.
 - `createReplayPlayer` seeks from checkpoints and puts each through `reshape`.
 - `parseReplay` refuses a bad file whole. Export of a live match is rate limited.
-- Playback reruns `createGame` and `step`, so it is exact only while the match went through `step` alone. Skip day and sandbox commands are not recorded, so a replay drifts after one.
+- Playback reruns `createGame` and `step`, so it is exact only while the match went through `step` alone. Anything the server adds to a match must be an input, and in the recorder's `FIELDS`: `tick` steps with what was recorded, so a field left out never reaches the sim.
+- **Versions.** A bit's place in `FIELDS` is the format, so add at the end. A file is written as version 2 only if it uses a version 2 bit, so older browsers can still play the rest.
+- **Highlights.** `findHighlights` is a generator, run a few milliseconds a frame. The player's own version fills its seek checkpoints on the way, which is what makes a jump to a highlight quick. Rival heroes score far above small fry, or streaks of skitters fill the list.
 - `openReplay` refuses while the player is seated (the theater draws where the match would draw).
 
 ## Blueprints
