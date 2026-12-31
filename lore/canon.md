@@ -497,6 +497,7 @@ to 263 D. on the twentieth night.
 | Days 31 and 32 | The argument of the three captains. On Night 32, three Hearth Lamps, one on each old seat, lit in one breath. |
 | Day 33 | The graft is cut and bound. It takes in six days. |
 | Day and Night 39 | The Sunk Marches, under a red moon. Four ballast coils. The cutting is off its slag for a day and a night, and lives. |
+| Night 42 | A Level call takes everybody off the hearthstone at once, and the vigil stops for four breaths. Corin Marrow, alone at the cutting, is the only one who knows why. |
 | Night 44 | The barge climbs, with the cutting and eight people aboard. The first Mire-Draggers in numbers. |
 | Night 45 | The Hearthvein Rift. The Ash Sovereign asks to be finished. **The Hollow Star.** |
 | Nights 46 and 47 | Very little rises. The barge waits for the unburnt band to turn overhead. |
@@ -566,10 +567,12 @@ While the fire is whole there is one set of the Five, as in every Citadel.
 ### The Sun-Cradle
 
 Maren's drawing of a frame to hold a fire in the high air, hung under a barge on four pairs of
-coils. It is made at last out of the chain cradle that carried the Ember in 187 D. She drew it
+coils. In the end three pairs lift the ship, and the cradle stands on the deck. It is made at last
+out of the chain cradle that carried the Ember in 187 D. She drew it
 before anyone had seen the fire and gave it up when she learned the weight. The sheet has one
 fault and she wrote it down: somebody must stay with it to the end, and she could not see how
-they would come back.
+they would come back. It cannot be one of the Five. With only them beside it the cutting goes down
+to a bead, because a fire cannot warm its hands on itself. It has to be a living person.
 
 ### New places
 
@@ -649,7 +652,7 @@ A Keeper alone at a fire can hold its breath, and the whole vigil stops with one
 Rise must get up and step back from the stone.
 
 On Night 48 the other seven leave the barge by crate. Corin Marrow had seven crates rigged for
-eight people. He is alone at the cutting, and below him Dessa Cael orders the ninety off the
+eight people. He is alone at the cutting, and below him Dessa Cael orders everyone off the
 stone. He holds the breath of it for the better part of an hour, while the barge climbs with the
 Tide hanging still on its hull. Then he lets go in the middle of the unburnt band, and it
 catches.
@@ -657,7 +660,8 @@ catches.
 The fire remembers no more than the Five, so he does not come back. At the next dawn it offers
 the thing he carried, a tin cup. That is how they know.
 
-While the island is stopped, Wren walks home through the Tide and counts it. It is the first
+Living people can still move in a held breath. The Tide and the Five cannot, which is why Nell has
+to hand him the ship. While the island is stopped, Wren walks home through the Tide and counts it. It is the first
 whole count anyone has made: two thousand, two hundred and six.
 
 ### After

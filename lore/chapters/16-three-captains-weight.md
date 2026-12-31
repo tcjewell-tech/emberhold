@@ -24,10 +24,10 @@ twig?"
 
 "You don't *know* that."
 
-"No. I've only believed it all my life. It's not the same thing, I do see that." He's sitting on
-an upturned bucket with his cup. "I'd wall it. I'd put a ring round this hill, and lamps down to
-the water, and I would not let so much as a warm brick off the island until somebody could tell me
-for certain that nothing gets up and goes after it."
+"No. I've only believed it all my life. It's not the same thing, I do see that." He's sitting on an
+upturned bucket with his cup. "I'd wall it. I'd put a ring round this hill, and lamps down to the
+water, and I would not let so much as a warm brick off the island until somebody could tell me for
+certain that nothing gets up and goes after it."
 
 "And how long's that?"
 
@@ -53,16 +53,16 @@ keeps ninety people warm. I'd thought there would be more to it."
 
 He has a pear twig with him, off the bottom of the stem, and a little curved knife. He sits down on
 the edge of the stone and does it on his knee while he talks. He makes one long slanting cut. He
-makes another in a second twig, to match. He puts the two cut faces together so that the green
-under the bark lines up, and winds a bit of thread round.
+makes another in a second twig, to match. He puts the two cut faces together so that the green under
+the bark lines up, and winds a bit of thread round.
 
-"If you break a branch off and carry it away, it dies. That's a splinter. That's what Idris
-Cael sent home in a lantern. If you pull up the whole tree, that very likely dies as well,
-and there isn't another. But if you cut it like that, clean, and you hold it there and keep it warm
-and leave it alone, it takes. Then it's a tree. It's the same tree, in two places. You haven't
-broken anything." He holds it up. "It's what I was *for*. I've been sitting beside that fire every
-morning for seventy-five years asking if it was alive, and I never once thought about what you do
-with a live thing. You take cuttings."
+"If you break a branch off and carry it away, it dies. That's a splinter. That's what Idris Cael
+sent home in a lantern. If you pull up the whole tree, that very likely dies as well, and there
+isn't another. But if you cut it like that, clean, and you hold it there and keep it warm and leave
+it alone, it takes. Then it's a tree. It's the same tree, in two places. You haven't broken
+anything." He holds it up. "It's what I was *for*. I've been sitting beside that fire every morning
+for seventy-five years asking if it was alive, and I never once thought about what you do with a
+live thing. You take cuttings."
 
 "Of *fire*," says Dessa.
 
@@ -81,11 +81,10 @@ Forge points straight up.
 
 There's a silence.
 
-"There's a band of ember up there that never caught," Wren says. It comes out too fast. "It's in
-the Almanac. It's what makes the Volatile moon. It's just been *hanging* there, all this time, all
-over the sky, waiting for someone to put a light to it. The barge goes up and scrapes along the
-bottom of it. It says so in the log. We'd not be making a hole in the Shroud. We would only be
-lighting it."
+"There's a band of ember up there that never caught," Wren says. It comes out too fast. "It's in the
+Almanac. It's what makes the Volatile moon. It's just been *hanging* there, all this time, all over
+the sky, waiting for someone to put a light to it. The barge goes up and scrapes along the bottom of
+it. It says so in the log. We'd not be making a hole in the Shroud. We would only be lighting it."
 
 "That is the worst heresy I've ever heard," says Lir, "and I was brought up by my mother." But she
 has turned to look at the shoot on the left.
@@ -102,14 +101,14 @@ with the hill coming after them.
 
 It's Cog who stops it. She walks into the middle with a bit of slate.
 
-"You can have your wall, or your crane, or your twig," she says. "You can't have *anything* by
-the thirty-third, because every night everyone here's running up and down with a rope on, and every day
-they're asleep. I need one night. Just one, with nobody shooting, so people can use both hands."
-She turns the slate round. It has three circles on it. "It comes up out of the three old seats.
-There, there, and at the bottom of this hill. It doesn't come up where there's light on the slag.
-So take it some light. Three lamps, lit off the big one. One on each seat. But it's got to be the
-three together, on the *instant*. If you light two then the whole lot will come up in the third, and
-I shouldn't like to be holding that one."
+"You can have your wall, or your crane, or your twig," she says. "You can't have *anything* by the
+thirty-third, because every night everyone here's running up and down with a rope on, and every day
+they're asleep. I need one night. Just one, with nobody shooting, so people can use both hands." She
+turns the slate round. It has three circles on it. "It comes up out of the three old seats. There,
+there, and at the bottom of this hill. It doesn't come up where there's light on the slag. So take
+it some light. Three lamps, lit off the big one. One on each seat. But it's got to be the three
+together, on the *instant*. If you light two then the whole lot will come up in the third, and I
+shouldn't like to be holding that one."
 
 Nobody says who. The three of them look at each other.
 
@@ -127,8 +126,8 @@ Snow has filled in the terraces. Lir has set her lamp on the empty seat, not lit
 like a thimble in a bath. She isn't looking at it. She is looking north, with one eye shut and her
 thumb held up at the end of her arm.
 
-"Is that you in there, Wren? Come here. Stand where I am. Put your thumb over the Rise, and then
-go up. Tell me I'm an old woman."
+"Is that you in there, Wren? Come here. Stand where I am. Put your thumb over the Rise, and then go
+up. Tell me I'm an old woman."
 
 Wren puts Sael's thumb over the Rise, and goes up.
 
@@ -140,9 +139,9 @@ She doesn't know what the colour is. It's like the blue fire, if that had been w
 times. It's like nothing. It goes a long way back.
 
 "You can't see it from underneath," Lir says. "We've all been standing under it for three days with
-our heads down." She has hold of Sael's sleeve. "It's no bigger than a coin. It's only what comes
-up off one little tree. Oh, I would like my mother to have..." She lets go, and straightens her
-coat. "Go and tell Marrow. Don't tell Cael yet. She'll say it isn't *warm*."
+our heads down." She has hold of Sael's sleeve. "It's no bigger than a coin. It's only what comes up
+off one little tree. Oh, I would like my mother to have..." She lets go, and straightens her coat.
+"Go and tell Marrow. Don't tell Cael yet. She'll say it isn't *warm*."
 
 ---
 
@@ -166,10 +165,10 @@ only sea."
 
 "I always said it would follow," Corin says. "I thought that was the worst thing I could think of. I
 never thought that it needn't trouble to." He takes off his spectacles, and wipes them, and puts
-them on again. "There's ash wherever the Shroud's come down. It's come down everywhere. I suppose
-it has just been lying there, in everybody's harbour, for want of something to get up for." He
-looks up at Sael, and his long dry face is quite grey. "I'd very much like to be wrong. Would you
-tell Cael, and be kind about it?"
+them on again. "There's ash wherever the Shroud's come down. It's come down everywhere. I suppose it
+has just been lying there, in everybody's harbour, for want of something to get up for." He looks up
+at Sael, and his long dry face is quite grey. "I'd very much like to be wrong. Would you tell Cael,
+and be kind about it?"
 
 ---
 
@@ -223,9 +222,9 @@ years. Nobody's being polite.
 
 "No," says Lir.
 
-"It's the right *colour*, though." She sniffs. "I'd put the heat in brass. Brass travels, and nothing
-ever got up and followed a doorknob. I still would. I'll never say it's wrong. If your twig goes out
-I'm pouring the whole fire into ingots, and I'll fight the pair of you."
+"It's the right *colour*, though." She sniffs. "I'd put the heat in brass. Brass travels, and
+nothing ever got up and followed a doorknob. I still would. I'll never say it's wrong. If your twig
+goes out I'm pouring the whole fire into ingots, and I'll fight the pair of you."
 
 "I'd still wall it," says Corin.
 

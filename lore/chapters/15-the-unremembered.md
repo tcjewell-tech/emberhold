@@ -122,7 +122,7 @@ They hit it with everything they have, and it does not notice, because it's stan
 
 Then it runs. Something that size has no business running. It goes low, off the left foot, and
 Wren feels Sael's whole body jerk, because it's *hers*. It's the runner's wind. It goes past them
-like a train and knocks Orrin off his feet, and turns, and comes back, and it always turns left.
+like a slammed door and knocks Orrin off his feet, and turns, and comes back, and it always turns left.
 
 Then it kneels.
 
