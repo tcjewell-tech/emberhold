@@ -136,8 +136,8 @@ const TONE_WORDS = {
   calm: 'measured cool precise patient slow quiet wary level easy',
   urgent: 'blunt loud fast quick sharp',
   stern: 'grave grim hard flat spare fair tired dry formal',
-  warm: 'gentle cheerful hearty curious frank wry sly grinning',
-  eerie: 'doubled thin wordless many grinding',
+  warm: 'gentle cheerful hearty curious frank wry sly grinning soft kind peaceful',
+  eerie: 'doubled thin wordless many grinding once',
   fierce: 'reckless hot',
 };
 const TONE_OF = {};
@@ -315,6 +315,15 @@ const PORTRAITS = {
     g.E(15.5, 20, 5.6, 4.6, white, 18, 24); g.R(12, 17, 3, 1, white); g.R(17, 17, 3, 1, white);
     g.R(14, 19, 4, f.talk ? 2 : 1, '#5c6f8f');
     g.R(14, 26, 4, 3, AZURE); g.R(15, 27, 2, 1, '#bfe9ff');
+    if (!f.rest) return;
+    // The last night: his lids down, the end of a smile in the beard, a blanket round his neck and the tin cup, still steaming.
+    const blanket = '#8a5a4a', tin = '#aeb6c6';
+    g.M(12, 13, 2, 1, skin); g.M(12, 14, 2, 1, lit(skin, -0.5)); g.M(11, 15, 1, 1, lit(skin, -0.32)); g.M(12, 15, 2, 1, lit(skin, -0.14));
+    g.R(14, 19, 4, 1, '#5c6f8f'); g.M(13, 18, 1, 1, '#5c6f8f');
+    g.M(4, 24, 8, 7, blanket); g.M(4, 24, 8, 1, lit(blanket, 0.35)); g.M(6, 23, 5, 1, blanket); for (const y of [26, 29]) g.M(4, y, 8, 1, '#c9a040'); g.M(11, 25, 1, 6, lit(blanket, -0.35));
+    g.R(20, 22, 6, 6, tin); g.R(20, 22, 6, 1, '#5a3a24'); g.R(20, 23, 1, 5, lit(tin, 0.45)); g.R(25, 23, 1, 5, lit(tin, -0.3)); g.P(23, 25, lit(tin, -0.35)); g.R(26, 23, 2, 1, tin); g.R(27, 24, 1, 2, tin); g.R(26, 26, 2, 1, tin);
+    g.R(19, 26, 5, 3, skin); g.R(19, 26, 5, 1, lit(skin, 0.25)); g.R(19, 28, 5, 1, lit(skin, -0.25));
+    g.L(22, 20, 1, 1, '#e8eef8'); g.L(23, 18, 1, 1, '#e8eef8'); g.L(22, 16, 1, 1, '#c6d0e4');
   } },
   dessa: { faction: 'amber', draw(g, f) { // the Hearthwright: a knotted headscarf, goggles pushed up, soot on her cheek and a flame on her apron
     const skin = SKIN.tan, hair = '#c2552a', scarf = '#e0823f';
@@ -529,6 +538,136 @@ const PORTRAITS = {
     for (let k = 0; k < 6; k++) { g.L(3 + k, 8 + k * 3, 1, 1, ARCANE); g.L(28 - k, 6 + k * 4, 1, 1, ARCANE); }
   } },
 
+  // ---------------------------------------------------------------- the Long Thaw, 263 D.
+  joss: { faction: 'travelers', draw(g, f) { // the boatman with his hood down: a flat cap, grey stubble, a green neckerchief, a rower's line and the green boat's horn
+    const skin = '#b98560', coat = '#4a5a48', tweed = '#75644c', scarf = '#4f9a62', grey = '#9a9288';
+    bust(g, coat, '#7d8f72', 12);
+    for (let k = 0; k < 8; k++) { g.over(5 + k, 25 + k, 3, 1, k % 2 ? BONE : '#b8a878'); } // the line over his shoulder
+    head(g, skin, { hw: 6, square: true, age: true });
+    g.M(9, 11, 2, 6, grey);
+    g.E(15.5, 7.5, 8.4, 4, tweed); g.R(8, 9, 15, 2, tweed); g.R(10, 5, 7, 1, lit(tweed, 0.25)); g.R(15, 3, 2, 1, lit(tweed, 0.25));
+    g.R(6, 10, 14, 2, lit(tweed, -0.35)); g.R(5, 11, 4, 1, lit(tweed, -0.35));               // the peak, pulled down on one side
+    face(g, f, { skin, iris: '#2a2a22', brow: '#6a6058', narrow: true });
+    g.over(11, 17, 10, 4, lit(skin, -0.16)); for (const [x, y] of [[11, 18], [13, 20], [18, 20], [20, 18], [12, 17], [19, 17]]) g.over(x, y, 1, 1, grey); mouth(g, f, skin);
+    g.R(11, 22, 10, 3, scarf); g.R(11, 24, 10, 1, lit(scarf, -0.3)); g.R(12, 25, 3, 3, scarf); g.R(12, 25, 1, 3, lit(scarf, 0.3));
+    g.R(21, 26, 6, 3, BONE); g.R(20, 27, 2, 2, lit(BONE, -0.3)); g.R(26, 22, 3, 6, BONE); g.R(25, 20, 5, 3, BONE); g.R(26, 20, 3, 1, '#6a5a3a'); g.R(22, 26, 1, 3, GOOD); g.R(26, 24, 3, 1, GOOD);
+  } },
+  ilka: { faction: 'azure', draw(g, f) { // the steerswoman: square and grey, hair cut with a boat knife, an oilskin with the collar up, and the blue boat's horn
+    const skin = '#c79a78', hair = '#a3a9b8', oil = '#2b4260', wool = '#8fa9c4';
+    g.R(4, 9, 2, 21, WOOD); g.R(4, 9, 1, 21, lit(WOOD, 0.25)); g.R(2, 7, 6, 2, STEEL);        // the tiller, close to hand
+    bust(g, oil, '#4a6a94', 13);
+    g.R(12, 23, 8, 6, wool); for (let k = 0; k < 4; k++) g.R(12 + k * 2, 23 + (k % 2), 1, 5, lit(wool, -0.25)); // a ganzey under it
+    head(g, skin, { hw: 6.6, square: true, age: true });
+    cap(g, hair, 6.6, 10); g.M(8, 9, 2, 9, hair); g.R(10, 10, 12, 1, hair); g.R(17, 11, 4, 1, hair); g.P(12, 11, hair); g.R(11, 7, 5, 1, lit(hair, 0.4)); g.M(8, 17, 2, 1, lit(hair, -0.3));
+    face(g, f, { skin, iris: '#3f6f9a', brow: '#767d90' });
+    g.over(11, 17, 1, 1, lit(skin, -0.25)); g.over(20, 17, 1, 1, lit(skin, -0.35));
+    g.M(7, 20, 4, 6, oil); g.M(7, 20, 1, 6, '#4a6a94'); g.M(10, 20, 1, 5, lit(oil, -0.35));
+    for (let k = 0; k < 6; k++) g.over(20 - k, 24 + k, 2, 1, LEATHER);
+    g.R(20, 27, 7, 3, '#cbb98c'); g.R(26, 24, 3, 5, '#cbb98c'); g.R(22, 27, 1, 3, AZURE); g.R(26, 26, 3, 1, AZURE);
+  } },
+  bess: { faction: 'amber', draw(g, f) { // the bosun: a broad red face, a knotted kerchief, two thick braids, hoops in her ears, and never a shut mouth
+    const skin = '#dc9a72', hair = '#a8502a', red = '#c8453a', knit = '#e8dcc0';
+    bust(g, '#7a5a3a', AMBER, 14);
+    for (let y = 24; y < 31; y += 2) g.over(12, y, 8, 1, red);
+    head(g, skin, { hw: 7.2, square: true });
+    g.R(9, 19, 14, 2, skin); g.R(11, 21, 10, 1, lit(skin, -0.12)); g.R(11, 22, 10, 2, lit(skin, -0.36));
+    cap(g, red, 7.2, 9); g.R(8, 9, 15, 1, lit(red, -0.3)); g.R(23, 8, 2, 2, red); g.R(25, 9, 2, 2, lit(red, 0.15)); g.R(24, 10, 1, 3, lit(red, -0.25)); for (const [x, y] of [[11, 7], [15, 6], [19, 7], [13, 8], [18, 8]]) g.over(x, y, 1, 1, '#ffd9a0');
+    g.R(9, 10, 5, 1, hair); g.R(17, 10, 5, 1, hair);
+    for (let k = 0; k < 4; k++) g.M(6 - (k % 2), 16 + k * 3, 3, 3, k % 2 ? lit(hair, 0.18) : hair); g.M(6, 28, 2, 2, AMBER); g.M(8, 11, 1, 6, hair);
+    face(g, f, { skin, iris: '#4a3a1a', brow: hair });
+    g.overM(10, 16, 2, 2, '#e08060'); g.P(13, 17, lit(skin, -0.2));
+    if (PORTRAIT_TONES[f.tone].mouth === 'frown' && !f.talk) g.R(13, 19, 6, 1, lit(skin, -0.5));
+    else { g.R(13, 19, 6, f.talk ? 3 : 2, '#3a1a1e'); g.R(13, 19, 6, 1, '#f4f1e6'); g.M(12, 18, 1, 1, lit(skin, -0.5)); g.R(14, f.talk ? 21 : 20, 4, 1, '#c8605a'); }
+    g.LM(8, 17, 1, 2, GOLD);
+  } },
+  provident: { faction: 'compact', draw(g, f) { // no face: a wheelhouse window with the lamp left on, a grille, a slip coming out of the printer, and the rail
+    const iron = '#4b536e', dark = lit(iron, -0.4), brass = '#c99a3f', glass = '#16263a', ink = '#6a5f4a', on = !f.blink;
+    g.R(5, 5, 22, 22, iron); g.R(7, 3, 18, 2, iron); g.R(4, 2, 24, 1, dark); g.R(5, 5, 22, 1, lit(iron, 0.35)); g.R(5, 20, 22, 1, dark); g.R(24, 6, 3, 14, lit(iron, -0.2));
+    for (const [x, y] of [[6, 6], [25, 6], [6, 18], [25, 18], [6, 25], [25, 25]]) g.P(x, y, '#aab4cc');
+    g.R(8, 6, 16, 13, brass); g.R(8, 6, 16, 1, lit(brass, 0.4)); g.R(9, 7, 14, 11, glass);
+    if (on) { g.L(10, 8, 12, 9, '#4a3a2a'); g.L(12, 8, 8, 8, '#8a6428'); g.L(13, 9, 6, 6, '#c9902f'); g.L(14, 9, 4, 5, GOLD); g.L(15, 10, 2, 3, WHITE); }
+    g.R(14, 7, 4, 1, STEEL); g.R(13, 8, 1, 1, STEEL); g.R(18, 8, 1, 1, STEEL); if (!on) { g.L(15, 11, 2, 2, HOT); }
+    for (const [x, y] of [[12, 15], [13, 14], [15, 13], [16, 13], [18, 14], [19, 15], [11, 17], [20, 17]]) g.R(x, y, 1, 1, '#2a1c14'); g.R(15, 13, 2, 5, '#2a1c14'); g.R(12, 16, 8, 1, '#2a1c14'); // the wheel, and nobody at it
+    g.R(9, 7, 1, 11, lit(glass, 0.3)); g.R(10, 7, 2, 1, '#7f9ac0'); g.R(9, 8, 1, 3, '#7f9ac0');
+    g.R(6, 21, 9, 5, dark); for (let x = 7; x < 14; x += 2) { if (f.talk) g.L(x, 22, 1, 3, GOLD); else g.R(x, 22, 1, 3, '#10131f'); } // the grille it speaks through
+    g.R(16, 21, 10, 2, '#10131f'); g.R(17, 22, 8, f.talk ? 8 : 7, '#f4ecd2'); g.R(17, 22, 8, 1, '#c9c0a4'); g.R(18, 24, 5, 1, ink); g.R(18, 26, 6, 1, ink); g.R(18, 28, 3, 1, ink);
+    g.R(2, 27, 15, 1, brass); g.R(25, 27, 5, 1, brass); g.M(4, 27, 1, 4, brass); g.R(11, 27, 1, 4, brass); g.R(2, 30, 28, 1, lit(brass, -0.4));
+  } },
+  chorus: { faction: 'tide', draw(g, f) { // eighty-six in one body: faces coming up through the ash, each a little wrong, none of them angry, and hands held open
+    const ash = '#4b4356', pale = '#d9d2c4', soft = '#ffe2b0', E = '#1c1626';
+    g.E(15.5, 33, 14.5, 17, ash); g.E(15.5, 14, 10, 11, ash); g.M(4, 19, 3, 6, ash); g.E(15.5, 34, 8, 14, lit(ash, -0.22));
+    // One face: its colour by how near the front it is, and what is wrong with it.
+    const one = (x, y, w, h, col, { eyes = [1, w - 2], ey = 2, mouthAt = null, lids = false } = {}) => {
+      g.R(x + 1, y, w - 2, h, col); g.R(x, y + 1, w, h - 2, col); g.R(x + 1, y, w - 2, 1, lit(col, 0.3)); g.R(x + w - 1, y + 1, 1, h - 2, lit(col, -0.25)); g.R(x + 1, y + h, w - 2, 1, lit(ash, -0.4));
+      for (const e of eyes) if (lids || f.blink) g.P(x + e, y + ey, lit(col, -0.55)); else g.L(x + e, y + ey, 1, 1, soft);
+      if (!lids && !f.blink) for (const e of eyes) g.P(x + e, y + ey - 1, E);
+      if (mouthAt) g.R(x + mouthAt[0], y + mouthAt[1], mouthAt[2], f.talk ? 2 : 1, E);
+    };
+    const far = mix(pale, ash, 0.62), mid = mix(pale, ash, 0.36);
+    one(8, 4, 5, 6, far, { eyes: [1, 3], mouthAt: [2, 4, 1] }); one(19, 3, 5, 6, far, { eyes: [1, 3], lids: true, mouthAt: [1, 4, 2] }); one(14, 2, 4, 5, far, { eyes: [1], ey: 2 });
+    one(3, 12, 5, 6, far, { eyes: [1, 3], ey: 3 }); one(24, 12, 5, 6, far, { eyes: [0, 3], lids: true, mouthAt: [2, 4, 1] });
+    one(5, 20, 6, 7, mid, { eyes: [1, 4], lids: true, mouthAt: [2, 5, 2] }); one(21, 19, 6, 7, mid, { eyes: [1, 4], ey: 3, mouthAt: [2, 5, 2] });
+    // The one that has come to the front: a worried, ordinary face, like someone sure he has left a door open.
+    g.E(15.5, 15, 5.4, 7, pale); g.R(19, 11, 2, 8, lit(pale, -0.18)); g.R(12, 9, 6, 1, lit(pale, 0.3));
+    g.R(12, 12, 2, 1, '#8a8078'); g.R(17, 11, 3, 1, '#8a8078');
+    if (f.blink) { g.R(12, 14, 2, 1, E); g.R(18, 14, 2, 1, E); } else { g.R(11, 13, 3, 2, '#6a6070'); g.R(18, 13, 3, 2, '#6a6070'); g.L(12, 14, 1, 1, soft); g.L(19, 14, 1, 1, soft); }
+    g.P(15, 16, lit(pale, -0.22)); g.P(15, 17, lit(pale, -0.22)); g.R(14, 19, 4, f.talk ? 2 : 1, E); g.M(13, 18, 1, 1, lit(pale, -0.35));
+    // Two hands, palms up.
+    for (const x of [8, 19]) { g.R(x, 28, 5, 2, mix(pale, ash, 0.2)); g.R(x, 27, 1, 1, mix(pale, ash, 0.2)); g.R(x + 2, 27, 1, 1, mix(pale, ash, 0.2)); g.R(x + 4, 27, 1, 1, mix(pale, ash, 0.2)); }
+    g.L(15, 27, 2, 2, HOT); g.L(15, 27, 1, 1, GOLD);
+    for (const [x, y] of [[4, 9], [27, 9], [23, 2], [6, 6]]) g.P(x, y, '#8a8296');            // ash going up off it, and not falling
+  } },
+  hollow_star: { faction: 'tide', draw(g, f) { // the ring the Sovereign wore, with nobody under it: three pieces of the Shroud turning round a hole, and the red line
+    const at = (r, a) => [Math.round(15.5 + Math.cos(a) * r), Math.round(16 + Math.sin(a) * r)], hot = f.talk || f.tone === 'fierce';
+    for (let k = 0; k < 14; k++) for (let d = 12; d < (k % 2 ? 14 : 16); d++) { const [x, y] = at(d, (k / 14) * TAU + 0.2); g.L(x, y, 1, 1, d > 13 ? GOLD : d > 12 ? AMBER : '#ff6a2a'); }
+    for (let y = 4; y < 29; y++) for (let x = 3; x < 29; x++) if (Math.hypot(x - 15.5, y - 16) <= 12) g.L(x, y, 1, 1, '#0b0914');
+    // The three rings, one inside the next: each broken in one place, lit from the top left, its outer edge crusted.
+    for (const [r, gap, off] of [[11, 0.36, 0.7], [8, 0.46, 3.1], [5, 0.6, 5.2]]) for (let a = 0; a < TAU; a += 0.04) {
+      if (Math.abs(((a - off + 3 * Math.PI) % TAU) - Math.PI) < gap) continue;
+      const up = Math.sin(a + 0.8) < -0.2, [x, y] = at(r, a), [u, v] = at(r + 1, a);
+      g.L(u, v, 1, 1, up ? '#5f6886' : '#2c3146'); g.L(x, y, 1, 1, up ? '#aab4cc' : '#5b5478');
+    }
+    if (!f.blink) { g.L(2, 16, 28, 1, '#d9423f'); g.L(9, 16, 13, 1, ALARM); g.L(13, 16, 5, 1, '#ffd0c4'); }
+    g.L(15, 13, 1, 2, ARCANE); g.L(16, 18, 1, 2, ARCANE); if (hot) { g.L(14, 14, 3, 1, '#ecd0ff'); g.L(15, 18, 3, 1, '#ecd0ff'); }
+  } },
+  kestrel: { faction: 'travelers', draw(g, f) { // the captain who never landed: a leather flight cap, amber goggles, a riveted jacket and a scarf the wind has hold of
+    const hide = '#7a4e34', dark = lit(hide, -0.4), skin = SKIN.fair, brass = '#c99a3f', scarf = '#3f9ad0';
+    g.R(22, 21, 5, 3, scarf); g.R(25, 19, 4, 3, scarf); g.R(27, 17, 3, 3, scarf); g.R(23, 21, 4, 1, lit(scarf, 0.4)); g.R(27, 17, 2, 1, lit(scarf, 0.4)); g.R(24, 24, 4, 1, lit(scarf, -0.3)); // blown out behind
+    bust(g, hide, brass, 11); g.R(14, 24, 4, 7, '#efe6d0'); g.R(16, 24, 2, 7, lit('#efe6d0', -0.22)); for (const y of [26, 28, 30]) { g.P(11, y, GOLD); g.P(20, y, GOLD); }
+    head(g, skin, { hw: 5.4 });
+    cap(g, hide, 5.8, 10); g.M(8, 10, 3, 10, dark); g.M(8, 10, 1, 9, hide); g.M(9, 19, 2, 2, dark); g.R(15, 5, 2, 5, lit(hide, 0.28)); g.R(11, 7, 3, 1, lit(hide, 0.28));
+    g.M(9, 21, 1, 2, brass);
+    face(g, f, { skin, iris: '#3a2a1a', brow: '#5a3a24' });
+    g.R(9, 8, 14, 1, SOOT); g.M(10, 7, 5, 4, brass); g.M(10, 7, 5, 1, lit(brass, 0.45)); g.LM(11, 8, 3, 2, '#c4641e'); g.LM(11, 8, 2, 1, AMBER); g.LM(11, 8, 1, 1, WHITE); // pushed up, to look at you
+    if (!f.talk && f.tone !== 'stern') g.P(18, 18, lit(skin, -0.5));
+    g.E(15.5, 23, 7, 2.2, scarf); g.R(10, 22, 11, 1, lit(scarf, 0.35)); g.R(10, 24, 12, 1, lit(scarf, -0.3));
+  } },
+  loom: { faction: 'travelers', draw(g, f) { // the lock-keeper: a sea-teal hood, a dark fringe, a bolted dive-collar, and the tank on her back with its gauge lit
+    const teal = '#2f7d86', dark = lit(teal, -0.4), skin = SKIN.tan, fringe = '#274a5a', brass = '#c99a3f';
+    g.R(3, 13, 6, 17, brass); g.R(4, 11, 4, 2, brass); g.R(3, 13, 1, 17, lit(brass, 0.45)); g.R(4, 15, 4, 10, '#1d4a5c'); g.L(5, 18, 2, 7, ICE); g.L(5, 18, 1, 7, WHITE); // the tank
+    g.R(25, 6, 3, 24, '#4b536e'); g.R(25, 6, 1, 24, STEEL); g.R(24, 4, 5, 3, brass); g.R(24, 4, 5, 1, lit(brass, 0.45)); g.R(25, 13, 3, 2, '#4fc3d9'); g.L(26, 2, 1, 2, ICE);        // the pressure lance
+    g.E(15.5, 13, 9, 10.4, teal); g.R(11, 3, 6, 1, lit(teal, 0.4));
+    bust(g, teal, lit(teal, 0.4), 11);
+    head(g, skin, { hw: 5.8 });
+    g.E(15.5, 14, 6.8, 8.4, dark, 0, 9); g.M(9, 9, 1, 12, dark); g.R(10, 9, 12, 2, fringe); g.R(10, 11, 4, 1, fringe); g.R(17, 11, 3, 1, fringe); g.P(11, 12, fringe); g.M(10, 11, 1, 4, fringe);
+    face(g, f, { skin, iris: '#1d4a5c', brow: fringe, glow: '#4fc3d9' });
+    g.M(12, 13, 2, 1, lit(skin, -0.2));                                                        // heavy lids: she has been up for some time
+    g.R(7, 23, 18, 4, brass); g.R(8, 22, 16, 1, lit(brass, 0.45)); g.R(7, 26, 18, 1, lit(brass, -0.4)); for (let x = 9; x < 24; x += 4) g.R(x, 24, 1, 1, lit(brass, -0.6)); // the dive-collar and its bolts
+    g.M(12, 28, 1, 1, GOLD); g.M(12, 30, 1, 1, GOLD);
+  } },
+  vesper: { faction: 'travelers', draw(g, f) { // the seed-vaults' alchemist: a leaf-green hood with pear blossom on it, pale hair, a linen apron and three vials
+    const cloak = '#4a6b52', dark = lit(cloak, -0.4), skin = '#c99b78', hair = '#e8e0ee', leaf = '#7dbb55';
+    g.E(15.5, 13, 9.4, 10.6, cloak); g.R(10, 4, 5, 1, lit(cloak, 0.4));
+    bust(g, cloak, leaf, 12); g.R(11, 25, 10, 6, '#efe6d0'); g.R(18, 25, 3, 6, lit('#efe6d0', -0.22)); g.M(11, 23, 1, 2, '#efe6d0');
+    head(g, skin, { hw: 5.4 });
+    g.E(15.5, 14, 6.8, 8.6, dark, 0, 9); g.M(9, 9, 1, 13, dark); g.R(10, 9, 12, 1, hair); g.R(10, 10, 5, 2, hair); g.R(18, 10, 4, 1, hair); g.M(10, 11, 1, 9, hair); g.R(11, 12, 2, 1, hair); g.P(11, 13, hair);
+    face(g, f, { skin, iris: '#5f8f4a', brow: '#b9aec4', big: true, glow: '#7dffa8' });
+    const bloom = (x, y, mid) => { g.R(x, y - 1, 1, 3, '#fff1f4'); g.R(x - 1, y, 3, 1, '#fff1f4'); g.P(x, y, mid ? '#ffb9cd' : GOLD); };
+    g.R(6, 7, 3, 1, leaf); g.R(22, 5, 3, 1, leaf); g.R(20, 3, 1, 1, leaf); bloom(9, 6); bloom(12, 3, true); bloom(20, 5); g.R(24, 7, 2, 1, '#5f8f4a');
+    [[11, '#3fc98a'], [15, GOLD], [19, '#ff6ad0']].forEach(([x, c]) => { g.R(x, 26, 2, 1, STEEL); g.L(x, 27, 2, 3, c); g.L(x, 27, 1, 1, WHITE); });
+    for (const [x, y] of [[4, 18], [27, 15], [5, 11], [26, 21]]) g.L(x, y, 1, 1, leaf);       // spores
+  } },
+
   // ---------------------------------------------------------------- the Record
   narrator: { faction: 'none', draw(g) { // no face: the open ledger, a lamp behind it, a quill and a ribbon
     const ink = '#8a7f6a';
@@ -603,11 +742,12 @@ function portraitKey(speakerId) {
  */
 export function portraitPixels(speakerId, opts) {
   const key = portraitKey(speakerId), tone = portraitTone(speakerId, opts?.tone), blink = opts?.blink === true, talk = opts?.talking === true;
-  const name = `${key ?? ''}|${typeof speakerId === 'string' && key === speakerId ? '' : 'as'}|${tone}|${blink ? 1 : 0}${talk ? 1 : 0}`;
+  const rest = opts?.tone === 'peaceful'; // the one tone word with a picture of its own: Corin's, on his last night
+  const name = `${key ?? ''}|${typeof speakerId === 'string' && key === speakerId ? '' : 'as'}|${tone}|${blink ? 1 : 0}${talk ? 1 : 0}${rest ? 1 : 0}`;
   const kept = pictures.get(name);
   if (kept) return kept;
   const spec = key ? PORTRAITS[key] : FALLBACK, T = PORTRAIT_TONES[tone], g = grid(), out = new Array(N * N);
-  spec.draw(g, { tone, blink, talk });
+  spec.draw(g, { tone, blink, talk, rest });
   plate(out, T, spec.faction);
   const solid = (x, y) => x >= 0 && y >= 0 && x < N && y < N && g.px[y * N + x] !== null;
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
