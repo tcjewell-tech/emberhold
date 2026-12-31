@@ -279,7 +279,8 @@ the furthest night you have reached in it on that computer.
 Stake I is open from the start. The rest open with trophies (2, 5, 10 and 15 of them) or by
 clearing the Stake below: win a normal match on it, or reach night 10 of an Endless or Citadel
 match with your Ember standing. A locked Stake says in the list what opens it. The match's
-Stake, Citadel and Daily Run show as a short tag beside the clock (S3, CITADEL, DAILY).
+Stake, Citadel and Daily Run show as a short tag beside the clock (S3, CITADEL, DAILY; CIT when it
+stands beside another).
 
 ## Cradle March
 
@@ -664,7 +665,8 @@ profile** on another browser merges it in, keeping the earlier unlock and the hi
 An import cannot be undone.
 
 Only what your own hero does while you are in its seat counts: not what a bot did there before
-you joined, and nothing while the connection is down. A Challenge a player made gives no trophies.
+you joined, and nothing while the connection is down. A Challenge a player made gives no trophies,
+and neither does the sandbox.
 
 ### Lore Fragments and the Chronicles
 

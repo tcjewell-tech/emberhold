@@ -1922,6 +1922,12 @@ test('Ninety-Fourth Hand: the last of the team on their feet, until dawn', () =>
   p.step(down);
   assert.deepEqual(thaw(p.step((s, h) => { for (const o of s.heroes) o.alive = true; })), [], 'the others are back, and the night is not over');
   assert.deepEqual(thaw(p.dawn()), ['ninety_fourth_hand']);
+  for (const winner of [0, -1]) { // an Expedition's stage is over at its last dawn
+    const stage = play({ citadel: true, setup: (g) => (g.expedition = { stage: 0, tyrant: 'chorus', blessings: [], vows: [], last: 3 }) });
+    stage.night(3);
+    stage.step(down);
+    assert.equal(stage.step((s) => Object.assign(s, { phase: 'over', winner })).includes('ninety_fourth_hand'), winner === 0);
+  }
   const benched = play();
   benched.step((s, h) => { for (const o of s.heroes) if (o.team === h.team && o !== h) Object.assign(o, { alive: false, out: true }); });
   benched.night(3);
@@ -1950,9 +1956,11 @@ test('The Thaw Vigil: a match won opens it, a lost one or a mission does not', (
   assert.deepEqual([p, lost, story].map(has), [true, false, false]);
 });
 
-test('a player\'s own challenge gives no trophy and no page, whatever is done in it', () => {
-  const p = play({ endless: true, setup: (g) => Object.assign(g, { scenario: 'forge', wave: 19, map: 'barge' }) });
-  assert.deepEqual([p.step((s, h) => (h.stats.kills += 300)), p.night(20), p.dawn(), p.win(), seen(p)], [[], [], [], [], []]);
+test('a player\'s own challenge and the sandbox give no trophy and no page, whatever is done in them', () => {
+  for (const kind of [{ scenario: 'forge' }, { sandbox: true }]) {
+    const p = play({ endless: true, setup: (g) => Object.assign(g, kind, { wave: 19, map: 'barge' }) });
+    assert.deepEqual([p.step((s, h) => (h.stats.kills += 300)), p.night(20), p.dawn(), p.win(), seen(p)], [[], [], [], [], []]);
+  }
 });
 
 test('an old 92-trophy save keeps all it had: Emberlord, its title and the meaning of the old campaign four', () => {

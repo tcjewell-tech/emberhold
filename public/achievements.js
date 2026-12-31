@@ -572,7 +572,7 @@ export function createAchievementStore(storage) {
      */
     observe(prev, next, slot, meta = {}) {
       const me = next?.heroes?.[slot], T = next?.teams?.[me?.team];
-      if (!me || !T || next.scenario === 'forge') return []; // a player's own challenge gives no trophies: anyone can write an easy one
+      if (!me || !T || next.scenario === 'forge' || next.sandbox) return []; // a player's own challenge gives no trophies, for anyone can write an easy one, nor does the sandbox, where a command does it all
       const now = meta.now ?? Date.now();
       const st = me.stats;
       let freshRun = false;
@@ -682,7 +682,8 @@ export function createAchievementStore(storage) {
       if (bossPops.length) run.bossFell = true;
       // Which boss fell: one gone from the field with a boss-wide burst where it stood.
       for (const e of gone) if (!e.mini && !run.fallen.includes(e.type) && bossPops.some((f) => at(f, e))) run.fallen.push(e.type);
-      const dawn = cont && prev.phase === 'night' && next.phase === 'day' && T.alive; // whole night completed to dawn with our Ember alive
+      // A whole night completed to dawn with our Ember alive. An Expedition's stage ends on its last dawn.
+      const dawn = cont && prev.phase === 'night' && T.alive && (next.phase === 'day' || (next.phase === 'over' && !!next.expedition && next.winner === me.team));
       if (dawn) {
         for (const [k, id] of [['eclipsesSeen', prev.eclipse], ...run.bosses.map((b) => ['bossesSeen', b])]) {
           if (!LISTS[k].includes(id) || stats[k].includes(id)) continue;
