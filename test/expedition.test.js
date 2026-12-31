@@ -436,7 +436,7 @@ test('Waystation orders are limited, and a start that makes no sense is refused'
   a.send(start({ slot: 99, maxPlayers: 1e9, kind: 'constructor' }));
   assert.equal((await a.next((m) => m.t === 'joined', 'a seat all the same')).slot, 0);
   let busy = false;
-  for (let n = 0; n < 60 && !busy; n++) busy = (await a.order({ type: 'nope' })).error === 'busy';
+  for (let n = 0; n < 200 && !busy; n++) busy = (await a.order({ type: 'nope' })).error === 'busy';
   assert.ok(busy);
   const denied = a.next((m) => m.t === 'denied', 'no change of rules');
   a.send({ t: 'roomConfig', mutators: { startScrap: 500 } });

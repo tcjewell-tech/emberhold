@@ -1797,6 +1797,9 @@ test('a draft goes on past a dropped player, a late joiner gets a seat after it,
   host.send({ t: 'startDraft' });
   await view(host, (v) => v.phase === 'map', 'the vote');
 
+  for (let n = 0; n < 130; n++) guest.send({ t: 'draft', action: 'choose', kind: n % 2 ? 'dart' : 'anvil' }); // each is told to the whole room
+  assert.equal((await guest.next(isDenied)).reason, 'busy');
+
   late.send({ t: 'joinRoom', code, key: 'l' });
   await view(late, (v) => v.you === -1, 'a watcher\'s view');
   late.send({ t: 'join', slot: 6 });

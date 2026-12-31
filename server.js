@@ -64,7 +64,7 @@ const HOUSE_RULES = ['teams', 'startScrap', 'dayLength', 'pvp', 'botDifficulty']
 const teamsIn = (opts, game) => (game?.citadel || opts.citadel ? 1 : opts.mutators?.teams ?? TEAMS.length);
 /** Whether nobody may sit on this team: a match of fewer teams has no such team, and a mission's players all keep its one hold. */
 const shut = (team, opts, game) => (opts.campaign ? team !== getMission(opts.campaign.missionId).team : team >= teamsIn(opts, game));
-const EXPEDITION_ORDERS = 40; // Waystation orders one connection may send per heartbeat: each that works is told to the whole room
+const ROOM_ORDERS = 120; // draft and Waystation orders one connection may send per heartbeat: each that works is told to the whole room
 const CAMPAIGN_ORDERS = 8; // campaign actions a player may have waiting for the sim
 
 /** Everything a client sends is untrusted: rebuild its input from scratch with known types. */
@@ -434,6 +434,7 @@ export async function startServer({
   function draftCmd(ws, m) {
     const rt = ws.rt;
     if (!rt.draft || ws.slot < 0) return deny(ws, 'bad');
+    if (++ws.orders > ROOM_ORDERS) return deny(ws, 'busy');
     if (!draftAct(rt.draft.d, ws.slot, { type: m.action, map: m.map, kind: m.kind, aspect: m.aspect })) return deny(ws, 'turn');
     tellDraft(rt, true); // a chosen hero is in its owner's view alone, so the shared one does not show the change
   }
@@ -778,7 +779,7 @@ export async function startServer({
   /** A Waystation order: one's own hero's reforging, the host's purchases, or being ready to leave. */
   function expeditionAction(ws, m) {
     const rt = ws.rt, action = readExpeditionAction(m.action);
-    const error = ++ws.orders > EXPEDITION_ORDERS ? 'busy' : expeditionActionError(rt.expedition, ws.slot, action, isHost(ws));
+    const error = ++ws.orders > ROOM_ORDERS ? 'busy' : expeditionActionError(rt.expedition, ws.slot, action, isHost(ws));
     send(ws, { t: 'expeditionResult', action: action?.type ?? null, ok: !error, ...(error && { error }) });
     if (error) return;
     if (action.type === 'ready') {
