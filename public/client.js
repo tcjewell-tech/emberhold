@@ -1519,7 +1519,7 @@ function stamp(cx, cy) {
   if (!bpStamp || !latest || slot < 0 || paused) return;
   const plan = stampPlan(bpStamp, cx, cy), n = bpQueue.enqueue(plan.orders);
   if (!n) return void badge('Nothing to build there');
-  award(trophies.recordExternal('blueprint_stamp'));
+  if (latest.scenario !== 'forge') award(trophies.recordExternal('blueprint_stamp')); // a made challenge gives no trophies
   sound.play('Blueprint');
   badge(`${bpStamp.name}: ${n} ${n === 1 ? 'piece' : 'pieces'} queued`);
   bpStamp = null;

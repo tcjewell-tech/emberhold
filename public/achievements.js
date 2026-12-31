@@ -483,7 +483,7 @@ export function createAchievementStore(storage) {
       };
     },
     resetRun() {
-      run = newRun();
+      run = { ...newRun(), draftedIn: run.draftedIn };
       recentLore = [];
     },
     /** The lore entries discovered since the last call, as { id, title, category, icon, secret }, in the order found; the list is emptied. */
@@ -577,13 +577,14 @@ export function createAchievementStore(storage) {
       const st = me.stats;
       let freshRun = false;
       if (slot !== run.slot || next.t < run.t || (run.mood !== null && next.mood !== run.mood) || (run.wave !== null && next.wave < run.wave) || st.kills < run.lastKills || st.pvp < run.lastPvp || st.heal < run.lastHeal || st.deaths < run.lastDeaths) {
-        run = { ...newRun(slot), levelIn: run.levelIn }; // another seat, or a different match. A mission taken back to its checkpoint looks like one, and the call still stands
+        run = { ...newRun(slot), levelIn: run.levelIn, draftedIn: run.draftedIn }; // another seat, or a different match. A mission taken back to its checkpoint looks like one, and the call still stands
         freshRun = true;
       }
       if (freshRun) {
         run.streakBase = count(me.streak);
         // A Duel is a match that began with two Embers: known only to a store that saw its first day.
-        run.drafted = meta.drafted === true && next.wave === 0; // the host may change the room's rules later, for the next match
+        if (meta.drafted === true && next.wave === 0) run.draftedIn = next.mapSeed; // the host may change the room's rules later, for the next match
+        run.drafted = Number.isFinite(next.mapSeed) && run.draftedIn === next.mapSeed; // a match come back to after a dropped line is still the one we drafted
         run.duel = next.citadel !== true && next.wave === 0 && next.teams.filter((t) => t.alive).length === 2;
       }
       Object.assign(run, { t: next.t, mood: next.mood ?? run.mood, wave: next.wave ?? run.wave, lastKills: st.kills, lastPvp: st.pvp, lastHeal: st.heal, lastDeaths: st.deaths });
@@ -672,7 +673,8 @@ export function createAchievementStore(storage) {
       if (next.phase === 'night') for (const e of next.enemies ?? []) if (SPECIALIST_IDS.includes(e.type) && !run.specialists.includes(e.type)) run.specialists.push(e.type);
       // The last of the team still up, from then until dawn: falling after it undoes it.
       if (!me.alive) run.alone = false;
-      else if (cont && next.phase === 'night' && next.heroes.every((h) => h === me || h.team !== me.team || !h.alive)) run.alone = true;
+      else if (cont && next.phase === 'night' && next.heroes.some((h) => h !== me && h.team === me.team && !h.out) && // a hero on the bench did not fall
+        next.heroes.every((h) => h === me || h.team !== me.team || !h.alive)) run.alone = true;
       const gone = cont ? (prev.enemies ?? []).filter((e) => BOSS_IDS.includes(e.type) && !(next.enemies ?? []).some((n) => n.id === e.id)) : [];
       const at = (f, e) => Math.hypot(f.x - e.x, f.y - e.y) <= f.r;
       // Only a boss bursts that wide, but a mini-Colossus bursts as wide as a whole one: its burst, where no whole boss went with it, is not a boss falling.

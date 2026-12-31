@@ -1846,6 +1846,16 @@ test('Called It: a win in a match that began with a draft', () => {
   assert.deepEqual(run(true, true), ['draft_victor']);
   assert.deepEqual(run(false, true), [], 'the host turned drafts on during the match');
   assert.deepEqual(run(true, true, 3), [], 'joined too late to know how it began');
+  const back = (seed) => { // the line drops on the way
+    const store = createAchievementStore(memory()), g = createGame(1);
+    store.observe(null, g, 0, { drafted: true });
+    store.resetRun();
+    const later = Object.assign(structuredClone(g), { t: 300, wave: 4, mapSeed: seed ?? g.mapSeed });
+    store.observe(null, later, 0, { drafted: true });
+    return thaw(store.observe(later, Object.assign(structuredClone(later), { t: 301, phase: 'over', winner: 0 }), 0, { drafted: true }).map((a) => a.id));
+  };
+  assert.deepEqual(back(), ['draft_victor'], 'the same match, come back to');
+  assert.deepEqual(back(77), [], 'another match');
 });
 
 test('The Fourth Call: Level blown by this player, and the mission won, checkpoints and all', () => {
@@ -1912,6 +1922,10 @@ test('Ninety-Fourth Hand: the last of the team on their feet, until dawn', () =>
   p.step(down);
   assert.deepEqual(thaw(p.step((s, h) => { for (const o of s.heroes) o.alive = true; })), [], 'the others are back, and the night is not over');
   assert.deepEqual(thaw(p.dawn()), ['ninety_fourth_hand']);
+  const benched = play();
+  benched.step((s, h) => { for (const o of s.heroes) if (o.team === h.team && o !== h) Object.assign(o, { alive: false, out: true }); });
+  benched.night(3);
+  assert.deepEqual(thaw(benched.dawn()), [], 'nobody fell: the others were never there (Last Medic)');
   const fell = play();
   fell.night(3);
   fell.step(down);

@@ -657,7 +657,8 @@ Trophies open titles, at 0, 1, 5, 10, 15, 20, 30, 48, 64, 92, 95, 110 and all 12
 Siegebreaker, Eclipse Walker, Warden of Ash, Ashen Sovereign, Flame Architect, Chronicler, Grand Emberlord,
 Thawbearer, Barge Captain, Hearthstar Sovereign. Pick any that is open in the
 Codex; it shows on hero select and beside your hero's name in a match (in full in its tooltip).
-**Reset progress** erases every trophy and Chronicle entry, on a second click within four seconds. **Export profile**
+**Reset progress** erases every trophy and Chronicle entry, on a second click within four seconds. Your medals and your
+campaign saves stay, so their trophies can come back with the next medal or mission. **Export profile**
 writes your progress (trophies, Chronicles, title and Daily Run best) as one line of text to copy; **Import
 profile** on another browser merges it in, keeping the earlier unlock and the higher count of each.
 An import cannot be undone.

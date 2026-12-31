@@ -1401,23 +1401,25 @@ const NIGHT_W = 32; // room for one night's number, "N28"
 const MILESTONES = {
   relic: ['Relic', RELICS], empowered: ['Relic empowered', RELICS], duo: ['Duo', SYNERGIES], trio: ['Trio', TRIO_RESONANCES],
 };
-/** Telemetry's milestones in words: "Night 3, 1:42: Duo, Bound in Ash". The clock is the match's own, from its start. */
-export function formatMilestones(milestones) {
+/** Telemetry's milestones in words: "Night 3, 1:42: Duo, Bound in Ash". The clock is the match's own, from its start. nightsBefore: an Expedition's earlier stages, which count their own nights. */
+export function formatMilestones(milestones, nightsBefore = 0) {
   return (Array.isArray(milestones) ? milestones : []).filter(isRecord).map((m) => {
     const [label, table] = own(MILESTONES, m.kind) ?? [];
     const what = table ? `${label}, ${own(table, m.id)?.name ?? plain(m.id, 40)}` : m.kind === 'tier' ? `First Tier ${count(m.id)} structure` : 'Down';
-    return { ...m, text: `${m.day ? `Day ${count(m.wave) + 1}` : `Night ${count(m.wave)}`}, ${formatDuration(m.t)}: ${what}` };
+    return { ...m, text: `${m.day ? `Day ${count(m.wave - nightsBefore) + 1}` : `Night ${count(m.wave - nightsBefore)}`}, ${formatDuration(m.t)}: ${what}` };
   });
 }
 
 /**
  * Where a report's milestones and night numbers go under a trend chart `width` wide, in px. The chart gives each wave a
  * slot of one width however long it lasted, so a moment stands in its wave's slot by how much of that wave had run.
- * Each mark takes the first lane with room for it, so no two touch. marks: { x (its centre), lane } in the milestones' order.
+ * Each mark takes the first lane with room for it, so no two touch. marks: { x (its centre), lane } in the milestones' order,
+ * null for one from before the chart begins (a mission taken back to its checkpoint).
  */
 export function layoutMilestones(report, width = TREND_W) {
   const waves = report?.waveMarkers ?? [], edge = TREND_EDGE * width, slot = (width - 2 * edge) / Math.max(1, waves.length), ends = [];
   const marks = (report?.milestones ?? []).map(({ t }) => {
+    if (t < waves[0]?.t) return null;
     const i = Math.max(0, waves.findLastIndex((w) => w.t <= t)), from = waves[i]?.t ?? 0, to = waves[i + 1]?.t ?? finite(report.seenTo);
     const ran = to > from ? Math.min(1, Math.max(0, (t - from) / (to - from))) : 0;
     const x = Math.min(width - MARK / 2, Math.max(MARK / 2, edge + (i + ran) * slot));
@@ -1427,7 +1429,8 @@ export function layoutMilestones(report, width = TREND_W) {
     return { x, lane };
   });
   const every = Math.max(1, Math.ceil(NIGHT_W / slot));
-  const nights = waves.map((w, i) => ({ x: edge + (i + 0.5) * slot, text: w.wave ? `N${w.wave}` : 'D1' })).filter((_, i) => i % every === 0);
+  const night = (w) => w.wave - finite(report.nightsBefore), day = (w, i) => !w.wave || (i === 0 && report.opensByDay); // the first may be only a day
+  const nights = waves.map((w, i) => ({ x: edge + (i + 0.5) * slot, text: day(w, i) ? `D${night(w) + 1}` : `N${night(w)}` })).filter((_, i) => i % every === 0);
   return { marks, nights, lanes: ends.length };
 }
 
@@ -1483,6 +1486,8 @@ export function createTimelineUI({ container = null, art = null, badge = null } 
     const at = layoutMilestones(report, width), left = (x) => `${(100 * x) / width}%`;
     marks.style.height = `${at.lanes * (MARK + MARK_GAP)}px`;
     at.marks.forEach((m, i) => {
+      marks.children[i].hidden = !m;
+      if (!m) return;
       marks.children[i].style.left = left(m.x);
       marks.children[i].style.top = `${m.lane * (MARK + MARK_GAP)}px`;
     });
@@ -1497,7 +1502,7 @@ export function createTimelineUI({ container = null, art = null, badge = null } 
     report = isRecord(next) ? next : null;
     // A painter made for the trend's own canvas: an art object handed in ready-made draws on another one.
     if (!painter && typeof art === 'function') painter = art(trend);
-    const waves = Array.isArray(report?.waves) ? report.waves : [], list = formatMilestones(report?.milestones);
+    const waves = Array.isArray(report?.waves) ? report.waves : [], list = formatMilestones(report?.milestones, finite(report?.nightsBefore));
     chart.hidden = waves.length < 2 || typeof painter?.analyticsChart !== 'function'; // one wave is no trend
     if (!chart.hidden) {
       trend.getContext?.('2d')?.clearRect(0, 0, TREND_W, TREND_H);

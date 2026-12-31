@@ -361,6 +361,15 @@ test('milestones: what was there when we came, or came while we were away, is no
   assert.deepEqual(marks(run), [['relic', 'rapidbolt', 5], ['duo', 'gatling', 5]], 'Relics carried in are not milestones');
 });
 
+test('milestones: a mission taken back to its checkpoint keeps what came before it, once', () => {
+  const run = createRunTelemetry(), at = (t, relics, more) => Object.assign(built(t, { relics, ...more }), { mapSeed: 9 });
+  watch(run, at(0, []), at(10, ['pierce']), at(20, ['pierce'], { deaths: 1 }), at(40, ['pierce', 'thorns'], { deaths: 2 }));
+  watch(run, at(25, ['pierce'], { deaths: 1 }), at(45, ['pierce', 'thorns'], { deaths: 1 }));
+  assert.deepEqual(marks(run), [['relic', 'pierce', 10], ['down', null, 20], ['relic', 'thorns', 45]]);
+  run.observe(null, Object.assign(built(5, {}), { mapSeed: 10 }), 0);
+  assert.deepEqual(marks(run), [], 'another match');
+});
+
 test('milestones: a long match keeps the last twenty downs and counts the rest, and a swapped Relic is marked once', () => {
   const run = createRunTelemetry();
   watch(run, ...Array.from({ length: 501 }, (_, i) => built(i, { deaths: i, relics: i % 2 ? ['pierce'] : [] })));

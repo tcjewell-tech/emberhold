@@ -847,6 +847,11 @@ test('timeline: marks stand in their wave by time, stay inside the chart and nev
   }
   assert.deepEqual(hud.layoutMilestones(at(), 288).nights.map((n) => n.text), ['D1', 'N1', 'N2']);
   assert.deepEqual(hud.layoutMilestones(null), { marks: [], nights: [], lanes: 0 });
+  const stage = { waveMarkers: [{ wave: 3, t: 0 }, { wave: 4, t: 60 }], seenTo: 90, opensByDay: true, nightsBefore: 3 };
+  assert.deepEqual(hud.layoutMilestones(stage).nights.map((n) => n.text), ['D1', 'N1'], "an Expedition's second stage counts its own");
+  assert.equal(hud.formatMilestones([{ kind: 'down', id: null, t: 5, wave: 3, day: true }], 3)[0].text, 'Day 1, 0:05: Down');
+  assert.deepEqual(hud.layoutMilestones({ ...stage, nightsBefore: 0 }).nights.map((n) => n.text), ['D4', 'N4'], 'a mission that opens on Day 4');
+  assert.equal(hud.layoutMilestones({ waveMarkers: [{ wave: 3, t: 50 }], seenTo: 90, milestones: [{ t: 20 }] }).marks[0], null, 'from before the chart begins');
 });
 
 test('timeline: every mark on the chart is a line of the list too, and a match without any shows neither', () => {
