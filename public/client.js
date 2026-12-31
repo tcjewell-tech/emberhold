@@ -1009,6 +1009,7 @@ function hud() {
     const E = s.teams[k];
     box.classList.toggle('fallen', !E.alive);
     box.classList.toggle('hit', k === h.team && now < alarmUntil);
+    box.hidden = s.citadel && k > 0; // a co-op match has no rivals to have lost
     box.querySelector('em').textContent = E.alive ? Math.ceil(E.ember.hp) : 'Lost';
     width(box, E.ember.hp / E.ember.max);
   });
