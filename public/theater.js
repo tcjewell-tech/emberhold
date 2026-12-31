@@ -5,7 +5,7 @@
 // replay file or a renamed library entry always stays inert text.
 import {
   REPLAY_SPEEDS, CAMERA_MODES, formatReplayTime, replayTimelineSummary,
-  computeInputStats, findReplayHighlights, parseReplay, exportReplay,
+  computeInputStats, HIGHLIGHT_CLIP, parseReplay, exportReplay,
 } from './replay.js';
 import { TUTORIAL_STEPS, SCENARIO_IDS, SCENARIOS, SANDBOX_COMMANDS } from './scenarios.js';
 import {
@@ -14,6 +14,8 @@ import {
 } from './sim.js';
 
 export const MARKER_TYPES = Object.freeze(['wave', 'boss', 'ember', 'capture', 'eclipse']);
+/** The marker whose colour each kind of highlight wears. */
+const HIGHLIGHT_MARK = { ember: 'ember', save: 'ember', boss: 'boss', steal: 'capture', streak: 'eclipse', stand: 'end' };
 const MEDAL_TIERS = ['bronze', 'silver', 'gold'];
 const MEDAL_RANK = { none: 0, bronze: 1, silver: 2, gold: 3 };
 const METRIC_ONE = { bosses: 'boss', nights: 'night', relics: 'relic', captures: 'capture' };
@@ -35,7 +37,7 @@ const metricText = (n, metric) => `${n} ${n === 1 ? METRIC_ONE[metric] ?? metric
 
 // ---- Pure helpers --------------------------------------------------------
 
-/** A short readable name for a replay marker or highlight. */
+/** A short readable name for a replay marker. */
 export function markerLabel(type, data) {
   const team = teamName(data?.team);
   switch (type) {
@@ -176,13 +178,12 @@ export function replayDownload(replay, name = 'replay') {
 }
 
 /** The theater's static view of a parsed replay: pass it straight to update(). */
-export function replayOverview(replay, { slot = null, highlights = 8 } = {}) {
+export function replayOverview(replay, { slot = null } = {}) {
   const summary = replayTimelineSummary(replay);
   return {
     totalTicks: summary.totalTicks,
     tickRate: summary.tickRate,
     markers: replay.markers,
-    highlights: findReplayHighlights(replay, { limit: highlights }),
     stats: computeInputStats(replay, slot),
     winner: summary.winner,
     wave: summary.wave,
@@ -457,7 +458,7 @@ export function drawSparkline(canvas, series, { token = '--gold', pad = 2, lineW
 
 // ---- DOM plumbing ----------------------------------------------------------
 
-function kit(container, callbacks) {
+export function kit(container, callbacks) {
   const doc = container?.ownerDocument ?? globalThis.document;
   if (!doc?.createElement || !container?.appendChild) throw new TypeError('theater_needs_container');
   const hooks = object(callbacks) ? callbacks : {};
@@ -503,10 +504,10 @@ export function createReplayTheaterUI({ container, callbacks = {} } = {}) {
   const { el, button, call, pressed } = kit(container, callbacks);
   let view = {
     playing: false, speed: 1, tick: 0, totalTicks: 0, tickRate: 60, cameraMode: CAMERA_MODES[0],
-    followLabel: '', markers: [], highlights: [], stats: null,
+    followLabel: '', markers: [], highlights: [], finding: null, watching: false, stats: null,
   };
   let dragging = false;
-  let drawn = { markers: null, markerTotal: -1, highlights: null, stats: null, statTotal: -1 };
+  let drawn = { markers: null, markerTotal: -1, highlights: null, finding: null, stats: null, statTotal: -1 };
   const total = () => Math.max(0, Math.round(finite(view.totalTicks)));
   const rate = () => Number.isFinite(view.tickRate) && view.tickRate > 0 ? view.tickRate : 60;
   const clampTick = t => clamp(Math.round(finite(t)), 0, total());
@@ -529,6 +530,7 @@ export function createReplayTheaterUI({ container, callbacks = {} } = {}) {
   scrub.addEventListener('input', () => call('onSeek', clampTick(Number(scrub.value))));
   for (const event of ['pointerup', 'change', 'blur']) scrub.addEventListener(event, () => { dragging = false; });
   const markerLayer = el('div', { cls: 'th-markers' });
+  const bookmarkLayer = el('div', { cls: 'th-markers th-bookmarks' });
 
   const camBtns = CAMERA_MODES.map(mode =>
     button(cap(mode), 'camera', () => call('onSetCamera', mode), { 'data-mode': mode, 'aria-pressed': 'false' }));
@@ -545,6 +547,8 @@ export function createReplayTheaterUI({ container, callbacks = {} } = {}) {
     highlightList.hidden = !highlightList.hidden;
     highlightToggle.setAttribute('aria-expanded', String(!highlightList.hidden));
   }, { 'aria-expanded': 'true' });
+  const nextHighlight = button('Next highlight', 'highlight-next', () => call('onNextHighlight'), { title: 'Next highlight (N)' });
+  const watchHighlights = button('Watch highlights', 'highlight-watch', () => call('onWatchHighlights', !view.watching), { 'aria-pressed': 'false', title: 'Watch highlights (H)' });
 
   // Library drawer: saved replays, import by paste or file.
   const libraryList = el('ul', { cls: 'th-library-list' });
@@ -582,12 +586,12 @@ export function createReplayTheaterUI({ container, callbacks = {} } = {}) {
       libraryToggle,
       button('Close', 'close', () => call('onClose'))),
     el('div', { cls: 'th-transport' }, playBtn, ...stepBtns, el('span', { cls: 'th-speeds' }, ...speedBtns), timecode),
-    el('div', { cls: 'th-scrubber' }, scrub, markerLayer),
+    el('div', { cls: 'th-scrubber' }, scrub, markerLayer, bookmarkLayer),
     el('div', { cls: 'th-camera' }, ...camBtns, prevHero, followLabel, nextHero),
     el('div', { cls: 'th-panels' },
       statList,
       sparkWrap,
-      el('div', { cls: 'th-highlight-box' }, highlightToggle, highlightList)),
+      el('div', { cls: 'th-highlight-box' }, highlightToggle, el('div', { cls: 'th-row' }, nextHighlight, watchHighlights), highlightList)),
     libraryPanel);
   container.appendChild(root);
 
@@ -646,18 +650,22 @@ export function createReplayTheaterUI({ container, callbacks = {} } = {}) {
 
   function renderHighlights() {
     const list = Array.isArray(view.highlights) ? view.highlights.filter(h => object(h) && Number.isFinite(h.tick)) : [];
-    highlightToggle.textContent = `Highlights (${list.length})`;
-    if (!list.length) {
-      highlightList.replaceChildren(el('li', { cls: 'th-empty', text: 'No highlights in this replay.' }));
-      return;
-    }
-    // A highlight starts a few seconds before its moment, as findReplayHighlights cuts it.
-    highlightList.replaceChildren(...list.map(h => {
-      const target = Number.isFinite(h.startTick) ? h.startTick : h.tick;
-      return el('li', { cls: `th-highlight th-marker-${MARKER_TYPES.includes(h.type) ? h.type : 'end'}` },
-        button(`${formatReplayTime(h.tick, rate())} ${markerLabel(h.type, h.data)}`, 'highlight',
-          () => call('onSeek', clampTick(target)), { 'data-tick': target }));
+    const finding = Number.isFinite(view.finding);
+    highlightToggle.textContent = finding ? `Highlights (finding, ${Math.floor(view.finding * 100)}%)` : `Highlights (${list.length})`;
+    nextHighlight.disabled = watchHighlights.disabled = !list.length;
+    const time = h => formatReplayTime(h.tick, rate());
+    const mark = h => `th-marker-${own(HIGHLIGHT_MARK, h.kind) ?? 'end'}`;
+    // A click starts a few seconds before the moment, to see it coming.
+    const show = h => () => call('onSeek', clampTick(h.tick - HIGHLIGHT_CLIP.before * rate()));
+    bookmarkLayer.replaceChildren(...list.map(h => {
+      const node = button('', 'bookmark', show(h), { 'data-tick': h.tick, title: `${h.label} (${time(h)})`, 'aria-label': `Highlight: ${h.label} at ${time(h)}` });
+      node.classList.add('th-marker', mark(h));
+      node.style.left = `${total() ? round2(clamp(h.tick / total() * 100, 0, 100)) : 0}%`;
+      return node;
     }));
+    highlightList.replaceChildren(...list.length
+      ? list.map(h => el('li', { cls: `th-highlight ${mark(h)}` }, button(`${time(h)} ${h.label}`, 'highlight', show(h), { 'data-tick': h.tick })))
+      : [el('li', { cls: 'th-empty', text: finding ? 'Looking through the match for its best moments.' : 'No highlights in this replay.' })]);
   }
 
   function renderStats() {
@@ -712,9 +720,11 @@ export function createReplayTheaterUI({ container, callbacks = {} } = {}) {
       drawn.markerTotal = end;
       renderMarkers();
     }
-    if (drawn.highlights !== view.highlights) {
-      drawn.highlights = view.highlights;
+    pressed(watchHighlights, view.watching);
+    if (drawn.highlights !== view.highlights || drawn.finding !== view.finding) {
       renderHighlights();
+      drawn.highlights = view.highlights;
+      drawn.finding = view.finding;
     }
     if (drawn.stats !== view.stats || drawn.statTotal !== end) {
       drawn.stats = view.stats;
@@ -846,7 +856,7 @@ export function createTutorialUI({ container, callbacks = {} } = {}) {
 
 // ---- Challenge browser -----------------------------------------------------
 
-/** Tutorial, Sandbox and the eight challenges, with medals from a scenario store. */
+/** Tutorial, Sandbox and the challenges, with medals from a scenario store; a second tab holds the forge (forge-ui.js). */
 export function createScenariosUI({ container, store = null, callbacks = {} } = {}) {
   const { el, button, call, select, field } = kit(container, callbacks);
   let current = store;
@@ -869,13 +879,26 @@ export function createScenariosUI({ container, store = null, callbacks = {} } = 
       call('onLaunchSandbox', { map, hero });
     }));
   const grid = el('div', { cls: 'th-card-grid' });
+  const official = el('div', { cls: 'th-scenarios', attrs: { role: 'tabpanel' } },
+    el('div', { cls: 'th-card-grid' }, tutorialCard, sandboxCard),
+    grid);
+  const forgeBox = el('div', { attrs: { role: 'tabpanel' } });
+  const tab = (text, name) => el('button', { type: 'button', cls: 'tab', text, attrs: { role: 'tab', 'data-act': `tab-${name}` }, on: { click: () => showTab(name) } });
+  const tabs = { official: tab('Official', 'official'), forge: tab('Make your own', 'forge') };
+  function showTab(name) {
+    official.hidden = name !== 'official';
+    forgeBox.hidden = name !== 'forge';
+    for (const [id, node] of Object.entries(tabs)) node.setAttribute('aria-selected', String(id === name));
+  }
+  showTab('official');
   const root = el('section', { cls: 'th-scenarios', attrs: { 'aria-label': 'Challenges' } },
     el('header', { cls: 'th-head' },
       el('h2', { text: 'Challenges' }),
       counter,
       button('Close', 'close', () => call('onClose'))),
-    el('div', { cls: 'th-card-grid' }, tutorialCard, sandboxCard),
-    grid);
+    el('div', { cls: 'tabs', attrs: { role: 'tablist' } }, tabs.official, tabs.forge),
+    official,
+    forgeBox);
   container.appendChild(root);
 
   function card(c) {
@@ -904,7 +927,7 @@ export function createScenariosUI({ container, store = null, callbacks = {} } = 
   }
 
   refresh();
-  return { root, refresh, setVisible: on => { root.hidden = !on; } };
+  return { root, refresh, forgeBox, showTab, setVisible: on => { root.hidden = !on; } };
 }
 
 // ---- Sandbox drawer --------------------------------------------------------

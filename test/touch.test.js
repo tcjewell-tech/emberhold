@@ -280,3 +280,31 @@ test('createTouch still works with only the two options it always took', () => {
     assert.equal(p.state.used, true);
   } finally { p.restore(); }
 });
+
+test('createTouch: a finger held on our hero opens the build wheel, never builds, and walks if it wanders first', () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  const opened = [];
+  const p = page({ buildAt: (x) => x > 500, onBuildStart: (x, y) => opened.push([x, y]) });
+  try {
+    p.building(true);
+    p.touch('touchstart', [finger(1, 700, 300)]);
+    mock.timers.tick(PING_HOLD_MS);
+    assert.deepEqual(opened, [[700, 300]]);
+    p.touch('touchmove', [finger(1, 790, 300)]);
+    assert.equal(p.state.move.mag, 0, 'it steers the wheel, not the hero');
+    p.touch('touchend', [finger(1, 790, 300)]);
+    assert.deepEqual(p.calls.ping.at(-1), ['end', { dx: 90, dy: 0, cancelled: false }]);
+    assert.deepEqual(p.calls.point, [], 'no build press');
+
+    p.touch('touchstart', [finger(2, 700, 300)]);
+    p.touch('touchmove', [finger(2, 760, 300)]);
+    mock.timers.tick(PING_HOLD_MS);
+    assert.equal(opened.length, 1, 'a drag is the stick, not a hold');
+    assert.equal(p.state.move.x, 1);
+    p.touch('touchend', [finger(2, 760, 300)]);
+    assert.equal(p.state.move.mag, 0);
+  } finally {
+    p.restore();
+    mock.timers.reset();
+  }
+});

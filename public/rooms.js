@@ -10,11 +10,13 @@ export const MUTATOR_DEFAULTS = Object.freeze({
   map: 'glacier',
   endless: false,
   citadel: false,
+  march: false,
   stake: 0,
   daily: '',
   seed: null,
   lagComp: true,
   maxPlayers: 15,
+  draftPick: false, // a map vote, bans and picks before each of the room's matches (draft.js)
 });
 
 export const BOT_DIFFICULTIES = Object.freeze({
@@ -40,7 +42,7 @@ function flag(value, fallback) {
 
 // Keep display text on one line and strip directional overrides. Slice by code
 // point so truncation never splits an emoji into two surrogate halves.
-function label(value, limit) {
+export function label(value, limit) {
   if (typeof value !== 'string') return '';
   const clean = value.slice(0, limit * 4).replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, ' ');
   return Array.from(clean.trim().replace(/\s+/g, ' ')).slice(0, limit).join('').trim();
@@ -65,6 +67,7 @@ export function sanitizeMutators(raw) {
   const read = key => own(raw, key);
   const teams = [1, 2, 3].includes(read('teams')) ? read('teams') : d.teams;
   const citadel = teams === 1 || read('citadel') === true;
+  const march = read('march') === true; // a March ends on its own terms, so it is never endless nor the day's run
   const difficulty = read('botDifficulty');
   return {
     teams: citadel ? 1 : teams,
@@ -74,13 +77,15 @@ export function sanitizeMutators(raw) {
     botDifficulty: typeof difficulty === 'string' && Object.hasOwn(BOT_DIFFICULTIES, difficulty)
       ? difficulty : d.botDifficulty,
     map: MAPS.includes(read('map')) ? read('map') : d.map,
-    endless: !citadel && read('endless') === true,
+    endless: !citadel && !march && read('endless') === true,
     citadel,
+    march,
     stake: integer(read('stake'), 0, 5),
-    daily: calendarDate(read('daily')),
+    daily: march ? '' : calendarDate(read('daily')),
     seed: Number.isSafeInteger(read('seed')) ? read('seed') : null,
     lagComp: flag(read('lagComp'), d.lagComp),
     maxPlayers: integer(read('maxPlayers'), 1, 15, d.maxPlayers),
+    draftPick: flag(read('draftPick'), d.draftPick),
   };
 }
 
@@ -110,6 +115,7 @@ function patchedMutators(current, patch) {
       if (next.teams === 1) next.teams = 3;
     }
   }
+  if (own(patch, 'endless') === true && own(patch, 'march') !== true) next.march = false; // the last box ticked wins
   return sanitizeMutators(next);
 }
 
@@ -460,9 +466,10 @@ export function createRoomManager({
 
 // ---- Profile interchange -------------------------------------------------
 
-export const PROFILE_VERSION = 1;
+export const PROFILE_VERSION = 2;
 export const MAX_PROFILE_LENGTH = 65536;
 const PREFIX = 'EHP' + PROFILE_VERSION + '.';
+const PREFIXES = ['EHP1.', PREFIX]; // every version this build reads
 const BASE64URL = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 const utf8 = new TextEncoder();
 const decoder = new TextDecoder('utf-8', { fatal: true });
@@ -476,12 +483,12 @@ export function fnv1a32(text) {
   return hash >>> 0;
 }
 
-function checksum(payload) {
+export function checksum(payload) {
   return fnv1a32(payload).toString(16).padStart(8, '0');
 }
 
 // Unpadded RFC 4648 URL alphabet. Only the residual bits survive each shift.
-function encodeBytes(bytes) {
+export function encodeBytes(bytes) {
   let result = '';
   let bits = 0;
   let pending = 0;
@@ -497,7 +504,7 @@ function encodeBytes(bytes) {
   return result;
 }
 
-function decodeBytes(payload) {
+export function decodeBytes(payload) {
   if (payload.length % 4 === 1) throw new Error('Invalid base64url length');
   const bytes = new Uint8Array(Math.floor(payload.length * 6 / 8));
   let written = 0;
@@ -680,6 +687,22 @@ function cleanCampaign(value) {
   return { version: integer(value.version, 1, MAX_INT), active: integer(value.active, 0, 2), slots };
 }
 
+/** Loadout presets (loadouts.js): a name, a hero, an Aspect, the blueprint to use and a title. A row without a name or a hero is dropped. */
+export function cleanLoadouts(value) {
+  const rows = [];
+  for (const row of Array.isArray(value) ? value : []) {
+    const name = label(own(row, 'name'), 24), hero = identifier(own(row, 'hero'));
+    if (!name || !hero || rows.some(r => r.name === name)) continue;
+    rows.push({
+      name, hero, aspect: integer(own(row, 'aspect'), 0, 9, 0), blueprint: identifier(own(row, 'blueprint')),
+      blueprintName: label(own(row, 'blueprintName'), 40), title: identifier(own(row, 'title')),
+    });
+    if (rows.length === MAX_LOADOUTS) break;
+  }
+  return rows;
+}
+export const MAX_LOADOUTS = 8;
+
 /**
  * Preserve sparse exports. Achievement stores and blueprint/scenario formats
  * can evolve independently, so their structured data is bounded recursively.
@@ -705,6 +728,8 @@ export function sanitizeProfile(data) {
       default: result[key] = copy;
     }
   }
+  const loadouts = own(data, 'loadouts');
+  if (Array.isArray(loadouts)) result.loadouts = cleanLoadouts(loadouts);
   const title = own(data, 'title');
   if (title === null || typeof title === 'string') result.title = title === null ? null : label(title, 64);
   const exportedAt = own(data, 'exportedAt');
@@ -712,7 +737,7 @@ export function sanitizeProfile(data) {
   return result;
 }
 
-/** EHP1.<base64url JSON>.<FNV-1a of the encoded payload>. The checksum
+/** EHP2.<base64url JSON>.<FNV-1a of the encoded payload>. The checksum
  * detects copy mistakes. Imported progress is always untrusted. */
 export function encodeProfile(data) {
   const bytes = utf8.encode(JSON.stringify(sanitizeProfile(data)));
@@ -727,17 +752,18 @@ export function decodeProfile(str) {
   if (typeof str !== 'string') return { ok: false, error: 'format' };
   if (str.length > MAX_PROFILE_LENGTH) return { ok: false, error: 'size' };
   const text = str.trim();
-  if (!text.startsWith(PREFIX)) return { ok: false, error: 'version' };
+  const prefix = PREFIXES.find(p => text.startsWith(p));
+  if (!prefix) return { ok: false, error: 'version' };
   const separator = text.length - 9;
   const digest = text.slice(separator + 1);
-  if (separator <= PREFIX.length || text[separator] !== '.' || !/^[0-9a-f]{8}$/i.test(digest)) {
+  if (separator <= prefix.length || text[separator] !== '.' || !/^[0-9a-f]{8}$/i.test(digest)) {
     return { ok: false, error: 'format' };
   }
-  const payload = text.slice(PREFIX.length, separator);
+  const payload = text.slice(prefix.length, separator);
   if (checksum(payload) !== digest.toLowerCase()) return { ok: false, error: 'checksum' };
   try {
     const raw = JSON.parse(decoder.decode(decodeBytes(payload)));
-    return { ok: true, data: sanitizeProfile(raw), version: PROFILE_VERSION };
+    return { ok: true, data: sanitizeProfile(raw), version: Number(prefix[3]) };
   } catch {
     return { ok: false, error: 'data' };
   }
@@ -752,6 +778,7 @@ function boardName(board) {
   if (typeof board !== 'string' || board.length > 73) return '';
   if (board.startsWith('daily:') && calendarDate(board.slice(6))) return board;
   if (board.startsWith('scenario:') && identifier(board.slice(9))) return board;
+  if (/^expedition:\d{4}-W(?:0[1-9]|[1-4]\d|5[0-3])$/.test(board)) return board; // a Weekly Expedition's, by its ISO week
   return '';
 }
 

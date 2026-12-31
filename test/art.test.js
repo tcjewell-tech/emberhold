@@ -116,6 +116,13 @@ test('everything the game can hold has a painter, and each one draws without thr
   }
   assert.deepEqual(Object.keys(HEROES), ALL_HERO_IDS, 'and there is no hero the loops above missed');
   TEAMS.forEach((_, k) => { art.ember(k, 60, 60, 0.5, true, 300); art.ember(k, 60, 60, 0, false, 300); });
+  const cradle = createGame(1, { march: true }).march, X = (v) => v / 2 - 800;
+  for (const along of [0, 600]) TEAMS.forEach((_, k) => drew(`leg ${k} of the March's track`, () => art.marchTrack(k, along, X, X, 700, 440, 300)));
+  for (const open of [false, true]) drew('a Mooring Anchor', () => art.marchAnchor(1, 60, 60, 0.5, 0.8, open, 300));
+  for (const over of [{}, { haul: 2, leg: 1 }, { locked: true, hp: 900 }]) {
+    drew('the Cradle\'s ring', () => art.marchRing({ ...cradle, ...over }, 90, 90, 300));
+    drew('the Cradle', () => art.marchCradle({ ...cradle, ...over }, 90, 90, over.haul ? [{ x: 40, y: 70 }] : [], 300));
+  }
   for (const kind of Object.keys(POWERUPS)) art.pickup({ kind, ttl: 2 }, 5, 5, 400);
   art.wreck(5, 5);
   drew('a shot', () => art.shot({ vx: 300, vy: 0, team: 0, owner: 1 }, 5, 5));
@@ -659,6 +666,7 @@ test('the expansion: every hero, aspect and status, every structure at every tie
     drew('the Merchant\'s Anvil', () => art.shrine({ kind: 'merchant_anvil' }, 80, 80, '#5ab0ff', time));
     drew('a grove', () => art.grove({ x: 900, y: 900, r: 95 }, 80, 80, time, '#5ab0ff'));
     for (const active of [-1, 0, 3, 5]) drew(`the ping wheel on ${active}`, () => art.pingWheel(100, 100, 30, active, time));
+    for (const active of [-1, 0, 10]) drew(`the build wheel on ${active}`, () => art.buildWheel(100, 100, 64, (i, x, y) => art.wall({ type: 'wall', team: 0, hp: 1, max: 1, wait: 0 }, x - 10, y - 10, time), active, time));
     for (const kind of ['defend', 'core', 'raid', 'build', 'heal', 'boss', 'no such call']) drew(`a ${kind} beacon`, () => art.pingBeacon({ kind, x: 900, y: 900, by: 7, ttl: 6 }, 80, 80, time));
   }
   assert.ok(fills(() => art.shrine({ kind: 'merchant_anvil' }, 80, 80, '#5ab0ff', 0)) > 20, 'the Merchant\'s Anvil is a picture of its own');

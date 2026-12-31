@@ -6,7 +6,7 @@
 import { WORLD, ARENA, STRUCTS, ENEMIES, ECLIPSES, TEAMS, CONVOY_DEF, clamp, inArena } from './sim.js';
 import * as sim from './sim.js'; // tables that may not be there yet (HEROES' new rows, PINGS): read this way a missing one is undefined
 import { generateMap } from './maps.js';
-import { PING_WHEEL } from './pings.js';
+import { PING_WHEEL, BUILD_WHEEL } from './pings.js';
 import { paintThawTerrain } from './art-thaw-biomes.js';
 
 let INK, STEEL, SKIN, GOLD, ALARM, GOOD, ICE, HOT, VIOLET, WHITE, EMERALD, MAGENTA, PX, lit, mix, hash, sprite, newCanvas, pen, scatterX, scatterY, wrap;
@@ -483,6 +483,19 @@ export function createExtraArt(kit) {
     for (let j = 0; j < h; j++) { const u = j / h, ww = Math.max(1, Math.round(w * (1 - u ** 1.4))), sway = Math.round(Math.sin(f + u * 4) * u * 1.5); S.R(x - ww / 2 + sway, y - j, ww, 1, u < 0.3 ? ALARM : u < 0.7 ? HOT : GOLD); }
     S.R(x, y - Math.round(h * 0.4), 1, 1, PALE);
   };
+  /** A wheel round (cx, cy), r across: a wedge for each item ({ mid, col, icon(x, y, on) }), the active one lit and pushed out. */
+  const radialWheel = (cx, cy, r, items, active, t) => {
+    const n = items.length;
+    alpha(0.55, () => S.E(cx, cy, r + 3, r + 3, INK));
+    items.forEach(({ mid, col, icon }, i) => {
+      const on = i === active, out = on ? 3 : 0, ox = Math.cos(mid) * out, oy = Math.sin(mid) * out;
+      for (let rr = r * 0.4; rr < r; rr += 2) for (let k = -6; k <= 6; k++) { const a = mid + (k / 6) * (Math.PI / n) * 0.88; alpha(on ? 0.85 : 0.4, () => S.R(cx + ox + Math.cos(a) * rr, cy + oy + Math.sin(a) * rr, 2, 2, on ? lit(col, -0.4) : '#2a3554')); }
+      for (let k = -6; k <= 6; k++) { const a = mid + (k / 6) * (Math.PI / n) * 0.88; S.R(cx + ox + Math.cos(a) * r, cy + oy + Math.sin(a) * r, 1, 1, on ? col : '#5b6b93'); }
+      icon(cx + ox + Math.cos(mid) * r * 0.7, cy + oy + Math.sin(mid) * r * 0.7, on);
+      if (on && Math.floor(t / 200) % 2) star(cx + ox + Math.cos(mid) * (r + 4), cy + oy + Math.sin(mid) * (r + 4));
+    });
+    S.E(cx, cy, r * 0.3, r * 0.3, '#1e2740'); oval(cx, cy, r * 0.3, r * 0.3, '#5b6b93', 2);
+  };
   /** A cargo crate off a barge's crane, 11 x 11 and outlined, its foot at (x, y). */
   const crate = (x, y) => { S.R(x - 6, y - 12, 13, 13, INK); S.R(x - 5, y - 11, 11, 11, COPPER); S.R(x - 5, y - 11, 11, 2, lit(COPPER, 0.35)); S.R(x - 5, y - 2, 11, 2, lit(COPPER, -0.4)); line(S, x - 4, y - 9, x + 4, y - 3, BARK); line(S, x + 4, y - 9, x - 4, y - 3, BARK); S.R(x - 1, y - 7, 3, 3, GOLD); };
   /** A ping's icon, 7 x 7 and outlined, centred on (x, y). */
@@ -860,16 +873,17 @@ export function createExtraArt(kit) {
     /** The ping wheel round (cx, cy), r across: a slice for each call in PINGS with its icon, the active one lit and pushed out. */
     pingWheel(cx, cy, r, active = -1, t = 0) {
       const kinds = sim.PINGS ?? ['defend', 'core', 'raid', 'build', 'heal', 'boss'], n = kinds.length;
-      alpha(0.55, () => S.E(cx, cy, r + 3, r + 3, INK));
-      kinds.forEach((kind, i) => {
-        const mid = PING_WHEEL[i]?.angleMid ?? ((i + 0.5) * TAU) / n, on = i === active, col = PING_COL[kind] ?? WHITE, out = on ? 3 : 0, ox = Math.cos(mid) * out, oy = Math.sin(mid) * out;
-        for (let rr = r * 0.4; rr < r; rr += 2) for (let k = -6; k <= 6; k++) { const a = mid + (k / 6) * (Math.PI / n) * 0.88; alpha(on ? 0.85 : 0.4, () => S.R(cx + ox + Math.cos(a) * rr, cy + oy + Math.sin(a) * rr, 2, 2, on ? lit(col, -0.4) : '#2a3554')); }
-        for (let k = -6; k <= 6; k++) { const a = mid + (k / 6) * (Math.PI / n) * 0.88; S.R(cx + ox + Math.cos(a) * r, cy + oy + Math.sin(a) * r, 1, 1, on ? col : '#5b6b93'); }
-        pingIcon(kind, cx + ox + Math.cos(mid) * r * 0.7, cy + oy + Math.sin(mid) * r * 0.7, on ? WHITE : col);
-        if (on && Math.floor(t / 200) % 2) star(cx + ox + Math.cos(mid) * (r + 4), cy + oy + Math.sin(mid) * (r + 4));
-      });
-      S.E(cx, cy, r * 0.3, r * 0.3, '#1e2740'); oval(cx, cy, r * 0.3, r * 0.3, '#5b6b93', 2);
+      radialWheel(cx, cy, r, kinds.map((kind, i) => {
+        const col = PING_COL[kind] ?? WHITE;
+        return { mid: PING_WHEEL[i]?.angleMid ?? ((i + 0.5) * TAU) / n, col, icon: (x, y, on) => pingIcon(kind, x, y, on ? WHITE : col) };
+      }), active, t);
       if (active >= 0) pingIcon(kinds[active], cx, cy, PING_COL[kinds[active]]);
+    },
+
+    /** The quick build wheel: a slice for each structure in BUILD_WHEEL, painted by icon(i, x, y) centred on (x, y). */
+    buildWheel(cx, cy, r, icon, active = -1, t = 0) {
+      radialWheel(cx, cy, r, BUILD_WHEEL.map((slice, i) => ({ mid: slice.angleMid, col: GOLD, icon: (x, y) => icon(i, x, y) })), active, t);
+      if (active >= 0) icon(active, cx, cy);
     },
 
     /** A call to the bots where it was made (p from T.ping): a column of light in the call's colour, rings on the ground, its icon bobbing over it; it blinks as it runs out. */

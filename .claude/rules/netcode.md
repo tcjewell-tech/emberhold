@@ -17,6 +17,7 @@ paths:
 - `acks` is the last input `seq` heard per slot; a snapshot follows a tick, so held keys, Q and R of an acked input have run. `done` is the last input whose build and remove orders were tried (they queue one a tick).
 - The client compares the server's position with its own predicted position at the time input `acks[slot]` went out, so lag is not read as error. It walks with the sim's `moveHero`.
 - The server rebuilds every client input from scratch in `readInput`.
+- Skip day is an input (`skipDay`) the server sets once the votes are in. `readInput` must never copy it from a client.
 - A human sends `shoot` (one per volley drawn), not `fire`. `tick` holds `fire` until the sim's cooldown lets the volley go, so client and server count the same shots. Only a few orders wait, and they lapse while the hero is down or stunned. Bots return `fire`.
 
 ## Prediction
@@ -27,7 +28,12 @@ Only the picture is predicted, never an outcome. Damage, kills, healing and Scra
 - **Sprint** (`sprint()`, the twin of `cast`): refused locally when a sheet is open, paused, down, stunned, cooling or pending. `follow` walks at sprint speed at once. Prediction runs to the end of the server's `h.sprint`, seen a round trip late, so a slow line settles back at the end. On a controller, the left trigger or left stick click sprints.
 - **Removes** (`createRemovePredictor`): hidden at once, back if `done` with it still standing. Cog's Sentry is predicted as a build.
 - **Hidden tab:** `createHiddenFireClock` counts volleys earned by a held trigger, only while the tab is hidden.
-- **Lag compensation:** `step` records hero positions, `rewindHitCheck` exists, the client sends `aimTick` and the server passes it on. Nothing calls `rewindHitCheck` yet: hits are judged where heroes are now.
+- **Lag compensation:** every aim goes out with the tick it was aimed at (`aimTick`). The server turns that into ticks ago, and each shot keeps it as `rewind` for life: rival heroes are tested where they stood that long before (`seenAt`), everything else where it is now. The client twin is the `blocked` test in `client.js`, which gives `shotHit` the drawn heroes. Change both.
+  - A rival who went further than legs can since then, or was down, is judged where it is now. Otherwise a Dash would not save it.
+  - Cinder's cone is compensated: it is too narrow to hold a strafing rival at any lag. Prism's rail pierces in a straight line, so it stays compensated.
+  - Bounces (Ricochet, Bramble's chakram) and a Thorn Dome's reflection are not: the sim picked that direction, from where heroes are now.
+  - A mission is never compensated, so Book I plays as it did.
+  - `s.trail` is in the state because a replay seek needs it, and off the wire because it is large.
 
 ## Client copies of sim rules (change both)
 - `place` gives an upgrade stand-in the health `tryBuild` will, and Cog the same build wait (tested for health).
@@ -52,7 +58,15 @@ Only the picture is predicted, never an outcome. Damage, kills, healing and Scra
 - If the host cuts `teams` below a taken seat, `begin` unseats that player. A leaver re-counts the rematch vote, or the rest wait forever. The host's crown passes on when the host leaves. An empty room is dropped at once when its last member left on purpose, and after `grace` when the line dropped.
 - On `roomJoined`, `leftRoom` and `kicked` the client resets its timeline, every predictor, `trophySnap` and `dropBorn`, since the new room's `n` is unrelated.
 - A reconnect starts in `MAIN`, so the client names its old room: `matchRoom` in `join` when it held a seat, `was` in `joinRoom` when it had not picked one. `roomPass` is kept in memory only.
+- A room with Draft on (`draft.js`): `join` only takes a seat until the host sends `startDraft`, so such a client has no slot and learns its seat from the lobby's `seat`. `play` (not `begin`) starts every next match, so a rematch drafts again. A seated member is found again by their key; anyone else who enters mid-draft is seated when the match starts. The draft's chance comes from the match's seed, on its own stream.
 - In `MAIN` the roster picks are the client's own until `join` carries them, laid over lobby `heroChoices` for slots no human holds.
+
+## Expedition rooms
+- The run lives in `rt.expedition`, and `lobby` carries it with the slots that are `ready`. The Waystation is the time between two matches: the last stage's match stays in `phase` over until all are ready.
+- All stages of a run share one `rt.match`, so a dropped line finds its seat whichever stage the run has reached.
+- `expeditionActionError` is the one judge of an order, on the server and for the buttons. Orders have their own limit for each heartbeat, because each that works is told to the whole room.
+- Whoever leaves must be counted out (`resolveReady`), or the rest wait for ever.
+- A run's week comes from the server's clock. The client's own clock only names the board its sheet asks for. `saveBoard` drops boards older than five weeks.
 
 ## Solo pause
 - Allowed only with exactly one seat and a live match; a second join clears it. A paused server runs no ticks, drops inputs and repeats the same state with the same `n`.

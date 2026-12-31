@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  PING_WHEEL, sliceById, sliceByKey, sliceFromVector, createPingTracker, createKillFeed,
+  PING_WHEEL, sliceById, sliceByKey, sliceFromVector, createPingTracker, createKillFeed, BUILD_WHEEL,
 } from '../public/pings.js';
-import { createGame, snapshot, step, ECLIPSES } from '../public/sim.js';
+import { createGame, snapshot, step, ECLIPSES, STRUCTS } from '../public/sim.js';
 
 const definitions = [
   ['defend', 'Z', 'Defend', '#ff5d5d', 'Defend the Ember!'],
@@ -326,4 +326,10 @@ test('uncaptured objectives vanishing at dusk are silent and a reconnect or rewi
   feed.push({ kind: 'kill' });
   feed.observe({ ...prev, mapSeed: 7, seed: 1 }, { ...next, seed: 2 }, 0);
   assert.equal(feed.items().length, 1, 'the feed is kept when only the RNG moved on');
+});
+
+test('the build wheel has a sector for each structure, in the build bar\'s order, read by the same vector', () => {
+  assert.deepEqual(BUILD_WHEEL.map((s) => s.id), Object.keys(STRUCTS));
+  for (const slice of BUILD_WHEEL) assert.equal(sliceFromVector(Math.cos(slice.angleMid), Math.sin(slice.angleMid), 0.25, BUILD_WHEEL), slice);
+  assert.equal(sliceFromVector(0.1, 0, 0.25, BUILD_WHEEL), null);
 });

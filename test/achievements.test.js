@@ -1175,7 +1175,7 @@ test('exportProfile and importProfile carry trophies, counts, the title and the 
   const src = createAchievementStore(from);
   src.selectTitle('kindled');
   const code = src.exportProfile({ exportedAt: 1234 });
-  assert.match(code, /^EHP1\./);
+  assert.match(code, /^EHP2\./);
   const decoded = decodeProfile(code);
   assert.ok(decoded.ok);
   assert.equal(decoded.data.exportedAt, 1234);

@@ -1,6 +1,8 @@
 // Solo modes. Only the local/authoritative simulation may run these hooks.
 // Runtime progress is JSON on the match. Definitions and callbacks stay here.
 import * as sim from './sim.js';
+import { inFloodedTide } from './maps.js';
+import { sanitizeForge, forgeMedals } from './challenge-forge.js';
 
 const finite = (value, fallback = 0) => Number.isFinite(value) ? value : fallback;
 const count = v => Number.isSafeInteger(v) && v >= 0 ? v : 0;
@@ -179,6 +181,12 @@ export const SCENARIO_IDS = Object.freeze([
   'iron_siege',
   'volatile_gauntlet',
   'relic_rush',
+  'tidal_siege',
+  'chorus_choir',
+  'forward_outpost',
+  'barge_blitz',
+  'no_wall_bastion',
+  'hollow_eclipse',
 ]);
 
 const medals = ['none', 'bronze', 'silver', 'gold'];
@@ -241,8 +249,8 @@ function enemyAt(s, helpers, type, team, pos, elite = null) {
   return sim.spawnEnemy(s, type, team, pos.x, pos.y, elite);
 }
 
-function approach(s, n) {
-  const ember = amber(s)?.ember ?? sim.TEAMS[0];
+function approach(s, n, team = 0) {
+  const ember = s.teams?.[team]?.ember ?? sim.TEAMS[team];
   const direction = Math.atan2(sim.ARENA.y - ember.y, sim.ARENA.x - ember.x);
   const angle = direction + (n % 3 - 1) * 0.65;
   return {
@@ -259,25 +267,38 @@ function bossSetup(s) {
   s.scenarioProgress.liveBosses = [];
 }
 
-// Keep the normal escort packs. Replace the every-fifth-night boss
-// in the queue with one immediate rotating encounter on every night.
-function bossHook(s, dt, helpers) {
+const isBoss = e => sim.BOSS_IDS.includes(e.type) && !e.dead && e.hp > 0 && !e.mirage && !e.mini;
+
+/** Count our team's bosses that have fallen since the last look. */
+function countBosses(s) {
   const p = s.scenarioProgress;
-  const fighting = s.enemies.filter(e => sim.BOSS_IDS.includes(e.type) && !e.dead && e.hp > 0 && !e.mirage && !e.mini);
-  const ids = new Set(fighting.map(e => e.id));
+  const ids = new Set(s.enemies.filter(e => isBoss(e) && e.team === 0).map(e => e.id));
   for (const id of p.liveBosses) {
     if (!ids.has(id)) p.bosses++;
   }
   p.liveBosses = [...ids];
-  shortDays(s, p.lastBossWave ? 6 : 12);
+}
+
+/** Once a night: the queued boss gives way to `type`, for each standing team that is not still fighting one. */
+function bringBoss(s, helpers, type, n) {
+  const p = s.scenarioProgress;
   if (s.phase !== 'night' || p.lastBossWave === s.wave) return;
   p.lastBossWave = s.wave;
   s.spawn = s.spawn.filter(sp => !sim.BOSS_IDS.includes(sp.type));
-  if (fighting.length) return;
+  s.teams.forEach((t, team) => {
+    if (!hasEmber(t) || s.enemies.some(e => isBoss(e) && e.team === team)) return;
+    const boss = enemyAt(s, helpers, type, team, approach(s, n, team));
+    if (team === 0 && boss?.id != null) p.liveBosses.push(boss.id);
+  });
+}
+
+// Keep the normal escort packs. Replace the every-fifth-night boss
+// in the queue with one immediate rotating encounter on every night.
+function bossHook(s, dt, helpers) {
+  countBosses(s);
+  shortDays(s, s.scenarioProgress.lastBossWave ? 6 : 12);
   const index = Math.max(0, s.wave - 5);
-  const type = sim.BOSS_IDS[index % sim.BOSS_IDS.length];
-  const boss = enemyAt(s, helpers, type, 0, approach(s, index));
-  if (boss?.id != null) p.liveBosses.push(boss.id);
+  bringBoss(s, helpers, sim.BOSS_IDS[index % sim.BOSS_IDS.length], index);
 }
 
 function zeroSetup(s) {
@@ -353,12 +374,27 @@ function glassHook(s, dt, helpers) {
   trackNights(s);
 }
 
+/** True when a capture has happened since the last look; our own daytime ones are counted. */
+function countCaptures(s) {
+  const p = s.scenarioProgress;
+  let seen = false;
+  for (const fx of s.fx ?? []) {
+    if (fx.kind !== 'capture' || fx.id <= p.lastCapture) continue;
+    p.lastCapture = fx.id;
+    // Dusk can partially pay a second Core while the first Core's buff
+    // is still active. Only a daytime capture earns a challenge point.
+    if (s.phase === 'day' && fx.team === 0 && amber(s)?.coreBuff > 0) p.captures++;
+    seen = true;
+  }
+  return seen;
+}
+
 function coreAt(s, pos) {
   s.core = { x: pos.x, y: pos.y, team: -1, prog: 0 };
   s.coreSpawned = true;
 }
 
-function blitzSetup(s) {
+function blitzSetup(s, helpers, at = sim.ARENA) {
   startWith(s, 90, 32);
   s.wave = 1;
   const p = s.scenarioProgress;
@@ -367,19 +403,12 @@ function blitzSetup(s) {
   p.lastCapture = -1;
   p.round = 0;
   for (const t of s.teams.slice(1)) t.scrap = 140;
-  coreAt(s, sim.ARENA);
+  coreAt(s, at);
 }
 
-function blitzHook(s, dt) {
+function blitzHook(s, dt, helpers, ring = 120) {
   const p = s.scenarioProgress;
-  for (const fx of s.fx ?? []) {
-    if (fx.kind !== 'capture' || fx.id <= p.lastCapture) continue;
-    p.lastCapture = fx.id;
-    // Dusk can partially pay a second Core while the first Core's buff
-    // is still active. Only a daytime capture earns a challenge point.
-    if (s.phase === 'day' && fx.team === 0 && amber(s)?.coreBuff > 0) p.captures++;
-    p.nextCore = 4;
-  }
+  if (countCaptures(s)) p.nextCore = 4;
   if (s.phase !== 'day') return;
   shortDays(s, 32);
   s.shrineSpawned = true;
@@ -395,8 +424,8 @@ function blitzHook(s, dt) {
   if (p.nextCore > 0 || s.timer < sim.CORE_DEF.captureTime) return;
   const angle = ++p.round * 2 * Math.PI / 3;
   coreAt(s, {
-    x: sim.ARENA.x + Math.cos(angle) * 120,
-    y: sim.ARENA.y + Math.sin(angle) * 120,
+    x: sim.ARENA.x + Math.cos(angle) * ring,
+    y: sim.ARENA.y + Math.sin(angle) * ring,
   });
 }
 
@@ -446,6 +475,11 @@ function bonusDraft(s, h, helpers, round) {
   h.draft = { choices, rerolls: 1 };
 }
 
+const relicMetric = s => Math.max(
+  count(s.scenarioProgress?.relics),
+  s.heroes?.[s.scenarioProgress?.slot]?.relics?.length ?? 0,
+);
+
 function relicSetup(s, helpers = {}) {
   startWith(s, 100, 18);
   const p = s.scenarioProgress;
@@ -480,6 +514,187 @@ function relicHook(s, dt, helpers) {
     enemy.max = Math.round(enemy.max * 1.5);
     enemy.hp = Math.min(enemy.max, Math.round(enemy.hp * 1.5));
   }
+}
+
+// ---- Tidal Siege: the water takes what you build in it ------------------
+
+const WASH = 6; // health a second off a structure standing in the tide
+
+function tideSetup(s) {
+  startWith(s, 150, 36);
+  s.onlyEclipse = 'tide_surge';
+}
+
+function tideHook(s, dt, helpers) {
+  // Set at night only, so the outer ring is dry by day (the King Tide has no pack rule that needs it sooner).
+  if (s.phase === 'night') s.eclipse = 'tide_surge';
+  shortDays(s, 36);
+  if (s.phase === 'night' && helpers.hurtStruct) {
+    const terrain = sim.mapTerrain(s), ring = sim.ECLIPSES.tide_surge.ringInward;
+    for (const st of [...s.structs]) {
+      if (inFloodedTide(terrain, st.x, st.y, 1) || !sim.inArena(st.x, st.y, ring)) helpers.hurtStruct(s, st, WASH * dt, -1);
+    }
+  }
+  trackNights(s);
+}
+
+// ---- Chorus Choir ------------------------------------------------------
+
+function choirSetup(s) {
+  startWith(s, 200, 36);
+  s.scenarioProgress.bosses = 0;
+  s.scenarioProgress.liveBosses = [];
+}
+
+function choirHook(s, dt, helpers) {
+  const p = s.scenarioProgress, before = p.bosses;
+  countBosses(s);
+  if (p.bosses > before) { // each voice silenced fills the squad's Ultimates
+    for (const h of s.heroes) if (h.team === 0 && living(h)) h.ult = 100;
+  }
+  shortDays(s, 24);
+  if (s.wave >= 2) bringBoss(s, helpers, 'chorus', s.wave);
+}
+
+// ---- Forward Outpost ---------------------------------------------------
+
+const OUTPOST = { out: 560, hold: 100, reach: 150, drain: 1.2 };
+
+/** The outpost's spot: from the Amber Ember toward mid-map, on a grid cell. */
+export function outpostSpot() {
+  const ember = sim.TEAMS[0], d = Math.hypot(sim.ARENA.x - ember.x, sim.ARENA.y - ember.y);
+  const cx = sim.cellOf(ember.x + (sim.ARENA.x - ember.x) / d * OUTPOST.out);
+  const cy = sim.cellOf(ember.y + (sim.ARENA.y - ember.y) / d * OUTPOST.out);
+  return { cx, cy, x: (cx + 0.5) * sim.CELL, y: (cy + 0.5) * sim.CELL };
+}
+
+const outpostLamp = s => {
+  const spot = outpostSpot();
+  return s.structs.find(st => st.type === 'lamp' && st.team === 0 && !st.dead && st.wait <= 0 && distance(st, spot) <= OUTPOST.hold);
+};
+
+/** Point the squad at the outpost: a call with no caller, as a player's own ping is shaped. */
+function callOutpost(s) {
+  const { x, y } = outpostSpot();
+  amber(s).ping = { kind: 'build', ttl: 8, by: -1, pingPos: { x, y }, x, y };
+}
+
+function outpostSetup(s) {
+  startWith(s, 170, 40);
+  const { cx, cy } = outpostSpot();
+  const lamp = sim.addStruct(s, 'lamp', 0, cx, cy);
+  lamp.wait = 0;
+  lamp.cost = 0; // a gift: recycling it pays nothing
+  const p = s.scenarioProgress;
+  p.dawned = 0;
+  p.raidWave = 0;
+  p.raiders = [];
+  p.lit = true;
+}
+
+function outpostHook(s, dt, helpers) {
+  const p = s.scenarioProgress, lamp = outpostLamp(s);
+  shortDays(s, 40);
+  if (s.phase === 'day' && s.wave > p.dawned) {
+    p.dawned = s.wave;
+    if (lamp) p.nights++; // the night counts only if the second fire saw the dawn
+    p.raiders = [];
+    if (!lamp) callOutpost(s);
+  }
+  if (p.lit && !lamp) callOutpost(s);
+  p.lit = !!lamp;
+  if (s.phase !== 'night') return;
+  if (p.raidWave !== s.wave) {
+    p.raidWave = s.wave;
+    const spot = outpostSpot(), n = 3 + s.wave;
+    p.raiders = [];
+    for (let k = 0; k < n; k++) {
+      const a = k * 2 * Math.PI / n;
+      const e = enemyAt(s, helpers, s.wave >= 3 && k % 3 === 0 ? 'spitter' : 'skitter', 0,
+        { x: spot.x + Math.cos(a) * 90, y: spot.y + Math.sin(a) * 90 });
+      if (e?.id != null) p.raiders.push(e.id);
+    }
+  }
+  if (!lamp) return; // nothing left to sit round: they march on home
+  const raiders = new Set(p.raiders);
+  let gnawing = 0;
+  for (const e of s.enemies) {
+    if (!raiders.has(e.id) || e.dead) continue;
+    e.root = 1; // a raider digs in where it rose
+    if (distance(e, lamp) <= OUTPOST.reach) gnawing++;
+  }
+  if (gnawing && helpers.hurtStruct) helpers.hurtStruct(s, lamp, gnawing * OUTPOST.drain * dt, -1);
+}
+
+// ---- Barge Blitz: the Core rides round the deck ------------------------
+
+const DECK = { ring: 260, turn: 0.14 }; // the Core's circle round mid-deck, and radians a second
+
+function bargeSetup(s, helpers) {
+  blitzSetup(s, helpers, { x: sim.ARENA.x + DECK.ring, y: sim.ARENA.y });
+}
+
+function bargeHook(s, dt, helpers) {
+  blitzHook(s, dt, helpers, DECK.ring);
+  const c = s.core;
+  if (!c || s.phase !== 'day') return;
+  const a = Math.atan2(c.y - sim.ARENA.y, c.x - sim.ARENA.x) + DECK.turn * dt;
+  c.x = sim.ARENA.x + Math.cos(a) * DECK.ring;
+  c.y = sim.ARENA.y + Math.sin(a) * DECK.ring;
+}
+
+// ---- No-Wall Bastion: the Ember fights back -----------------------------
+
+const FLARE = { every: 6, r: 240, share: 0.25, boss: 0.03 };
+
+function bastionSetup(s) {
+  startWith(s, 160, 36);
+  s.disabledStructs = ['wall', 'spikes'];
+  s.scenarioProgress.flare = FLARE.every;
+}
+
+function bastionHook(s, dt, helpers) {
+  const p = s.scenarioProgress;
+  shortDays(s, 36);
+  trackNights(s);
+  if (s.phase !== 'night' || !helpers.hurtEnemy) return;
+  if ((p.flare -= dt) > 0) return;
+  p.flare = FLARE.every;
+  const ember = amber(s).ember;
+  for (const e of [...s.enemies]) {
+    if (!e.dead && distance(e, ember) <= FLARE.r) {
+      helpers.hurtEnemy(s, e, e.max * (sim.BOSS_IDS.includes(e.type) ? FLARE.boss : FLARE.share), 0, -1);
+    }
+  }
+  helpers.addFx(s, 'nova', ember.x, ember.y, FLARE.r, 0);
+}
+
+// ---- Hollow Eclipse ----------------------------------------------------
+
+export const HOLLOW_NIGHT = 8;
+
+/** A different Eclipse every night, in an order the map seed chooses. Set by day, so dusk builds the night's pack under it. */
+function hollowEclipse(s) {
+  const wave = count(s.wave) + Number(s.phase === 'day');
+  lockEclipse(s, sim.ECLIPSE_IDS[((s.mapSeed >>> 0) + wave) % sim.ECLIPSE_IDS.length]);
+}
+
+function hollowSetup(s) {
+  startWith(s, 220, 34);
+  s.scenarioProgress.liveBosses = [];
+  hollowEclipse(s);
+}
+
+function hollowHook(s, dt, helpers) {
+  trackNights(s);
+  if (s.scenarioProgress.nights >= HOLLOW_NIGHT) { // the Star has fallen: the run is won
+    s.phase = 'over';
+    s.winner = 0;
+    return;
+  }
+  hollowEclipse(s);
+  shortDays(s, 34);
+  if (s.wave === HOLLOW_NIGHT) bringBoss(s, helpers, 'hollow_star', s.wave);
 }
 
 export const SCENARIOS = Object.freeze({
@@ -593,25 +808,162 @@ export const SCENARIOS = Object.freeze({
     opts: { ...citadel, stake: 1 },
     setup: relicSetup,
     hook: relicHook,
-    evalMetric: s => Math.max(
-      count(s.scenarioProgress?.relics),
-      s.heroes?.[s.scenarioProgress?.slot]?.relics?.length ?? 0,
-    ),
+    evalMetric: relicMetric,
+  }),
+  tidal_siege: challenge({
+    id: 'tidal_siege',
+    name: 'Tidal Siege',
+    role: 'cog',
+    diff: 'hard',
+    desc: 'Hold the Sunk Marches while a King Tide comes in every night.',
+    rules: ['A King Tide every night', 'What you build in the water washes away', 'Start with 150 Scrap'],
+    medals: { bronze: 3, silver: 6, gold: 9 },
+    metric: 'nights',
+    opts: { ...citadel, stake: 1, map: 'marches' },
+    setup: tideSetup,
+    hook: tideHook,
+    evalMetric: nightMetric,
+  }),
+  chorus_choir: challenge({
+    id: 'chorus_choir',
+    name: 'Chorus Choir',
+    role: 'anvil',
+    diff: 'expert',
+    desc: 'The Chorus sings early, and then it does not stop.',
+    rules: ['The Chorus from Night 2, every night', 'Each voice you silence fills your Ultimates'],
+    medals: { bronze: 2, silver: 5, gold: 8 },
+    metric: 'bosses',
+    opts: { ...citadel, stake: 1 },
+    setup: choirSetup,
+    hook: choirHook,
+    evalMetric: s => count(s.scenarioProgress?.bosses),
+  }),
+  forward_outpost: challenge({
+    id: 'forward_outpost',
+    name: 'Forward Outpost',
+    role: 'cog',
+    diff: 'hard',
+    desc: 'Keep a second fire burning, far from home.',
+    rules: ['A night counts only if a Hearth Lamp stands at the outpost at dawn', 'A raid rises round the outpost every night'],
+    medals: { bronze: 2, silver: 4, gold: 7 },
+    metric: 'nights',
+    opts: { ...citadel, stake: 0, map: 'glacier' },
+    setup: outpostSetup,
+    hook: outpostHook,
+    evalMetric: s => count(s.scenarioProgress?.nights),
+  }),
+  barge_blitz: challenge({
+    id: 'barge_blitz',
+    name: 'Barge Blitz',
+    role: 'dart',
+    diff: 'hard',
+    desc: 'Chase the Core round the Provident Deck against two rival squads.',
+    rules: ['The Core never stops moving', '32-second days', 'Only full captures count'],
+    medals: { bronze: 1, silver: 3, gold: 5 },
+    metric: 'captures',
+    opts: { citadel: false, endless: false, stake: 1, map: 'barge' },
+    setup: bargeSetup,
+    hook: bargeHook,
+    evalMetric: s => count(s.scenarioProgress?.captures),
+  }),
+  no_wall_bastion: challenge({
+    id: 'no_wall_bastion',
+    name: 'No-Wall Bastion',
+    role: 'anvil',
+    diff: 'medium',
+    desc: 'No Walls, no Spikes. Only you, your guns and an angry Ember.',
+    rules: ['No Walls or Spikes', 'Your Ember flares every six seconds at night'],
+    medals: { bronze: 3, silver: 6, gold: 9 },
+    metric: 'nights',
+    opts: { ...citadel, stake: 1 },
+    setup: bastionSetup,
+    hook: bastionHook,
+    evalMetric: nightMetric,
+  }),
+  hollow_eclipse: challenge({
+    id: 'hollow_eclipse',
+    name: 'Hollow Eclipse',
+    role: 'patch',
+    diff: 'expert',
+    desc: 'Eight nights, eight Eclipses, and the Hollow Star at the end of them.',
+    rules: ['Every night is an Eclipse, never the same twice running', 'Night 8 brings the Hollow Star', 'Outlast it to win'],
+    medals: { bronze: 3, silver: 5, gold: HOLLOW_NIGHT },
+    metric: 'nights',
+    opts: { ...citadel, stake: 3 },
+    setup: hollowSetup,
+    hook: hollowHook,
+    evalMetric: nightMetric,
   }),
 });
 
-function scenarioFor(id) {
+// ---- A player's own challenge (the Challenge Forge) ---------------------
+
+const FORGE_METRIC = { nights: 'nights', tyrants: 'bosses', cores: 'captures', relics: 'relics' };
+
+function forgeSetup(s, helpers, def) {
+  startWith(s, def.scrap, def.day);
+  s.dayLength = def.day;
+  s.waveScale = def.waves / 100;
+  s.disabledStructs = def.banned.length ? [...def.banned] : undefined;
+  Object.assign(s.scenarioProgress, { forge: def, bosses: 0, liveBosses: [], captures: 0, lastCapture: -1, relics: 0 });
+  if (def.eclipse) lockEclipse(s, def.eclipse);
+}
+
+function forgeHook(s, dt, helpers) {
+  const p = s.scenarioProgress, def = p.forge;
+  if (def.eclipse) lockEclipse(s, def.eclipse);
+  countBosses(s);
+  if (def.tyrants) {
+    const index = Math.max(0, s.wave - 1);
+    bringBoss(s, helpers, sim.BOSS_IDS[index % sim.BOSS_IDS.length], index);
+  }
+  countCaptures(s);
+  p.relics = relicMetric(s);
+  trackNights(s);
+}
+
+const forged = new WeakMap(); // one scenario for each definition object, not one a tick
+/** The one generic scenario, built from the definition a match carries. */
+function forgeScenario(raw) {
+  if (raw && forged.has(raw)) return forged.get(raw);
+  const def = sanitizeForge(raw), metric = FORGE_METRIC[def.goal], rivals = def.goal === 'cores';
+  const scenario = {
+    id: 'forge',
+    metric,
+    medals: forgeMedals(def),
+    opts: { citadel: !rivals, endless: !rivals, stake: def.stake, map: def.map },
+    setup: (s, helpers) => forgeSetup(s, helpers, def),
+    hook: forgeHook,
+    evalMetric: metric === 'nights' ? nightMetric : metric === 'relics' ? relicMetric : s => count(s.scenarioProgress?.[metric]),
+  };
+  if (raw) forged.set(raw, scenario);
+  return scenario;
+}
+
+/** An official challenge, or, for a match of one, the forge built from what the match says it is. */
+function scenarioFor(id, state) {
+  if (id === 'forge') return state ? forgeScenario(state.scenarioProgress?.forge) : null;
   return SCENARIO_IDS.includes(id) ? SCENARIOS[id] : null;
 }
 
 export function createScenarioGame(id, createGameFn, opts = {}) {
-  const def = scenarioFor(id);
-  if (!def) throw new RangeError('unknown_scenario');
   const { seed = 1, helpers = {}, ...options } = opts;
-  const s = createGameFn(seed, { ...options, ...def.opts, sandbox: false });
+  let def = scenarioFor(id), role = def?.role, heroChoices;
+  if (id === 'forge') {
+    const own = sanitizeForge(options.forge); // an option may come from a replay file
+    def = forgeScenario(own);
+    // The challenge's hero, or the player's own where it is left free. A classic keeps its own place in the squad.
+    const kind = own.hero || options.pick?.kind;
+    if (sim.ALL_HERO_IDS.includes(kind)) {
+      role = kind;
+      heroChoices = { [Math.max(0, sim.HERO_IDS.indexOf(kind))]: { kind, aspect: own.hero ? own.aspect : options.pick.aspect } };
+    } else role = 'anvil';
+  }
+  if (!def) throw new RangeError('unknown_scenario');
+  const s = createGameFn(seed, { ...options, ...def.opts, ...(heroChoices && { heroChoices }), sandbox: false });
   s.scenario = id;
   s.sandbox = undefined;
-  const slot = s.heroes.findIndex(h => h.team === 0 && h.kind === def.role);
+  const slot = s.heroes.findIndex(h => h.team === 0 && h.kind === role);
   s.scenarioProgress = {
     slot: Math.max(0, slot),
     elapsed: 0,
@@ -629,7 +981,7 @@ export function scenarioStepHook(state, dt, helpers = {}) {
     maintainSandbox(state);
     return;
   }
-  const def = scenarioFor(state.scenario);
+  const def = scenarioFor(state.scenario, state);
   if (!def || !state.scenarioProgress || !active(state)) return;
   const elapsed = Math.max(0, finite(dt));
   state.scenarioProgress.elapsed += elapsed;
@@ -661,7 +1013,7 @@ function resultFor(def, value) {
 }
 
 export function evaluateScenarioMedal(id, state) {
-  const def = scenarioFor(id);
+  const def = scenarioFor(id, state);
   if (!def) throw new RangeError('unknown_scenario');
   return resultFor(def, count(def.evalMetric(state)));
 }

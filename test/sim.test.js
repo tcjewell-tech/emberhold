@@ -4,6 +4,7 @@ import * as S from '../public/sim.js';
 import { loreHash } from '../public/lore.js';
 import { terrainBlockingCells } from '../public/maps.js';
 import * as rooms from '../public/rooms.js';
+import { botInput } from '../public/bots.js';
 
 const DT = 1 / 60;
 const AMBER = 0, AZURE = S.TEAM_SIZE, JADE = 2 * S.TEAM_SIZE; // first hero slot of each team
@@ -1656,7 +1657,7 @@ test('fast snapshot matches rounded JSON.stringify across all entity and optiona
   g.shots.push({ ...g.shots[0], id: g.nextId++, hitId: -4 });
 
   const expected = JSON.stringify(
-    { ...g, spawn: undefined, onlyEclipse: undefined, pending: g.spawn.length },
+    { ...g, spawn: undefined, trail: undefined, onlyEclipse: undefined, pending: g.spawn.length },
     (_k, v) => (typeof v === 'number' ? Math.round(v * 100) / 100 : v),
   );
   assert.equal(S.snapshot(g), expected);
@@ -2306,7 +2307,7 @@ test('rounded snapshot preserves field order with all expansion fields and empow
   S.step(g, { [DART]: { fire: true, sprint: true } });
   assert.ok(g.wrecks.some((w) => w.drop));
   assert.ok(g.enemies.every((e) => e.deepBrittle && e.brittle && e.frost && e.shield));
-  assert.equal(S.snapshot(g), JSON.stringify({ ...g, spawn: undefined, onlyEclipse: undefined, pending: g.spawn.length },
+  assert.equal(S.snapshot(g), JSON.stringify({ ...g, spawn: undefined, trail: undefined, onlyEclipse: undefined, pending: g.spawn.length },
     (_, v) => typeof v === 'number' ? Math.round(v * 100) / 100 : v));
 });
 
@@ -3077,20 +3078,21 @@ test('sim.js re-exports the lobby tables so one import gives the whole contract'
 test('rewind keeps exactly twelve pre-step positions across structure edits and never rewinds the live world', () => {
   const g = arena(), rival = g.heroes[AZURE + PATCH];
   for (let i = 0; i < 13; i++) {
-    place(rival, MID.x + i * 40, MID.y);
+    place(rival, MID.x + i * 5, MID.y); // a walk: further than legs can go is a Dash, which is never judged in the past
     if (i === 6) S.addStruct(g, 'wall', 0, MID.cx, MID.cy + 4);
     S.step(g);
   }
   const original = JSON.stringify(g);
   for (let n = 1; n <= 12; n++) {
-    const x = MID.x + (13 - n) * 40;
-    assert.equal(S.rewindHitCheck(g, n, x, MID.y, 0, 0), rival);
+    const x = MID.x + (13 - n) * 5, edge = S.HERO_R - 1;
+    for (const side of [-edge, edge]) assert.equal(S.rewindHitCheck(g, n, x + side, MID.y, 0, 0), rival);
+    for (const side of [-edge - 2, edge + 2]) assert.equal(S.rewindHitCheck(g, n, x + side, MID.y, 0, 0), null);
     assert.equal(S.rewindHitCheck(g, n, x, MID.y, 0, 1), null);
   }
   assert.equal(S.rewindHitCheck(g, 13, MID.x, MID.y, 0, 0), null);
   assert.equal(S.rewindHitCheck(g, 0, rival.x, rival.y, 0, 0), rival);
   assert.equal(JSON.stringify(g), original);
-  assert.equal(S.rewindHitCheck(JSON.parse(original), 1, rival.x, rival.y, 0, 0), null);
+  assert.equal(S.rewindHitCheck(JSON.parse(original), 1, rival.x, rival.y, 0, 0).i, rival.i, 'a reloaded state still knows');
   const off = S.createGame(2, { mutators: { lagComp: false } });
   place(off.heroes[AZURE], MID.x, MID.y);
   S.step(off);
@@ -3104,9 +3106,123 @@ test('overlapping hero hit circles use the same geometric tie-break for live and
   assert.ok(S.nearerMid(closer, farther));
   S.step(g);
   assert.equal(S.shotHit(g, shot).h, closer);
-  place(closer, MID.x + 100, MID.y);
+  place(closer, MID.x - 15, MID.y);
   assert.equal(S.rewindHitCheck(g, 1, shot.x, shot.y, 3, shot.team), closer);
+  assert.equal(S.shotHit(g, { ...shot, rewind: 1 }).h, closer);
   assert.equal(S.shotHit(g, shot).h, farther);
+});
+
+/** A rival strafes across a hero's line for 40 ticks, and is then shot at where it stood `ago` ticks before. */
+function strafe({ ago = 8, aimTick = ago, kind, mutators, setup, each } = {}) {
+  const g = S.createGame(4, { mutators, heroChoices: kind && { [DART]: { kind } } });
+  g.timer = 1e9;
+  g.wrecks = [];
+  const gap = kind === 'cinder' ? 120 : 300;
+  const h = place(g.heroes[DART], MID.x, MID.y), rival = place(g.heroes[AZURE + DART], MID.x + gap, MID.y - 170);
+  rival.max = rival.hp = 1000;
+  setup?.(g, h, rival);
+  const walk = { [AZURE + DART]: { mx: 0, my: 1 } }, seen = [];
+  for (let n = 0; n < 40; n++) {
+    S.step(g, walk);
+    seen.push({ x: rival.x, y: rival.y });
+  }
+  const p = seen.at(-1 - ago);
+  const flight = kind === 'cinder' ? 0 : gap / S.heroDef(h).gun.speed * 60; // a player leads what they see, and the drawn world runs on with the shot
+  const aim = Math.atan2(p.y + 215 / 60 * flight - h.y, p.x - h.x);
+  S.step(g, { ...walk, [DART]: { aim, fire: true, aimTick } });
+  each?.(g, h, rival);
+  for (let n = 0; n < 40; n++) S.step(g, walk);
+  return { g, h, rival, hurt: 1000 - rival.hp };
+}
+
+test('a shot aimed on a slow line hits a strafing rival where the shooter saw it, up to ten ticks back', () => {
+  assert.ok(strafe().hurt > 0, 'aimed true at the picture of eight ticks ago');
+  assert.equal(strafe({ aimTick: null }).hurt, 0, 'without the tick it was aimed at it is judged now, and misses');
+  assert.equal(strafe({ mutators: { lagComp: false } }).hurt, 0, 'the house rule turns it off');
+  assert.ok(strafe({ ago: 0 }).hurt > 0, 'on a fast line it hits as ever');
+  strafe({ aimTick: 500, each: (g) => assert.equal(g.shots[0].rewind, S.REWIND_TICKS, 'a claim of more is cut to the most allowed') });
+  for (const bad of [-3, 1.5, NaN, '8', null, {}]) strafe({ aimTick: bad, each: (g) => assert.equal(g.shots[0].rewind, undefined) });
+  assert.ok(strafe({ kind: 'cinder', ago: 10 }).hurt > 0, "Cinder's cone burns what was in it on the shooter's screen");
+  assert.equal(strafe({ kind: 'cinder', ago: 10, aimTick: null }).hurt, 0);
+});
+
+test('lag compensation never reaches past cover, nor a rival who has dashed away, died or only just come back', () => {
+  const wall = (dx) => (g, h) => { for (let dy = -3; dy <= 2; dy++) S.addStruct(g, 'wall', 1, S.cellOf(h.x + dx), S.cellOf(h.y) + dy); };
+  assert.equal(strafe({ setup: wall(150) }).hurt, 0, 'a Wall that stands stops the shot');
+  assert.equal(strafe({ kind: 'cinder', ago: 10, setup: wall(70) }).hurt, 0, 'and a flame');
+
+  const g = arena(), rival = place(g.heroes[AZURE + DART], MID.x, MID.y), at = { x: MID.x, y: MID.y, team: 0, rewind: 5 };
+  for (let n = 0; n < 12; n++) S.step(g);
+  assert.equal(S.shotHit(g, at).h, rival);
+  S.dash(g, rival, 1, 0);
+  assert.equal(S.shotHit(g, at), null, 'the spot it dashed from is empty');
+  assert.equal(S.shotHit(g, { ...at, x: rival.x }).h, rival, 'it is judged where it has gone');
+  place(rival, MID.x, MID.y);
+  Object.assign(rival, { alive: false, respawn: 8 });
+  assert.equal(S.shotHit(g, at), null, 'nobody dies twice');
+  for (let n = 0; n < 6; n++) S.step(g);
+  Object.assign(rival, { alive: true, hp: rival.max, x: MID.x + 20 });
+  S.step(g);
+  assert.equal(S.shotHit(g, { ...at, x: MID.x - 5 }), null, 'back a tick ago: it is where it stands, not where it fell');
+  assert.equal(S.shotHit(g, { ...at, x: MID.x + 20 }).h, rival);
+  const e = S.spawnEnemy(g, 'skitter', 0, MID.x - 200, MID.y);
+  assert.equal(S.shotHit(g, { ...at, x: e.x }).e, e, 'AI enemies are met where they are');
+});
+
+test('a bounce and a Thorn Dome end the compensation, a pierce keeps it', () => {
+  const g = arena(), h = place(g.heroes[DART], MID.x, MID.y);
+  const first = place(g.heroes[AZURE + DART], MID.x + 60, MID.y), second = place(g.heroes[JADE + DART], MID.x + 100, MID.y);
+  for (const o of [first, second]) o.max = o.hp = 500;
+  h.relics = ['ricochet'];
+  for (let n = 0; n < 6; n++) S.step(g);
+  S.step(g, { [DART]: { aim: 0, fire: true, aimTick: 4 } });
+  const sh = g.shots[0];
+  assert.equal(sh.rewind, 4);
+  while (first.hp === 500) S.step(g);
+  assert.equal(sh.ricochet, undefined);
+  assert.equal(sh.rewind, undefined, 'it chose its next target itself');
+  h.relics = ['pierce'];
+  h.fireCd = 0;
+  g.shots.length = 0;
+  first.hp = 500;
+  S.step(g, { [DART]: { aim: 0, fire: true, aimTick: 4 } });
+  while (first.hp === 500) S.step(g);
+  assert.equal(g.shots[0].rewind, 4);
+  h.relics = [];
+  h.fireCd = 0;
+  g.shots.length = 0;
+  Object.assign(first, { kind: 'bramble', x: MID.x + 250, ult: 100 });
+  second.x = MID.x + 600;
+  S.step(g, { [AZURE + DART]: { r: true } });
+  S.step(g, { [DART]: { aim: 0, fire: true, aimTick: 4 } });
+  const back = g.shots.find((o) => o.owner === DART);
+  assert.equal(back.rewind, 4);
+  while (back.team === h.team) S.step(g);
+  assert.equal(back.rewind, undefined, "it is the dome's shot now");
+});
+
+test('with nothing to compensate a match is the same match, and a reloaded one goes on as it would have', () => {
+  const play = (aimTick, mutators, reload) => {
+    let g = S.createGame(9, { mutators });
+    for (let n = 0; n < 900; n++) {
+      if (n === reload) g = S.reshape(JSON.parse(JSON.stringify(g)));
+      S.step(g, g.heroes.map((h) => ({ ...botInput(g, h.i), aimTick })));
+    }
+    return JSON.stringify(g);
+  };
+  assert.equal(play(0), play(undefined));
+  assert.equal(play(9, { lagComp: false }), play(undefined, { lagComp: false }));
+  assert.equal(play(9, undefined, 450), play(9));
+});
+
+test('a skipped day is an input: the night falls inside the step, once, and only by day', () => {
+  const g = S.createGame(3);
+  S.step(g, { [DART]: { skipDay: 'yes' } });
+  assert.equal(g.phase, 'day');
+  S.step(g, { [DART]: { skipDay: true } });
+  assert.deepEqual([g.phase, g.wave], ['night', 1]);
+  S.step(g, { [DART]: { skipDay: true } });
+  assert.deepEqual([g.phase, g.wave], ['night', 1]);
 });
 
 test('team pings copy valid points for every call and discard invalid or stale positions', () => {
@@ -3565,7 +3681,7 @@ test('active lore and tagged collection FX survive the rounded snapshot and JSON
   g.loreSpawned = true;
   S.step(g);
   const wire = S.snapshot(g);
-  assert.equal(wire, JSON.stringify({ ...g, spawn: undefined, pending: g.spawn.length },
+  assert.equal(wire, JSON.stringify({ ...g, spawn: undefined, trail: undefined, pending: g.spawn.length },
     (_, v) => typeof v === 'number' ? Math.round(v * 100) / 100 : v));
   const state = JSON.parse(wire);
   assert.equal(state.lore.length, 1);
@@ -4269,4 +4385,21 @@ test('Thaw edge rules: Pyre Brand/Resonance, fireCone decoys, Gatekeeper barrier
     assert.equal(res.hooked, null);
     assert.ok(res.reach < Math.hypot(foe.x - h.x, foe.y - h.y));
   }
+});
+
+test('the Tide is marked on the shore behind our Ember, then in the directions it has risen from', () => {
+  const g = S.createGame(1);
+  const bearing = (x, y) => Math.atan2(y - S.ARENA.y, x - S.ARENA.x);
+  const [shore, ...more] = S.tideArcs(g, 0);
+  assert.equal(more.length, 0);
+  assert.ok(shore[0] < bearing(S.TEAMS[0].x, S.TEAMS[0].y) && bearing(S.TEAMS[0].x, S.TEAMS[0].y) < shore[1]);
+  assert.ok(shore[1] - shore[0] < Math.PI / 2, 'only the near shore');
+  S.spawnEnemy(g, 'skitter', 1, S.TEAMS[1].x - 300, S.TEAMS[1].y);
+  assert.deepEqual(S.tideArcs(g, 0), [shore], 'another team\'s Tide is not ours');
+  S.spawnEnemy(g, 'skitter', 0, S.TEAMS[0].x + 300, S.TEAMS[0].y);
+  const [[from, to]] = S.tideArcs(g, 0);
+  assert.ok(to - from < 0.3);
+  assert.ok(Math.abs((from + to) / 2 - shore[0]) < Math.PI / 2, 'east of the Ember');
+  assert.ok((from + to) / 2 > bearing(S.TEAMS[0].x, S.TEAMS[0].y));
+  assert.deepEqual(S.tideArcs(g, 0, () => false), [shore], 'what we cannot see marks nothing');
 });

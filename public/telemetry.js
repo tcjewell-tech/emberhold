@@ -110,7 +110,7 @@ export function createRunTelemetry() {
       waveMarkers.push({ wave, t: next.t });
       waves.set(wave, { wave, duration: 0, teamDmg: 0, myDmg: 0, scrapEarned: 0, kills: 0, emberHpPct: 0, eclipse: null, boss: null });
     }
-    const row = waves.get(wave), ember = team.ember;
+    const row = waves.get(wave), ember = next.march ?? team.ember; // a March's one Ember rides its Cradle
     row.emberHpPct = ember?.max > 0 ? Math.min(1, positive(ember.hp) / ember.max) : 0;
     row.eclipse ??= next.eclipse ?? (next.solar ? 'solar_flare' : null);
     row.boss ??= next.enemies?.find((e) => e.hp > 0 && bosses.has(e.type))?.type ?? null;

@@ -442,7 +442,7 @@ export function createAchievementStore(storage) {
       save(now);
       return earned.map((a) => a.id);
     },
-    /** The player's progress as a profile string (rooms.js's EHP1 format) to carry to another browser. extra: more profile fields, such as scenarios. */
+    /** The player's progress as a profile string (rooms.js's EHP2 format) to carry to another browser. extra: more profile fields, such as scenarios. */
     exportProfile(extra = {}) {
       const { unlocked, progress, stats, title } = data, dailyBest = extra.dailyBest ?? readDaily();
       return encodeProfile({ ...extra, achievements: { unlocked, progress, stats, title }, title, ...(dailyBest && { dailyBest }), exportedAt: extra.exportedAt ?? Date.now() });
@@ -457,7 +457,8 @@ export function createAchievementStore(storage) {
       if (!res.ok) return { ok: false, error: res.error, unlocked: [] };
       const a = res.data.achievements;
       const campaign = res.data.campaign; // for the campaign store's importCampaignBlock: this store only passes it on
-      if (a === undefined && res.data.dailyBest === undefined && !campaign) return { ok: false, error: 'empty', unlocked: [] };
+      const loadouts = res.data.loadouts?.length ? res.data.loadouts : null; // passed on too, for the loadout store to merge
+      if (a === undefined && res.data.dailyBest === undefined && !campaign && !loadouts) return { ok: false, error: 'empty', unlocked: [] };
       const kept = Array.isArray(a)
         ? { unlocked: Object.fromEntries(a.map((id) => [id, now])) }
         : a && typeof a === 'object' && !a.unlocked && !a.stats && !a.progress
@@ -474,7 +475,7 @@ export function createAchievementStore(storage) {
       settle((id) => VALUE[id]({ stats: data.stats, others }), now, [...CAMPAIGN_ACHIEVEMENT_EVENTS.map((e) => e.id), ...LORE_STAT_TROPHIES, 'emberlord']);
       const dailyBest = mergeDaily(res.data.dailyBest);
       save(now);
-      return { ok: true, unlocked: Object.keys(data.unlocked).filter((id) => !before.has(id)), title: selectedTitle(data).id, dailyBest, ...(campaign && { campaign }) };
+      return { ok: true, unlocked: Object.keys(data.unlocked).filter((id) => !before.has(id)), title: selectedTitle(data).id, dailyBest, ...(campaign && { campaign }), ...(loadouts && { loadouts }) };
     },
     /** Wear a title that is open. Returns whether it was. */
     selectTitle(id) {
@@ -594,7 +595,8 @@ export function createAchievementStore(storage) {
       if (meta.pinged !== undefined) {
         if (meta.pinged) run.pinged = true;
       } else if (T.ping) run.pinged = true; // bots never call, so a call on our team is a player's
-      if (T.alive && T.ember.hp < T.ember.max * 0.25) run.emberLow = true;
+      const ember = next.march ?? T.ember; // a March's one Ember rides its Cradle
+      if (T.alive && ember.hp < ember.max * 0.25) run.emberLow = true;
       if (cont && prev.phase !== 'night' && next.phase === 'night') Object.assign(run, { night: { deaths: was.stats.deaths }, bossFell: false, bosses: [], fallen: [], specialists: [] }); // dusk: record deaths before night's first tick
       // A Twin Moon mini-Colossus (e.mini) is no Boss: it is neither seen nor felled as one.
       if (next.phase === 'night') for (const e of next.enemies ?? []) if (!e.mini && BOSS_IDS.includes(e.type) && !run.bosses.includes(e.type)) run.bosses.push(e.type);
@@ -622,7 +624,7 @@ export function createAchievementStore(storage) {
       // The most held at once, over every match: kept for trophies to come.
       add(stats, 'relics', size(me.relics) - stats.relics);
       add(stats, 'synergies', duos - stats.synergies);
-      const over = cont && prev.phase !== 'over' && next.phase === 'over', story = !!next.campaign, won = over && !story && next.winner === me.team; // a campaign mission is scripted: it wins no match trophy and clears no Stake
+      const over = cont && prev.phase !== 'over' && next.phase === 'over', story = !!next.campaign, won = over && !story && !next.expedition && next.winner === me.team; // a campaign mission is scripted, and an Expedition's stage is a third of a run: neither wins a match trophy nor clears a Stake
       if (over && MAP_IDS.includes(next.map) && !stats.mapsSeen.includes(next.map)) { stats.mapsSeen.push(next.map); dirty = true; }
       if (over) {
         discover(loreIdFor('map', next.map));
@@ -631,7 +633,7 @@ export function createAchievementStore(storage) {
       const teamLinks = (s) => computeAdjacencies(s.structs ?? []).links.filter((l) => l.team === me.team).length;
       // A Stake is cleared by a normal win, or by Night 10 of a match with no such end falling while we watch with our
       // Ember standing: joining a match already past it clears nothing.
-      const long = next.endless === true || next.citadel === true;
+      const long = next.endless === true || (next.citadel === true && !next.march); // an escort has an end to win
       const night10 = !story && long && cont && T.alive && prev.wave < 10 && next.wave >= 10;
       if (long ? night10 : won) add(stats, 'maxStakeCleared', stakeOf(next.stake) - stats.maxStakeCleared);
       const captured = next.phase === 'day' && fresh.some((f) => f.kind === 'capture' && f.team === me.team);
@@ -644,7 +646,7 @@ export function createAchievementStore(storage) {
       const stakeLore = stakeOf(next.stake) >= 3 && (newLore.length > 0 || fragPicked > 0);
 
       const c = {
-        stats, run, dawn, won, kind: me.kind, endless: next.endless === true, standing: T.alive, ember: T.ember.hp / T.ember.max,
+        stats, run, dawn, won, kind: me.kind, endless: next.endless === true, standing: T.alive, ember: ember.hp / ember.max,
         deathless: dawn && run.night !== null && next.wave >= 2 && me.stats.deaths === run.night.deaths,
         captured, shrined,
         awakened: cont && duos > heroSynergies(was).length, // one a bot in this seat already had is not ours

@@ -64,7 +64,7 @@ test('tutorial credits an earlier dawn and a finished Core even after its ring i
 });
 
 test('scenario IDs are closed, absent hooks do nothing, no mode enables sandbox', () => {
-  assert.equal(SCENARIO_IDS.length, 8);
+  assert.equal(SCENARIO_IDS.length, 14);
   assert.deepEqual(Object.keys(SCENARIOS), SCENARIO_IDS);
   const s = createGame();
   const before = JSON.stringify(s);
@@ -218,7 +218,7 @@ test('store tracks bests, lower scores, attempts, completions, reset and storage
   let json = 'garbage';
   const storage = { getItem: () => json, setItem: (key, v) => { json = v; } };
   const store = createScenarioStore(storage);
-  assert.equal(store.list().length, 8);
+  assert.equal(store.list().length, 14);
   const id = 'boss_rush';
   for (const value of [0, 1, 5, 3]) store.record(id, { value });
   const saved = createScenarioStore(storage);

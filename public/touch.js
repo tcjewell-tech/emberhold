@@ -138,18 +138,27 @@ export function bindTouchButton(el, { onTap, onHold, holdMs = PING_HOLD_MS } = {
  * onPingStart(x, y), onPingMove({ dx, dy }) and onPingEnd({ dx, dy, cancelled }), the ping wheel opened by a long press
  * of a finger that is neither the stick nor building, while pingWheelActive (a boolean or a function; on by default when
  * onPingStart is given); onBlueprintStamp(x, y), a long press of the building finger; onScoreboard(), three fingers down.
+ * buildAt(x, y) and onBuildStart(x, y): a finger held where buildAt says (on our own hero) opens the build wheel there,
+ * steered and closed through onPingMove and onPingEnd. Such a finger never builds; with no stick held it is the stick
+ * until the wheel opens, so a thumb that lands on the hero and drags still walks.
  */
 export function createTouch(canvas, {
   building, point, radius = 50, deadzone = 0.18, pingHoldMs = PING_HOLD_MS,
-  onPingStart, onPingMove, onPingEnd, onScoreboard, onBlueprintStamp, pingWheelActive,
+  onPingStart, onPingMove, onPingEnd, onScoreboard, onBlueprintStamp, pingWheelActive, buildAt, onBuildStart,
 }) {
   const state = { used: false, move: { x: 0, y: 0, mag: 0 } };
   let stick = null, pointer = null, pinger = null; // { id, x0, y0 } and two finger ids
-  let pingTimer = null, stampTimer = null, stampAt = null;
+  let pingTimer = null, stampTimer = null, stampAt = null, opener = null; // opener: which wheel the pinger's hold opens
   const wheelOn = () => !!onPingStart && (typeof pingWheelActive === 'function' ? pingWheelActive() : pingWheelActive ?? true);
   const wheel = createRadialTouchController({
     holdMs: pingHoldMs,
-    onStart: ({ x, y }) => onPingStart?.(x, y),
+    onStart: ({ x, y }) => {
+      if (stick && stick.id === pinger) { // it steers the wheel now, not the hero
+        state.move = { x: 0, y: 0, mag: 0 };
+        show();
+      }
+      opener?.(x, y);
+    },
     onMove: (v) => onPingMove?.(v),
     onEnd: (v) => onPingEnd?.(v),
   });
@@ -166,6 +175,12 @@ export function createTouch(canvas, {
   let pointerDeferred = false, pointerStamped = false;
   const stopStamp = () => { clearTimeout(stampTimer); stampTimer = stampAt = null; };
   const stopPing = () => { clearTimeout(pingTimer); pingTimer = null; };
+  const hold = (t, open) => {
+    pinger = t.identifier;
+    opener = open;
+    wheel.press(t.clientX, t.clientY, clock());
+    pingTimer = setTimeout(() => { pingTimer = null; wheel.tick(Infinity); }, pingHoldMs); // the timer firing is the hold
+  };
   canvas.addEventListener('touchstart', (e) => {
     e.preventDefault(); // also stops the browser inventing mouse clicks from taps
     state.used = true;
@@ -175,8 +190,14 @@ export function createTouch(canvas, {
       return;
     }
     for (const t of e.changedTouches) {
-      // In build mode a tap builds. With no stick held, a touch on the left half still starts the stick, so you can walk.
-      if (building() && pointer === null && (stick || t.clientX > innerWidth / 2)) {
+      if (pinger === null && onBuildStart && buildAt?.(t.clientX, t.clientY)) {
+        if (!stick) {
+          stick = { id: t.identifier, x0: t.clientX, y0: t.clientY };
+          show();
+        }
+        hold(t, onBuildStart);
+      } else if (building() && pointer === null && (stick || t.clientX > innerWidth / 2)) {
+        // In build mode a tap builds. With no stick held, a touch on the left half still starts the stick, so you can walk.
         pointer = t.identifier;
         pointerStamped = false;
         if (onBlueprintStamp) {
@@ -197,9 +218,7 @@ export function createTouch(canvas, {
         stick = { id: t.identifier, x0: t.clientX, y0: t.clientY };
         show();
       } else if (pinger === null && !building() && wheelOn()) {
-        pinger = t.identifier;
-        wheel.press(t.clientX, t.clientY, clock());
-        pingTimer = setTimeout(() => { pingTimer = null; wheel.tick(Infinity); }, pingHoldMs); // the timer firing is the hold
+        hold(t, onPingStart);
       }
     }
   }, { passive: false });
@@ -217,10 +236,15 @@ export function createTouch(canvas, {
           }
         }
         if (!pointerDeferred) point(t.clientX, t.clientY, true);
-      } else if (t.identifier === pinger) {
+        continue;
+      }
+      if (t.identifier === pinger) {
         wheel.drag(t.clientX, t.clientY, clock());
         if (!wheel.pending) stopPing();
-      } else if (t.identifier === stick?.id) {
+        if (wheel.active) continue;
+        if (!wheel.pending && t.identifier === stick?.id) pinger = null; // it wandered off the hero: only a stick now
+      }
+      if (t.identifier === stick?.id) {
         const dx = t.clientX - stick.x0, dy = t.clientY - stick.y0;
         state.move = stickVector(dx, dy, radius, deadzone);
         show(dx, dy);
@@ -239,12 +263,15 @@ export function createTouch(canvas, {
         if (stamped) continue;
         if (deferred && !cancelled && start) point(start.x, start.y, true);
         point(t.clientX, t.clientY, false);
-      } else if (t.identifier === pinger) {
+        continue;
+      }
+      if (t.identifier === pinger) {
         pinger = null;
         stopPing();
         if (cancelled) wheel.cancel();
         else wheel.release();
-      } else if (t.identifier === stick?.id) {
+      }
+      if (t.identifier === stick?.id) {
         stick = null;
         state.move = { x: 0, y: 0, mag: 0 };
         show();
