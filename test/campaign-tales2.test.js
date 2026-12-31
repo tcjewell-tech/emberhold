@@ -168,6 +168,7 @@ test('the tales\' speech: every line short and plain, every trigger spoken, ever
       assert.ok(l.text.length <= 140 && !l.text.includes('\u2014'), `${id}: ${l.text}`);
     }
     assert.ok(script.briefing.length >= 4 && script.briefing.length <= 8);
+    for (const l of script.briefing) assert.ok(l.beat, `${id}: no beat for ${l.text}`);
     const page = TRAVELER_JOURNAL[id];
     assert.equal(page.missionId, id);
     assert.deepEqual(getMission(id).records, [page.id]);

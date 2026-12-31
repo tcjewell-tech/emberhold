@@ -19,8 +19,8 @@ export const tales2Scripts = say => ({
       say('traveler', 'sly', 'Logs. A captain who never signs for anything. Sit down.', 'campfire'),
       say('kestrel', 'brisk', 'Three drops coming. The belts will carry them off. Get on before they do.', 'arrival'),
       say('kestrel', 'airy', 'On a bad night you will see my lamp. Stand under it and look up.', 'sky'),
-      say('cinder', 'cheerful', 'Who ordered all this?'),
-      say('traveler', 'easy', 'Nobody. That is the tale.'),
+      say('cinder', 'cheerful', 'Who ordered all this?', 'campfire'),
+      say('traveler', 'easy', 'Nobody. That is the tale.', 'campfire'),
     ],
     commsByTrigger: {
       start: [
