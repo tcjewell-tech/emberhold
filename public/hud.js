@@ -13,6 +13,7 @@
 import {
   ALL_HERO_IDS, HERO_IDS, HEROES, HERO_ASPECTS, MAP_IDS, MAPS, STRUCTS, BOT_DIFFICULTIES, MUTATOR_DEFAULTS,
   sanitizeMutators, TEAMS, TEAM_SIZE, STAKES, SCENARIOS, teamOf, buildCost, upgradeCost,
+  RELICS, SYNERGIES, TRIO_RESONANCES,
 } from './sim.js';
 import { formatRoomCode, validateCode, validateRoomName, diffMutators, decodeProfile, MAX_PROFILE_LENGTH } from './rooms.js';
 import { STARTER_BLUEPRINTS, rotateBlueprint, mirrorBlueprint, validateBlueprint, blueprintStats, blueprintCostEstimate } from './blueprints.js';
@@ -1393,6 +1394,45 @@ export function createSpectatorUI({ container = null, callbacks = {} } = {}) {
 const TAB_LABELS = { overview: 'Overview', heatmap: 'Heatmap', export: 'Export', profile: 'Profile' };
 const HEAT_W = 288, HEAT_H = 272; // WORLD's proportions, small enough for the end sheet
 const TREND_W = 288, TREND_H = 72;
+const TREND_EDGE = 3 / TREND_W; // the empty edge art.analyticsChart leaves on each side of its bars
+const MARK = 16, MARK_GAP = 4; // a milestone's badge on the timeline
+const NIGHT_W = 32; // room for one night's number, "N28"
+
+const MILESTONES = {
+  relic: ['Relic', RELICS], empowered: ['Relic empowered', RELICS], duo: ['Duo', SYNERGIES], trio: ['Trio', TRIO_RESONANCES],
+};
+/** Telemetry's milestones in words: "Night 3, 1:42: Duo, Bound in Ash". The clock is the match's own, from its start. nightsBefore: an Expedition's earlier stages, which count their own nights. */
+export function formatMilestones(milestones, nightsBefore = 0) {
+  return (Array.isArray(milestones) ? milestones : []).filter(isRecord).map((m) => {
+    const [label, table] = own(MILESTONES, m.kind) ?? [];
+    const what = table ? `${label}, ${own(table, m.id)?.name ?? plain(m.id, 40)}` : m.kind === 'tier' ? `First Tier ${count(m.id)} structure` : 'Down';
+    return { ...m, text: `${m.day ? `Day ${count(m.wave - nightsBefore) + 1}` : `Night ${count(m.wave - nightsBefore)}`}, ${formatDuration(m.t)}: ${what}` };
+  });
+}
+
+/**
+ * Where a report's milestones and night numbers go under a trend chart `width` wide, in px. The chart gives each wave a
+ * slot of one width however long it lasted, so a moment stands in its wave's slot by how much of that wave had run.
+ * Each mark takes the first lane with room for it, so no two touch. marks: { x (its centre), lane } in the milestones' order,
+ * null for one from before the chart begins (a mission taken back to its checkpoint).
+ */
+export function layoutMilestones(report, width = TREND_W) {
+  const waves = report?.waveMarkers ?? [], edge = TREND_EDGE * width, slot = (width - 2 * edge) / Math.max(1, waves.length), ends = [];
+  const marks = (report?.milestones ?? []).map(({ t }) => {
+    if (t < waves[0]?.t) return null;
+    const i = Math.max(0, waves.findLastIndex((w) => w.t <= t)), from = waves[i]?.t ?? 0, to = waves[i + 1]?.t ?? finite(report.seenTo);
+    const ran = to > from ? Math.min(1, Math.max(0, (t - from) / (to - from))) : 0;
+    const x = Math.min(width - MARK / 2, Math.max(MARK / 2, edge + (i + ran) * slot));
+    let lane = ends.findIndex((end) => end + MARK_GAP <= x - MARK / 2);
+    if (lane < 0) lane = ends.length;
+    ends[lane] = x + MARK / 2;
+    return { x, lane };
+  });
+  const every = Math.max(1, Math.ceil(NIGHT_W / slot));
+  const night = (w) => w.wave - finite(report.nightsBefore), day = (w, i) => !w.wave || (i === 0 && report.opensByDay); // the first may be only a day
+  const nights = waves.map((w, i) => ({ x: edge + (i + 0.5) * slot, text: day(w, i) ? `D${night(w) + 1}` : `N${night(w)}` })).filter((_, i) => i % every === 0);
+  return { marks, nights, lanes: ends.length };
+}
 
 /**
  * analytics.js's buildMatchInsights as the Overview's rows: this player's grade, each award with who took it
@@ -1414,15 +1454,89 @@ export function formatMatchInsights(insights, slot = -1) {
 }
 
 /**
+ * The match wave by wave with this player's milestones under it, and the same milestones as a list, which is what a
+ * screen reader gets. art: as createPostMatchUI's, a factory only. badge(milestone): its picture, or null for a letter.
+ */
+export function createTimelineUI({ container = null, art = null, badge = null } = {}) {
+  const root = el('div', 'runTimeline'), chart = el('div', 'timelineChart');
+  const trend = el('canvas', 'trend');
+  trend.width = TREND_W;
+  trend.height = TREND_H;
+  trend.setAttribute('role', 'img');
+  trend.setAttribute('aria-label', 'Scrap earned and Ember health, wave by wave');
+  const nights = el('div', 'timelineNights'), marks = el('div', 'timelineMarks');
+  for (const row of [nights, marks]) row.setAttribute('aria-hidden', 'true');
+  chart.append(trend, nights, marks);
+  const story = el('div', 'milestoneBox'), items = el('ol', 'milestones'), earlier = el('p', 'note');
+  story.append(el('h3', '', 'Your milestones'), el('p', 'note', 'Each time counts from the start of the match.'), items, earlier);
+  root.append(chart, story);
+  container?.append(root);
+  let report = null, painter = null;
+
+  function markOf(m) {
+    const node = el('span', `mark mark-${m.kind}`), picture = badge?.(m);
+    if (picture) node.append(picture);
+    else node.append(m.kind === 'down' ? 'X' : m.kind === 'tier' ? String(m.id) : (own(MILESTONES, m.kind)?.[1][m.id]?.name ?? '?')[0]);
+    node.title = m.text;
+    return node;
+  }
+
+  /** Percentages across, so a chart that shrinks keeps its marks in place until this runs again for the new width. */
+  function place(width) {
+    const at = layoutMilestones(report, width), left = (x) => `${(100 * x) / width}%`;
+    marks.style.height = `${at.lanes * (MARK + MARK_GAP)}px`;
+    at.marks.forEach((m, i) => {
+      marks.children[i].hidden = !m;
+      if (!m) return;
+      marks.children[i].style.left = left(m.x);
+      marks.children[i].style.top = `${m.lane * (MARK + MARK_GAP)}px`;
+    });
+    nights.replaceChildren(...at.nights.map((n) => {
+      const label = el('span', '', n.text);
+      label.style.left = left(n.x);
+      return label;
+    }));
+  }
+
+  function update(next) {
+    report = isRecord(next) ? next : null;
+    // A painter made for the trend's own canvas: an art object handed in ready-made draws on another one.
+    if (!painter && typeof art === 'function') painter = art(trend);
+    const waves = Array.isArray(report?.waves) ? report.waves : [], list = formatMilestones(report?.milestones, finite(report?.nightsBefore));
+    chart.hidden = waves.length < 2 || typeof painter?.analyticsChart !== 'function'; // one wave is no trend
+    if (!chart.hidden) {
+      trend.getContext?.('2d')?.clearRect(0, 0, TREND_W, TREND_H);
+      painter.analyticsChart(waves, TREND_W, TREND_H);
+    }
+    marks.replaceChildren(...list.map(markOf));
+    items.replaceChildren(...list.map((m) => {
+      const row = el('li'), icon = markOf(m);
+      icon.setAttribute('aria-hidden', 'true');
+      row.append(icon, el('span', '', m.text));
+      return row;
+    }));
+    setText(earlier, report?.earlierDowns ? `${plural(report.earlierDowns, 'earlier down')} not shown.` : '');
+    story.hidden = !list.length;
+    root.hidden = chart.hidden && story.hidden;
+    place(chart.clientWidth || TREND_W);
+  }
+
+  // The sheet is filled before it is shown, and a window can change: the lanes are worked out again for the width there is.
+  if (typeof ResizeObserver === 'function') new ResizeObserver(() => chart.clientWidth && place(chart.clientWidth)).observe(chart);
+  update(null);
+  return { root, update };
+}
+
+/**
  * The end screen's tabs over a telemetry report (createRunTelemetry().buildReport()): Overview, Heatmap,
  * Export, and Profile when a profileStore (the achievement store) is given.
  * art: an art object with heatmap(deaths, w, h) drawing on this panel's canvas, or a function that makes one
  * from that canvas (canvas => createArt(canvas.getContext('2d'))). callbacks: onExportReplay(), onCopyCsv(csv),
  * onCopySummary(text), onTab(name), onProfileImported(result).
  * update(report, { team, won, wave, hero, slot, insights }): insights is analytics.js's buildMatchInsights, shown
- * at the head of the Overview; the trend chart (art.analyticsChart) is drawn only when art is a factory.
+ * at the head of the Overview; the trend chart (art.analyticsChart) is drawn only when art is a factory. badge: as createTimelineUI's.
  */
-export function createPostMatchUI({ container = null, art = null, callbacks = {}, profileStore = null } = {}) {
+export function createPostMatchUI({ container = null, art = null, badge = null, callbacks = {}, profileStore = null } = {}) {
   const cb = callbacks;
   const root = el('section', 'postMatch');
   root.setAttribute('aria-label', 'Match analytics');
@@ -1448,13 +1562,8 @@ export function createPostMatchUI({ container = null, art = null, callbacks = {}
   const stats = el('dl', 'runStats');
   const sources = el('div', 'sources');
   const insightsBox = el('div', 'insights');
-  const trend = el('canvas', 'trend');
-  trend.width = TREND_W;
-  trend.height = TREND_H;
-  trend.setAttribute('role', 'img');
-  trend.setAttribute('aria-label', 'Scrap earned and Ember health, wave by wave');
-  let trendPainter = null;
-  panes.overview.append(authBadge, insightsBox, stats, trend, sources);
+  const timeline = createTimelineUI({ art, badge });
+  panes.overview.append(authBadge, insightsBox, stats, timeline.root, sources);
 
   // Heatmap.
   const canvas = el('canvas', 'heatmap');
@@ -1513,15 +1622,7 @@ export function createPostMatchUI({ container = null, art = null, callbacks = {}
       }));
       insightsBox.replaceChildren(head, awards, ...ins.lines.map((l) => el('p', 'insight', l)));
     }
-
-    // A painter made for the trend's own canvas: an art object handed in ready-made draws on another one.
-    if (!trendPainter && typeof art === 'function') trendPainter = art(trend);
-    const waves = Array.isArray(r.waves) ? r.waves : [];
-    trend.hidden = waves.length < 2 || typeof trendPainter?.analyticsChart !== 'function'; // one wave is no trend
-    if (!trend.hidden) {
-      trend.getContext?.('2d')?.clearRect(0, 0, TREND_W, TREND_H);
-      trendPainter.analyticsChart(waves, TREND_W, TREND_H);
-    }
+    timeline.update(report);
   }
 
   function getPainter() {

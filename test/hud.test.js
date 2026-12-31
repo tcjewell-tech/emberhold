@@ -799,7 +799,7 @@ test('post-match: the insights, the trend chart and a blueprint card\'s thumbnai
   const ui = hud.createPostMatchUI({ art: (canvas) => ({ heatmap: () => {}, analyticsChart: (waves, w, h) => charts.push({ n: waves.length, w, h, canvas }) }) });
   const trend = byClass(ui.root, 'trend')[0];
   assert.equal(byClass(ui.root, 'insights')[0].hidden, true, 'nothing to say before a match ends');
-  assert.equal(trend.hidden, true);
+  assert.equal(trend.parent.hidden, true);
   ui.update(report, { team: 0, slot: 0, hero: 'anvil', won: true, insights });
   assert.equal(byClass(ui.root, 'insights')[0].hidden, false);
   assert.equal(byClass(ui.root, 'grade')[0].textContent, view.grade);
@@ -808,7 +808,7 @@ test('post-match: the insights, the trend chart and a blueprint card\'s thumbnai
   assert.deepEqual(byClass(ui.root, 'insight').map((p) => p.textContent), insights.lines);
   assert.deepEqual(charts.at(-1), { n: 2, w: trend.width, h: trend.height, canvas: trend });
   ui.update(REPORT, {});
-  assert.equal(trend.hidden, true, 'no waves, no chart');
+  assert.equal(trend.parent.hidden, true, 'no waves, no chart');
   assert.equal(byClass(ui.root, 'insights')[0].hidden, true);
 
   const thumbs = [];
@@ -817,6 +817,57 @@ test('post-match: the insights, the trend chart and a blueprint card\'s thumbnai
   assert.deepEqual(byClass(bp.root, 'bpThumb').map((c) => c.width), thumbs.map(() => 48));
   assert.equal(thumbs[0].team, 0);
   assert.equal(byClass(hud.createBlueprintUI({}).root, 'bpThumb').length, 0, 'no art, no thumbnails');
+});
+
+test('timeline: milestones in words, by night or day and the match clock', () => {
+  assert.deepEqual(hud.formatMilestones([
+    { kind: 'duo', id: 'stormfire', t: 102.6, wave: 3, day: false }, { kind: 'relic', id: 'pierce', t: 61, wave: 1, day: true },
+    { kind: 'empowered', id: 'pierce', t: 3700, wave: 40, day: false }, { kind: 'trio', id: 'pyre', t: 0, wave: 0, day: true },
+    { kind: 'tier', id: 2, t: 9, wave: 0, day: true }, { kind: 'down', id: null, t: 9, wave: 1, day: false },
+  ]).map((m) => m.text), [
+    'Night 3, 1:42: Duo, Stormfire', 'Day 2, 1:01: Relic, Pierce', 'Night 40, 1:01:40: Relic empowered, Pierce',
+    'Day 1, 0:00: Trio, Pyre Resonance', 'Day 1, 0:09: First Tier 2 structure', 'Night 1, 0:09: Down',
+  ]);
+  assert.deepEqual(hud.formatMilestones(undefined), []);
+});
+
+test('timeline: marks stand in their wave by time, stay inside the chart and never touch, at any width', () => {
+  const waveMarkers = [{ wave: 0, t: 0 }, { wave: 1, t: 40 }, { wave: 2, t: 140 }], at = (...ts) => ({ waveMarkers, seenTo: 200, milestones: ts.map((t) => ({ t })) });
+  assert.deepEqual(hud.layoutMilestones(at(20, 40, 90, 170), 288).marks.map((m) => m.x), [50, 97, 144, 238], 'slots are of one width, whatever a wave lasted');
+  assert.deepEqual(hud.layoutMilestones(at(0, 200), 288).marks.map((m) => m.x), [8, 280], 'the ends are not cut');
+  assert.deepEqual(hud.layoutMilestones(at(50, 50, 50, 120), 288).marks.map((m) => m.lane), [0, 1, 2, 0], 'one moment, one lane each');
+  const busy = { ...at(), waveMarkers: Array.from({ length: 60 }, (_, i) => ({ wave: i, t: i * 90 })), seenTo: 5400, milestones: Array.from({ length: 60 }, (_, i) => ({ t: (i * i * 1.5) % 5400 })).sort((a, b) => a.t - b.t) };
+  for (const width of [200, 288, 576]) {
+    const { marks, nights, lanes } = hud.layoutMilestones(busy, width);
+    for (const [i, a] of marks.entries()) {
+      assert.ok(a.x >= 8 && a.x <= width - 8 && a.lane < lanes);
+      for (const b of marks.slice(i + 1)) assert.ok(a.lane !== b.lane || Math.abs(a.x - b.x) >= 16, `two marks touch at ${width}px`);
+    }
+    for (let i = 1; i < nights.length; i++) assert.ok(nights[i].x - nights[i - 1].x >= 32 - 1e-9, 'the night numbers do not run together');
+  }
+  assert.deepEqual(hud.layoutMilestones(at(), 288).nights.map((n) => n.text), ['D1', 'N1', 'N2']);
+  assert.deepEqual(hud.layoutMilestones(null), { marks: [], nights: [], lanes: 0 });
+  const stage = { waveMarkers: [{ wave: 3, t: 0 }, { wave: 4, t: 60 }], seenTo: 90, opensByDay: true, nightsBefore: 3 };
+  assert.deepEqual(hud.layoutMilestones(stage).nights.map((n) => n.text), ['D1', 'N1'], "an Expedition's second stage counts its own");
+  assert.equal(hud.formatMilestones([{ kind: 'down', id: null, t: 5, wave: 3, day: true }], 3)[0].text, 'Day 1, 0:05: Down');
+  assert.deepEqual(hud.layoutMilestones({ ...stage, nightsBefore: 0 }).nights.map((n) => n.text), ['D4', 'N4'], 'a mission that opens on Day 4');
+  assert.equal(hud.layoutMilestones({ waveMarkers: [{ wave: 3, t: 50 }], seenTo: 90, milestones: [{ t: 20 }] }).marks[0], null, 'from before the chart begins');
+});
+
+test('timeline: every mark on the chart is a line of the list too, and a match without any shows neither', () => {
+  const picture = new FakeNode('canvas'), ui = hud.createTimelineUI({ art: () => ({ analyticsChart: () => {} }), badge: (m) => (m.kind === 'relic' ? new FakeNode('canvas') : null) });
+  assert.equal(ui.root.hidden, true);
+  const waves = [{ wave: 0 }, { wave: 1 }], waveMarkers = [{ wave: 0, t: 0 }, { wave: 1, t: 40 }];
+  const milestones = [{ kind: 'relic', id: 'pierce', t: 50, wave: 1 }, { kind: 'duo', id: 'gatling', t: 50, wave: 1 }, { kind: 'down', id: null, t: 60, wave: 1 }];
+  ui.update({ waves, waveMarkers, seenTo: 80, milestones, earlierDowns: 3 });
+  assert.equal(byClass(ui.root, 'timelineMarks')[0].children.length, 3);
+  assert.equal(byClass(ui.root, 'timelineMarks')[0].getAttribute('aria-hidden'), 'true', 'the list is what is read out');
+  assert.deepEqual(byTag(ui.root, 'li').map((li) => li.children.at(-1).textContent), ['Night 1, 0:50: Relic, Pierce', 'Night 1, 0:50: Duo, Gatling', 'Night 1, 1:00: Down']);
+  assert.deepEqual(byClass(ui.root, 'mark').slice(0, 3).map((m) => m.children[0].tagName ?? m.textContent), [picture.tagName, 'G', 'X']);
+  assert.match(byClass(ui.root, 'milestoneBox')[0].textContent, /3 earlier downs not shown/);
+  ui.update({ waves: waves.slice(0, 1), waveMarkers, seenTo: 80, milestones });
+  assert.equal(byClass(ui.root, 'timelineChart')[0].hidden, true, 'one wave is no trend');
+  assert.equal(ui.root.hidden, false, 'but the list still says what happened');
 });
 
 test('profile transfer: export, a checked paste, and an import that asks once', () => {

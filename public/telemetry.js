@@ -1,8 +1,13 @@
 // Run totals count only intervals we observed. Squad shares use the server's
 // scoreboard so a reconnect doesn't change the relative contributions.
-const bosses = new Set(['colossus', 'matriarch', 'sovereign', 'leviathan', 'void_weaver', 'chorus', 'hollow_star']); // BOSS_IDS, kept here so this module needs no sim
+import { BOSS_IDS, computeTrioResonances, heroSynergies } from './sim.js';
+import { classicKit } from './campaign.js';
+import { STAGE_NIGHTS } from './expedition.js';
+
+const bosses = new Set(BOSS_IDS);
 const breakdownKeys = ['gun', 'ability', 'relic', 'struct', 'heal', 'mitigated'];
 const MAX_DEATHS = 512;
+const MAX_DOWNS = 20; // of our hero, on the timeline: everything else there can happen only once
 const defenses = new Set(['turret', 'spikes', 'frost', 'mortar', 'arc_beacon']);
 const abilities = new Set(['ring', 'ult', 'fix', 'nova', 'orbital', 'snare', 'reflect']);
 const windowSeconds = 5;
@@ -50,6 +55,17 @@ function breakdown(stats) {
 
 const csvCell = (v) => (typeof v === 'number' ? String(Math.round(v * 100) / 100) : /[",\n]/.test(String(v ?? '')) ? `"${String(v).replace(/"/g, '""')}"` : String(v ?? ''));
 
+/** What a hero and its team have reached, each as [kind, id]: Relics, the empowered ones, Duos, Trios, the best tier built. */
+function reached(s, h) {
+  const tier = (s.structs ?? []).reduce((top, st) => (st.team === h.team ? Math.max(top, st.tier ?? 1) : top), 1);
+  return [
+    ...(h.relics ?? []).map((id) => ['relic', id]), ...(h.empowered ?? []).map((id) => ['empowered', id]),
+    ...heroSynergies(h).map((id) => ['duo', id]),
+    ...(classicKit(s) ? [] : computeTrioResonances(h).active.map((id) => ['trio', id])), // Book I's missions have no Trios
+    ...[2, 3].filter((n) => tier >= n).map((n) => ['tier', n]),
+  ];
+}
+
 /**
  * Feed consecutive server snapshots, using null for prev on connection. When a snapshot carries
  * matchStats (sim.js), its team totals are the authoritative breakdown and its structure damage
@@ -57,20 +73,38 @@ const csvCell = (v) => (typeof v === 'number' ? String(Math.round(v * 100) / 100
  */
 export function createRunTelemetry() {
   const waves = new Map(), samples = [], deaths = [], deathKeys = new Set(), waveMarkers = [];
-  let sources, squadDamage, lastSlot, lastT, eliminated, teamBreakdown, authoritative;
-  let myWindow, teamWindow, myPeakDps, teamPeakDps, wavesSurvived;
+  const milestones = [], downs = [], known = new Set(); // known: every milestone reached, those from before we watched too
+  let opensByDay, nightsBefore; // of the first wave we saw: whether it was a day, and the nights of an Expedition's earlier stages
+  let sources, squadDamage, lastSlot, lastT, lastSeed, eliminated, teamBreakdown, authoritative;
+  let myWindow, teamWindow, myPeakDps, teamPeakDps, wavesSurvived, seenTo, earlierDowns;
 
   function reset() {
     waves.clear();
-    samples.length = deaths.length = waveMarkers.length = 0;
+    samples.length = deaths.length = waveMarkers.length = milestones.length = downs.length = 0;
     deathKeys.clear();
+    known.clear();
     teamBreakdown = breakdown(null);
     authoritative = false;
     sources = { myGun: 0, myAbilities: 0, structures: 0, teammates: 0 };
     squadDamage = [];
-    lastSlot = lastT = null;
+    lastSlot = lastT = lastSeed = null;
+    opensByDay = false;
+    nightsBefore = 0;
     eliminated = false;
-    myWindow = teamWindow = myPeakDps = teamPeakDps = wavesSurvived = 0;
+    myWindow = teamWindow = myPeakDps = teamPeakDps = wavesSurvived = seenTo = earlierDowns = 0;
+  }
+
+  /** was: our hero a snapshot ago, or null after a gap. What came in a gap came at a time we do not know, maybe by a bot's hand: it is known, not marked. */
+  function recordMilestones(next, me, was) {
+    const mark = (kind, id) => ({ kind, id, t: next.t, wave: positive(next.wave), day: next.phase === 'day' });
+    for (const [kind, id] of reached(next, me)) {
+      if (known.has(`${kind}:${id}`)) continue;
+      known.add(`${kind}:${id}`);
+      if (was) milestones.push(mark(kind, id));
+    }
+    if (!(me.stats?.deaths > was?.stats?.deaths)) return;
+    downs.push(mark('down', null));
+    if (downs.length > MAX_DOWNS) { downs.shift(); earlierDowns++; }
   }
 
   function recordPeak(t, myDmg, teamDmg) {
@@ -90,7 +124,11 @@ export function createRunTelemetry() {
   function observe(prev, next, slot) {
     if (!Number.isFinite(next?.t)) return;
     if (lastT !== null && (slot !== lastSlot || next.t < lastT)) {
+      // A mission taken back to its checkpoint: what came before that still came.
+      const kept = slot === lastSlot && Number.isFinite(next.mapSeed) && next.mapSeed === lastSeed ? [...milestones, ...downs].filter((m) => m.t <= next.t) : [];
       reset();
+      for (const m of kept) (m.kind === 'down' ? downs : milestones).push(m);
+      for (const m of milestones) known.add(`${m.kind}:${m.id}`);
       prev = null;
     }
     const me = next.heroes?.[slot], team = next.teams?.[me?.team];
@@ -98,8 +136,10 @@ export function createRunTelemetry() {
     const stale = lastT !== null && prev?.t < lastT;
     lastSlot = slot;
     lastT = next.t;
+    lastSeed = next.mapSeed;
     if (eliminated) return;
     eliminated = team.alive === false;
+    seenTo = next.t;
     squadDamage = squadShares(next.heroes, me.team, eliminated);
 
     // Wave 0 is opening prep. Wave N covers night N and the following day.
@@ -107,6 +147,10 @@ export function createRunTelemetry() {
     const wave = positive(next.wave);
     wavesSurvived = Math.max(wavesSurvived, wave);
     if (!waves.has(wave)) {
+      if (!waveMarkers.length) {
+        opensByDay = next.phase === 'day';
+        nightsBefore = next.expedition ? next.expedition.stage * STAGE_NIGHTS : 0;
+      }
       waveMarkers.push({ wave, t: next.t });
       waves.set(wave, { wave, duration: 0, teamDmg: 0, myDmg: 0, scrapEarned: 0, kills: 0, emberHpPct: 0, eclipse: null, boss: null });
     }
@@ -123,7 +167,9 @@ export function createRunTelemetry() {
     recordDeaths(next.matchStats?.deaths, me.team, slot);
 
     const was = prev?.heroes?.[slot];
-    if (stale || !was || was.team !== me.team || !Number.isFinite(prev.t) || prev.t > next.t) return;
+    const gap = stale || !was || was.team !== me.team || !Number.isFinite(prev.t) || prev.t > next.t;
+    recordMilestones(next, me, gap ? null : was);
+    if (gap) return;
     let myDmg = 0, teammates = 0, allHeroes = 0, gathered = 0;
     for (const [i, hero] of next.heroes.entries()) {
       const old = prev.heroes[i]?.stats;
@@ -181,7 +227,8 @@ export function createRunTelemetry() {
       mitigated: teamBreakdown.mitigated, heal: teamBreakdown.heal, relicDmg: teamBreakdown.relic,
       deaths: deaths.map((d) => ({ ...d })),
       teamDeaths: deaths.reduce((n, d) => n + d.ally, 0), enemyDeaths: deaths.reduce((n, d) => n + !d.ally, 0),
-      waveMarkers: waveMarkers.map((m) => ({ ...m })),
+      waveMarkers: waveMarkers.map((m) => ({ ...m })), seenTo, // when each wave began, and when the last one ended for us
+      milestones: [...milestones, ...downs].sort((a, b) => a.t - b.t).map((m) => ({ ...m })), earlierDowns, opensByDay, nightsBefore,
     };
   }
 

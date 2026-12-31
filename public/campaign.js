@@ -485,7 +485,7 @@ const ACT_TABLE = [
   act('act2_hearthwell', 2, 'Warden of the Well', '262D', 'campaign_act2', ACT_2),
   act('act3_thirds', 3, 'Through the Thirds', '262D', 'campaign_act3', ACT_3),
   act('act4_citadel', 4, 'The Sixteenth Citadel', '262D', 'campaign_complete', ACT_4),
-  act('act5_thaw', 5, 'The Twenty-Eighth Night', '263D', undefined, ACT_5, 2),
+  act('act5_thaw', 5, 'The Twenty-Eighth Night', '263D', 'campaign_act5', ACT_5, 2),
   act('act6_skyward', 6, 'The Skyward Crossing', '263D', undefined, ACT_6, 2),
   act('tales', 7, 'Travelers\' Tales', 'tales', 'campaign_tales', TALES),
 ];
@@ -517,12 +517,16 @@ export function nextMissionId(id) {
 }
 
 const done = missions => p => missions.filter(id => p.missions.includes(id)).length;
-/** The 8 campaign trophies: all fed by recordExternal('campaign_progress', store.progress()). value(progress) counts to target. */
+/** The 13 campaign trophies: all fed by recordExternal('campaign_progress', store.progress()). value(progress) counts to target. */
 export const CAMPAIGN_ACHIEVEMENT_EVENTS = freeze([
   ...ACT_TABLE.filter(a => a.id !== 'tales' && a.trophy).map(a => ({ id: a.trophy, target: 1, value: p => +(done(a.missions.map(m => m.id))(p) === a.missions.length) })),
   { id: 'campaign_records', target: 12, value: p => RECORD_IDS.slice(0, 12).filter(id => p.records.includes(id)).length }, // Book I's, as they were earned before there was a second
   { id: 'campaign_iron_vow', target: 1, value: p => +p.ironVow.includes('c12_citadel') },
   { id: 'campaign_tales', target: 4, value: done(TALE_IDS.slice(0, 4)) },
+  { id: 'campaign_first_thaw', target: 1, value: done(['c20_first_thaw']) }, // the mission, not its act: a friend's crew may play it alone
+  { id: 'campaign_thaw_vow', target: 1, value: p => +p.ironVow.includes('c20_first_thaw') },
+  { id: 'campaign_thaw_records', target: 10, value: p => RECORD_IDS.slice(12).filter(id => p.records.includes(id)).length },
+  { id: 'campaign_thaw_tales', target: 2, value: done(TALE_IDS.slice(4)) },
 ].map(e => freeze({ ...e, event: 'campaign_progress' })));
 
 // ---------------------------------------------------------------- mission packs

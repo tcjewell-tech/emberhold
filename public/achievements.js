@@ -2,15 +2,16 @@
 // a player's progress. Nothing here touches the page or the match. The client shows the store each snapshot it draws
 // (observe) and the store works out, from what changed between two of them, what this player did. It lives in the
 // browser's localStorage and nowhere else: the server never hears of it.
-import { ENEMIES, ECLIPSE_IDS, BOSS_IDS, MAP_IDS, SCAV_RANGE, hasRelic, heroSynergies, computeAdjacencies } from './sim.js';
+import { ENEMIES, ECLIPSE_IDS, BOSS_IDS, MAP_IDS, SCENARIO_IDS, SCAV_RANGE, hasRelic, heroSynergies, computeAdjacencies, computeTrioResonances } from './sim.js';
 import { encodeProfile, decodeProfile } from './rooms.js';
-import { CAMPAIGN_ACHIEVEMENT_EVENTS, MISSION_IDS, TALE_IDS, RECORD_IDS } from './campaign.js';
+import { CAMPAIGN_ACHIEVEMENT_EVENTS, MISSION_IDS, TALE_IDS, RECORD_IDS, classicKit } from './campaign.js';
+import { STAGES } from './expedition.js';
 import { LORE_ENTRIES, LORE_IDS, LORE_CATEGORIES, LORE_CATEGORY_LABELS, LORE_GROUPS, LORE_BY_ID, loreIdFor, nextUnseenFieldNote } from './lore.js';
 
 export { LORE_CATEGORIES, LORE_CATEGORY_LABELS }; // so the client takes the Codex's shelves from here, beside the trophies'
 
 const PICKUP_R = 26; // sim.js keeps its own to itself
-const NEW_STRUCTS = ['mortar', 'relay', 'jumppad'];
+const NEW_STRUCTS = ['mortar', 'relay', 'jumppad', 'arc_beacon', 'lamp', 'press'];
 const MEDALS = ['bronze', 'silver', 'gold'];
 const SPECIALIST_IDS = ['leech', 'sapper', 'hexer', 'burrower', 'warden_husk', 'obelisk_bearer', 'tetherer']; // the AI enemies with a Bestiary entry of their own
 const DAILY_KEY = 'emberhold-daily'; // the client's own record of the Daily Run, { date, best }
@@ -32,6 +33,9 @@ export const TITLES = [
   { id: 'flame_architect', name: 'Flame Architect', at: 48 },
   { id: 'chronicler', name: 'Chronicler', at: 64 },
   { id: 'grand_emberlord', name: 'Grand Emberlord', at: 92 },
+  { id: 'thawbearer', name: 'Thawbearer', at: 95 },
+  { id: 'barge_captain', name: 'Barge Captain', at: 110 },
+  { id: 'hearthstar_sovereign', name: 'Hearthstar Sovereign', at: 124 },
 ];
 
 /** The trophies that open each Ember Stake, by its number (0 is the standard game, I is open from the start). */
@@ -63,6 +67,9 @@ export const ACHIEVEMENTS = [
   A('leviathan_bane', 'Leviathan Bane', 'Survive a night on which the Iron Leviathan falls.', 'combat', 'skull', 1),
   A('void_weaver_bane', 'Weaver Unwoven', 'Survive a night on which the Void Weaver falls.', 'combat', 'skull', 1),
   A('triple_synergy', 'Trinity of Relics', 'Hold 3 Duo Synergies at once in a single match.', 'combat', 'star', 3),
+  A('trio_resonance', 'Three of a Kind', 'Complete a Trio Resonance: three Relics of one archetype.', 'combat', 'relic', 1),
+  A('chorus_bane', 'Eighty-Six Names', 'Survive a night on which the Chorus falls.', 'combat', 'skull', 1),
+  A('hollow_star_bane', 'Nobody Under It', 'Survive a night on which the Hollow Star falls.', 'combat', 'skull', 1),
 
   A('fortress_architect', 'Fortress Architect', 'Have 10 structures of your team at Tier 2 or higher standing at once.', 'world', 'fort', 10),
   A('core_claimer', 'Heart of the Arena', 'Be on the team that takes the Core (grants Core Blessing until dawn).', 'world', 'core', 1),
@@ -74,6 +81,12 @@ export const ACHIEVEMENTS = [
   A('goldrush_tycoon', 'Goldrush', 'Activate a Goldrush power-up for your team.', 'world', 'coin', 1),
   A('ember_unity', 'One Flame', 'Activate Ember Unity for your team.', 'world', 'star', 1),
   A('fortress_titan', 'Red Citadel', 'Have 5 structures of your team at Tier 3 standing at once.', 'world', 'wall', 5),
+  A('pear_keeper', 'Green Thumb', 'Be on the team that activates a Pear Sapling.', 'world', 'bramble', 1),
+  A('beacon_keeper', 'Barge Ahoy', 'Be on the team that activates a Provident Beacon.', 'world', 'shrine', 1),
+  A('shroud_fall_survivor', 'Falling Sky', 'Survive a Shroud Fall Eclipse.', 'world', 'moon', 1),
+  A('king_tide_survivor', 'High-Water Mark', 'Survive a King Tide Eclipse.', 'world', 'moon', 1),
+  A('march_victor', 'Haul Away', 'Win a Cradle March.', 'world', 'flame', 1),
+  A('march_anchor', 'Made Fast', 'Be on the team that opens a Mooring Anchor in a Cradle March.', 'world', 'flag', 1),
 
   A('win_anvil', 'Iron Bulwark', 'Win a match as Anvil.', 'heroes', 'crown', 1),
   A('win_dart', 'Lightning Strike', 'Win a match as Dart.', 'heroes', 'crown', 1),
@@ -92,26 +105,45 @@ export const ACHIEVEMENTS = [
   A('caldera_survivor', 'Ash Walker', 'Win, or reach Night 5 with your Ember standing, on Cinder Caldera.', 'mastery_worlds', 'fire', 1),
   A('ruin_tactician', 'Ruin Tactician', 'Win a match on Sunken Ruin.', 'mastery_worlds', 'wall', 1),
   A('spire_stalker', 'Spire Stalker', 'Win a match on Overgrown Spire.', 'mastery_worlds', 'bramble', 1),
+  A('marches_victor', 'Low Water', 'Win a match on the Sunk Marches.', 'mastery_worlds', 'map', 1),
+  A('barge_victor', 'All Hands', 'Win a match on the Provident Deck.', 'mastery_worlds', 'fort', 1),
+  A('rift_victor', 'Down the Crack', 'Win a match on the Hearthvein Rift.', 'mastery_worlds', 'gem', 1),
   A('convoy_raider', 'Convoy Raider', 'Be on the team that destroys an Armored Convoy.', 'mastery_worlds', 'convoy', 1),
   A('merchant_patron', 'Merchant Patron', 'Be on the team that activates a Merchant\'s Anvil.', 'mastery_worlds', 'shrine', 1),
   A('mortar_barrage', 'Barrage', 'Build a Flame Mortar.', 'mastery_worlds', 'fire', 1),
   A('relay_network', 'Relay Network', 'Build a Scrap Relay.', 'mastery_worlds', 'coin', 1),
   A('sky_hopper', 'Sky Hopper', 'Build a Jump Pad.', 'mastery_worlds', 'gem', 1),
+  A('arc_beacon_built', 'Lightning Rod', 'Build an Arc Beacon.', 'mastery_worlds', 'star', 1),
+  A('lamp_lit', 'Carried Light', 'Build a Hearth Lamp.', 'mastery_worlds', 'flame', 1),
+  A('press_built', 'Scrap Iron', 'Build a Scrap Press.', 'mastery_worlds', 'coin', 1),
   A('adjacency_craft', 'Interlocked', 'Link two of your team\'s finished structures in an adjacency synergy.', 'mastery_worlds', 'fort', 1),
   A('duel_champion', 'Duelist', 'Win a two-team Duel.', 'mastery_worlds', 'sword', 1),
   A('veteran_conqueror', 'Veteran Conqueror', 'Win a match against Veteran bots.', 'mastery_worlds', 'trophy', 1),
   A('scenario_clear', 'Challenger', 'Earn any medal in a Challenge scenario.', 'mastery_worlds', 'medal', 1),
   A('scenario_gold', 'Gold Standard', 'Earn a Gold medal in a Challenge scenario.', 'mastery_worlds', 'medal', 1),
+  A('gold_quintet', 'Five Golds', 'Earn a Gold medal in 5 different official Challenges.', 'mastery_worlds', 'medal', 5),
+  A('expedition_waystation', 'First Mooring', 'Clear a stage of an Expedition and reach its Waystation.', 'mastery_worlds', 'flag', 1),
+  A('expedition_complete', 'Nine Nights Out', 'Finish an Expedition.', 'mastery_worlds', 'convoy', 1),
+  A('expedition_vowed', 'Twice Sworn', 'Finish an Expedition with 2 or more Shroud Vows.', 'mastery_worlds', 'shield', 1),
+  A('expedition_weekly', 'This Week\'s Crew', 'Finish a Weekly Expedition.', 'mastery_worlds', 'trophy', 1),
+  A('draft_victor', 'Called It', 'Win a match that began with a draft.', 'mastery_worlds', 'crown', 1),
+  A('loadout_packed', 'Packed Kit', 'Save a loadout.', 'mastery_worlds', 'blueprint', 1),
   A('blueprint_architect', 'Blueprint Architect', 'Stamp a saved or starter base Blueprint.', 'mastery_worlds', 'blueprint', 1),
   A('historian', 'Historian', 'Watch a match replay in Theater mode.', 'mastery_worlds', 'replay', 1),
   A('campaign_prologue', 'The Sundering', 'Finish the campaign prologue, 187 D.', 'mastery_worlds', 'flame', 1),
   A('campaign_act1', 'Spark on the Road', 'Finish Act I of the campaign.', 'mastery_worlds', 'moon', 1),
   A('campaign_act2', 'Warden of the Well', 'Finish Act II of the campaign.', 'mastery_worlds', 'core', 1),
   A('campaign_act3', 'Through the Thirds', 'Finish Act III of the campaign.', 'mastery_worlds', 'flag', 1),
-  A('campaign_complete', 'Sixteenth Citadel', 'Finish the last mission of the campaign.', 'mastery_worlds', 'crown', 1),
-  A('campaign_records', 'Archivist of the Dusk', 'Recover all 12 Salvage Records.', 'mastery_worlds', 'relic', 12),
-  A('campaign_iron_vow', 'Vow Keeper', 'Finish the last mission of the campaign on Iron Vow.', 'mastery_worlds', 'shield', 1),
-  A('campaign_tales', 'Ringwater Listener', "Finish all 4 Travelers' Tales.", 'mastery_worlds', 'map', 4),
+  A('campaign_complete', 'Sixteenth Citadel', 'Finish The Sixteenth Citadel, the last mission of Book I.', 'mastery_worlds', 'crown', 1),
+  A('campaign_records', 'Archivist of the Dusk', 'Recover the 12 Salvage Records of Book I.', 'mastery_worlds', 'relic', 12),
+  A('campaign_iron_vow', 'Vow Keeper', 'Finish The Sixteenth Citadel on Iron Vow.', 'mastery_worlds', 'shield', 1),
+  A('campaign_tales', 'Ringwater Listener', "Finish the first 4 Travelers' Tales.", 'mastery_worlds', 'map', 4),
+  A('campaign_act5', 'The Twenty-Eighth Night', 'Finish Act V of the campaign.', 'mastery_worlds', 'bramble', 1),
+  A('campaign_first_thaw', 'Blue Sky', 'Finish First Thaw, the last mission of Book II.', 'mastery_worlds', 'crown', 1),
+  A('campaign_thaw_vow', 'Seven Crates', 'Finish First Thaw on Iron Vow.', 'mastery_worlds', 'shield', 1),
+  A('campaign_thaw_records', 'Still Burning', 'Recover the 10 Salvage Records of Book II.', 'mastery_worlds', 'relic', 10),
+  A('campaign_thaw_tales', 'Sworn to by Nobody', "Finish Book II's 2 Travelers' Tales.", 'mastery_worlds', 'map', 2),
+  A('level_call', 'The Fourth Call', 'Blow the Level horn call in a campaign mission and win it.', 'mastery_worlds', 'flag', 1),
 
   A('first_chronicle', 'Torn Page', 'Discover your first lore entry.', 'lore', 'scroll', 1),
   A('lore_seeker', 'Ash Reader', 'Collect 10 lore entries in the Codex.', 'lore', 'scroll', 10),
@@ -130,6 +162,7 @@ export const ACHIEVEMENTS = [
 
   A('night_owl', 'Night Owl', 'Reach Night 10 in Endless mode with your Ember standing.', 'endless_secret', 'star', 10),
   A('eternal_flame', 'Eternal Flame', 'Reach Night 15 in Endless mode with your Ember standing.', 'endless_secret', 'fire', 15),
+  A('endless_twenty', 'Twentieth Night', 'Reach Night 20 in Endless mode with your Ember standing.', 'endless_secret', 'moon', 20),
   A('citadel_defender', 'Citadel Bastion', 'Reach Night 10 in Citadel mode with your Ember standing.', 'endless_secret', 'shield', 10),
   A('stake_climber', 'Stake Climber', 'On Ember Stake I or higher, win a normal match or reach Night 10 in Endless or Citadel.', 'endless_secret', 'fire', 1),
   A('unscathed_ember', 'Unscathed Hearth', 'Win a normal match with your Ember at three quarters of its health or more.', 'endless_secret', 'shield', 1, 'Win a normal match without letting your Ember lose a quarter of its flame.'),
@@ -138,7 +171,10 @@ export const ACHIEVEMENTS = [
   A('whispers_in_fog', 'Whispers in the Fog', 'Recover a lore fragment during a Phantom Fog Eclipse.', 'endless_secret', 'moon', 1, 'Read what can only be found when sight fails.'),
   A('cinder_ledger', 'Scorched Ledger', 'Discover a lore entry while playing on Ember Stake III or higher.', 'endless_secret', 'fire', 1, 'Some pages only surface when the fire burns fierce.'),
   A('first_ember_echo', 'Echo of the First Ember', 'Uncover the hidden First Ember entry.', 'endless_secret', 'core', 1, 'Seek the oldest memory beneath the Core.'),
-  A('emberlord', 'Emberlord', 'Unlock every other trophy.', 'endless_secret', 'trophy', 91, 'Master every trial in the Codex.'),
+  A('bloom_in_winter', 'Bloom in Winter', 'Be on the team that activates a Pear Sapling on Glacier Basin.', 'endless_secret', 'bramble', 1, 'It flowered once, with snow on the ground.'),
+  A('ninety_fourth_hand', 'Ninety-Fourth Hand', 'Be the last hero of your team on their feet at night, and stay up until dawn.', 'endless_secret', 'flame', 1, 'When everyone else is off the stone, somebody has to stay with the fire.'),
+  A('silence_the_choir', 'Silence the Choir', 'Earn a Gold medal in the Chorus Choir Challenge.', 'endless_secret', 'boss', 1, 'Eighty-six voices, night after night. Quiet them until they stop.'),
+  A('emberlord', 'Emberlord', 'Unlock every other trophy.', 'endless_secret', 'trophy', 123, 'Master every trial in the Codex.'),
 ];
 const BY_ID = new Map(ACHIEVEMENTS.map((a) => [a.id, a]));
 
@@ -187,25 +223,49 @@ const VALUE = {
   leviathan_bane: (c) => +(c.dawn && c.run.fallen.includes('leviathan')),
   void_weaver_bane: (c) => +(c.dawn && c.run.fallen.includes('void_weaver')),
   triple_synergy: (c) => (c.awakened ? c.duos : 0), // the third must come while we play, not with the seat
+  trio_resonance: (c) => +c.trio,
+  chorus_bane: (c) => +(c.dawn && c.run.fallen.includes('chorus')),
+  hollow_star_bane: (c) => +(c.dawn && c.run.fallen.includes('hollow_star')),
+  pear_keeper: (c) => +(c.shrined && c.shrine === 'root_shrine'),
+  beacon_keeper: (c) => +(c.shrined && c.shrine === 'barge_beacon'),
+  shroud_fall_survivor: (c) => +c.stats.eclipsesSeen.includes('shroud_fall'),
+  king_tide_survivor: (c) => +c.stats.eclipsesSeen.includes('tide_surge'),
+  march_victor: (c) => +(c.won && c.march),
+  march_anchor: (c) => +c.anchored,
   map_explorer: (c) => c.stats.mapsSeen.length,
   caldera_survivor: (c) => +(c.map === 'caldera' && (c.won || c.night5)),
   ruin_tactician: (c) => +(c.won && c.map === 'ruin'),
   spire_stalker: (c) => +(c.won && c.map === 'spire'),
+  marches_victor: (c) => +(c.won && c.map === 'marches'),
+  barge_victor: (c) => +(c.won && c.map === 'barge'),
+  rift_victor: (c) => +(c.won && c.map === 'hearthvein'),
   convoy_raider: (c) => +c.convoy,
-  merchant_patron: (c) => +c.merchant,
+  merchant_patron: (c) => +(c.shrined && c.shrine === 'merchant_anvil'),
   mortar_barrage: (c) => +c.stats.newStructs.includes('mortar'),
   relay_network: (c) => +c.stats.newStructs.includes('relay'),
   sky_hopper: (c) => +c.stats.newStructs.includes('jumppad'),
+  arc_beacon_built: (c) => +c.stats.newStructs.includes('arc_beacon'),
+  lamp_lit: (c) => +c.stats.newStructs.includes('lamp'),
+  press_built: (c) => +c.stats.newStructs.includes('press'),
   adjacency_craft: (c) => +c.linked,
   duel_champion: (c) => +(c.won && c.run.duel),
   veteran_conqueror: (c) => +(c.won && c.veteran),
   scenario_clear: (c) => c.stats.scenarioMedals,
   scenario_gold: (c) => c.stats.scenarioGolds,
+  gold_quintet: (c) => c.stats.goldScenarios.length,
+  expedition_waystation: (c) => +(c.cleared && c.stage < STAGES - 1),
+  expedition_complete: (c) => +c.finished,
+  expedition_vowed: (c) => +(c.finished && c.vows >= 2),
+  expedition_weekly: (c) => +(c.finished && c.weekly),
+  draft_victor: (c) => +(c.won && c.run.drafted),
+  loadout_packed: (c) => c.stats.loadoutsSaved,
   blueprint_architect: (c) => c.stats.blueprintStamps,
   historian: (c) => c.stats.replaysWatched,
   ...Object.fromEntries(CAMPAIGN_ACHIEVEMENT_EVENTS.map((e) => [e.id, (c) => e.value({ missions: c.stats.campaignMissions, records: c.stats.campaignRecords, ironVow: c.stats.campaignIronVow })])),
+  level_call: (c) => +c.levelWon,
   night_owl: (c) => c.endlessNight,
   eternal_flame: (c) => c.endlessNight,
+  endless_twenty: (c) => (c.night20 ? 20 : Math.min(19, c.endlessNight)), // the twentieth must fall while we play, not with the seat
   stake_climber: (c) => +(c.stats.maxStakeCleared >= 1),
   unscathed_ember: (c) => +(c.won && c.standing && !c.endless && c.ember >= 0.75),
   against_all_odds: (c) => +(c.won && c.standing && c.run.emberLow), // standing: in Endless the winner's Ember has always fallen, which would make this a gift
@@ -226,6 +286,9 @@ const VALUE = {
   whispers_in_fog: (c) => +c.fogLore,
   cinder_ledger: (c) => +c.stakeLore,
   first_ember_echo: (c) => +c.stats.loreSeen.includes('lore_origin_first_ember'),
+  bloom_in_winter: (c) => +(c.shrined && c.shrine === 'root_shrine' && c.map === 'glacier'),
+  ninety_fourth_hand: (c) => +(c.dawn && c.run.alone),
+  silence_the_choir: (c) => +c.stats.goldScenarios.includes('chorus_choir'),
   emberlord: (c) => c.others(), // the last of the list, so it counts the ones unlocked by this same snapshot
 };
 
@@ -240,18 +303,20 @@ export function selectedTitle(store) {
 
 const KEY = 'emberhold-achievements-v1';
 const SAVE_EVERY = 2000; // ms between writes while only counts are moving: a medic's healing changes with every snapshot
-const blank = () => ({ unlocked: {}, progress: {}, stats: { kills: 0, scrap: 0, built: 0, upgraded: 0, tier3Built: 0, dropsScavenged: 0, powerups: 0, relics: 0, synergies: 0, maxStakeCleared: 0, scenarioMedals: 0, scenarioGolds: 0, blueprintStamps: 0, replaysWatched: 0, wreckLore: 0, eclipsesSeen: [], bossesSeen: [], mapsSeen: [], newStructs: [], campaignMissions: [], campaignRecords: [], campaignIronVow: [], loreSeen: [] }, title: null, resetAt: 0 });
-const LISTS = { eclipsesSeen: ECLIPSE_IDS, bossesSeen: BOSS_IDS, mapsSeen: MAP_IDS, newStructs: NEW_STRUCTS, campaignMissions: [...MISSION_IDS, ...TALE_IDS], campaignRecords: RECORD_IDS, campaignIronVow: MISSION_IDS, loreSeen: LORE_IDS };
+const blank = () => ({ unlocked: {}, progress: {}, stats: { kills: 0, scrap: 0, built: 0, upgraded: 0, tier3Built: 0, dropsScavenged: 0, powerups: 0, relics: 0, synergies: 0, maxStakeCleared: 0, scenarioMedals: 0, scenarioGolds: 0, blueprintStamps: 0, replaysWatched: 0, loadoutsSaved: 0, wreckLore: 0, eclipsesSeen: [], bossesSeen: [], mapsSeen: [], newStructs: [], goldScenarios: [], campaignMissions: [], campaignRecords: [], campaignIronVow: [], loreSeen: [] }, title: null, resetAt: 0 });
+const LISTS = { eclipsesSeen: ECLIPSE_IDS, bossesSeen: BOSS_IDS, mapsSeen: MAP_IDS, newStructs: NEW_STRUCTS, goldScenarios: SCENARIO_IDS, campaignMissions: [...MISSION_IDS, ...TALE_IDS], campaignRecords: RECORD_IDS, campaignIronVow: MISSION_IDS, loreSeen: LORE_IDS };
 /** The lore trophies that read nothing but the lifetime stats, so an imported profile's lore can settle them. */
 const LORE_STAT_TROPHIES = ['first_chronicle', 'lore_seeker', 'lore_scholar', 'lore_complete', 'biome_chronicles', 'wreck_logs', 'convoy_manifest', 'shrine_apocrypha', 'relic_curator', 'duo_inscriptions', 'bestiary_ash', 'eclipse_almanac', 'hero_dossiers', 'first_ember_echo'];
 /** The trophies won outside a match (recordExternal), by the event that counts towards them and the stat it adds to. */
 const EXTERNAL = {
-  scenario_medal: (p) => (MEDALS.includes(p?.medal) ? { scenarioMedals: 1, ...(p.medal === 'gold' && { scenarioGolds: 1 }) } : null),
+  scenario_medal: (p) => (MEDALS.includes(p?.medal) ? { scenarioMedals: 1, ...(p.medal === 'gold' && { scenarioGolds: 1 }), goldScenarios: p.golds ?? [] } : null),
   blueprint_stamp: () => ({ blueprintStamps: 1 }),
   replay_watch: () => ({ replaysWatched: 1 }),
+  loadout_save: () => ({ loadoutsSaved: 1 }),
   campaign_progress: (p) => ({ campaignMissions: p?.missions ?? [], campaignRecords: p?.records ?? [], campaignIronVow: p?.ironVow ?? [] }),
 }; // the stats that are lists, and what each may hold
-const EXTERNAL_IDS = ['scenario_clear', 'scenario_gold', 'blueprint_architect', 'historian', ...CAMPAIGN_ACHIEVEMENT_EVENTS.map((e) => e.id), 'emberlord'];
+const GOLD_LIST_TROPHIES = ['gold_quintet', 'silence_the_choir']; // read from goldScenarios alone, so an import can settle them too
+const EXTERNAL_IDS = ['scenario_clear', 'scenario_gold', ...GOLD_LIST_TROPHIES, 'loadout_packed', 'blueprint_architect', 'historian', ...CAMPAIGN_ACHIEVEMENT_EVENTS.map((e) => e.id), 'emberlord'];
 const count = (v) => (Number.isFinite(v) && v > 0 ? v : 0);
 const size = (held) => (Array.isArray(held) ? held.length : 0);
 const stakeOf = (v) => Math.min(MAX_STAKE, Math.floor(count(v)));
@@ -340,7 +405,7 @@ export function createAchievementStore(storage) {
     unsaved = false;
     savedAt = now;
   }
-  const newRun = (slot = -1) => ({ slot, t: 0, mood: null, wave: null, lastKills: 0, lastPvp: 0, lastHeal: 0, lastDeaths: 0, kills: 0, pvp: 0, heal: 0, relics: 0, sprints: 0, streak: 0, streakBase: 0, pinged: false, emberLow: false, bossFell: false, bosses: [], fallen: [], night: null, duel: false, fragments: 0, specialists: [] });
+  const newRun = (slot = -1) => ({ slot, t: 0, mood: null, wave: null, lastKills: 0, lastPvp: 0, lastHeal: 0, lastDeaths: 0, kills: 0, pvp: 0, heal: 0, relics: 0, sprints: 0, streak: 0, streakBase: 0, pinged: false, emberLow: false, bossFell: false, bosses: [], fallen: [], night: null, duel: false, fragments: 0, specialists: [], drafted: false, alone: false, levelIn: null });
   let data = restore(read()), run = newRun();
   let recentLore = []; // lore discovered since the client last asked (consumeLore), for its toasts
   const others = () => countOf(data.unlocked) - (data.unlocked.emberlord ? 1 : 0);
@@ -418,7 +483,7 @@ export function createAchievementStore(storage) {
       };
     },
     resetRun() {
-      run = newRun();
+      run = { ...newRun(), draftedIn: run.draftedIn };
       recentLore = [];
     },
     /** The lore entries discovered since the last call, as { id, title, category, icon, secret }, in the order found; the list is emptied. */
@@ -428,8 +493,8 @@ export function createAchievementStore(storage) {
       return out;
     },
     /**
-     * A trophy earned outside a match: 'scenario_medal' ({ medal: 'bronze' | 'silver' | 'gold' }), 'blueprint_stamp' or
-     * 'replay_watch', or 'campaign_progress' (the campaign store's progress(): { missions, records, ironVow }, lists of ids, so
+     * A trophy earned outside a match: 'scenario_medal' ({ medal: 'bronze' | 'silver' | 'gold', golds: the ids of every official
+     * challenge whose best is Gold }), 'blueprint_stamp', 'replay_watch' or 'loadout_save', or 'campaign_progress' (the campaign store's progress(): { missions, records, ironVow }, lists of ids, so
      * sending the same again counts nothing twice). payload.now: the time (ms), in place of the clock. Returns the ids it unlocked, Emberlord included.
      */
     recordExternal(event, payload = {}) {
@@ -472,7 +537,7 @@ export function createAchievementStore(storage) {
       if (raw) mergeFromDisk(restore(raw));
       const before = new Set(Object.keys(data.unlocked));
       mergeFromDisk(incoming);
-      settle((id) => VALUE[id]({ stats: data.stats, others }), now, [...CAMPAIGN_ACHIEVEMENT_EVENTS.map((e) => e.id), ...LORE_STAT_TROPHIES, 'emberlord']);
+      settle((id) => VALUE[id]({ stats: data.stats, others }), now, [...CAMPAIGN_ACHIEVEMENT_EVENTS.map((e) => e.id), ...LORE_STAT_TROPHIES, ...GOLD_LIST_TROPHIES, 'emberlord']);
       const dailyBest = mergeDaily(res.data.dailyBest);
       save(now);
       return { ok: true, unlocked: Object.keys(data.unlocked).filter((id) => !before.has(id)), title: selectedTitle(data).id, dailyBest, ...(campaign && { campaign }), ...(loadouts && { loadouts }) };
@@ -501,22 +566,25 @@ export function createAchievementStore(storage) {
      * prev, next: two snapshots of the match in the order they came (prev null for the first one seen); slot: this player's hero.
      * meta.orders: the structures this player has ordered and not yet seen drawn (the build predictor's list): a structure
      * carries no builder, so one counts as ours when it appears where we ordered it. meta.pinged: whether this player has
-     * called the bots (left out, any call on the team is taken for theirs). meta.now: the time (ms), in place of the clock.
+     * called the bots (left out, any call on the team is taken for theirs). meta.level: whether they have just blown the Level
+     * call; meta.drafted, meta.weekly: whether the room drafts, and whether its Expedition is the week's. meta.now: the time (ms), in place of the clock.
      * An unlock is written to storage at once; counts on their way there, at most every two seconds. Returns the trophies this snapshot unlocked, as { id, name, desc, category, icon, secret }.
      */
     observe(prev, next, slot, meta = {}) {
       const me = next?.heroes?.[slot], T = next?.teams?.[me?.team];
-      if (!me || !T) return [];
+      if (!me || !T || next.scenario === 'forge' || next.sandbox) return []; // a player's own challenge gives no trophies, for anyone can write an easy one, nor does the sandbox, where a command does it all
       const now = meta.now ?? Date.now();
       const st = me.stats;
       let freshRun = false;
       if (slot !== run.slot || next.t < run.t || (run.mood !== null && next.mood !== run.mood) || (run.wave !== null && next.wave < run.wave) || st.kills < run.lastKills || st.pvp < run.lastPvp || st.heal < run.lastHeal || st.deaths < run.lastDeaths) {
-        run = newRun(slot); // another seat, or a different match
+        run = { ...newRun(slot), levelIn: run.levelIn, draftedIn: run.draftedIn }; // another seat, or a different match. A mission taken back to its checkpoint looks like one, and the call still stands
         freshRun = true;
       }
       if (freshRun) {
         run.streakBase = count(me.streak);
         // A Duel is a match that began with two Embers: known only to a store that saw its first day.
+        if (meta.drafted === true && next.wave === 0) run.draftedIn = next.mapSeed; // the host may change the room's rules later, for the next match
+        run.drafted = Number.isFinite(next.mapSeed) && run.draftedIn === next.mapSeed; // a match come back to after a dropped line is still the one we drafted
         run.duel = next.citadel !== true && next.wave === 0 && next.teams.filter((t) => t.alive).length === 2;
       }
       Object.assign(run, { t: next.t, mood: next.mood ?? run.mood, wave: next.wave ?? run.wave, lastKills: st.kills, lastPvp: st.pvp, lastHeal: st.heal, lastDeaths: st.deaths });
@@ -555,6 +623,7 @@ export function createAchievementStore(storage) {
           add(stats, (o.tier ?? 1) >= 2 ? 'upgraded' : 'built', 1);
           if (o.tier === 3) add(stats, 'tier3Built', 1);
           if ((o.tier ?? 1) === 1 && NEW_STRUCTS.includes(o.type) && !stats.newStructs.includes(o.type)) { stats.newStructs.push(o.type); dirty = true; }
+          if (o.type === 'lamp') discover('lore_thaw_hearth_lamp');
         }
         // A Scrap drop is ours when it vanished within reach while our Scrap went up.
         if (me.alive && me.stats.scrap > was.stats.scrap) {
@@ -595,12 +664,17 @@ export function createAchievementStore(storage) {
       if (meta.pinged !== undefined) {
         if (meta.pinged) run.pinged = true;
       } else if (T.ping) run.pinged = true; // bots never call, so a call on our team is a player's
+      if (meta.level) run.levelIn = next.mapSeed;
       const ember = next.march ?? T.ember; // a March's one Ember rides its Cradle
       if (T.alive && ember.hp < ember.max * 0.25) run.emberLow = true;
-      if (cont && prev.phase !== 'night' && next.phase === 'night') Object.assign(run, { night: { deaths: was.stats.deaths }, bossFell: false, bosses: [], fallen: [], specialists: [] }); // dusk: record deaths before night's first tick
+      if (cont && prev.phase !== 'night' && next.phase === 'night') Object.assign(run, { night: { deaths: was.stats.deaths }, bossFell: false, bosses: [], fallen: [], specialists: [], alone: false }); // dusk: record deaths before night's first tick
       // A Twin Moon mini-Colossus (e.mini) is no Boss: it is neither seen nor felled as one.
       if (next.phase === 'night') for (const e of next.enemies ?? []) if (!e.mini && BOSS_IDS.includes(e.type) && !run.bosses.includes(e.type)) run.bosses.push(e.type);
       if (next.phase === 'night') for (const e of next.enemies ?? []) if (SPECIALIST_IDS.includes(e.type) && !run.specialists.includes(e.type)) run.specialists.push(e.type);
+      // The last of the team still up, from then until dawn: falling after it undoes it.
+      if (!me.alive) run.alone = false;
+      else if (cont && next.phase === 'night' && next.heroes.some((h) => h !== me && h.team === me.team && !h.out) && // a hero on the bench did not fall
+        next.heroes.every((h) => h === me || h.team !== me.team || !h.alive)) run.alone = true;
       const gone = cont ? (prev.enemies ?? []).filter((e) => BOSS_IDS.includes(e.type) && !(next.enemies ?? []).some((n) => n.id === e.id)) : [];
       const at = (f, e) => Math.hypot(f.x - e.x, f.y - e.y) <= f.r;
       // Only a boss bursts that wide, but a mini-Colossus bursts as wide as a whole one: its burst, where no whole boss went with it, is not a boss falling.
@@ -608,7 +682,8 @@ export function createAchievementStore(storage) {
       if (bossPops.length) run.bossFell = true;
       // Which boss fell: one gone from the field with a boss-wide burst where it stood.
       for (const e of gone) if (!e.mini && !run.fallen.includes(e.type) && bossPops.some((f) => at(f, e))) run.fallen.push(e.type);
-      const dawn = cont && prev.phase === 'night' && next.phase === 'day' && T.alive; // whole night completed to dawn with our Ember alive
+      // A whole night completed to dawn with our Ember alive. An Expedition's stage ends on its last dawn.
+      const dawn = cont && prev.phase === 'night' && T.alive && (next.phase === 'day' || (next.phase === 'over' && !!next.expedition && next.winner === me.team));
       if (dawn) {
         for (const [k, id] of [['eclipsesSeen', prev.eclipse], ...run.bosses.map((b) => ['bossesSeen', b])]) {
           if (!LISTS[k].includes(id) || stats[k].includes(id)) continue;
@@ -630,6 +705,15 @@ export function createAchievementStore(storage) {
         discover(loreIdFor('map', next.map));
         discover(loreIdFor('hero', me.kind));
       }
+      const mine = over && next.winner === me.team, cleared = mine && !!next.expedition;
+      const finished = cleared && next.expedition.stage === STAGES - 1;
+      const trio = cont && !classicKit(next) && computeTrioResonances(me).active.length > computeTrioResonances(was).active.length; // one a bot in this seat already had is not ours
+      const anchored = fresh.some((f) => f.kind === 'anchor' && f.team === me.team);
+      // What the Long Thaw left behind, each page by a cause of its own.
+      if (anchored) discover('lore_thaw_sun_cradle');
+      if (cleared) discover('lore_thaw_lockers');
+      if (trio) discover('lore_thaw_graft');
+      if (won) discover('lore_thaw_vigil');
       const teamLinks = (s) => computeAdjacencies(s.structs ?? []).links.filter((l) => l.team === me.team).length;
       // A Stake is cleared by a normal win, or by Night 10 of a match with no such end falling while we watch with our
       // Ember standing: joining a match already past it clears nothing.
@@ -648,7 +732,9 @@ export function createAchievementStore(storage) {
       const c = {
         stats, run, dawn, won, kind: me.kind, endless: next.endless === true, standing: T.alive, ember: ember.hp / ember.max,
         deathless: dawn && run.night !== null && next.wave >= 2 && me.stats.deaths === run.night.deaths,
-        captured, shrined,
+        captured, shrined, shrine: prev?.shrine?.kind, trio, anchored, march: !!next.march,
+        cleared, finished, stage: next.expedition?.stage, vows: size(next.expedition?.vows), weekly: meta.weekly === true,
+        levelWon: mine && story && run.levelIn === next.mapSeed,
         awakened: cont && duos > heroSynergies(was).length, // one a bot in this seat already had is not ours
         tier2: next.structs.filter((st) => st.team === me.team && (st.tier ?? 1) >= 2).length,
         endlessNight: !story && next.endless && T.alive ? next.wave : 0,
@@ -658,16 +744,16 @@ export function createAchievementStore(storage) {
         unity: fresh.some((f) => f.kind === 'unity' && f.team === me.team) || (cont && (T.unity ?? 0) > 0 && !((prev?.teams?.[me.team]?.unity ?? 0) > 0)),
         empowered: cont && size(me.empowered) > size(was.empowered),
         duos, aspect: me.aspect, map: next.map, veteran: next.botDifficulty === 'veteran',
+        night20: !story && next.endless === true && cont && T.alive && prev.wave < 20 && next.wave >= 20,
         night5: !story && cont && T.alive && prev.wave < 5 && next.wave >= 5,
         convoy, fogLore, stakeLore,
-        merchant: prev?.shrine?.kind === 'merchant_anvil' && fresh.some((f) => f.kind === 'shrine' && f.team === me.team),
         linked: !data.unlocked.adjacency_craft && cont && teamLinks(next) > teamLinks(prev),
         others,
       };
 
       const { earned, dirty: moved } = settle((id) => VALUE[id](c), now);
       dirty ||= moved;
-      if (cont && prev.phase === 'night' && next.phase === 'day') Object.assign(run, { night: null, bossFell: false, bosses: [], fallen: [], specialists: [] }); // the night is over, after the trophies have read it
+      if (cont && prev.phase === 'night' && next.phase === 'day') Object.assign(run, { night: null, bossFell: false, bosses: [], fallen: [], specialists: [], alone: false }); // the night is over, after the trophies have read it
       unsaved ||= dirty;
       if (unsaved && (earned.length || newLore.length || now - savedAt >= SAVE_EVERY)) save(now); // a lore find is written at once, as an unlock is
       return earned;

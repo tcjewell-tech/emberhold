@@ -8,7 +8,7 @@ import { PX, TILE, MOODS, GOLD, ALARM, PIPS, setPalette, ground, heroSprite, rel
 import { createSound, panFromWorld } from './sound.js';
 import { createTouch } from './touch.js';
 import { botInput, nextPiece } from './bots.js';
-import { ACHIEVEMENT_CATEGORIES, CATEGORY_LABELS, LORE_CATEGORIES, LORE_CATEGORY_LABELS, STAKE_THRESHOLDS, unlockedStakes, selectedTitle, createAchievementStore } from './achievements.js';
+import { ACHIEVEMENTS, ACHIEVEMENT_CATEGORIES, CATEGORY_LABELS, LORE_CATEGORIES, LORE_CATEGORY_LABELS, STAKE_THRESHOLDS, unlockedStakes, selectedTitle, createAchievementStore } from './achievements.js';
 import { createGamepad, createMenuNavigator } from './gamepad.js';
 import { createRunTelemetry } from './telemetry.js';
 import { buildMatchInsights } from './analytics.js';
@@ -20,7 +20,7 @@ import { parseReplay, createReplayPlayer, createHighlightReel, createReplayLibra
 import { SCENARIO_IDS, evaluateTutorial, evaluateScenarioMedal, createScenarioStore } from './scenarios.js';
 import { createForgeStore, encodeForge } from './challenge-forge.js';
 import { createForgeUI } from './forge-ui.js';
-import { createRoomLobbyUI, createLeaderboardUI, createRosterUI, createBlueprintUI, createKillFeedUI, createSpectatorUI, createPostMatchUI, createProfileTransferUI } from './hud.js';
+import { createRoomLobbyUI, createLeaderboardUI, createRosterUI, createBlueprintUI, createKillFeedUI, createSpectatorUI, createPostMatchUI, createProfileTransferUI, createTimelineUI } from './hud.js';
 import { replayDownload, replayOverview, createReplayTheaterUI, createTutorialUI, createScenariosUI, createSandboxUI } from './theater.js';
 import { CAMPAIGN_FILMS, createCampaignStore, doctrineEffect, getMission, loadMissionPacks, nextMissionId } from './campaign.js';
 import { campaignNote, createCampaignHudUI, createDebriefUI, createWarTableUI } from './campaign-ui.js';
@@ -129,7 +129,7 @@ let paused = false, frozen = false; // paused: our own match stands still (a pla
 let skipCount = 0, skipNeed = 0; // how many seated players voted to skip the rest of the day, and how many are needed
 // Trophies: the last snapshot the store was shown, whether we called the bots since, those unlocked in this match, and the toasts waiting their turn.
 const runUnlocks = [], toasts = [];
-let trophySnap = null, localPinged = false, codexTab = 'all', codexView = 'trophies', loreTab = 'all', toasting = false, eraseUntil = 0, eraseTimer = 0, toastHideTimer = 0, toastNextTimer = 0;
+let trophySnap = null, localPinged = false, localLevel = false, codexTab = 'all', codexView = 'trophies', loreTab = 'all', toasting = false, eraseUntil = 0, eraseTimer = 0, toastHideTimer = 0, toastNextTimer = 0;
 const heard = { id: 0, phase: '', hp: 0, hitAt: 0, aegis: [] }, strides = new Map();
 // The big moments throw sparks and jolt the camera. Both are for show only: they live here, not in the match.
 // n sparks start `spread` world units out from the point (lifted `lift`), fly at up to `speed`, rise at `up` and last `life` s;
@@ -301,7 +301,7 @@ function connect() {
           tutorialProgress = {};
         }
         telemetry.observe(trophySnap, m.s, slot);
-        award(trophies.observe(trophySnap, m.s, slot, { orders: builder.list(), pinged: localPinged }));
+        award(trophies.observe(trophySnap, m.s, slot, { orders: builder.list(), pinged: localPinged, level: localLevel, drafted: room?.mutators?.draftPick, weekly: Boolean(lobby?.expedition?.week) }));
         const discovered = trophies.consumeLore(); // Chronicles entries this snapshot opened: a badge each, and the Codex rewritten if it is open
         if (discovered.length) {
           for (const entry of discovered) badge(`Lore: ${entry.title}`, 4000);
@@ -309,7 +309,7 @@ function connect() {
           if (!hadLoreFx) sound.play('Lore', 0.75); // an entry found by watching, not by a fragment
           if (!$('achievements').hidden) showCodex(true);
         }
-        localPinged = false; // the store remembers a call for the rest of the match
+        localPinged = localLevel = false; // the store remembers a call for the rest of the match
         trophySnap = m.s;
       }
       hear(m.s);
@@ -386,7 +386,7 @@ function connect() {
       seen.phase = '';
       seen.wave = -1;
       trophySnap = null; // the trophies count from here: not what a bot did in this seat before us
-      localPinged = false;
+      localPinged = localLevel = false;
       pickAt = rerollAt = sprintAt = -1e9;
       me.known = false;
       $('select').hidden = true;
@@ -448,6 +448,7 @@ function connect() {
       else badge(m.error === 'rate_limited' ? 'Slow down: one replay a second' : 'The server refused that');
     } else if (m.t === 'campaignResult') {
       const horn = m.ok && m.action === 'triggerHorn' ? hornSound(m.call ?? hornAsked) : null;
+      if (m.ok && m.action === 'triggerHorn' && (m.call ?? hornAsked) === 'level') localLevel = true; // our own call: the server answers only whoever blew it
       if (!m.ok) badge(campaignNote(m.error));
       else if (horn) sound.play(horn, 0.8);
       else if (m.action === 'retryCheckpoint') showDebrief(null); // back at the checkpoint: the mission goes on
@@ -628,6 +629,9 @@ function trioBadge(id) {
 }
 /** A Duo Synergy's badge: its name, or only its first letter where there is no room, and what it does in the tooltip. */
 const synergyBadge = (id, short) => Object.assign(el('b', 'syn', short ? SYNERGIES[id].name[0] : SYNERGIES[id].name), { title: `Duo Synergy ${SYNERGIES[id].name}: ${SYNERGIES[id].text}` });
+
+/** A milestone's picture on the end screen's timeline: a Relic's icon or a Trio's crest. The rest are letters. */
+const milestoneBadge = (m) => (m.kind === 'trio' ? trioBadge(m.id).firstChild : m.kind === 'relic' ? relicBadge(m.id) : m.kind === 'empowered' ? relicBadge(m.id, { empowered: [m.id] }) : null);
 
 function setupHud() {
   const team = teamOf(slot), d = defAt(slot);
@@ -964,6 +968,8 @@ function onState(s) {
     showBreakdown();
     const report = telemetry.buildReport();
     postUI.update(report, { team, slot, won: s.winner === team, wave: s.wave, hero: latest.heroes[slot]?.kind, insights: buildMatchInsights(s, report, slot) }); // the grade, the awards and what happened, at the head of the Overview
+    if (s.expedition) stageTimeline.update(report); // these two end on sheets of their own
+    if (s.campaign) missionTimeline.update(report);
     $('endBreakdown').hidden = true; // the Overview draws the waves and the damage by source: the older chart stays only as a fallback
     if (played && SCENARIO_IDS.includes(s.scenario) && !medalDone) scenarioMedal(s);
     if (played && s.scenario === 'forge' && !medalDone) forgeMedal(s);
@@ -991,10 +997,10 @@ function hud() {
   const left = s.enemies.length + s.pending;
   // Under an Eclipse its name leads the line, and the count is cut short to keep it on one. A match that is not the
   // standard one says so in a short tag at the line's end (its Ember Stake, Citadel, the Daily Run), spelled out in the tooltip.
-  const tags = [s.stake > 0 && `S${s.stake}`, s.citadel && !s.expedition && 'CIT', s.march && 'MARCH', s.daily && 'DAILY'].filter(Boolean).join(' '), tag = tags && ` · ${tags}`;
+  const tags = [s.stake > 0 && `S${s.stake}`, s.citadel && !s.expedition && 'CIT', s.march && 'MARCH', s.daily && 'DAILY'].filter(Boolean).join(' ').replace(/^CIT$/, 'CITADEL'), tag = tags && ` · ${tags}`;
   $('phase').title = [s.stake > 0 && STAKES[s.stake].name, s.expedition ? 'Expedition' : s.citadel && 'Citadel', s.march && 'Cradle March', s.daily && `Daily Run ${s.daily}`].filter(Boolean).join(' · ');
   $('phaseInfo').textContent = s.phase === 'night' ? (s.eclipse ? `${ECLIPSES[s.eclipse].name} · ${left} left` : tags ? `${left} left${tag}` : `${left} AI ${left === 1 ? 'enemy' : 'enemies'} left`)
-    : s.phase === 'day' ? (s.campaign?.clock === 'held' ? `The day holds${tag}` : tags ? `${tags.length > 8 ? 'Dusk' : 'Night in'} ${Math.ceil(s.timer)}s${tag}` : `Night falls in ${Math.ceil(s.timer)}s`) : ''; // with all three tags the line is cut to 23 letters: the top panel stays inside the HUD's 12%
+    : s.phase === 'day' ? (s.campaign?.clock === 'held' ? (tags ? `Day held${tag}` : 'The day holds') : tags ? `${tags.length > 6 ? 'Dusk' : 'Night in'} ${Math.ceil(s.timer)}s${tag}` : `Night falls in ${Math.ceil(s.timer)}s`) : ''; // with all three tags the line is cut to 23 letters: the top panel stays inside the HUD's 12%
 
   if (s.march) {
     const M = s.march, [health, way] = $('embers').children, L = TEAMS[M.leg];
@@ -1023,7 +1029,7 @@ function hud() {
     width(row, o.hp / o.max);
   });
 
-  $('meHp').textContent = h.out ? 'Out' : h.alive ? `${Math.ceil(h.hp)} / ${h.max}${h.shieldMax ? ` +${Math.ceil(h.shield)}` : ''}` : `Back in ${Math.ceil(h.respawn)}s`;
+  $('meHp').textContent = h.out ? 'Out' : h.alive ? `${Math.ceil(h.hp)}/${h.max}${h.shieldMax ? ` +${Math.ceil(h.shield)}` : ''}` : `Back in ${Math.ceil(h.respawn)}s`;
   width($('hp'), h.hp / h.max);
   // Under the health bar: the Relics we carry, the Duo Synergies they make, and what is on us for a few seconds.
   const worn = [...['rush', 'fury'].filter((k) => h[k] > 0).map((k) => `${POWERUPS[k].name} ${Math.ceil(h[k])}s`), ...(h.chill > 0 ? ['Chilled'] : []), ...(h.burn > 0 ? ['Burning'] : []), ...(h.root > 0 || h.snared > 0 ? ['Rooted'] : []), ...(h.streak >= 3 ? [`Streak ${h.streak}`] : [])];
@@ -1513,7 +1519,7 @@ function stamp(cx, cy) {
   if (!bpStamp || !latest || slot < 0 || paused) return;
   const plan = stampPlan(bpStamp, cx, cy), n = bpQueue.enqueue(plan.orders);
   if (!n) return void badge('Nothing to build there');
-  award(trophies.recordExternal('blueprint_stamp'));
+  if (latest.scenario !== 'forge' && !latest.sandbox) award(trophies.recordExternal('blueprint_stamp')); // where a match gives no trophies (see observe)
   sound.play('Blueprint');
   badge(`${bpStamp.name}: ${n} ${n === 1 ? 'piece' : 'pieces'} queued`);
   bpStamp = null;
@@ -2037,7 +2043,7 @@ function trophyIcon(id) {
 /** Our hero's name in its panel, with the title the player wears: cut short there where it does not fit, and whole in the tooltip. */
 function nameMe() {
   const d = defAt(slot), title = selectedTitle(trophies).name;
-  $('meName').textContent = `${d.name} · ${title}`;
+  $('meName').replaceChildren(el('span', '', d.name), ' ', el('em', '', title));
   $('meName').title = `${d.name} the ${title} · ${d.role}`;
 }
 
@@ -2069,9 +2075,10 @@ function newRun() {
   showRun();
 }
 
-/** list: what observe says this snapshot unlocked, nearly always nothing. */
+/** list: what observe says this snapshot unlocked, nearly always nothing; or the ids recordExternal gives. */
 function award(list) {
   if (!list.length) return;
+  list = list.map((a) => ACHIEVEMENTS.find((t) => t.id === (a.id ?? a)));
   runUnlocks.push(...list);
   toasts.push(...list);
   showTrophies();
@@ -2110,6 +2117,11 @@ const LORE_HOW = {
   specialists: 'Survive a night in which this enemy appears',
   eclipses: 'Survive this Eclipse night',
   field_notes: 'Recover Lore Fragments from wrecks, Scrap drops or the arena',
+  lore_thaw_hearth_lamp: 'Build a Hearth Lamp',
+  lore_thaw_sun_cradle: 'Open a Mooring Anchor in a Cradle March',
+  lore_thaw_lockers: 'Clear a stage of an Expedition',
+  lore_thaw_graft: 'Complete a Trio Resonance during a match',
+  lore_thaw_vigil: 'Win a match',
 };
 
 function showCodex(open) {
@@ -2180,7 +2192,7 @@ function showCodex(open) {
       box.append(trophyIcon(e.icon), el('b', '', e.title));
       if (e.unlocked) box.append(el('p', 'loreBody', e.body), el('em', '', e.source));
       else if (e.hidden) box.append(el('small', '', e.body), el('em', '', 'Secret'));
-      else box.append(el('em', '', LORE_HOW[e.group] ?? 'Explore matches to uncover'));
+      else box.append(el('em', '', LORE_HOW[e.id] ?? LORE_HOW[e.group] ?? 'Explore matches to uncover'));
       return box;
     };
     const shelf = (id, label, entries) => button(`${label} ${entries.filter((e) => e.unlocked).length}/${entries.length}`, loreTab === id ? 'on' : '', () => {
@@ -2383,7 +2395,7 @@ function scenarioMedal(s) {
   scenarioUI.refresh(scenarioStore);
   const won = r.medal && r.medal !== 'none'; // a failed run's medal is the word 'none'
   if (won) {
-    award(trophies.recordExternal('scenario_medal', { medal: r.medal }));
+    award(trophies.recordExternal('scenario_medal', { medal: r.medal, golds: scenarioStore.list().filter((o) => o.bestMedal === 'gold').map((o) => o.id) }));
     sound.play('Medal');
   }
   badge(r.summary || (won ? `${r.medal} medal` : 'No medal this time'), 5000);
@@ -2554,7 +2566,11 @@ function rosterPick(i, kind, aspect) {
 let draft = null; // the server's view of the draft running, or null
 const loadouts = createLoadoutStore(localStorage);
 const loadoutUI = createLoadoutUI({
-  store: loadouts,
+  store: { ...loadouts, save(preset) {
+    const res = loadouts.save(preset);
+    if (res.ok) award(trophies.recordExternal('loadout_save'));
+    return res;
+  } },
   blueprints: () => blueprints.list(),
   current: () => {
     const pick = (draft && (draft.picks[draft.you] ?? draft.choice)) || choiceOf(rosterUI.slot);
@@ -2627,9 +2643,13 @@ const profile = {
     return res;
   },
 };
+const canvasArt = (c) => createArt(c.getContext('2d'));
+const stageTimeline = createTimelineUI({ container: $('stageTimeline'), art: canvasArt, badge: milestoneBadge });
+const missionTimeline = createTimelineUI({ container: $('missionTimeline'), art: canvasArt, badge: milestoneBadge });
 const postUI = createPostMatchUI({
   container: $('postMatch'),
-  art: (c) => createArt(c.getContext('2d')),
+  art: canvasArt,
+  badge: milestoneBadge,
   profileStore: profile,
   callbacks: {
     onExportReplay: () => send({ t: 'getReplay' }),

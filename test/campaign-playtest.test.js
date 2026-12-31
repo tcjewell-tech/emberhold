@@ -340,7 +340,7 @@ function suite() {
     assert.deepEqual(createCampaignStore(disk).list().map((r) => r.empty), [false, true, false]);
   });
 
-  test('the whole story and every tale: store, EHP2. export, import into a fresh browser, all 8 campaign trophies', async (t) => {
+  test('the whole story and every tale: store, EHP2. export, import into a fresh browser, and every campaign trophy but Seven Crates (First Thaw on Iron Vow)', async (t) => {
     start();
     const store = createCampaignStore(memory());
     store.create(0, { name: 'Wren', difficulty: 'veteran', travelerPack: true });
@@ -361,7 +361,7 @@ function suite() {
     assert.ok(read.ok, read.error);
     assert.equal(saves.importCampaignBlock(read.campaign), true);
     assert.deepEqual(saves.progress(), progress);
-    const ids = ['campaign_prologue', 'campaign_act1', 'campaign_act2', 'campaign_act3', 'campaign_complete', 'campaign_records', 'campaign_iron_vow', 'campaign_tales'];
+    const ids = ['campaign_prologue', 'campaign_act1', 'campaign_act2', 'campaign_act3', 'campaign_complete', 'campaign_records', 'campaign_iron_vow', 'campaign_tales', 'campaign_act5', 'campaign_first_thaw', 'campaign_thaw_records', 'campaign_thaw_tales'];
     const earned = trophies.recordExternal('campaign_progress', saves.progress());
     for (const id of ids) assert.ok(earned.includes(id), `${id} did not unlock (${earned})`);
     assert.deepEqual(Object.keys(createAchievementStore(disk).state.unlocked).filter((id) => id.startsWith('campaign_')).sort(), [...ids].sort(), 'and they are kept');
