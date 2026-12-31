@@ -3,6 +3,7 @@ paths:
   - "public/sim.js"
   - "public/content.js"
   - "public/lore.js"
+  - "public/march.js"
 ---
 
 # Match events
@@ -41,6 +42,16 @@ paths:
 ## Endless and Citadel
 - Endless ends only when no Ember is left, and difficulty climbs at half pace.
 - Modes come from `join`; `begin` in `server.js` cleans them. Citadel: only team 0, the server refuses other seats. Daily: seed is the client's UTC day. Stakes: rules read `s.stake >= n`, so each includes those below. Which Stakes a player may pick is checked only in the client.
+
+## The Cradle March
+- `s.march` is the Cradle, `undefined` when the mode is off. The track and Anchors are derived (`trackPoint`, `openAnchors`), never state.
+- **Ask `emberOf(s, team)` for the Ember a team keeps or an AI enemy wants.** `T.ember` in a March is a cold Hearthstone that nothing may hurt.
+- `march.js` and `sim.js` import each other, so `march.js` may read `sim.js` only inside functions.
+- `opts.march` is not in the server's `mode`: `begin` lays `mode` over the state, which would replace the Cradle with `true`.
+- In a March every team shares one flow field, made again when the Cradle changes cell.
+- A leg counts as 1100 long for every team, although Amber's is 1% shorter, so nobody pays for the map.
+- Draws come from a break on the last night. The Tide's `power` and the Cradle's `hp` set how many; hauling speed sets how many are won at the Hearthstone.
+- Bots leave rival heroes alone at night while the Tide is in sight, and go back to the Cradle in threes. Without both, each died about 33 times a match (about 18 with them).
 
 ## Lore Fragments
 - `s.lore` is `undefined` when there are none. A campaign mission lays none.

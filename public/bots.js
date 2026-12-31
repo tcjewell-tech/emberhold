@@ -5,6 +5,7 @@ import { TEAM_SIZE, heroDef, visible, nearerMid, mapTerrain, inArena, RELIC_IDS,
 import { BOT_DIFFICULTIES } from './rooms.js';
 import { nearestGrove, groveStatus, terrainRaycast, terrainBlocked } from './maps.js';
 import { campaignBotDirective } from './campaign.js';
+import { emberOf, marchBotOrder, marchPost, MARCH, STAND_OFF } from './march.js';
 
 // Best first. Completing a duo moves a choice up fifteen places: ten in the lists as written here, which the Thaw's eight make half as long again.
 const PRIORITY = {
@@ -61,7 +62,7 @@ for (const [kind, order] of Object.entries(PRIORITY)) {
 
 function draftPick(s, h) {
   if (h.draft.mastery) {
-    const { choices } = h.draft, em = s.teams[h.team].ember;
+    const { choices } = h.draft, em = emberOf(s, h.team);
     return choices.indexOf(em.hp < em.max * 0.75 ? 'mend_ember' : choices.includes('empower') ? 'empower' : 'scrap');
   }
   let best = 0, score = Infinity;
@@ -137,9 +138,12 @@ const BLUEPRINTS = TEAMS.map((T) => {
 // A team with 80 or more is free to spend: no piece costs more than 45, so that follows from the reserve by itself.
 export const RESERVE = 35;
 
-/** The next blueprint piece, missing or not yet upgraded, that the team can afford and still keep `reserve` Scrap; or null (save up, or nothing left). */
-export function nextPiece(s, h, reserve = 0) {
-  for (const p of BLUEPRINTS[h.team]) {
+/** The next blueprint piece, missing or not yet upgraded, that the team can afford and still keep `reserve` Scrap; or null (save up, or nothing left).
+ * site: in a March, the Anchor or the Cradle to build the same base round. */
+export function nextPiece(s, h, reserve = 0, site = TEAMS[h.team]) {
+  const dx = Math.round((site.x - TEAMS[h.team].x) / CELL), dy = Math.round((site.y - TEAMS[h.team].y) / CELL);
+  for (const b of BLUEPRINTS[h.team]) {
+    const p = dx || dy ? { ...b, cx: b.cx + dx, cy: b.cy + dy } : b;
     if (s.disabledStructs?.includes(p.type)) continue;
     const st = structAt(s, p.cx, p.cy);
     if (p.up ? !st || st.team !== h.team || st.type !== p.type || (st.tier ?? 1) >= 2 : st) continue;
@@ -152,7 +156,7 @@ export function nextPiece(s, h, reserve = 0) {
 
 /** The rival Ember to raid: the next team round, unless the other rival's Ember is clearly (20%) weaker. */
 function raidTarget(s, h) {
-  if (s.pvp === false) return null;
+  if (s.pvp === false || s.march) return null;
   const home = s.teams[h.team].ember;
   let best = null, score = Infinity;
   for (const T of s.teams) {
@@ -193,7 +197,7 @@ function pickWreck(s, h, em, maxFromHome) {
 function rivalThing(s, h, range, sight) {
   if (s.pvp === false) return null;
   const emberR2 = (range + EMBER_R) ** 2;
-  for (let k = 0; k < s.teams.length; k++) {
+  for (let k = 0; k < s.teams.length && !s.march; k++) {
     const T = s.teams[k];
     if (k !== h.team && T.alive && dist2(h.x, h.y, T.ember.x, T.ember.y) < emberR2 && visible(s, h, T.ember, sight + EMBER_R)) return T.ember;
   }
@@ -217,7 +221,7 @@ function urgency(h, o) {
  * The hostile unit in range with the least health left after weighting elite threats. Of two with the same (two rival
  * Darts, both unhurt) it is the nearer, never the one that comes first in the list of heroes: that favoured the last team.
  */
-function weakestHostile(s, h, range, sight) {
+function weakestHostile(s, h, range, sight, rivals = s.pvp !== false) {
   let best = null, bestD2 = Infinity, bestHp = Infinity;
   const r2 = range * range;
   for (const o of s.enemies) {
@@ -233,7 +237,7 @@ function weakestHostile(s, h, range, sight) {
   // A rival hero only from where it could see us and answer: a long gun picks off AI enemies past SIGHT, never a hero that cannot reply.
   const heroR2 = Math.min(r2, SIGHT2);
   for (const o of s.heroes) {
-    if (s.pvp === false || !o.alive || o.team === h.team) continue;
+    if (!rivals || !o.alive || o.team === h.team) continue;
     const d2 = dist2(h.x, h.y, o.x, o.y);
     if (d2 <= heroR2 && visible(s, h, o, sight) && (o.hp < bestHp || (o.hp === bestHp && (d2 < bestD2 || d2 === bestD2 && nearerMid(o, best))))) {
       bestHp = o.hp;
@@ -345,19 +349,21 @@ export function botInput(s, i, spend = true, difficulty = s.botDifficulty ?? 'st
   const out = { mx: 0, my: 0, aim: h.aim, fire: false, use: false, q: false, r: false, build: null, remove: null };
   if (h.draft) out.pick = draftPick(s, h);
   if (!h.alive) return out;
-  const def = heroDef(h), gun = def.gun, em = s.teams[h.team].ember;
+  const def = heroDef(h), gun = def.gun, em = emberOf(s, h.team);
   const shrine = s.shrine?.kind === 'merchant_anvil' && s.teams[h.team].scrap < SHRINES.merchant_anvil.costs.repair ? null : s.shrine;
   const night = s.phase === 'night';
   const ping = s.teams[h.team].ping;
   const rally = ping?.kind === 'boss' && nearest(s.enemies, h.x, h.y, Infinity, e => !e.dead && !e.mirage && ENEMIES[e.type].boss);
   const sight = Math.max(SIGHT, gun.range) * skill.reaction;
-  const foe = nearestHostile(s, h.team, h.x, h.y, sight);
+  // The Cradle is every team's Ember at night: while the Tide is in sight, a bot leaves rival heroes alone.
+  const tide = s.march && night ? nearest(s.enemies, h.x, h.y, sight, (e) => !e.dead && visible(s, h, e, sight)) : null;
+  const foe = tide ?? nearestHostile(s, h.team, h.x, h.y, sight);
   const foeD = foe ? gap(h, foe) : Infinity;
   const hurt = h.hp < h.max * 0.35;
   // What a player on the team has called for, while the call stands: 'defend' brings every bot home, wherever it is; 'core'
   // and 'raid' send every roaming bot, the Cog and the Forge too, to the Core (if one stands) or to the Ember the team raids.
   // In the campaign the mission may call too, or name a place (order.x, order.y); a player's call comes before its call.
-  const order = s.campaign ? campaignBotDirective(s, i) : null;
+  const order = s.campaign ? campaignBotDirective(s, i) : s.march ? marchBotOrder(s, h) : null;
   const call = s.teams[h.team].ping?.kind ?? order?.call;
   // By day, anyone close enough to help comes home when something hostile reaches the Ember.
   const defend = night || call === 'defend' || (dist2(h.x, h.y, em.x, em.y) < 1200 * 1200 && nearestHostile(s, h.team, em.x, em.y, ALARM) !== null);
@@ -366,7 +372,7 @@ export function botInput(s, i, spend = true, difficulty = s.botDifficulty ?? 'st
   // Two things send a bot straight to its goal, past the firing band it would otherwise hold round a foe:
   // transit, on its way to something that matters more than the fight (home when hurt, a patient, a repair), with no detour;
   // hold, keeping its team's count in the Core's ring, where a power-up beside the ring is still worth the step.
-  let goal = post(h.team, h.i % TEAM_SIZE), stopAt = 12, wreck = null, transit = hurt, hold = false, raiding = call === 'raid';
+  let goal = s.march ? marchPost(s, h, hurt && !night ? STAND_OFF : 0) : post(h.team, h.i % TEAM_SIZE), stopAt = 12, wreck = null, transit = hurt, hold = false, raiding = call === 'raid';
   const striker = h.kind === 'dart' || h.kind === 'prism' || h.kind === 'kestrel';
   const front = h.kind === 'anvil' || h.kind === 'cinder';
   // Anvil and Dart can break off a raid with Fortify and Dash. Cinder and
@@ -466,6 +472,14 @@ export function botInput(s, i, spend = true, difficulty = s.botDifficulty ?? 'st
     goal = order;
     stopAt = order.stopAt ?? 40;
     transit = order.transit !== false;
+    hold = order.hold === true;
+    raiding ||= order.raid === true;
+    for (const site of spend && order.sites || []) {
+      const piece = nextPiece(s, h, reserve, site);
+      if (!piece) continue;
+      if (piece.ready) out.build = { type: piece.type, cx: piece.cx, cy: piece.cy };
+      break;
+    }
   } else if (h.kind === 'cinder' && defend && hurt && !h.shield && foe && foeD < Math.max(gun.range, ENEMIES[foe.type]?.range ?? 0)) {
     // Don't stop for Mend or a grove while exposed. Spitters can still hit
     // Cinder just beyond flamethrower range, so back out of their reach too.
@@ -559,7 +573,7 @@ export function botInput(s, i, spend = true, difficulty = s.botDifficulty ?? 'st
         pick = p;
       }
     }
-    if (pick && (!hold || dist2(pick.x, pick.y, s.core.x, s.core.y) < (CORE_DEF.radius + PICK_NEAR_RING) ** 2)) {
+    if (pick && (!hold || gap(pick, s.core ?? s.march) < (s.core ? CORE_DEF.radius : MARCH.ring) + PICK_NEAR_RING)) {
       goal = pick;
       stopAt = 0;
     }
@@ -574,7 +588,7 @@ export function botInput(s, i, spend = true, difficulty = s.botDifficulty ?? 'st
   const cargo = convoy && foeD > gun.range * 0.55 && gap(h, s.convoy) < gun.range && visible(s, h, s.convoy, sight) ? s.convoy : null;
   // An Obelisk in range comes down before the pack it hastens, unless something is already at the bot's throat.
   const obelisk = s.zones && foeD > gun.range * 0.45 ? nearest(s.zones, h.x, h.y, gun.range, (z) => z.kind === 'obelisk' && visible(s, h, z, sight)) : null;
-  let target = focus || cargo || obelisk || (foeD <= gun.range ? weakestHostile(s, h, gun.range, sight) : null) || turret || (raiding ? rivalThing(s, h, gun.range, sight) : null);
+  let target = focus || cargo || obelisk || (foeD <= gun.range ? weakestHostile(s, h, gun.range, sight, s.pvp !== false && !tide) : null) || turret || (raiding ? rivalThing(s, h, gun.range, sight) : null);
   if (target?.turrets?.length) target = nearest(target.turrets, h.x, h.y, gun.range, () => true) ?? target;
   if (target) {
     out.aim = Math.atan2(target.y - h.y, target.x - h.x);
@@ -584,7 +598,7 @@ export function botInput(s, i, spend = true, difficulty = s.botDifficulty ?? 'st
       out.aim += Math.sin(phase) * (skill.aimSpread - 1) * 0.3;
       if (Math.cos(phase) > skill.reaction) out.fire = false;
     } else if (skill.reaction > 1 && target.type && ENEMIES[target.type] && !target.stun && !target.root) {
-      const d = gap(h, target), home = s.teams[target.team].ember;
+      const d = gap(h, target), home = emberOf(s, target.team);
       const lead = Math.min(0.4, d / gun.speed) * ENEMIES[target.type].speed / Math.max(1, gap(target, home));
       out.aim = Math.atan2(target.y - h.y + (home.y - target.y) * lead, target.x - h.x + (home.x - target.x) * lead);
     }

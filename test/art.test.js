@@ -116,6 +116,13 @@ test('everything the game can hold has a painter, and each one draws without thr
   }
   assert.deepEqual(Object.keys(HEROES), ALL_HERO_IDS, 'and there is no hero the loops above missed');
   TEAMS.forEach((_, k) => { art.ember(k, 60, 60, 0.5, true, 300); art.ember(k, 60, 60, 0, false, 300); });
+  const cradle = createGame(1, { march: true }).march, X = (v) => v / 2 - 800;
+  for (const along of [0, 600]) TEAMS.forEach((_, k) => drew(`leg ${k} of the March's track`, () => art.marchTrack(k, along, X, X, 700, 440, 300)));
+  for (const open of [false, true]) drew('a Mooring Anchor', () => art.marchAnchor(1, 60, 60, 0.5, 0.8, open, 300));
+  for (const over of [{}, { haul: 2, leg: 1 }, { locked: true, hp: 900 }]) {
+    drew('the Cradle\'s ring', () => art.marchRing({ ...cradle, ...over }, 90, 90, 300));
+    drew('the Cradle', () => art.marchCradle({ ...cradle, ...over }, 90, 90, over.haul ? [{ x: 40, y: 70 }] : [], 300));
+  }
   for (const kind of Object.keys(POWERUPS)) art.pickup({ kind, ttl: 2 }, 5, 5, 400);
   art.wreck(5, 5);
   drew('a shot', () => art.shot({ vx: 300, vy: 0, team: 0, owner: 1 }, 5, 5));

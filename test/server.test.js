@@ -749,6 +749,27 @@ test('Citadel takes precedence over Endless in MAIN, including a mutator request
   await a.close();
 });
 
+test('a Cradle March is started by the join or a mutator, drops Endless and the Daily Run, and survives Play again', async (t) => {
+  let game;
+  const { port } = await withServer(t, { newGame: (seed, opts) => (game = createGame(seed, opts)) });
+  const a = await connect(port);
+  for (const flags of [{ march: true }, { mutators: { march: true } }]) {
+    a.send({ t: 'join', slot: 0, endless: true, daily: '2026-12-18', ...flags });
+    assert.equal((await a.next((m) => isLobby(m) && m.running)).march, true);
+    const { s } = await a.next(isState);
+    assert.deepEqual([s.march.max, s.march.leg, s.endless, s.daily], [game.march.max, -1, false, '']);
+    game.march.along = 1e4;
+    await a.next((m) => isState(m) && m.s.phase === 'over');
+    a.send({ t: 'restart' });
+    assert.equal((await a.next((m) => isState(m) && m.s.phase === 'day')).s.march.along, 0);
+    a.send({ t: 'leave' });
+    await a.next((m) => m.t === 'left');
+  }
+  a.send({ t: 'join', slot: 0, march: 'yes' });
+  assert.equal((await a.next(isState)).s.march, undefined);
+  await a.close();
+});
+
 test('malformed daily, stake and Citadel options fall back to standard mode', async (t) => {
   for (const stake of [-1, 6, 1.5, '3']) {
     const { port } = await withServer(t, { seed: 37 });

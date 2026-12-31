@@ -140,7 +140,8 @@ unlisted room is reached only by its link.
 
 The player who made the room is its host and sets its rules for the next match (mutators): one, two
 or three teams (one is a Citadel), starting Scrap (0 to 500), day length (15 to 120 seconds), rival
-heroes on or off, bot skill (Casual, Standard or Veteran), the map, Endless, the Stake, a fixed seed,
+heroes on or off, bot skill (Casual, Standard or Veteran), the map, Endless, the Cradle March, the
+Stake, a fixed seed,
 lag compensation, and how many players fit (up to 15). The host can remove a player. When the match
 ends, Play again is a vote: more than half the room starts the next match with the same heroes and
 seats. A player whose team the host has removed goes back to hero select when the next match
@@ -211,7 +212,7 @@ is half as steep as in a normal match. The first player in picks the mode; Play 
 
 ## Citadel, the Daily Run and Ember Stakes
 
-The bar over the teams on the hero select screen has three more choices. Like Endless mode they
+The bar over the teams on the hero select screen has more choices. Like Endless mode they
 belong to whoever starts the match, show (greyed) what a match in progress was started with, and
 are kept by Play again.
 
@@ -238,6 +239,25 @@ Stake I is open from the start. The rest open with trophies (2, 5, 10 and 15 of 
 clearing the Stake below: win a normal match on it, or reach night 10 of an Endless or Citadel
 match with your Ember standing. A locked Stake says in the list what opens it. The match's
 Stake, Citadel and Daily Run show as a short tag beside the clock (S3, CIT, DAILY).
+
+## Cradle March
+
+Tick **Cradle March** on the hero select screen (or in a room's rules) and there is only one Ember. It
+burns in a chain cradle in the middle of the arena, and each team wants it on its own Hearthstone.
+
+- **By day** the team with the most living heroes in the Cradle's ring hauls it towards home. On a rival's
+  leg of the track it goes back to the middle first. Three heroes haul as fast as five; a tie holds it.
+- **Mooring Anchors** stand along each leg. Once the Cradle has passed one on your leg, your team can
+  build round it from anywhere. Near the Cradle anyone may build, a rival's Hearthstone or not.
+- **At dusk** the Cradle drops its chains, and every AI enemy goes for it. The Hearthstones are cold and
+  cannot be attacked. If the Cradle breaks, it is thrown back to the middle at half health. Dawn mends
+  part of it.
+- **You win** by hauling it home. After night 8 the team whose leg it stands on wins; in the very middle
+  it is a draw.
+
+There is no Core and there are no shrines. The top panel shows the Cradle's health and how far it is along
+whose leg. With **Citadel** ticked too it is a co-op escort: haul it home against the Ash, who also contest
+the ring by day, and a broken Cradle ends the run. The March is never Endless or the Daily Run.
 
 ## Dawn Relic Draft and Duo Synergies
 
@@ -768,12 +788,14 @@ runs Turrets, Frost Pylons, Spikes and Shield Generators at 2x speed for 8 secon
 npm test
 npm run balance
 npm run balance:endless
+npm run balance:march
 ```
 
 `npm run balance` plays 60 bot-only matches and reports each hero's damage, kills and deaths
 beside the lineup's average, failing if a hero strays too far from it.
 `npm run balance:endless` plays 12 endless matches and reports how many nights they last, how long
 the last Ember stands alone, and the numbers of the team that was last standing.
+`npm run balance:march` plays 30 bot-only Cradle Marches and checks their length and who wins.
 
 `public/sim.js` holds every rule and runs headless, with the expansions' tables in `public/content.js`
 and `public/content-thaw.js`

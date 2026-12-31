@@ -14,6 +14,7 @@ import { createRunTelemetry } from './telemetry.js';
 import { buildMatchInsights } from './analytics.js';
 import { PING_WHEEL, sliceById, sliceFromVector, createPingTracker, createKillFeed } from './pings.js';
 import { generateMap, groveStatus } from './maps.js';
+import { MARCH, emberOf, marchEnd, openAnchors, trackPoint } from './march.js';
 import { captureBlueprint, previewBlueprint, createBlueprintQueue, createBlueprintStore } from './blueprints.js';
 import { parseReplay, createReplayPlayer, createReplayLibrary } from './replay.js';
 import { SCENARIO_IDS, evaluateTutorial, evaluateScenarioMedal, createScenarioStore } from './scenarios.js';
@@ -46,7 +47,7 @@ const lightMask = Object.assign(document.createElement('canvas'), { width: 256, 
 }
 
 const VIEW = { w: 704, h: 440 }; // the most art pixels any screen shows, so a big monitor is no advantage
-const FX_SOUND = { ring: 'Shockwave', dash: 'Dash', heal: 'Mend', down: 'Hero down', scrap: 'Scavenge', ult: 'Ultimate', pop: 'Hit', blast: 'Hit', power: 'Power-up', capture: 'Power-up', fix: 'Build', arc: 'Arc', relic: 'Relic', streak: 'Streak', shrine: 'Shrine', blink: 'Blink', sprint: 'Sprint', scrapdrop: 'ScrapDrop', goldrush: 'Goldrush', unity: 'Unity', flame: 'Flame', nova: 'Nova', orbital: 'Orbital', snare: 'Snare', reflect: 'Reflect', shatter: 'Shatter', mortar: 'Mortar', jump: 'JumpPad', eruption: 'Eruption', ventTelegraph: 'Telegraph', hex: 'Hex', burrow: 'Burrow', leech: 'Leech', beam: 'Beam', split: 'Split', convoy: 'Convoy', lore: 'Lore', breakwater: 'SurgeWave', maelstrom: 'Vortex', rootling: 'Rootling', canopy: 'Bloom', harpoon: 'Harpoon', salvo: 'Salvo', arc_chain: 'ArcBeacon', repair_spark: 'ScrapPress', foghorn: 'Foghorn', tether: 'Tether', obelisk: 'Obelisk', stance_shift: 'StanceShift', ring_break: 'RingBreak', shroud_meteor: 'ShroudMeteor', tide_surge: 'TideSurge', crystal_pulse: 'Resonance', grove_bloom: 'GroveBloom', craneTelegraph: 'Telegraph', craneDrop: 'Mortar' };
+const FX_SOUND = { ring: 'Shockwave', dash: 'Dash', heal: 'Mend', down: 'Hero down', scrap: 'Scavenge', ult: 'Ultimate', pop: 'Hit', blast: 'Hit', power: 'Power-up', capture: 'Power-up', fix: 'Build', arc: 'Arc', relic: 'Relic', streak: 'Streak', shrine: 'Shrine', blink: 'Blink', sprint: 'Sprint', scrapdrop: 'ScrapDrop', goldrush: 'Goldrush', unity: 'Unity', flame: 'Flame', nova: 'Nova', orbital: 'Orbital', snare: 'Snare', reflect: 'Reflect', shatter: 'Shatter', mortar: 'Mortar', jump: 'JumpPad', eruption: 'Eruption', ventTelegraph: 'Telegraph', hex: 'Hex', burrow: 'Burrow', leech: 'Leech', beam: 'Beam', split: 'Split', convoy: 'Convoy', lore: 'Lore', breakwater: 'SurgeWave', maelstrom: 'Vortex', rootling: 'Rootling', canopy: 'Bloom', harpoon: 'Harpoon', salvo: 'Salvo', arc_chain: 'ArcBeacon', repair_spark: 'ScrapPress', foghorn: 'Foghorn', tether: 'Tether', obelisk: 'Obelisk', stance_shift: 'StanceShift', ring_break: 'RingBreak', shroud_meteor: 'ShroudMeteor', tide_surge: 'TideSurge', crystal_pulse: 'Resonance', grove_bloom: 'GroveBloom', craneTelegraph: 'Telegraph', craneDrop: 'Mortar', anchor: 'Tier3', cradle_lock: 'Harpoon', cradle_break: 'Ember lost' };
 const SPARING = new Set(['pop', 'blast', 'arc_chain']); // effects that come in bunches (a hit a pellet, an arc a link): two sounds a snapshot is all of them
 // What each boss winds up to: the countdown its enemy carries, how far the blow reaches (world units; 90 is the brood's burst, as sim.js draws it), and the colour of the warning on the ground.
 // The Leviathan's guns fire without a wind-up (no field); the Void Weaver's and the Hollow Star's beam carries its charge as a negative `age`, and has no ring (reach 0). The Chorus changes stance on a clock that is not on the wire (no field): its aura shows which.
@@ -480,12 +481,12 @@ function renderSelect() {
       join.disabled = state !== 'Open';
       join.setAttribute('aria-label', `${HEROES[kind].name}, Team ${T.name}, ${state.toLowerCase()}`);
       join.append(portrait(kind, team, 0, aspect), el('em', '', state));
-      join.onclick = () => takeSeat({ t: 'join', slot: i, key, endless: $('endless').checked, citadel: $('citadel').checked, stake: Number($('stake').value) || 0, daily: $('daily').checked ? today() : '', kind: choiceOf(i).kind, aspect: choiceOf(i).aspect, map: $('mapPick').value, playerName: playerName() });
+      join.onclick = () => takeSeat({ t: 'join', slot: i, key, endless: $('endless').checked, citadel: $('citadel').checked, march: $('march').checked, stake: Number($('stake').value) || 0, daily: $('daily').checked ? today() : '', kind: choiceOf(i).kind, aspect: choiceOf(i).aspect, map: $('mapPick').value, playerName: playerName() });
       cells.push(join);
     }
   });
   $('teams').replaceChildren(...cells);
-  rosterUI.update({ heroChoices, slot: rosterSlot, mutators: room?.mutators ?? (citadel ? { citadel: true } : null), taken: lobby.humans });
+  rosterUI.update({ heroChoices, slot: rosterSlot, mutators: room?.mutators ?? (citadel ? { citadel: true, march: $('march').checked } : null), taken: lobby.humans });
   showCareer();
 }
 /** The hero a slot will play: the one picked for it on the roster (the server's lobby echoes every pick), else the slot's own. */
@@ -516,23 +517,25 @@ const stakeLock = (k) => `${STAKE_THRESHOLDS[k]} trophies, or clear ${STAKES[k -
  */
 function renderModes() {
   const run = lobby.running, open = unlockedStakes(trophies), date = run && lobby.daily ? lobby.daily : today(), best = dailyBest(date);
-  if (run) for (const id of ['endless', 'citadel', 'daily']) $(id).checked = Boolean(lobby[id]);
+  if (run) for (const id of ['endless', 'citadel', 'march', 'daily']) $(id).checked = Boolean(lobby[id]);
   const stake = run ? lobby.stake : Math.min(Number($('stake').value) || 0, open);
   $('stake').replaceChildren(...STAKES.map((S, k) => Object.assign(new Option(k > open ? `${S.name} (locked: ${stakeLock(k)})` : S.name, k), { disabled: k > open && k !== stake })));
   $('stake').value = stake;
   $('stake').title = STAKES[stake].text;
-  for (const id of ['endless', 'citadel', 'daily', 'stake']) $(id).disabled = run;
+  for (const id of ['endless', 'citadel', 'march', 'daily', 'stake']) $(id).disabled = run;
   $('dailyInfo').textContent = `${date}${best ? ` · best night ${best}` : ''}`;
   $('modeText').textContent = [
     run && 'A match is in progress: join it as it was started.',
     $('endless').checked && 'Endless: play on until every Ember has fallen; each night is harder than the last.',
-    $('citadel').checked && 'Citadel: co-op against the AI alone. Everyone defends Team Amber\'s Ember for as many nights as it lasts.',
+    $('march').checked && ($('citadel').checked ? 'Cradle March, as a Citadel: co-op against the AI alone. Haul the one Ember home to Team Amber\'s Hearthstone; if its Cradle breaks, the run is over.'
+      : 'Cradle March: there is one Ember, in a chain cradle. Stand by it to haul it to your Hearthstone by day, and guard it at night.'),
+    $('citadel').checked && !$('march').checked && 'Citadel: co-op against the AI alone. Everyone defends Team Amber\'s Ember for as many nights as it lasts.',
     stake > 0 && `${STAKES[stake].name}: ${STAKES[stake].text}${stake > 1 ? ', on top of every Stake below it' : ''}.`,
   ].filter(Boolean).join(' ');
 }
-// Endless and Citadel are one or the other: a Citadel already plays on until its Ember falls.
-for (const [id, other] of [['endless', 'citadel'], ['citadel', 'endless'], ['stake'], ['daily']]) $(id).onchange = () => {
-  if (other && $(id).checked) $(other).checked = false;
+// Endless and Citadel are one or the other: a Citadel already plays on until its Ember falls. A March has its own end, and is never the Daily Run.
+for (const [id, ...others] of [['endless', 'citadel', 'march'], ['citadel', 'endless'], ['march', 'endless', 'daily'], ['stake'], ['daily', 'march']]) $(id).onchange = () => {
+  if ($(id).checked) for (const other of others) $(other).checked = false;
   if (lobby) renderSelect();
 };
 
@@ -565,7 +568,8 @@ function recordRun(s) {
 const mates = () => HERO_IDS.map((_, k) => teamOf(slot) * TEAM_SIZE + k).filter((i) => i !== slot);
 /** The table row of the hero in slot i as the match has it (its kind, and its Aspect's Q and R), else as it was picked. */
 const defAt = (i) => (latest?.heroes[i] ? heroDef(latest.heroes[i]) : HEROES[choiceOf(i).kind]);
-let hudKind = ''; // the hero (kind and Aspect) the HUD was last set up for
+let hudKind = ''; // the hero (kind and Aspect) and mode the HUD was last set up for
+const hudKey = (s) => `${s.heroes[slot].kind}:${s.heroes[slot].aspect ?? 0}:${s.march !== undefined}`;
 
 /**
  * A Relic's icon on a canvas of its own (the cached sprite can be in only one place on the page), named in its tooltip.
@@ -595,15 +599,16 @@ const synergyBadge = (id, short) => Object.assign(el('b', 'syn', short ? SYNERGI
 
 function setupHud() {
   const team = teamOf(slot), d = defAt(slot);
-  hudKind = latest?.heroes[slot] ? `${latest.heroes[slot].kind}:${latest.heroes[slot].aspect ?? 0}` : '';
+  hudKind = latest?.heroes[slot] ? hudKey(latest) : '';
   $('embers').replaceChildren(
-    ...TEAMS.map((T, k) => {
+    ...(latest?.march ? [0, 1] : TEAMS).map((T, k) => { // a March has one Ember: its Cradle's health, then how far along whose leg it is (filled in by hud)
       const box = el('div', k === team ? 'ember mine' : 'ember'), top = el('span'), bar = el('div', 'bar');
-      box.style.setProperty('--team', T.color);
-      box.title = k === team ? `Team ${T.name}: your Ember` : `Team ${T.name}'s Ember`;
-      top.append(el('b', '', T.name), el('em', 'num'));
+      if (latest?.march) box.className = 'ember wide';
+      box.style.setProperty('--team', latest?.march ? 'var(--good)' : T.color);
+      box.title = latest?.march ? (k ? 'How far the Cradle is along a team\'s leg of the track: at 100% that team wins' : 'The Cradle\'s health') : k === team ? `Team ${T.name}: your Ember` : `Team ${T.name}'s Ember`;
+      top.append(el('b', '', T.name ?? 'Cradle'), el('em', 'num'));
       bar.append(el('i'));
-      box.append(top, ...(prefs.contrast ? [el('small', '', PIPS[k])] : []), bar); // in high contrast the team's shape sits at the head of its bar: the name's line has no room for it
+      box.append(top, ...(prefs.contrast ? [el('small', '', latest?.march ? '' : PIPS[k])] : []), bar); // in high contrast the team's shape sits at the head of its bar: the name's line has no room for it
       return box;
     }),
   );
@@ -668,7 +673,7 @@ const later = (fn) => setTimeout(fn, Math.max(0, snaps.at(-1).at - timeline.at(p
 
 /** Play what changed since the last snapshot: new shots and effects near the camera, the turn of day, our Ember being hit. */
 function hear(s) {
-  const team = teamOf(slot), mine = slot >= 0 ? s.teams[team] : null, now = performance.now();
+  const team = teamOf(slot), mine = slot >= 0 ? s.teams[team] : null, ember = mine && emberOf(s, team), now = performance.now();
   if (heard.id && mine) { // not on the first snapshot, when everything is new
     const guns = new Map();
     for (const sh of s.shots) {
@@ -684,13 +689,18 @@ function hear(s) {
       if (f.id <= heard.id || spells.hides(f.id)) continue; // our own Q or R was heard when we pressed it
       const ours = (f.kind === 'relic' || f.kind === 'scrap' || f.kind === 'heal') && f.owner === slot && fresh(pickAt); // our own pick (a Relic or a Mastery card) was heard when we clicked its card
       if (f.kind === 'fall') sound.play('Ember lost', 0.7);
-      else if (!ours && FX_SOUND[f.kind] && (!SPARING.has(f.kind) || (bunched[f.kind] = (bunched[f.kind] ?? 0) + 1) <= 2)) sound.play(FX_SOUND[f.kind], near(f) * (f.kind === 'pop' ? 0.5 : 1), pan(f));
+      else if (!ours && FX_SOUND[f.kind] && (!SPARING.has(f.kind) || (bunched[f.kind] = (bunched[f.kind] ?? 0) + 1) <= 2)) sound.play(FX_SOUND[f.kind], f.kind === 'cradle_break' ? 0.7 : near(f) * (f.kind === 'pop' ? 0.5 : 1), pan(f));
       if (f.kind === 'streak') { // a kill streak's milestone, called out over whoever is on it
         const on = s.heroes.filter((o) => o.team === f.team && o.alive && o.streak > 0 && o.streak % 5 === 0).sort((a, b) => dist2(a.x, a.y, f.x, f.y) - dist2(b.x, b.y, f.x, f.y))[0];
         const n = on?.streak ?? 5;
         popText(f.x, f.y - 60, `${n}X ${n >= 15 ? 'GODLIKE' : n >= 10 ? 'RAMPAGE' : 'STREAK'}!`, GOLD, true, 1100);
       }
       if (f.kind === 'capture') say(`Team ${TEAMS[f.team].name} took the Core${s.teams[f.team].coreBuff > 0 ? ': Core Blessing until dawn' : ''}`); // a capture cut short by the dusk brings no Blessing
+      if (f.kind === 'cradle_break') {
+        if (!s.citadel) say('The Cradle broke: it is back in the middle, at half health');
+        later(() => boom('fall', f, [], 0.35));
+      }
+      if (f.kind === 'anchor') badge(`Team ${TEAMS[f.team].name} can build at a new Anchor`);
       if (f.kind === 'fall') later(() => boom('fall', f, [TEAMS[f.team].color, TEAMS[f.team].color], 0.35)); // felt, a little, wherever you are
       else if (f.kind === 'pop' && f.r >= BOSS_POP) later(() => boom('colossus', f)); // any boss going down
       else if ((f.kind === 'ring' && f.team < 0) || f.kind === 'blink') later(() => boom('slam', f)); // a Colossus's ground-slam, an Ash Sovereign's step
@@ -712,13 +722,13 @@ function hear(s) {
       else if (s.phase === 'day') sound.play('Dawn');
       else if (s.phase === 'over' && !s.campaign) sound.stinger(s.winner === team); // Victory or Defeat (a mission has its own, among its cues)
     }
-    if (mine.ember.hp < heard.hp && now > heard.hitAt + 900) {
+    if (ember.hp < heard.hp && now > heard.hitAt + 900) {
       heard.hitAt = now;
       sound.play('Ember hit', 0.8);
     }
-    if (mine.ember.hp < heard.hp) {
+    if (ember.hp < heard.hp) {
       alarmUntil = now + 1500;
-      badge('Ember under attack', 1500, 'bad');
+      badge(s.march ? 'Cradle under attack' : 'Ember under attack', 1500, 'bad');
     }
     // A teammate's new structure. Our own was heard when we ordered it (see place).
     if (s.structs.some((st) => st.id > heard.id && st.team === team && st.ttl === 0 && !builder.has(st.cx, st.cy))) sound.play('Build', 0.7);
@@ -763,7 +773,7 @@ function hear(s) {
     if (campHeard?.cutscene && !s.campaign?.cutscene) sendInput(); // nothing was sent under the cutscene: say which keys are held now
   }
   campHeard = s.campaign ?? null;
-  Object.assign(heard, { id: s.nextId - 1, phase: s.phase, hp: mine ? mine.ember.hp : 0 });
+  Object.assign(heard, { id: s.nextId - 1, phase: s.phase, hp: mine ? ember.hp : 0 });
 }
 
 /** Where a world point sits left to right across the view, -1 to 1, for the stereo of what it sounds. */
@@ -858,14 +868,23 @@ function badge(text, ms = 4000, cls = '') {
   b.timer = setTimeout(() => b.remove(), ms);
 }
 
+/** How a March was won or lost, for the end screen: its headline and the line under it. */
+function marchResult(s, nights) {
+  const M = s.march, how = marchEnd(s)?.how, name = TEAMS[s.winner]?.name;
+  if (s.citadel) return how === 'home' ? ['The Ember is home', `Cradle March: hauled home after ${nights}`] : ['The Cradle is broken', `Cradle March: it held for ${nights}`];
+  if (how === 'home') return [`Team ${name} wins`, `They hauled the Cradle home after ${nights}`];
+  if (s.winner < 0) return ['Nobody takes the Ember home', `The Cradle stood in the middle after ${nights}: a draw`];
+  return [`Team ${name} wins`, `After ${nights} the Cradle stood on their leg, ${Math.round((M.along / MARCH.leg) * 100)}% of the way home`];
+}
+
 /** React to changes between snapshots: phase banners, fallen teams, the end screen. */
 function onState(s) {
   if (slot < 0) return;
   const team = teamOf(slot), first = !seen.phase;
-  if (`${s.heroes[slot].kind}:${s.heroes[slot].aspect ?? 0}` !== hudKind) setupHud(); // a new match may give this seat another hero
+  if (hudKey(s) !== hudKind) setupHud(); // a new match may give this seat another hero, or be a March
   if (s.phase !== seen.phase || s.wave !== seen.wave) {
-    if (s.phase === 'night') say(s.eclipse ? `Night ${s.wave}, ${ECLIPSES[s.eclipse].name}: ${ECLIPSES[s.eclipse].text}` : `Night ${s.wave}: defend your Ember`);
-    else if (s.phase === 'day') say(s.citadel ? `Day ${s.wave + 1}: scavenge and build` : `Day ${s.wave + 1}: scavenge, build, raid`);
+    if (s.phase === 'night') say(s.eclipse ? `Night ${s.wave}, ${ECLIPSES[s.eclipse].name}: ${ECLIPSES[s.eclipse].text}` : `Night ${s.wave}: defend ${s.march ? 'the Cradle' : 'your Ember'}`);
+    else if (s.phase === 'day') say(s.march ? `Day ${s.wave + 1}: haul the Cradle home` : s.citadel ? `Day ${s.wave + 1}: scavenge and build` : `Day ${s.wave + 1}: scavenge, build, raid`);
     if (s.phase === 'night' && s.eclipse) badge(`Eclipse dusk: ${ECLIPSES[s.eclipse].name}`);
   }
   const call = s.teams[team].ping; // a teammate's call shows here as our own does
@@ -890,6 +909,7 @@ function onState(s) {
     const nights = `${s.wave} ${s.wave === 1 ? 'night' : 'nights'}`, played = Boolean(seen.phase); // only a match we saw being played counts
     $('result').textContent = s.citadel ? 'The Citadel has fallen' : s.winner < 0 ? 'No Ember survives' : `Team ${TEAMS[s.winner].name} ${s.endless ? 'held out longest' : 'wins'}`;
     const sub = [s.citadel ? `Citadel: your Ember held for ${nights}` : s.endless ? `Endless mode: the last Ember fell after ${nights}` : s.winner === team ? 'Your Ember holds' : 'Your Ember is lost'];
+    if (s.march) [$('result').textContent, sub[0]] = marchResult(s, nights);
     if (s.stake > 0) sub.push(STAKES[s.stake].name);
     if (s.daily) { // the Daily Run: the furthest night this computer reached in that day's match
       const best = dailyBest(s.daily), beaten = played && s.wave > best;
@@ -935,12 +955,23 @@ function hud() {
   const left = s.enemies.length + s.pending;
   // Under an Eclipse its name leads the line, and the count is cut short to keep it on one. A match that is not the
   // standard one says so in a short tag at the line's end (its Ember Stake, Citadel, the Daily Run), spelled out in the tooltip.
-  const tags = [s.stake > 0 && `S${s.stake}`, s.citadel && 'CIT', s.daily && 'DAILY'].filter(Boolean).join(' '), tag = tags && ` · ${tags}`;
-  $('phase').title = [s.stake > 0 && STAKES[s.stake].name, s.citadel && 'Citadel', s.daily && `Daily Run ${s.daily}`].filter(Boolean).join(' · ');
+  const tags = [s.stake > 0 && `S${s.stake}`, s.citadel && 'CIT', s.march && 'MARCH', s.daily && 'DAILY'].filter(Boolean).join(' '), tag = tags && ` · ${tags}`;
+  $('phase').title = [s.stake > 0 && STAKES[s.stake].name, s.citadel && 'Citadel', s.march && 'Cradle March', s.daily && `Daily Run ${s.daily}`].filter(Boolean).join(' · ');
   $('phaseInfo').textContent = s.phase === 'night' ? (s.eclipse ? `${ECLIPSES[s.eclipse].name} · ${left} left` : tags ? `${left} left${tag}` : `${left} AI ${left === 1 ? 'enemy' : 'enemies'} left`)
     : s.phase === 'day' ? (s.campaign?.clock === 'held' ? `The day holds${tag}` : tags ? `${tags.length > 8 ? 'Dusk' : 'Night in'} ${Math.ceil(s.timer)}s${tag}` : `Night falls in ${Math.ceil(s.timer)}s`) : ''; // with all three tags the line is cut to 23 letters: the top panel stays inside the HUD's 12%
 
-  [...$('embers').children].forEach((box, k) => {
+  if (s.march) {
+    const M = s.march, [health, way] = $('embers').children, L = TEAMS[M.leg];
+    health.classList.toggle('hit', now < alarmUntil);
+    health.querySelector('em').textContent = `${Math.ceil((M.hp / M.max) * 100)}%`; // the number itself is too wide for the box
+    width(health, M.hp / M.max);
+    way.classList.toggle('mine', M.leg === h.team);
+    way.style.setProperty('--team', L?.color ?? GOLD);
+    way.querySelector('b').textContent = L?.name ?? 'Middle';
+    way.querySelector('em').textContent = `${Math.floor((M.along / MARCH.leg) * 100)}%`;
+    width(way, M.along / MARCH.leg);
+    if (way.querySelector('small')) way.querySelector('small').textContent = PIPS[M.leg] ?? '';
+  } else [...$('embers').children].forEach((box, k) => {
     const E = s.teams[k];
     box.classList.toggle('fallen', !E.alive);
     box.classList.toggle('hit', k === h.team && now < alarmUntil);
@@ -1108,6 +1139,8 @@ let sightMemo = { s: null, see: null };
 const lampSight = (s, st) => STRUCTS.lamp.revealRadius + (links(s).byId[st.id]?.counts.forward_bastion ? ADJACENCY_SYNERGIES.forward_bastion.effect.lampRevealBonus : 0);
 /** Our team's finished Lamps: each lets us build round it, wherever we stand. */
 const ourLamps = (s) => s.structs.filter((st) => st.type === 'lamp' && st.team === teamOf(slot) && !(st.wait > 0));
+/** Where our team may build from anywhere, as [centre, radius]: round our Lamps and, in a March, our open Anchors. */
+const buildSpots = (s) => [...ourLamps(s).map((st) => [st, STRUCTS.lamp.buildRadiusBonus]), ...openAnchors(s, teamOf(slot)).map((p) => [p, MARCH.anchorReach])];
 /** null while everything shows; else { hero(i), enemy(id), radar(o) }, worked out once for each snapshot (s: latest). */
 function sightOf(s) {
   const own = slot >= 0 ? s?.heroes[slot] : null;
@@ -1117,7 +1150,7 @@ function sightOf(s) {
   if (sightMemo.s === s) return sightMemo.see;
   const team = teamOf(slot), T = s.teams[team], eyes = [];
   for (const h of s.heroes) if (h.alive && h.team === team) eyes.push([h, VISION.hero]);
-  if (T.alive) eyes.push([{ x: T.ember.x, y: T.ember.y, team }, VISION.ember]);
+  if (T.alive) eyes.push([{ x: emberOf(s, team).x, y: emberOf(s, team).y, team }, VISION.ember]);
   const near = [...eyes]; // the minimap's radar is round our heroes and our Ember, not our structures
   for (const st of s.structs) if (st.team === team && !(st.wait > 0)) eyes.push([st, st.type === 'lamp' ? lampSight(s, st) : STRUCTS[st.type]?.range ?? CELL * 3]);
   const seen = (o) => eyes.some(([eye, r]) => dist2(eye.x, eye.y, o.x, o.y) <= r * r && visible(s, eye, o, r));
@@ -1145,14 +1178,23 @@ function minimap() {
   mini.beginPath();
   mini.arc(ARENA.x * k, ARENA.y * k, ARENA.r * k, 0, 7);
   mini.stroke();
+  if (s.march) TEAMS.forEach((T, i) => { // the three legs of the Cradle's track, and their Anchors
+    if (!s.teams[i].alive) return;
+    mini.strokeStyle = `${T.color}66`;
+    mini.beginPath();
+    mini.moveTo(ARENA.x * k, ARENA.y * k);
+    mini.lineTo(T.x * k, T.y * k);
+    mini.stroke();
+    for (const a of MARCH.anchors) dot(trackPoint(i, a), 3, s.march.leg === i && a <= s.march.along ? T.color : `${T.color}66`);
+  });
   for (const st of s.structs) dot(st, 2, `${TEAMS[st.team].color}99`);
   for (const w of s.wrecks) dot(w, w.drop ? 3 : 2, w.drop ? GOLD : '#a8744f'); // a Scrap drop shows larger, in gold
   for (const p of s.pickups) dot(p, 3, '#ffffff');
   for (const p of s.lore ?? []) dot(p, 4, '#c89bff'); // Lore Fragments, in violet
-  if (buildType && slot >= 0) for (const st of ourLamps(s)) { // while we build: where our Lamps let us
+  if (buildType && slot >= 0) for (const [st, r] of buildSpots(s)) { // while we build: where our Lamps and open Anchors let us
     mini.strokeStyle = 'rgba(255,213,122,0.6)';
     mini.beginPath();
-    mini.arc(st.x * k, st.y * k, STRUCTS.lamp.buildRadiusBonus * k, 0, 7);
+    mini.arc(st.x * k, st.y * k, r * k, 0, 7);
     mini.stroke();
   }
   if (s.core) dot(s.core, 6, GOLD);
@@ -1168,6 +1210,7 @@ function minimap() {
     mini.fill();
   });
   for (const h of s.heroes) if (h.alive && (!see || see.hero(h.i))) dot(h, h.i === slot ? 5 : 3, h.i === slot ? '#ffffff' : TEAMS[h.team].color); // a rival hidden in brush, behind a pillar or in the Fog is not on the map either
+  if (s.march) { dot(s.march, 9, '#10131f'); dot(s.march, 7, '#ff9a3a'); }
   const hw = innerWidth / 2 / cam.scale, hh = innerHeight / 2 / cam.scale;
   mini.strokeStyle = 'rgba(255,255,255,0.5)';
   mini.strokeRect((cam.x - hw) * k, (cam.y - hh) * k, hw * 2 * k, hh * 2 * k);
@@ -1191,7 +1234,7 @@ function targetInRange(s, h) {
   if (s.pvp === false) return false; // rivals' structures and Embers take no shots with PvP off
   const r2 = range * range;
   if (s.structs.some((st) => st.team !== h.team && dist2(px, py, st.x, st.y) <= r2)) return true;
-  return s.teams.some((T, k) => k !== h.team && T.alive && dist2(px, py, T.ember.x, T.ember.y) <= (range + EMBER_R) ** 2);
+  return !s.march && s.teams.some((T, k) => k !== h.team && T.alive && dist2(px, py, T.ember.x, T.ember.y) <= (range + EMBER_R) ** 2);
 }
 
 /** Held state goes out 30 times a second; one-shot orders (q, r, shoot, build, remove) ride along at once. */
@@ -1818,6 +1861,11 @@ function showHelp(open) {
     el('h3', '', 'The Core, on every other day from the second'),
     line('Hold its ring', `with more heroes than any rival for ${CORE_DEF.captureTime} seconds to take it: ${CORE_DEF.scrapReward} Scrap, your Ember mended by ${CORE_DEF.emberHeal}, and ${CORE_DEF.ultGrant}% Ultimate and ${CORE_DEF.rush} s of Rush for each of your living heroes.`),
     line('Core Blessing.', `Taking it whole also blesses your team until the next dawn, the night included: ${more(CORE_BUFF.dmg)}% more gun damage, ${more(CORE_BUFF.rate)}% faster fire and ${more(CORE_BUFF.speed)}% more speed. A capture cut short by the dusk pays half, with no Rush and no Blessing.`),
+    el('h3', '', 'The Cradle March, a mode of its own'),
+    line('One Ember,', `in a chain cradle of ${MARCH.hp} health. By day the team with the most heroes within ${MARCH.ring} units hauls it towards its own Hearthstone, off a rival's leg of the track first. Three haulers are as fast as five; a tie holds it.`),
+    line('Mooring Anchors.', `Each one the Cradle has passed on your leg lets your team build within ${MARCH.anchorReach} units of it. Within ${MARCH.fortify} units of the Cradle nobody's Hearthstone forbids building.`),
+    line('At dusk', `it drops its chains, and every AI enemy goes for it. If it breaks it is thrown back to the middle at ${Math.round(MARCH.broken * 100)}% health. Dawn mends ${Math.round(MARCH.mend * 100)}%.`),
+    line('It is won', `by hauling the Cradle home, or, when night ${MARCH.lastNight} ends, by the team whose leg it stands on. With Citadel ticked too it is co-op: haul it home against the Ash, and a broken Cradle ends the run.`),
     el('h3', '', 'Scrap drops'),
     line('A gold crate under a beacon', `lands somewhere on the map every ${SCRAP_DROP.dayEvery} s by day and every ${SCRAP_DROP.nightEvery} s by night, never within ${SCRAP_DROP.minEmberDist} units of a living Ember. At most ${SCRAP_DROP.maxActive} lie at once: a new one then replaces the oldest nobody is scavenging. Scavenge it as you would a wreck, for ${SCRAP_DROP.minScrap} to ${SCRAP_DROP.maxScrap} Scrap: the further from the nearest Ember, the more. Drops are the gold dots on the map.`),
     el('h3', '', `Shrines (${SHRINE_IDS.length}), on the days between Cores`),
@@ -2594,6 +2642,9 @@ function wear(k) {
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', MOODS[k].panel);
 }
 
+/** The Embers still burning: one on each living team's Hearthstone, or the one in the Cradle, each with its colour. */
+const burning = (s) => (s.march ? [[s.march, '#ff9a3a']] : s.teams.flatMap((T, k) => (T.alive ? [[T.ember, TEAMS[k].color]] : [])));
+
 /** Night: darken the screen, with pools of light round Embers, heroes, Turrets and shots. */
 function nightfall(s, X, Y, shots) {
   dark += ((s.phase === 'night' ? 1 : 0) - dark) * 0.04;
@@ -2607,7 +2658,7 @@ function nightfall(s, X, Y, shots) {
     if (x < -r || y < -r || x > shadeCanvas.width + r || y > shadeCanvas.height + r) return;
     shade.drawImage(lightMask, x - r, y - r, r * 2, r * 2);
   };
-  for (const T of s.teams) if (T.alive) light(X(T.ember.x), Y(T.ember.y) - 6, 230);
+  for (const [E] of burning(s)) light(X(E.x), Y(E.y) - 6, 230);
   for (const h of s.heroes) if (h.alive) h.i === slot && me.known ? light(X(me.x), Y(me.y) - 6, 150) : light(X(h.x), Y(h.y) - 6, 95);
   for (const st of s.structs) if (st.type === 'turret' || st.type === 'shield' || st.type === 'frost' || st.type === 'arc_beacon' || st.type === 'press') light(X(st.x), Y(st.y), 65);
     else if (st.type === 'lamp') light(X(st.x), Y(st.y), st.wait > 0 ? 65 : 130);
@@ -2631,7 +2682,8 @@ function drawGhost(X, Y, now) {
   if (third) art.tier3(x, y, now); // the red brackets it would wear, on a gold cell: not the plain red of a cell that cannot be built on
   if (!prefs.rings) return;
   art.ring(X(me.x), Y(me.y), BUILD_RANGE * PX, 'rgba(255,255,255,0.4)', { gap: 5 });
-  for (const st of ourLamps(latest)) art.ring(X(st.x), Y(st.y), STRUCTS.lamp.buildRadiusBonus * PX, 'rgba(255,213,122,0.45)', { gap: 5 }); // and round each of our Lamps, from anywhere
+  for (const [o, r] of buildSpots(latest)) art.ring(X(o.x), Y(o.y), r * PX, 'rgba(255,213,122,0.45)', { gap: 5 }); // and round each of our Lamps and open Anchors, from anywhere
+  if (latest.march) art.ring(X(latest.march.x), Y(latest.march.y), MARCH.clear * PX, 'rgba(255,93,93,0.5)', { gap: 3 }); // no building against the Cradle
   latest.teams.forEach((T, k) => T.alive && k !== h.team && art.ring(X(T.ember.x), Y(T.ember.y), NO_BUILD_NEAR_RIVAL * PX, 'rgba(255,93,93,0.5)', { gap: 5 })); // no building inside a rival's ring
   const far = buildType === 'turret' && up?.type === 'turret' && (third || up.tier === 3) ? 40 : 0; // a third-tier Turret reaches 40 further
   const lamp = buildType === 'lamp' && STRUCTS.lamp;
@@ -2722,6 +2774,23 @@ function draw(s, now) {
     art.shrineRing(X(sh.x), Y(sh.y), sh.prog / SHRINE_DEF.channelTime, col, now); // flat on the ground, as the Core's ring is
     stand(sh.y, () => art.shrine(sh, X(sh.x), Y(sh.y), col, now));
   }
+  if (s.march) {
+    const M = s.march;
+    s.teams.forEach((T, k) => {
+      if (!T.alive) return;
+      art.marchTrack(k, M.leg === k ? M.along : 0, X, Y, W, H, now);
+      const len = Math.hypot(TEAMS[k].x - ARENA.x, TEAMS[k].y - ARENA.y), px = (ARENA.y - TEAMS[k].y) / len, py = (TEAMS[k].x - ARENA.x) / len;
+      for (const a of MARCH.anchors) {
+        const p = trackPoint(k, a);
+        if (inView(p, 140)) stand(p.y, () => art.marchAnchor(k, X(p.x), Y(p.y), px, py, M.leg === k && a <= M.along, now));
+      }
+    });
+    if (inView(M, 140)) {
+      art.marchRing(M, X(M.x), Y(M.y), now); // flat, as the Core's ring is
+      const haulers = M.haul < 0 ? [] : s.heroes.filter((h) => h.alive && h.team === M.haul && dist2(h.x, h.y, M.x, M.y) <= MARCH.ring ** 2).map((h) => (h.i === slot && me.known ? me : h));
+      stand(M.y + 8, () => art.marchCradle(M, X(M.x), Y(M.y), haulers.map((h) => ({ x: X(h.x), y: Y(h.y) })), now));
+    }
+  }
   builder.shown(s.structs);
   remover.shown(s.structs);
   const paintStruct = (st) => {
@@ -2764,7 +2833,7 @@ function draw(s, now) {
     const picker = scavengers?.get(w.id);
     if (picker) stand(w.y + 1, () => art.ring(X(w.x), Y(w.y), 17, TEAMS[picker.team].color, { turn: picker.scav / SCAV_TIME, a0: -Math.PI / 2, thick: 2 }));
   }
-  s.teams.forEach((T, k) => inView(T.ember, 120) && stand(T.ember.y + 12, () => art.ember(k, X(T.ember.x), Y(T.ember.y), T.ember.hp / T.ember.max, T.alive, now)));
+  s.teams.forEach((T, k) => inView(T.ember, 120) && stand(T.ember.y + 12, () => art.ember(k, X(T.ember.x), Y(T.ember.y), T.ember.hp / T.ember.max, T.alive && !s.march, now))); // a March's Hearthstones are cold until the Ember comes home
   for (const e of s.enemies) {
     if (see && !see.enemy(e.id)) continue; // hidden in Phantom Fog: neither the enemy nor its telegraph shows
     // A boss about to strike (a Colossus's slam in red, a Matriarch's brood in green, a Sovereign's step in violet): the
@@ -2790,7 +2859,7 @@ function draw(s, now) {
   }
   standing.sort((a, b) => a[0] - b[0]).forEach(([, paint]) => paint());
 
-  s.teams.forEach((T, k) => T.alive && inView(T.ember, 160) && art.glow(X(T.ember.x), Y(T.ember.y) - 8, 90 + 60 * dark, TEAMS[k].color, 0.2));
+  for (const [E, col] of burning(s)) if (inView(E, 160)) art.glow(X(E.x), Y(E.y) - 8, 90 + 60 * dark, col, 0.2);
   const localShots = slot >= 0 && hasRelic(s.heroes[slot], 'pierce') ? gun.shots.map((sh) => (sh.pierced ? sh : { ...sh, pierce: 1 })) : gun.shots;
   const shots = [...s.shots.filter((sh) => !gun.hides(sh.id)), ...localShots]; // our own are drawn where we predict them, not where the server last saw them
   nightfall(s, X, Y, shots);
@@ -2819,10 +2888,10 @@ function draw(s, now) {
   if (slot >= 0) for (const p of pingTracker.active(teamOf(slot))) if (inView(p, 60)) art.pingBeacon(p, X(p.x), Y(p.y), now); // our team's calls with a place
   if (wheel) art.pingWheel(X(wheel.x), Y(wheel.y), WHEEL_R, wheel.slice?.index ?? -1, now);
   // What is worth going to and is out of sight has a named arrow at the edge of the open view: our Ember while it is
-  // being hurt (red), the Core (gold), a shrine (crimson for a Blood Altar, gold for a Cursed Forge), the boss coming for us (violet).
+  // being hurt (red), a March's Cradle at any time, the Core (gold), a shrine (crimson for a Blood Altar, gold for a Cursed Forge), the boss coming for us (violet).
   if (slot >= 0 && s.teams[teamOf(slot)].alive) {
     const team = teamOf(slot), boss = s.enemies.find((e) => ENEMIES[e.type].boss && e.team === team), placed = [];
-    const marks = [[now < alarmUntil && s.teams[team].ember, ALARM, 'EMBER'], [s.core, GOLD, 'CORE'], [s.shrine, s.shrine?.kind === 'blood_altar' ? '#e8718f' : GOLD, 'SHRINE'], [boss, '#c47dff', 'BOSS']];
+    const marks = [s.march ? [s.march, now < alarmUntil ? ALARM : GOLD, 'CRADLE'] : [now < alarmUntil && s.teams[team].ember, ALARM, 'EMBER'], [s.core, GOLD, 'CORE'], [s.shrine, s.shrine?.kind === 'blood_altar' ? '#e8718f' : GOLD, 'SHRINE'], [boss, '#c47dff', 'BOSS']];
     for (const [o, col, label] of marks) {
       if (!o || inView(o, 0)) continue;
       const dx = o.x - cam.x, dy = o.y - cam.y, a = Math.atan2(dy, dx);
@@ -2968,7 +3037,7 @@ function tune() {
   sound.biome(s?.map ?? null); // the map's bed under the day's tune
   if (!s) return;
   // The stems come in as our Ember is hurt, and with a boss, an Eclipse and the night.
-  const E = s.teams[teamOf(slot)].ember;
+  const E = emberOf(s, teamOf(slot));
   sound.intensity(clamp((1 - E.hp / E.max) * 0.6 + (boss ? 0.3 : 0) + (s.eclipse ? 0.2 : 0) + (s.phase === 'night' ? 0.1 : 0), 0, 1));
 }
 

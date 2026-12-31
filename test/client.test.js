@@ -120,7 +120,7 @@ test('the client prices a structure for the hero who builds it, and sends a Reli
 
 test('the page has the trophy, pause, mode and end-screen pieces, and the client the modules and keys behind them', async () => {
   const { ACHIEVEMENTS } = await import('../public/achievements.js'), server = read('server.js');
-  for (const id of ['corner', 'achBtn', 'pauseBtn', 'gear', 'achToast', 'achievements', 'pauseOverlay', 'resumeBtn', 'endUnlocks', 'endBreakdown', 'endChart', 'endSources', 'endless', 'citadel', 'daily', 'stake', 'rank']) {
+  for (const id of ['corner', 'achBtn', 'pauseBtn', 'gear', 'achToast', 'achievements', 'pauseOverlay', 'resumeBtn', 'endUnlocks', 'endBreakdown', 'endChart', 'endSources', 'endless', 'citadel', 'march', 'daily', 'stake', 'rank']) {
     assert.ok(page.includes(`id="${id}"`), `index.html has no element with id "${id}"`);
   }
   assert.match(page, /<canvas id="endChart" width="360" height="120"/, 'the chart is 360 by 120 art pixels');
@@ -137,7 +137,7 @@ test('the page has the trophy, pause, mode and end-screen pieces, and the client
     assert.ok(gated.includes(call) && client.split(call).length === 2, `${call} is made once, for a confirmed seat`);
   }
   const join = client.match(/takeSeat\(\{ t: 'join', slot: i, key,([^}]+)\}\)/)[1];
-  for (const opt of ['endless', 'citadel', 'stake', 'daily']) assert.ok(join.includes(`${opt}:`) && server.includes(opt), `the join order carries ${opt}, and the server reads it`);
+  for (const opt of ['endless', 'citadel', 'march', 'stake', 'daily']) assert.ok(join.includes(`${opt}:`) && server.includes(opt), `the join order carries ${opt}, and the server reads it`);
 });
 
 test('every sound the client plays is one sound.js makes', async () => {

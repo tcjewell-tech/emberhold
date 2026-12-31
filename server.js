@@ -144,14 +144,16 @@ function slowLine(ms, jitter) {
 function mainPlan(req) {
   const raw = record(req.mutators) ? req.mutators : null, mut = raw && sanitizeMutators(raw);
   const citadel = req.citadel === true || !!mut?.citadel;
-  const endless = !citadel && (req.endless === true || !!mut?.endless);
+  const march = req.march === true || !!mut?.march; // never endless, never the day's run
+  const endless = !citadel && !march && (req.endless === true || !!mut?.endless);
   const mode = {
     endless, citadel,
     stake: Number.isInteger(req.stake) && req.stake >= 0 && req.stake < STAKES.length ? req.stake : mut?.stake ?? 0,
-    daily: daily(req.daily) || (mut?.daily ?? ''),
+    daily: march ? '' : daily(req.daily) || (mut?.daily ?? ''),
   };
   const opts = { ...mode }, diff = raw ? diffMutators(raw) : {};
   if (citadel) delete diff.endless; // createGame also reads the mutators on replay
+  if (march) opts.march = true; // not in mode: begin() lays mode over the state, where s.march is the Cradle itself
   if (Object.keys(diff).length) opts.mutators = diff; // only what differs, so the Stake still sets the day's length
   if (MAP_IDS.includes(req.map)) opts.map = req.map;
   return { opts, mode, seed: mut?.seed ?? null };
@@ -321,7 +323,7 @@ export async function startServer({
     const { game } = rt, opts = game ? rt.plan.opts : rt === main ? {} : fixed(rt) ? rt.plan?.opts ?? {} : roomPlan(rt).opts;
     return {
       t: 'lobby', humans: humans(rt), running: game !== null, match: rt.match, endless: game?.endless ?? false,
-      citadel: game?.citadel ?? false, stake: game?.stake ?? 0, daily: game?.daily ?? '', paused: rt.paused,
+      citadel: game?.citadel ?? false, march: game?.march !== undefined, stake: game?.stake ?? 0, daily: game?.daily ?? '', paused: rt.paused,
       out: game && game.phase !== 'over' && !rt.campaign ? game.teams.map((T) => !T.alive) : TEAMS.map((_, k) => shut(k, opts, game)),
       room: rt.code, heroChoices: Object.fromEntries(rt.heroChoices), ...(rt !== main && { info: roomView(rt, ws) }),
     };
