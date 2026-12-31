@@ -752,6 +752,7 @@ function boardName(board) {
   if (typeof board !== 'string' || board.length > 73) return '';
   if (board.startsWith('daily:') && calendarDate(board.slice(6))) return board;
   if (board.startsWith('scenario:') && identifier(board.slice(9))) return board;
+  if (/^expedition:\d{4}-W(?:0[1-9]|[1-4]\d|5[0-3])$/.test(board)) return board; // a Weekly Expedition's, by its ISO week
   return '';
 }
 

@@ -284,6 +284,7 @@ export function boardLabel(board) {
   if (board === 'endless') return 'Endless';
   if (typeof board !== 'string') return '';
   if (board.startsWith('daily:')) return `Daily ${board.slice(6)}`;
+  if (board.startsWith('expedition:')) return `Weekly Expedition ${board.slice(11)}`;
   if (board.startsWith('scenario:')) return own(SCENARIOS, board.slice(9))?.name ?? board.slice(9);
   return board;
 }

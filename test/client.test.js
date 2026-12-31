@@ -293,7 +293,7 @@ test('Goldrush, Ember Unity, a hero\'s tempo and haste, and a tempered structure
 });
 
 test('the client, hud.js and theater.js build their pages without parsing markup or running strings', () => {
-  for (const file of ['public/client.js', 'public/hud.js', 'public/theater.js']) {
+  for (const file of ['public/client.js', 'public/hud.js', 'public/theater.js', 'public/expedition-ui.js']) {
     const src = read(file);
     for (const banned of ['innerHTML', 'outerHTML', 'insertAdjacentHTML', 'eval(', 'new Function']) assert.ok(!src.includes(banned), `${file} uses ${banned}`);
   }

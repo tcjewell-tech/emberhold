@@ -21,6 +21,9 @@ import { evaluateScenarioMedal } from './public/scenarios.js';
 import {
   applyCampaignAction, campaignActionError, campaignOrderWord, evaluateCampaignOutcome, getMission, loadMissionPacks, readAction, sanitizeCampaignLaunch,
 } from './public/campaign.js';
+import {
+  applyExpeditionAction, createExpedition, expeditionActionError, finishStage, isoWeek, readExpeditionAction, scoreExpedition, setOut, stagePlan,
+} from './public/expedition.js';
 
 const PUBLIC = join(import.meta.dirname, 'public');
 const MIME = {
@@ -59,6 +62,7 @@ const HOUSE_RULES = ['teams', 'startScrap', 'dayLength', 'pvp', 'botDifficulty']
 const teamsIn = (opts, game) => (game?.citadel || opts.citadel ? 1 : opts.mutators?.teams ?? TEAMS.length);
 /** Whether nobody may sit on this team: a match of fewer teams has no such team, and a mission's players all keep its one hold. */
 const shut = (team, opts, game) => (opts.campaign ? team !== getMission(opts.campaign.missionId).team : team >= teamsIn(opts, game));
+const EXPEDITION_ORDERS = 40; // Waystation orders one connection may send per heartbeat: each that works is told to the whole room
 const CAMPAIGN_ORDERS = 8; // campaign actions a player may have waiting for the sim
 
 /** Everything a client sends is untrusted: rebuild its input from scratch with known types. */
@@ -204,7 +208,9 @@ export async function startServer({
   function saveBoard() {
     if (!leaderboardPath) return;
     for (const board of leaderboard.listBoards()) { // a new Daily board every day: keep a week of them, or the file grows for ever
-      if (board.startsWith('daily:') && Date.now() - Date.parse(`${board.slice(6)}T12:00:00Z`) > 8 * 86400e3) for (const e of leaderboard.getBoard(board)) leaderboard.remove(e.id);
+      const old = board.startsWith('daily:') ? Date.now() - Date.parse(`${board.slice(6)}T12:00:00Z`) > 8 * 86400e3
+        : board.startsWith('expedition:') && board.slice(11) < isoWeek(Date.now() - 35 * 86400e3); // and five weeks of the Weekly Expedition
+      if (old) for (const e of leaderboard.getBoard(board)) leaderboard.remove(e.id);
     }
     const text = JSON.stringify(leaderboard.toJSON()), tmp = `${leaderboardPath}.${process.pid}.tmp`;
     saving = saving.then(async () => {
@@ -220,6 +226,7 @@ export async function startServer({
       recorder: null, liveReplay: null, replayData: null, tickCount: 0, owed: 0, heroChoices: new Map(), lastBroadcast: 0,
       matchRecorded: false, match: null, scenarioId: null, clients: new Set(), ownerAddr, memberIds: new Map(), nextMemberId: 1,
       campaign: null, // the launch of a campaign room's mission
+      expedition: null, weekly: false, ready: new Set(), // an Expedition room's run, whether it is the week's, and the seats ready to leave the Waystation
     };
     runtimes.set(rec.code, rt);
     return rt;
@@ -309,7 +316,7 @@ export async function startServer({
 
   /** What a member sees of a room: never its passcode, nor anyone's key. */
   const roomView = (rt, ws) => ({
-    ...summarizeRoom(rt.rec), players: playersIn(rt), status: statusOf(rt), scenario: rt.scenarioId,
+    ...summarizeRoom(rt.rec), players: playersIn(rt), status: statusOf(rt), scenario: rt.scenarioId, expedition: !!rt.expedition,
     host: !!ws?.key && ws.key === rt.rec.hostKey, rematch: { ...rematchStatus(rt.rec), voted: rt.rec.rematchVotes.has(ws?.key) },
     members: [...rt.rec.members].map(([key, member]) => ({
       id: rt.memberIds.get(key), playerName: member.playerName, host: key === rt.rec.hostKey,
@@ -323,6 +330,7 @@ export async function startServer({
       t: 'lobby', humans: humans(rt), running: game !== null, match: rt.match, endless: game?.endless ?? false,
       citadel: game?.citadel ?? false, stake: game?.stake ?? 0, daily: game?.daily ?? '', paused: rt.paused,
       out: game && game.phase !== 'over' && !rt.campaign ? game.teams.map((T) => !T.alive) : TEAMS.map((_, k) => shut(k, opts, game)),
+      ...(rt.expedition && game && { expedition: { ...rt.expedition, ready: [...rt.ready] } }),
       room: rt.code, heroChoices: Object.fromEntries(rt.heroChoices), ...(rt !== main && { info: roomView(rt, ws) }),
     };
   };
@@ -334,9 +342,30 @@ export async function startServer({
     const diff = diffMutators(mut);
     return { opts: Object.keys(diff).length ? { ...mode, mutators: diff } : { ...mode }, mode, seed: mut.seed };
   }
-  /** A room whose match is not made from its mutators: MAIN, a scenario's and a campaign's. */
-  const fixed = (rt) => rt === main || !!rt.scenarioId || !!rt.campaign;
+  /** A room whose match is not made from its mutators: MAIN, a scenario's, a campaign's and an Expedition's. */
+  const fixed = (rt) => rt === main || !!rt.scenarioId || !!rt.campaign || !!rt.expedition;
   const replan = (rt) => (fixed(rt) ? rt.plan : roomPlan(rt));
+
+  /** The match of the run's present stage. The seats stay as they are. */
+  function beginStage(rt) {
+    const { match } = rt;
+    rt.ready.clear();
+    begin(rt, { ...stagePlan(rt.expedition), mode: null });
+    if (rt.expedition.stage) rt.match = match; // a run is one match to a player whose line dropped, whichever stage it has reached
+  }
+  /** A run from its first stage: the week's own, or one of the server's choosing. */
+  function beginRun(rt) {
+    rt.expedition = createExpedition(rt.weekly ? { week: isoWeek(Date.now()) } : { seed: seed++ });
+    beginStage(rt);
+  }
+  /** What a room plays when its players ask for another match. */
+  const again = (rt) => (rt.expedition ? beginRun(rt) : begin(rt, replan(rt)));
+  /** Off to the next stage once every seated player is ready; a leaver may have been the last one waited for. */
+  function resolveReady(rt) {
+    if (rt.expedition?.status !== 'waystation' || !rt.seats.size || rt.ready.size < rt.seats.size) return;
+    rt.expedition = setOut(rt.expedition);
+    beginStage(rt);
+  }
 
   function begin(rt, plan) {
     const opts = { ...plan.opts };
@@ -370,6 +399,7 @@ export async function startServer({
   function unseat(rt, ws) {
     rt.seats.delete(ws.slot);
     rt.skipVotes.delete(ws.slot);
+    rt.ready.delete(ws.slot);
     ws.slot = -1;
   }
 
@@ -401,7 +431,10 @@ export async function startServer({
   /** Leaving on purpose: a bot takes the hero over, and a match with nobody left in it ends at once. */
   function leaveMatch(rt, ws) {
     unseat(rt, ws);
-    if (rt.seats.size) return resolveVotes(rt);
+    if (rt.seats.size) {
+      resolveReady(rt);
+      return resolveVotes(rt);
+    }
     clearTimeout(rt.idle);
     endGame(rt);
   }
@@ -430,7 +463,7 @@ export async function startServer({
   }
   /** A member left: the votes already in may now be enough. */
   const recheckRematch = (rt) => {
-    if (rt !== main && rt.clients.size && rt.game?.phase === 'over' && rematchStatus(rt.rec).ready) begin(rt, replan(rt));
+    if (rt !== main && rt.clients.size && rt.game?.phase === 'over' && rematchStatus(rt.rec).ready) again(rt);
   };
 
   /** Out of the room the connection is in, on purpose. A room nobody is left in goes at once. */
@@ -629,10 +662,50 @@ export async function startServer({
     tellRoom(rt);
   }
 
+  /** An Expedition run in a room of its own, which friends may join. */
+  function startExpedition(ws, m) {
+    if (!goodKey(m.key)) return deny(ws, 'key');
+    if (m.passcode !== undefined && (typeof m.passcode !== 'string' || m.passcode.length > 64)) return deny(ws, 'bad');
+    if (!roomFor(ws)) return deny(ws, 'rooms');
+    const maxPlayers = Number.isInteger(m.maxPlayers) ? clamp(m.maxPlayers, 1, TEAM_SIZE) : 1, passcode = m.passcode ?? '';
+    const rec = manager.createRoom({
+      name: m.weekly === true ? 'Weekly Expedition' : 'Expedition', passcode, public: maxPlayers > 1 && m.public === true, hostKey: m.key, mutators: { citadel: true, maxPlayers },
+    });
+    if (!rec) return deny(ws, 'full');
+    manager.joinRoom(rec.code, { key: m.key, passcode, playerName: m.playerName });
+    const rt = addRoom(rec, ws.addr);
+    enter(ws, rt, m.key);
+    rt.weekly = m.weekly === true;
+    ws.slot = Number.isInteger(m.slot) && m.slot >= 0 && m.slot < TEAM_SIZE ? m.slot : 0;
+    const pick = heroPick(m.kind, m.aspect);
+    if (pick) rt.heroChoices.set(ws.slot, pick);
+    rt.seats.set(ws.slot, newSeat(ws, m.key, rec.members.get(m.key)?.playerName ?? 'Player'));
+    beginRun(rt);
+    send(ws, { t: 'roomJoined', room: roomView(rt, ws), expedition: true });
+    send(ws, { t: 'joined', slot: ws.slot });
+    tellRoom(rt);
+  }
+
+  /** A Waystation order: one's own hero's reforging, the host's purchases, or being ready to leave. */
+  function expeditionAction(ws, m) {
+    const rt = ws.rt, action = readExpeditionAction(m.action);
+    const error = ++ws.orders > EXPEDITION_ORDERS ? 'busy' : expeditionActionError(rt.expedition, ws.slot, action, isHost(ws));
+    send(ws, { t: 'expeditionResult', action: action?.type ?? null, ok: !error, ...(error && { error }) });
+    if (error) return;
+    if (action.type === 'ready') {
+      if (rt.ready.has(ws.slot) === action.on) return;
+      if (action.on) rt.ready.add(ws.slot);
+      else rt.ready.delete(ws.slot);
+      resolveReady(rt);
+    } else rt.expedition = applyExpeditionAction(rt.expedition, ws.slot, action);
+    tellRoom(rt);
+  }
+
   function roomConfig(ws, m) {
     if (!isHost(ws)) return deny(ws, 'not_host');
     if (ws.rt.scenarioId) return deny(ws, 'scenario'); // a solo room stays solo
     if (ws.rt.campaign && m.mutators !== undefined) return deny(ws, 'campaign'); // the mission sets the rules
+    if (ws.rt.expedition && m.mutators !== undefined) return deny(ws, 'expedition'); // and the run
     const patch = {};
     for (const k of ['mutators', 'name', 'public']) if (m[k] !== undefined) patch[k] = m[k];
     if (!manager.updateConfig(ws.rt.code, ws.key, patch)) return deny(ws, 'bad');
@@ -669,10 +742,10 @@ export async function startServer({
   function rematch(ws) {
     const rt = ws.rt;
     if (rt === main) return deny(ws, 'no_room'); // MAIN has Play again
-    if (rt.game?.phase !== 'over') return deny(ws, 'not_over');
+    if (rt.game?.phase !== 'over' || rt.expedition?.status === 'waystation') return deny(ws, 'not_over'); // a run goes on from its Waystation
     const status = manager.voteRematch(rt.code, ws.key);
     if (!status) return deny(ws, 'member');
-    if (status.ready) begin(rt, replan(rt)); // same seats, same mutators, same heroes
+    if (status.ready) again(rt); // same seats, same mutators, same heroes
     tellRoom(rt);
   }
 
@@ -721,7 +794,7 @@ export async function startServer({
     clearTimeout(rt.idle);
     const pick = heroPick(request.kind, request.aspect);
     if (pick && (!rt.campaign || mayPlay(rt.campaign, pick))) rt.heroChoices.set(slot, pick);
-    if (!game) begin(rt, plan); // whoever starts the match picks its mode
+    if (!game) rt.expedition ? beginRun(rt) : begin(rt, plan); // a run everybody left is over; whoever starts the match picks its mode
     ws.slot = slot;
     rt.seats.set(slot, newSeat(ws, key, rt === main ? nameOf(request.playerName) : rt.rec.members.get(key)?.playerName ?? 'Player'));
     if (rt.seats.size > 1) rt.paused = false;
@@ -744,6 +817,8 @@ export async function startServer({
       case 'startScenario': return startScenario(ws, m);
       case 'startCampaign': return startCampaign(ws, m);
       case 'campaignAction': return campaignAction(ws, m);
+      case 'startExpedition': return startExpedition(ws, m);
+      case 'expeditionAction': return expeditionAction(ws, m);
       case 'sandboxCmd': return sandboxCmd(ws, m);
       case 'getLeaderboard': return send(ws, { t: 'leaderboard', ...boardView(m.board, m.limit) });
       case 'getReplay': return getReplay(ws);
@@ -785,7 +860,7 @@ export async function startServer({
     const addr = addrOf(req);
     if (wss.clients.size > maxClients || [...wss.clients].filter(o => o.addr === addr && o.readyState === 1).length >= maxPerIp) return ws.close(1013, 'full');
     Object.assign(ws, {
-      slot: -1, alive: true, msgs: 0, addr, replayAt: -1e9, rt: null, key: '',
+      slot: -1, alive: true, msgs: 0, orders: 0, addr, replayAt: -1e9, rt: null, key: '',
       up: slowLine(lag / 2, jitter), down: slowLine(lag / 2, jitter), z: createDeflateRaw(), out: [],
     });
     ws.z.on('data', (chunk) => ws.out.push(chunk));
@@ -819,7 +894,10 @@ export async function startServer({
       if (seated) {
         unseat(rt, ws); // a bot takes the hero over
         if (!rt.seats.size) rt.paused = false;
-        else resolveVotes(rt);
+        else {
+          resolveReady(rt);
+          resolveVotes(rt);
+        }
         changed = true;
       }
       if (changed) tellRoom(rt);
@@ -833,7 +911,7 @@ export async function startServer({
     for (const ws of wss.clients) {
       if (!ws.alive) ws.terminate(); // not a word, nor an answer to the last ping: the line is dead
       else {
-        Object.assign(ws, { alive: false, msgs: 0 });
+        Object.assign(ws, { alive: false, msgs: 0, orders: 0 });
         ws.ping();
       }
     }
@@ -898,6 +976,21 @@ export async function startServer({
     if (game.campaign) { // kept in each player's own browser, not on a board
       const outcome = outcomeOf(game);
       return rt.clients.forEach((ws) => send(ws, outcome));
+    }
+    if (rt.expedition) {
+      const run = rt.expedition = finishStage(rt.expedition, game);
+      if (run.status !== 'waystation' && run.week) {
+        let ranked = false;
+        for (const [slot, seat] of rt.seats) {
+          const { kind, aspect } = run.kit[slot];
+          ranked = !!leaderboard.submit({
+            board: `expedition:${run.week}`, player: seat.playerName || 'Player', hero: kind, aspect, map: game.map, wave: run.nights,
+            score: scoreExpedition(run).total, seconds: run.seconds, recordedAt: Date.now(), verified: true,
+          }) || ranked;
+        }
+        if (ranked) saveBoard();
+      }
+      return tellRoom(rt); // the Waystation, or the end of the run
     }
     const scenario = SCENARIO_IDS.includes(rt.scenarioId) ? rt.scenarioId : null;
     // A Daily Run under house rules (more Scrap, easier bots, fewer teams, no rivals, a longer day) is not the day's match, and is not ranked.

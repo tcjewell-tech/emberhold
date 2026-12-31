@@ -251,7 +251,7 @@
   #career b, #rank b, #mvp b { color: var(--gold); }
 
   /* end screen and scoreboard */
-  #select .sheet, #end .sheet, #achievements .sheet, #lbSheet .sheet, #bpSheet .sheet, #scenarioSheet .sheet, #campaignHub .sheet, #campaignDebrief .sheet { max-height: calc(100vh - 32px); overflow: auto; } /* taller than a short window: the sheet scrolls, so its top is never out of reach */
+  #select .sheet, #end .sheet, #achievements .sheet, #lbSheet .sheet, #bpSheet .sheet, #scenarioSheet .sheet, #campaignHub .sheet, #campaignDebrief .sheet, #expeditionSheet .sheet, #expeditionCamp .sheet { max-height: calc(100vh - 32px); overflow: auto; } /* taller than a short window: the sheet scrolls, so its top is never out of reach */
   #bests, #endRelics, #endUnlocks { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s8) var(--s16); }
   #bests:empty, #endRelics:empty, #endUnlocks:empty { display: none; }
   #endUnlocks b { color: var(--gold); }
@@ -290,7 +290,7 @@
   #corner { position: fixed; top: var(--s8); right: var(--s8); display: flex; align-items: flex-start; gap: var(--s8); }
   #corner .panel { padding: var(--s4) var(--s8); line-height: 1; }
   #achBtn { color: var(--gold); }
-  #scores:not([hidden]) ~ #corner, #end:not([hidden]) ~ #corner, #lbSheet:not([hidden]) ~ #corner, #bpSheet:not([hidden]) ~ #corner, #scenarioSheet:not([hidden]) ~ #corner, #campaignHub:not([hidden]) ~ #corner, #campaignDebrief:not([hidden]) ~ #corner { display: none; } /* their sheets reach the corner it sits in */
+  #scores:not([hidden]) ~ #corner, #end:not([hidden]) ~ #corner, #lbSheet:not([hidden]) ~ #corner, #bpSheet:not([hidden]) ~ #corner, #scenarioSheet:not([hidden]) ~ #corner, #campaignHub:not([hidden]) ~ #corner, #campaignDebrief:not([hidden]) ~ #corner, #expeditionSheet:not([hidden]) ~ #corner, #expeditionCamp:not([hidden]) ~ #corner { display: none; } /* their sheets reach the corner it sits in */
   #pauseOverlay { background: var(--scrim-light); }
   #pauseOverlay .sheet { justify-items: center; text-align: center; }
 
@@ -415,7 +415,7 @@
   .promptTitle { color: var(--gold); }
 
   /* the leaderboard, blueprint library and scenarios sheets sit above Settings, which opens them */
-  #lbSheet, #bpSheet, #scenarioSheet, #campaignHub, #campaignDebrief { z-index: 1; }
+  #lbSheet, #bpSheet, #scenarioSheet, #campaignHub, #campaignDebrief, #expeditionSheet, #expeditionCamp { z-index: 1; }
   .boardHead, .bpHead, .th-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s8); }
   .boardTabs, .sortToggle, .tabs { display: flex; flex-wrap: wrap; gap: var(--s4); }
   .boardTable { white-space: nowrap; }
@@ -652,6 +652,43 @@
     .campHud .campObj.optional { display: none; } /* a phone shows the phase's own objectives only */
   }
 
+  /* ---- the Expedition: the sheet that starts a run, the Waystation and the run's end (expedition-ui.js) */
+  .expSalvage { color: var(--gold); margin-left: auto; }
+  .expRow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s8); }
+  .expBox, .expSide { display: grid; gap: var(--s8); align-content: start; min-width: 0; }
+  .expBox { border-top: var(--in) solid var(--edge); padding-top: var(--s8); }
+  .expCols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s8) var(--s24); }
+  .ui .expGo { justify-self: start; padding: var(--s8) var(--s24); }
+  .ui .expHero { display: grid; justify-items: center; gap: var(--s4); }
+  .expHero canvas { width: 52px; height: 62px; image-rendering: pixelated; }
+  .ui .expRoute { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s8); }
+  .expRoute li { display: grid; gap: var(--s2); background: var(--well); border: var(--in) solid var(--edge); padding: var(--s4) var(--s8); color: var(--dim); }
+  .expRoute b { color: var(--text); }
+  .expRoute .done { border-color: var(--good); } .expRoute .done em { color: var(--good); }
+  .expRoute .next { border-color: var(--gold); background: var(--chosen); } .expRoute .next em { color: var(--gold); }
+  .expRoute .lost { border-color: var(--bad); } .expRoute .lost em { color: var(--bad); }
+  .expPair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s8); }
+  .expChoices { display: grid; gap: var(--s4); align-content: start; }
+  .expRelic { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: var(--s8); align-items: center; }
+  .ui button.expRelic { white-space: normal; text-align: left; }
+  .expRelic canvas { width: 32px; height: 32px; image-rendering: pixelated; }
+  .expRelic small { display: block; color: var(--dim); font: 400 var(--s)/1.35 var(--plain); text-shadow: none; }
+  .expCards { display: grid; grid-template-columns: repeat(auto-fit, minmax(152px, 1fr)); gap: var(--s8); }
+  .expCard { display: grid; grid-template-rows: auto 1fr auto; gap: var(--s4); background: var(--well); border: var(--in) solid var(--edge); padding: var(--s8); }
+  .ui .expCard button { background: var(--panel); white-space: normal; }
+  .ui .expParty { display: grid; gap: var(--s4); }
+  .expParty li { display: grid; grid-template-columns: 26px 72px 96px minmax(0, 1fr) auto; gap: var(--s8); align-items: center; }
+  .expParty li > canvas { width: 26px; height: 31px; image-rendering: pixelated; }
+  .expParty li > span { color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ui .expRelics { display: flex; flex-wrap: wrap; gap: var(--s4); overflow: visible; }
+  .expPair + button { justify-self: start; }
+  #expeditionCampBox:focus { outline: none; }
+  .expRelics canvas { width: 24px; height: 24px; image-rendering: pixelated; }
+  .expParty .emp, .expRelic .emp { outline: var(--in) solid var(--gold); }
+  .ui .expScore td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+  .expScore .total td { color: var(--gold); font-weight: 700; border-top: var(--in) solid var(--edge); }
+  @media (max-width: 760px) { .expCols, .ui .expRoute { grid-template-columns: minmax(0, 1fr); } }
+
   /* ---- touch: shown once a touch screen is detected (body.touch) */
   .touchonly { display: none; }
   body.touch .touchonly { display: block; }
@@ -687,7 +724,7 @@
   @media (max-height: 520px) {
     #hud, #corner, .overlay .sheet, #killFeed, #spectatorBar, #tutorialPanel, #sandboxDrawer, #theater, #campaignHud { zoom: 0.6; } .overlay { place-items: start center; }
     .campHud .campObj.optional { display: none; } /* no room for the bonus goals: the briefing and the debrief have them */
-    #select .sheet, #end .sheet, #achievements .sheet, #lbSheet .sheet, #bpSheet .sheet, #scenarioSheet .sheet, #campaignHub .sheet, #campaignDebrief .sheet { max-height: none; } #achievements { grid-template-rows: max-content auto; align-content: start; } /* the overlay scrolls here, from the top */
+    #select .sheet, #end .sheet, #achievements .sheet, #lbSheet .sheet, #bpSheet .sheet, #scenarioSheet .sheet, #campaignHub .sheet, #campaignDebrief .sheet, #expeditionSheet .sheet, #expeditionCamp .sheet { max-height: none; } #achievements { grid-template-rows: max-content auto; align-content: start; } /* the overlay scrolls here, from the top */
     /* a trophy's toast is cut down to its name, well clear of the hero in the middle of the screen */
     #achToast { top: 104px; width: 208px; grid-template-columns: 32px minmax(0, 1fr); gap: 0 var(--s8); padding: var(--s4) var(--s8); }
     #achToast canvas { width: 32px; height: 32px; } #achToast small { display: none; } #achToast b { font-size: var(--s); }
@@ -800,7 +837,7 @@
       <header><img class="brandIcon" src="/assets/icon-48.png" width="36" height="36" alt=""><h1>Emberhold</h1><h2 id="selectTitle">Choose your hero and team</h2></header>
     </div>
     <p id="tip">Three teams each guard an Ember. AI enemies attack every night; rival heroes can attack any time. The last Ember standing wins. Bots play every hero nobody picks. From the second dawn you draft a Relic (Day 1 has none: the first comes after Night 1), and a draft you miss waits for you rather than being lost. Two that match make a Duo Synergy.</p>
-    <div id="campaignRow" class="row"><button id="campaignBtn" class="btn primary" title="The story of the Ember, from the Sundering to the Sixteenth Citadel">Campaign</button><span id="campaignInfo">The story of the Ember: a prologue, four acts and the Travelers' Tales. Alone, or with friends who drop in.</span></div>
+    <div id="campaignRow" class="row"><button id="campaignBtn" class="btn primary" title="The story of the Ember, from the Sundering to the Sixteenth Citadel">Campaign</button><button id="expeditionBtn" class="btn primary" title="Three stages on three maps, with your Relics carried from one to the next. A new one every week, with a board">Expedition</button><span id="campaignInfo">Campaign: the story of the Ember, a prologue, four acts and the Travelers' Tales. Expedition: three stages on three maps, and your Relics go with you. Play each alone, or with friends who drop in.</span></div>
     <div id="modes">
       <label title="Play on until every Ember has fallen. Each night is harder than the last."><input type="checkbox" id="endless"> Endless mode</label>
       <label title="Co-op against the AI alone: every player defends Team Amber's Ember, for as many nights as it lasts."><input type="checkbox" id="citadel"> Citadel</label>
@@ -870,6 +907,8 @@
 <section id="scenarioSheet" class="overlay" aria-label="Scenarios" hidden><div class="sheet panel medium"><div id="scenarioBox" class="ui"></div></div></section>
 <section id="campaignHub" class="overlay" aria-label="Campaign" hidden><div class="sheet panel"><div id="campaignBox"></div></div></section>
 <section id="campaignDebrief" class="overlay" aria-label="Mission debrief" hidden><div class="sheet panel medium"><div id="debriefBox"></div></div></section>
+<section id="expeditionSheet" class="overlay" aria-label="Expedition" hidden><div class="sheet panel medium"><div id="expeditionBox" class="ui"></div></div></section>
+<section id="expeditionCamp" class="overlay" aria-label="Waystation" hidden><div class="sheet panel"><div id="expeditionCampBox" class="ui" tabindex="-1"></div></div></section>
 <div id="corner">
   <button id="achBtn" class="panel" title="Your trophies (U)">Trophies 0/92</button>
   <button id="pauseBtn" class="panel" title="Pause the match (P). Only while you are the one player in it." hidden>Pause</button>

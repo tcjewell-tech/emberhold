@@ -3,6 +3,7 @@ paths:
   - "public/sim.js"
   - "public/content.js"
   - "public/lore.js"
+  - "public/expedition.js"
 ---
 
 # Match events
@@ -41,6 +42,14 @@ paths:
 ## Endless and Citadel
 - Endless ends only when no Ember is left, and difficulty climbs at half pace.
 - Modes come from `join`; `begin` in `server.js` cleans them. Citadel: only team 0, the server refuses other seats. Daily: seed is the client's UTC day. Stakes: rules read `s.stake >= n`, so each includes those below. Which Stakes a player may pick is checked only in the client.
+
+## Expedition
+- A run is a plain record in `expedition.js`; each step returns a new one, and `loreHash` of the run's seed makes every choice. `opts.expedition` alone makes a stage, so a stage's replay needs nothing else.
+- `s.wave` counts the nights of the whole run (stage 2 starts at 3), so the Core, Shrine and Eclipse calendars go on by themselves. `stageLabel` gives the words.
+- Rules read a Blessing or a Vow through `runMult`, `runSum`, `hasBlessing` or `hasVow`, which are neutral in any other match.
+- Difficulty is the `LEVELS` table, not `level`'s own climb: each stage starts on bare ground, and a steady climb ended nearly every bot run on night 7. `SUPPLIES` is there for the same reason.
+- A cleared stage ends with `winner` 0. It is not a won match: trophies and the last film leave it out.
+- A draft still open at a stage's end is owed (`kit.drafts`) and dealt on the next stage's first day.
 
 ## Lore Fragments
 - `s.lore` is `undefined` when there are none. A campaign mission lays none.

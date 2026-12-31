@@ -1,7 +1,7 @@
 // Emberhold browser client: sends this player's input and draws the snapshots the server
 // sends back. No rules live here: canBuild, moveHero and shotHit are the sim's own, imported
 // to colour the build ghost and to predict this player's own steps, shots and builds.
-import { WORLD, CELL, TEAMS, HEROES, HERO_IDS, HERO_R, EMBER_R, STRUCTS, ENEMIES, BOSS_IDS, BUILD_RANGE, NO_BUILD_NEAR_RIVAL, SCAV_TIME, scavRange, visible, enemyShieldMax, canBuild, buildCost, refundAmount, structAt, TIER2, TIER3, upgradeCost, SPRINT, CORE_BUFF, SCRAP_DROP, PICKUP_TTL, ECLIPSES, CORE_DEF, LORE_FRAGMENT_DEF, SHRINES, SHRINE_DEF, STAKES, coreContestants, sovereignStep, moveHero, dash, shotHit, heroFireMult, heroSpeed, canCast, harpoonReach, nearestHostile, inArena, ARENA, POWERUPS, RELICS, SYNERGIES, MASTERY_CHOICES, UNITY_BUFF, vanguardLunge, ELITES, heroSynergies, hasRelic, isEmpowered, TEAM_SIZE, teamOf, clamp, dist2, cellOf, ALL_HERO_IDS, heroDef, PINGS, MAP_IDS, MAPS, ECLIPSE_IDS, RELIC_IDS, SHRINE_IDS, HERO_ASPECTS, aspectExtra, computeAdjacencies, ADJACENCY_SYNERGIES, computeTrioResonances, TRIO_RESONANCES, createGame, step } from './sim.js';
+import { WORLD, CELL, TEAMS, HEROES, HERO_IDS, HERO_R, EMBER_R, STRUCTS, structBaseHp, ENEMIES, BOSS_IDS, BUILD_RANGE, NO_BUILD_NEAR_RIVAL, SCAV_TIME, scavRange, visible, enemyShieldMax, canBuild, buildCost, refundAmount, structAt, TIER2, TIER3, upgradeCost, SPRINT, CORE_BUFF, SCRAP_DROP, PICKUP_TTL, ECLIPSES, CORE_DEF, LORE_FRAGMENT_DEF, SHRINES, SHRINE_DEF, STAKES, coreContestants, sovereignStep, moveHero, dash, shotHit, heroFireMult, heroSpeed, canCast, harpoonReach, nearestHostile, inArena, ARENA, POWERUPS, RELICS, SYNERGIES, MASTERY_CHOICES, UNITY_BUFF, vanguardLunge, ELITES, heroSynergies, hasRelic, isEmpowered, TEAM_SIZE, teamOf, clamp, dist2, cellOf, ALL_HERO_IDS, heroDef, PINGS, MAP_IDS, MAPS, ECLIPSE_IDS, RELIC_IDS, SHRINE_IDS, HERO_ASPECTS, aspectExtra, computeAdjacencies, ADJACENCY_SYNERGIES, computeTrioResonances, TRIO_RESONANCES, createGame, step } from './sim.js';
 import { interpolate } from './interp.js';
 import { createTimeline, createPredictor, createGunPredictor, createBuildPredictor, createFxPredictor, createRemovePredictor, createHiddenFireClock, createUnpacker } from './net.js';
 import { PX, TILE, MOODS, GOLD, ALARM, PIPS, setPalette, ground, heroSprite, relicIcon, trioCrestIcon, achievementIcon, createArt } from './art.js';
@@ -24,6 +24,8 @@ import { campaignNote, createCampaignHudUI, createDebriefUI, createWarTableUI } 
 import { createCampaignArt, drawCampaignWorldOverlay } from './campaign-art.js';
 import { createCutscenePlayer, cutsceneCamera } from './campaign-cutscene.js';
 import { campaignCues, campaignThemeFor, hornSound } from './campaign-sound.js';
+import { isoWeek, stageLabel } from './expedition.js';
+import { createExpeditionCamp, createExpeditionSheet, expeditionNote } from './expedition-ui.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls = '', text = '') => Object.assign(document.createElement(tag), { className: cls, textContent: text });
@@ -168,6 +170,7 @@ const ROOM_DENIALS = {
   rooms: 'Too many rooms are open on your network. Join one, or try again soon.',
   key: 'Could not join: reload the page.', not_host: 'Only the host can do that.', scenario: 'A scenario room cannot be changed.',
   self: 'You cannot kick yourself.', member: 'Join the room first.', not_over: 'The match is not over yet.', no_room: 'Not in a room.',
+  expedition: 'The Expedition sets the rules of this room.',
 };
 const LAUNCH_DENIALS = ['bad', 'key', 'full', 'not_host', 'slow_down', 'rooms']; // what a startCampaign may be turned down with: the War Table says why
 
@@ -243,7 +246,7 @@ function connect() {
     me.known = false;
     skipCount = skipNeed = 0;
     setPaused(false, true);
-    for (const id of ['hud', 'end', 'scores', 'settings', 'help', 'achievements', 'tutorialPanel', 'sandboxDrawer', 'spectatorBar', 'campaignHud', 'campaignDebrief']) $(id).hidden = true;
+    for (const id of ['hud', 'end', 'scores', 'settings', 'help', 'achievements', 'tutorialPanel', 'sandboxDrawer', 'spectatorBar', 'campaignHud', 'campaignDebrief', 'expeditionCamp']) $(id).hidden = true;
     campHeard = campOutcome = campGains = null;
     $('select').hidden = Boolean(theater); // a replay playing keeps the screen: closing it brings hero select back
     $('note').textContent = '';
@@ -338,6 +341,7 @@ function connect() {
         send({ t: 'join', slot, key, match: matchId, playerName: playerName(), ...(matchRoom && { code: matchRoom, passcode: roomPass }) });
       } else if (slot < 0 && was && !room) send({ t: 'joinRoom', code: was, key, passcode: roomTried = roomPass, playerName: playerName() }); // dropped while still choosing a seat: back into the room all the same
       renderSelect();
+      showCamp();
       if (roomParam && !room && slot < 0 && !roomAsked) { // a shared link (?room=CODE): into its room, once
         roomAsked = true;
         send({ t: 'joinRoom', code: roomParam, key, passcode: '', playerName: playerName() });
@@ -350,6 +354,11 @@ function connect() {
           const i = lobby.humans.findIndex((taken, k) => !taken && !lobby.out[teamOf(k)]); // the places as they are now
           if (i >= 0) send({ t: 'join', slot: i, key, playerName: playerName() }); // no hero named: the place keeps the mantle the story gives it
         });
+      }
+      if (room?.expedition && slot < 0 && m.running && !campAsked) { // a friend's Expedition, the same way: the place comes with the hero and kit the run has there
+        campAsked = true;
+        const i = m.humans.findIndex((taken, k) => !taken && !m.out[teamOf(k)]);
+        if (i >= 0) send({ t: 'join', slot: i, key, playerName: playerName() });
       }
     } else if (m.t === 'joined') {
       if (room?.campaign) { // a mission is a match of its own, and the next one may seat us on another team: forget the last one's clock, predictions and camera
@@ -381,6 +390,11 @@ function connect() {
       if (m.scenario) sound.play('ScenarioStart');
       history.replaceState(null, '', m.room.code && !m.room.scenario && m.room.code !== 'MAIN' ? `?room=${encodeURIComponent(m.room.code)}` : location.pathname);
       campAsked = false;
+      if (m.expedition) { // our own run: its sheet steps aside. Friends need the room's code
+        $('expeditionSheet').hidden = true;
+        if (room.maxPlayers > 1) badge(`Room ${room.code}: this page's address invites friends`, 12000);
+        else history.replaceState(null, '', location.pathname);
+      }
       if (m.campaign) { // our own mission's room: the War Table steps aside, and a mission played alone has no link to share
         room.campaign ??= { missionId: m.campaign };
         $('campaignHub').hidden = true;
@@ -405,7 +419,10 @@ function connect() {
       $('note').scrollIntoView({ block: 'center' }); // hero select is longer than a screen
     } else if (m.t === 'rooms') {
       roomUI.renderRooms(m.rooms);
+    } else if (m.t === 'expeditionResult') {
+      if (!m.ok) badge(expeditionNote(m.error), 4000, 'bad');
     } else if (m.t === 'leaderboard') {
+      if (m.board === weekBoard()) expeditionUI.board(m.entries);
       if (Array.isArray(m.boards)) lbUI.setBoards(m.boards);
       lbUI.setEntries(m.entries ?? [], m.board);
     } else if (m.t === 'replay') {
@@ -429,6 +446,8 @@ function connect() {
     } else if (m.t === 'denied' && (m.why === 'campaign' || (LAUNCH_DENIALS.includes(m.why) && !($('campaignHub').hidden && $('campaignDebrief').hidden)))) {
       if ($('campaignHub').hidden) badge(campaignNote(m.why)); // a mission sets its room's rules; or the debrief's Next Mission was turned down
       else warTableUI.update({ status: campaignNote(m.why), kind: 'bad' }); // what the War Table asked for, it answers for
+    } else if (m.t === 'denied' && LAUNCH_DENIALS.includes(m.why) && !$('expeditionSheet').hidden) {
+      expeditionUI.status(expeditionNote(m.why));
     } else if (m.t === 'denied' && m.why === 'seated') {
       // We hold a seat already, so there is nothing to do. Back in a mission's room after a dropped line we ask twice: as a player
       // coming back, and as a friend with a link (both in the lobby handler). This answers the second.
@@ -864,7 +883,8 @@ function onState(s) {
   const team = teamOf(slot), first = !seen.phase;
   if (`${s.heroes[slot].kind}:${s.heroes[slot].aspect ?? 0}` !== hudKind) setupHud(); // a new match may give this seat another hero
   if (s.phase !== seen.phase || s.wave !== seen.wave) {
-    if (s.phase === 'night') say(s.eclipse ? `Night ${s.wave}, ${ECLIPSES[s.eclipse].name}: ${ECLIPSES[s.eclipse].text}` : `Night ${s.wave}: defend your Ember`);
+    if (s.expedition && s.phase !== 'over') say(`${stageLabel(s)}: ${s.phase === 'day' ? 'scavenge and build' : s.eclipse ? ECLIPSES[s.eclipse].text : 'defend your Ember'}`);
+    else if (s.phase === 'night') say(s.eclipse ? `Night ${s.wave}, ${ECLIPSES[s.eclipse].name}: ${ECLIPSES[s.eclipse].text}` : `Night ${s.wave}: defend your Ember`);
     else if (s.phase === 'day') say(s.citadel ? `Day ${s.wave + 1}: scavenge and build` : `Day ${s.wave + 1}: scavenge, build, raid`);
     if (s.phase === 'night' && s.eclipse) badge(`Eclipse dusk: ${ECLIPSES[s.eclipse].name}`);
   }
@@ -911,12 +931,12 @@ function onState(s) {
     postUI.update(report, { team, slot, won: s.winner === team, wave: s.wave, hero: latest.heroes[slot]?.kind, insights: buildMatchInsights(s, report, slot) }); // the grade, the awards and what happened, at the head of the Overview
     $('endBreakdown').hidden = true; // the Overview draws the waves and the damage by source: the older chart stays only as a fallback
     if (played && SCENARIO_IDS.includes(s.scenario) && !medalDone) scenarioMedal(s);
-    if (played && s.winner === team && !s.campaign) setTimeout(() => slot >= 0 && latest?.phase === 'over' && firstFilm('last-ember'), 2500); // once the fanfare has rung out
+    if (played && s.winner === team && !s.campaign && !s.expedition) setTimeout(() => slot >= 0 && latest?.phase === 'over' && firstFilm('last-ember'), 2500); // once the fanfare has rung out
     $('endScores').replaceChildren(scoreTable(s));
     setBuild(null);
     showCareer();
   }
-  $('end').hidden = s.phase !== 'over' || Boolean(s.campaign); // a mission ends on its debrief
+  $('end').hidden = s.phase !== 'over' || Boolean(s.campaign || s.expedition); // a mission ends on its debrief, a run's stage on its Waystation or the run's score
   if (s.phase !== 'over' && filmFor !== s.campaign?.missionId) $('film').close(); // a rematch has begun under the film (a mission's own film plays on)
   if (s.campaign) {
     if (campOutcome && !s.campaign.outcome) showDebrief(null); // the host took the checkpoint: the mission goes on
@@ -931,12 +951,12 @@ function onState(s) {
 function hud() {
   const s = latest, h = s.heroes[slot], T = s.teams[h.team], d = heroDef(h), now = performance.now();
   const width = (node, frac) => (node.querySelector('i').style.width = `${clamp(frac, 0, 1) * 100}%`);
-  $('phaseName').textContent = s.phase === 'night' ? `Night ${s.wave}` : s.phase === 'day' ? `Day ${s.wave + 1}` : 'Match over';
+  $('phaseName').textContent = s.expedition && s.phase !== 'over' ? stageLabel(s) : s.phase === 'night' ? `Night ${s.wave}` : s.phase === 'day' ? `Day ${s.wave + 1}` : 'Match over';
   const left = s.enemies.length + s.pending;
   // Under an Eclipse its name leads the line, and the count is cut short to keep it on one. A match that is not the
   // standard one says so in a short tag at the line's end (its Ember Stake, Citadel, the Daily Run), spelled out in the tooltip.
-  const tags = [s.stake > 0 && `S${s.stake}`, s.citadel && 'CIT', s.daily && 'DAILY'].filter(Boolean).join(' '), tag = tags && ` · ${tags}`;
-  $('phase').title = [s.stake > 0 && STAKES[s.stake].name, s.citadel && 'Citadel', s.daily && `Daily Run ${s.daily}`].filter(Boolean).join(' · ');
+  const tags = [s.stake > 0 && `S${s.stake}`, s.citadel && !s.expedition && 'CIT', s.daily && 'DAILY'].filter(Boolean).join(' '), tag = tags && ` · ${tags}`;
+  $('phase').title = [s.stake > 0 && STAKES[s.stake].name, s.expedition ? 'Expedition' : s.citadel && 'Citadel', s.daily && `Daily Run ${s.daily}`].filter(Boolean).join(' · ');
   $('phaseInfo').textContent = s.phase === 'night' ? (s.eclipse ? `${ECLIPSES[s.eclipse].name} · ${left} left` : tags ? `${left} left${tag}` : `${left} AI ${left === 1 ? 'enemy' : 'enemies'} left`)
     : s.phase === 'day' ? (s.campaign?.clock === 'held' ? `The day holds${tag}` : tags ? `${tags.length > 8 ? 'Dusk' : 'Night in'} ${Math.ceil(s.timer)}s${tag}` : `Night falls in ${Math.ceil(s.timer)}s`) : ''; // with all three tags the line is cut to 23 letters: the top panel stays inside the HUD's 12%
 
@@ -1327,7 +1347,7 @@ function mayBuild(type, cx, cy) {
 function place(type, cx, cy) {
   if (paused) return;
   if (latest.campaign?.cutscene) return;
-  const h = latest.heroes[slot], up = structAt(latest, cx, cy), base = STRUCTS[type].hp;
+  const h = latest.heroes[slot], up = structAt(latest, cx, cy), base = structBaseHp(latest, type);
   // tryBuild's own sum: the health it had before any tier, or a fortified build's if that is more (so the bonus is kept through an upgrade and cannot be earned twice), times the new tier's.
   const prevMult = up?.tier === 2 ? TIER2 : 1, nextTier = up ? (up.tier ?? 1) + 1 : 1, nextMult = nextTier === 3 ? TIER3 : nextTier === 2 ? TIER2 : 1;
   const hp = Math.max(up ? up.max / prevMult : base, base * relicMult(h, 'fortifier', 1.2)) * nextMult;
@@ -1346,7 +1366,8 @@ function togglePause() {
 }
 /** Leave the current match and return to hero/mode select. */
 function leaveMatch() {
-  if (slot >= 0) send({ t: 'leave' });
+  if (slot >= 0 && room?.expedition) send({ t: 'leaveRoom' }); // a run's room is nothing without the run
+  else if (slot >= 0) send({ t: 'leave' });
 }
 /** N or the Start night button: skip the rest of the day timer (solo starts immediately; multiplayer votes). */
 function skipDay() {
@@ -1464,10 +1485,10 @@ function closeWheel(cancel = false) {
 const wheelVec = (at) => [(at.x - wheel.x) * PX / WHEEL_R, (at.y - wheel.y) * PX / WHEEL_R];
 
 /** Is a sheet open over the game: the Trophy Codex, Settings or Quick help? */
-const SHEETS = ['lbSheet', 'bpSheet', 'scenarioSheet', 'campaignHub']; // the sheets the new menus open in, over everything but the corner
-const modalOpen = () => !$('achievements').hidden || !$('settings').hidden || !$('help').hidden || SHEETS.some((id) => !$(id).hidden);
+const SHEETS = ['lbSheet', 'bpSheet', 'scenarioSheet', 'campaignHub', 'expeditionSheet']; // the sheets the new menus open in, over everything but the corner
+const modalOpen = () => !$('achievements').hidden || !$('settings').hidden || !$('help').hidden || !$('expeditionCamp').hidden || SHEETS.some((id) => !$(id).hidden);
 /** The sheet a controller's D-pad walks through: the one on top. */
-const openSheet = () => [...SHEETS, 'help', 'achievements', 'settings'].map($).find((n) => !n.hidden) ?? null;
+const openSheet = () => [...SHEETS, 'help', 'achievements', 'settings', 'expeditionCamp'].map($).find((n) => !n.hidden) ?? null;
 /** Escape, and a controller's B: close whatever sheet is open, which leaves build mode alone; with none open, stop stamping, or building. */
 function back() {
   if (modalOpen()) {
@@ -2453,6 +2474,44 @@ async function openCampaign() {
   sound.play('Click', 0.6);
 }
 $('campaignBtn').onclick = () => openCampaign();
+// The Expedition: the sheet that starts a run, and the one between its stages (a Waystation, or the run's score).
+const weekBoard = () => `expedition:${isoWeek(Date.now())}`;
+const expeditionUI = createExpeditionSheet({
+  container: $('expeditionBox'),
+  art: { portrait },
+  callbacks: {
+    onLaunch: (run) => {
+      if (ws.readyState !== 1) return expeditionUI.status('No line to the server yet. Try again in a moment.');
+      roomTried = run.passcode;
+      send({ t: 'startExpedition', key, playerName: playerName(), ...run, ...choiceOf(run.slot) });
+    },
+    onClose: () => { $('expeditionSheet').hidden = true; },
+  },
+});
+const expeditionCampUI = createExpeditionCamp({
+  container: $('expeditionCampBox'),
+  art: { portrait, relicBadge },
+  callbacks: {
+    onAction: (action) => send({ t: 'expeditionAction', action }),
+    onNewRun: () => send({ t: 'rematchVote' }),
+    onLeave: leaveMatch,
+  },
+});
+/** The Waystation or the run's end, while the run of the room we are seated in stands between two matches. */
+function showCamp() {
+  const run = lobby?.expedition, on = Boolean(run && slot >= 0 && run.status !== 'stage');
+  $('expeditionCamp').hidden = !on;
+  if (!on) return;
+  const names = run.kit.map((_, i) => (i === slot ? 'You' : lobby.humans[i] ? room?.seats?.find((seat) => seat.slot === i)?.playerName || 'Player' : ''));
+  expeditionCampUI.update(run, { slot, host: hosting(), names, invite: room?.maxPlayers > 1 ? room.code : '', baseUrl: location.href, rematch: room?.rematch });
+}
+function openExpedition() {
+  for (const id of SHEETS) $(id).hidden = true;
+  expeditionUI.update({ week: isoWeek(Date.now()), slot: rosterSlot < TEAM_SIZE ? rosterSlot : 0, choices: Array.from({ length: TEAM_SIZE }, (_, i) => choiceOf(i)) });
+  send({ t: 'getLeaderboard', board: weekBoard(), limit: 10 });
+  $('expeditionSheet').hidden = false;
+}
+$('expeditionBtn').onclick = openExpedition;
 const theaterUI = createReplayTheaterUI({
   container: $('theaterBox'),
   callbacks: {
