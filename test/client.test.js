@@ -120,7 +120,7 @@ test('the client prices a structure for the hero who builds it, and sends a Reli
 
 test('the page has the trophy, pause, mode and end-screen pieces, and the client the modules and keys behind them', async () => {
   const { ACHIEVEMENTS } = await import('../public/achievements.js'), server = read('server.js');
-  for (const id of ['corner', 'achBtn', 'pauseBtn', 'gear', 'achToast', 'achievements', 'pauseOverlay', 'resumeBtn', 'endUnlocks', 'endBreakdown', 'endChart', 'endSources', 'endless', 'citadel', 'daily', 'stake', 'rank']) {
+  for (const id of ['corner', 'achBtn', 'pauseBtn', 'gear', 'achToast', 'achievements', 'pauseOverlay', 'resumeBtn', 'endUnlocks', 'endBreakdown', 'endChart', 'endSources', 'endless', 'citadel', 'march', 'daily', 'stake', 'rank']) {
     assert.ok(page.includes(`id="${id}"`), `index.html has no element with id "${id}"`);
   }
   assert.match(page, /<canvas id="endChart" width="360" height="120"/, 'the chart is 360 by 120 art pixels');
@@ -137,7 +137,7 @@ test('the page has the trophy, pause, mode and end-screen pieces, and the client
     assert.ok(gated.includes(call) && client.split(call).length === 2, `${call} is made once, for a confirmed seat`);
   }
   const join = client.match(/takeSeat\(\{ t: 'join', slot: i, key,([^}]+)\}\)/)[1];
-  for (const opt of ['endless', 'citadel', 'stake', 'daily']) assert.ok(join.includes(`${opt}:`) && server.includes(opt), `the join order carries ${opt}, and the server reads it`);
+  for (const opt of ['endless', 'citadel', 'march', 'stake', 'daily']) assert.ok(join.includes(`${opt}:`) && server.includes(opt), `the join order carries ${opt}, and the server reads it`);
 });
 
 test('every sound the client plays is one sound.js makes', async () => {
@@ -293,7 +293,7 @@ test('Goldrush, Ember Unity, a hero\'s tempo and haste, and a tempered structure
 });
 
 test('the client, hud.js and theater.js build their pages without parsing markup or running strings', () => {
-  for (const file of ['public/client.js', 'public/hud.js', 'public/theater.js']) {
+  for (const file of ['public/client.js', 'public/hud.js', 'public/theater.js', 'public/expedition-ui.js']) {
     const src = read(file);
     for (const banned of ['innerHTML', 'outerHTML', 'insertAdjacentHTML', 'eval(', 'new Function']) assert.ok(!src.includes(banned), `${file} uses ${banned}`);
   }
@@ -315,7 +315,7 @@ test('removals, a Cog\'s Sentry and a shot\'s tick are predicted or sent as net.
   assert.ok(client.includes('remover.order(seq, cx, cy, performance.now(), st)') && client.includes('remover.heard(m.s.structs, now, m.done[slot] ?? -1)'), 'a removal is hidden at once and brought back if refused');
   assert.ok(client.includes('builder.overlay(s.structs).filter((st) => !remover.hides(st))'), 'the drawn structures are the server\'s with ours added and ours removed');
   assert.ok(client.includes('builder.orderSentry(qSeq,'), 'a Sentry is drawn at once');
-  assert.ok(client.includes("sendInput({ shoot: true, aimTick: timeline.aimTick() })"), 'each volley says which tick we were drawing');
+  assert.match(client, /send\(\{ t: 'input', .*aim: me\.aim, .*aimTick: timeline\.aimTick\(\)/, 'each aim goes out with the tick we were drawing');
   assert.ok(client.includes('hiddenFire.tick(ms, held, fireMult)'), 'a hidden tab still fires a held trigger');
 });
 

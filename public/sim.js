@@ -18,12 +18,14 @@ import {
 } from './maps.js';
 import { LORE_FRAGMENT_DEF, LORE_FRAGMENT_SOURCES, loreHash } from './lore.js';
 import { sanitizeMutators } from './rooms.js';
+import { emberOf, createMarch, marchStep, marchDusk, marchDawn, marchEnd, hurtCradle, anchorReach, nearCradle, marchTide, MARCH } from './march.js'; // as campaign.js below: only from inside functions
 import { SCENARIO_IDS, createScenarioGame, scenarioStepHook, applySandboxCommand as sandboxCommand } from './scenarios.js';
 import {
   createCampaignGame, campaignBegin, campaignStepHook, campaignSnapshot, campaignEvent, campaignFx, campaignLevel,
   campaignEnemyHp, campaignEnemyDmg, campaignScrap, campaignPrey, campaignHurtCradle,
   campaignRisen, campaignBoss, classicKit,
 } from './campaign.js'; // called only while a state has s.campaign, and only from inside functions: the two files import each other
+import { sanitizeStage, beginStage, expeditionLevel, runMult, runSum, hasBlessing, hasVow } from './expedition.js'; // the same, for a state with s.expedition
 
 export { EXTRA_HERO_IDS, THAW_HERO_IDS, CONVOY_DEF, MAP_IDS, MAPS, SCENARIO_IDS };
 export { RELIC_ARCHETYPES, TRIO_RESONANCES, computeTrioResonances };
@@ -167,7 +169,6 @@ export const EMBER_R = 44;
 const EMBER_R2 = EMBER_R * EMBER_R;
 const EMBER_ARMOR = 0.3; // share of hero and Turret shot damage an Ember takes; AI enemies hit it in full
 export const HERO_R = 14;
-const HERO_HIT_R2 = (HERO_R + 3) ** 2;
 export const BUILD_RANGE = 360;
 export const NO_BUILD_NEAR_RIVAL = 400;
 export const SCAV_RANGE = 50;
@@ -393,7 +394,8 @@ export function createGame(seed = 1, opts = {}) {
   if (opts.campaign) return createCampaignGame(seed, { ...opts.campaign, heroChoices: opts.heroChoices });
   const raw = opts.mutators, rules = sanitizeMutators(raw);
   const stake = clamp(Math.trunc(num(opts.stake ?? rules.stake)), 0, STAKES.length - 1);
-  const citadel = opts.citadel === true || rules.citadel;
+  const stage = sanitizeStage(opts.expedition); // a stage of an Expedition run, or null
+  const citadel = opts.citadel === true || rules.citadel || stage !== null;
   const teams = citadel ? 1 : rules.teams;
   const day = Number.isFinite(raw?.dayLength) ? rules.dayLength : dayLength(stake);
   const scrap = Number.isFinite(raw?.startScrap) ? rules.startScrap : stake >= 5 ? 45 : START_SCRAP;
@@ -418,13 +420,15 @@ export function createGame(seed = 1, opts = {}) {
     // undefined out. Here and on every entity they stand in the snapshot's order.
     sandbox: undefined, scenario: undefined, scenarioProgress: undefined, disabledStructs: undefined, campaign: undefined,
     hazards: undefined, zones: undefined, convoy: undefined, solar: undefined, lore: undefined, loreSpawned: undefined, dusk: undefined, convoySpawned: undefined,
-    onlyEclipse: undefined, tideLevel: undefined,
+    onlyEclipse: undefined, tideLevel: undefined, march: !stage && (opts.march === true || rules.march) ? createMarch(citadel) : undefined, expedition: undefined,
+    trail: rules.lagComp ? [] : undefined, // where the heroes stood in the last few ticks, for lag compensation (recordPositions); it stays off the wire
   };
+  if (s.march) Object.assign(s, { endless: false, daily: '' });
   if (opts.scenario === 'tutorial') s.scenario = 'tutorial';
   if (opts.sandbox === true) s.sandbox = true;
   for (let team = 0; team < TEAMS.length; team++) {
     HERO_IDS.forEach((base, k) => {
-      const i = team * TEAM_SIZE + k, choice = opts.heroChoices?.[i];
+      const i = team * TEAM_SIZE + k, choice = stage?.kit?.[i] ?? opts.heroChoices?.[i]; // a carried hero stays who it was
       const kind = ALL_HERO_IDS.includes(choice?.kind) ? choice.kind : base;
       const aspect = Number.isInteger(choice?.aspect) && choice.aspect > 0 && choice.aspect < HERO_ASPECTS[kind].length ? choice.aspect : undefined;
       const def = heroDef({ kind, aspect }), hp = def.hp, shield = def.shield?.max ?? 0;
@@ -442,6 +446,7 @@ export function createGame(seed = 1, opts = {}) {
     });
   }
   spawnWrecks(s);
+  if (stage) beginStage(s, stage, { grantRelic, addStruct, dealDraft });
   return s;
 }
 
@@ -474,7 +479,7 @@ function rounded(value) {
 }
 const timer = value => value > 0 ? r2(value) : undefined;
 
-/** What the server sends each client: the state minus the spawn queue, numbers rounded. */
+/** What the server sends each client: the state minus the spawn queue and the heroes' trail, numbers rounded. */
 export function snapshot(s) {
   // shortcut: whole state as JSON every time, which leans on the socket's stream compression (see server.js); send deltas if that stops being enough.
   // Rounding into a plain monomorphic object lets JSON.stringify take V8's fast C++ path instead of invoking a JS replacer per field.
@@ -528,7 +533,7 @@ export function snapshot(s) {
     shots: s.shots.map((sh) => ({
       id: sh.id, x: r2(sh.x), y: r2(sh.y), vx: r2(sh.vx), vy: r2(sh.vy), ttl: r2(sh.ttl), dmg: r2(sh.dmg), team: sh.team, owner: sh.owner,
       rail: sh.rail, bounces: sh.bounces, ricochet: sh.ricochet, pierce: sh.pierce === undefined ? undefined : r2(sh.pierce), arc: sh.arc,
-      shatter: sh.shatter, chill: sh.chill, hitId: sh.hitId, hits: sh.hits, source: sh.source, scenarioScaled: sh.scenarioScaled, dead: sh.dead,
+      shatter: sh.shatter, chill: sh.chill, hitId: sh.hitId, hits: sh.hits, source: sh.source, rewind: sh.rewind, scenarioScaled: sh.scenarioScaled, dead: sh.dead,
     })),
     structs: s.structs.map((st) => ({
       id: st.id, type: st.type, team: st.team, cx: st.cx, cy: st.cy, x: st.x, y: st.y, hp: r2(st.hp), max: r2(st.max),
@@ -540,7 +545,7 @@ export function snapshot(s) {
     sandbox: s.sandbox, ...(s.scenario && { scenario: s.scenario }), scenarioProgress: rounded(s.scenarioProgress), disabledStructs: s.disabledStructs,
     campaign: s.campaign && campaignSnapshot(s),
     hazards: rounded(s.hazards), zones: rounded(s.zones), convoy: rounded(s.convoy), solar: s.solar,
-    lore: rounded(s.lore), loreSpawned: s.loreSpawned, tideLevel: s.tideLevel,
+    lore: rounded(s.lore), loreSpawned: s.loreSpawned, tideLevel: s.tideLevel, march: rounded(s.march), expedition: s.expedition,
     pending: s.spawn.length,
   });
 }
@@ -572,6 +577,7 @@ export function reshape(s) {
   const out = like(samples.state, s);
   out.teams = s.teams.map(T => ({ ...like(samples.team, T), ember: like(samples.ember, T.ember) }));
   for (const list of ['heroes', 'enemies', 'shots', 'structs', 'fx', 'wrecks', 'zones']) if (Array.isArray(s[list])) out[list] = s[list].map(o => like(samples[list], o));
+  if (s.march) out.march = like(createMarch(), s.march);
   return out;
 }
 
@@ -587,7 +593,7 @@ function cache(s) {
   if (!c || c.sv !== s.sv) {
     const old = c;
     const shields = [];
-    c = { sv: s.sv, cells: new Map(), wall: new Uint8Array(COLS * ROWS), flows: [null, null, null], shields, frosts: [], lamps: [], presses: [] };
+    c = { sv: s.sv, cells: new Map(), wall: new Uint8Array(COLS * ROWS), flows: [null, null, null], cradle: -1, shields, frosts: [], lamps: [], presses: [] };
     c.map = s.map;
     c.seed = s.mapSeed;
     c.terrain = old?.terrain ?? generateMap(s.map, s.mapSeed);
@@ -644,36 +650,47 @@ function lamplit(s, team, target) {
   return false;
 }
 
-// Each row holds the living hero centres immediately before a tick. Tick zero
-// is always the current world. History survives wall rebuilds and never ships.
-const history = new WeakMap();
+// s.trail holds the hero centres immediately before each of the last ticks, newest last, as x, y by slot. It cannot be
+// worked out again, so it is part of the state: a replay that seeks to a checkpoint then judges the next shots as the match did.
 const HISTORY_TICKS = 12;
+/** The furthest back, in ticks, a gun is judged. A slower line than that leads its targets for the rest. */
+export const REWIND_TICKS = 10;
+const REWIND_STEP = 8; // the most a hero covers in a tick on foot, a Rush and a Sprint together
+const AWAY = -1e6; // where a hero who was down is put: out of reach of anything
 function recordPositions(s) {
-  let ring = history.get(s);
-  if (!ring) {
-    ring = { rows: Array.from({ length: HISTORY_TICKS }, () => new Float64Array(SLOTS * 2)), n: 0 };
-    history.set(s, ring);
-  }
-  const row = ring.rows[ring.n++ % HISTORY_TICKS];
+  const row = s.trail.length < HISTORY_TICKS ? new Array(SLOTS * 2).fill(AWAY) : s.trail.shift();
   for (const h of s.heroes) {
-    row[h.i * 2] = h.alive ? h.x : NaN;
+    row[h.i * 2] = h.alive ? h.x : AWAY;
     row[h.i * 2 + 1] = h.y;
   }
+  s.trail.push(row);
 }
 
-/** Return the current rival hero whose historical hit circle overlaps, or null. Never move or damage a hero. */
-export function rewindHitCheck(s, ticksAgo, x, y, r, team) {
+/**
+ * Where hero o stood n ticks ago: where a player on a slow line saw it. A hero who has gone further since than legs can
+ * take it (a Dash, a lunge, a Jump Pad, a hook) or was down then is judged where it is now. It has escaped, or has only
+ * just come back, and a hit on the spot it left or fell at would look absurd to its player. A dead hero is never hit.
+ */
+function seenAt(s, o, n) {
+  if (!n) return o;
+  const row = s.trail[s.trail.length - n], x = row[o.i * 2], y = row[o.i * 2 + 1];
+  return dist2(x, y, o.x, o.y) <= (REWIND_STEP * n) ** 2 ? { x, y } : o;
+}
+
+/**
+ * The rival hero whose hit circle, ticksAgo ticks ago, overlaps this one, or null. Never moves or damages a hero.
+ * sh: a shot in flight, which passes by what it has hit already. heroes: the picture to look in, if not the match's own.
+ */
+export function rewindHitCheck(s, ticksAgo, x, y, r, team, sh = IDLE, heroes = s.heroes) {
   if (!Number.isInteger(ticksAgo) || ticksAgo < 0 || ticksAgo > HISTORY_TICKS || s.pvp === false && team >= 0 ||
       !Number.isFinite(x + y + r) || r < 0) return null;
-  const ring = history.get(s);
-  if (ticksAgo && (!s.lagComp || !ring || ticksAgo > ring.n)) return null;
-  const row = ticksAgo && ring.rows[(ring.n - ticksAgo) % HISTORY_TICKS];
+  if (ticksAgo && !(ticksAgo <= s.trail?.length)) return null;
   let hit = null, best = (r + HERO_R) ** 2, point = null;
-  for (const h of s.heroes) {
-    if (!h.alive || h.team === team) continue;
-    const p = row ? { x: row[2 * h.i], y: row[2 * h.i + 1] } : h;
+  for (const h of heroes) {
+    if (!h.alive || h.team === team || sh.hits?.includes(-1 - h.i) || sh.hitId === -1 - h.i) continue;
+    const p = seenAt(s, h, ticksAgo);
     const d = dist2(x, y, p.x, p.y);
-    if (d < best || d === best && (!point || nearerMid(p, point))) {
+    if (d < best || d === best && point && nearerMid(p, point)) {
       hit = h;
       point = p;
       best = d;
@@ -702,10 +719,15 @@ function removeStruct(s, st) {
 
 /** Distance (in cells) from every cell to a team's Ember. Walls are expensive, not impassable. */
 function flow(s, team) {
-  const c = cache(s);
+  const c = cache(s), em = emberOf(s, team);
+  const ex = Math.round(em.x / CELL), ey = Math.round(em.y / CELL);
+  if (s.march) { // one field for every team, made again when the Cradle has moved a cell
+    team = 0;
+    if (c.cradle !== ey * COLS + ex) c.flows[0] = null;
+    c.cradle = ey * COLS + ex;
+  }
   if (c.flows[team]) return c.flows[team];
   const d = new Float32Array(COLS * ROWS).fill(Infinity);
-  const ex = TEAMS[team].x / CELL, ey = TEAMS[team].y / CELL;
   const queue = [];
   for (const [dx, dy] of [[-1, -1], [0, -1], [-1, 0], [0, 0]]) {
     d[(ey + dy) * COLS + ex + dx] = 0;
@@ -734,7 +756,7 @@ function flow(s, team) {
 function flowTarget(s, team, x, y) {
   const c = cache(s), d = flow(s, team);
   const cx = clamp(cellOf(x), 0, COLS - 1), cy = clamp(cellOf(y), 0, ROWS - 1);
-  if (d[cy * COLS + cx] === 0) return s.teams[team].ember;
+  if (d[cy * COLS + cx] === 0) return emberOf(s, team);
   let best = Infinity, bx = cx, by = cy;
   for (const [dx, dy] of DIRS) {
     const nx = cx + dx, ny = cy + dy;
@@ -816,7 +838,7 @@ function nearestEmber(s, x, y) {
 // ---------------------------------------------------------------- damage and rewards
 
 /** Hero slot for personal Q, R and relic effects, so a client can identify its own. */
-function addFx(s, kind, x, y, r, team, owner) {
+export function addFx(s, kind, x, y, r, team, owner) {
   const f = { id: s.nextId++, kind, x, y, r, team, ttl: 0.45, owner, aim: undefined, cone: undefined, tag: undefined };
   s.fx.push(f);
   if (s.campaign) campaignFx(s, kind, team, owner);
@@ -1035,6 +1057,7 @@ function hurtHero(s, h, dmg, team, owner, chill = 0, source) {
     'soaked', 'marked', 'pollen', 'tethered', 'slipstream', 'highGround', 'stationTime', 'pollenTtl', 'phoenixTtl', 'soakSlow']) h[key] = undefined;
   if (hasDuo(h, 'phoenix_protocol')) h.respawn -= SYNERGIES.phoenix_protocol.effect.respawnCut;
   h.stats.deaths++;
+  if (h.stats.deaths === 1 && hasBlessing(s, 'ferry')) h.respawn = 0;
   const deaths = s.matchStats.deaths;
   deaths.push([Math.round(h.x), Math.round(h.y), h.team, h.i, r2(s.t)]);
   if (deaths.length > 64) deaths.shift();
@@ -1067,6 +1090,7 @@ function hurtStruct(s, st, dmg, owner, team = s.heroes[owner]?.team ?? -1, sourc
 }
 
 function hurtEmber(s, k, dmg, team, owner, source) {
+  if (s.march) return team < 0 ? hurtCradle(s, dmg) : undefined;
   if (team >= 0 && s.pvp === false) return;
   dmg *= s.heroes[owner]?.damageDealtMult ?? 1;
   const T = s.teams[k];
@@ -1133,7 +1157,7 @@ function eliminate(s, k) {
 function shoot(s, x, y, angle, speed, range, dmg, team, owner) {
   const sh = { id: s.nextId++, x, y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, ttl: range / speed, dmg, team, owner,
     rail: undefined, bounces: undefined, ricochet: undefined, pierce: undefined, arc: undefined, shatter: undefined, chill: undefined,
-    hitId: undefined, hits: undefined, source: undefined, scenarioScaled: undefined, dead: undefined };
+    hitId: undefined, hits: undefined, source: undefined, rewind: undefined, scenarioScaled: undefined, dead: undefined };
   s.shots.push(sh);
   return sh;
 }
@@ -1169,6 +1193,9 @@ export function moveHero(s, h, dx, dy, dt = 1 / 60) {
   keepIn(h, HERO_R);
 }
 
+/** A new piece's health before its builder's Relics. The client asks too, for its stand-in. */
+export const structBaseHp = (s, type) => STRUCTS[type].hp * runMult(s, 'structHp');
+
 export function buildCost(kind, type, h = null) {
   return Math.round(STRUCTS[type].cost * (kind === 'cog' ? 0.75 : 1) * relicBonus(h, 'fortifier', 0.85));
 }
@@ -1184,9 +1211,9 @@ const hostileInCell = (s, team, cx, cy) =>
   s.enemies.some((e) => !e.dead && cellOf(e.x) === cx && cellOf(e.y) === cy) ||
   s.heroes.some((h) => h.alive && h.team !== team && cellOf(h.x) === cx && cellOf(h.y) === cy);
 
-/** A finished Lamp lets its team build near it, wherever the builder stands. */
+/** A finished Lamp lets its team build near it, wherever the builder stands, and so does an open Mooring Anchor of a March. */
 const lampReach = (s, team, x, y) =>
-  cache(s).lamps.some((st) => st.team === team && st.wait <= 0 && dist2(st.x, st.y, x, y) <= STRUCTS.lamp.buildRadiusBonus ** 2);
+  anchorReach(s, team, x, y) || cache(s).lamps.some((st) => st.team === team && st.wait <= 0 && dist2(st.x, st.y, x, y) <= STRUCTS.lamp.buildRadiusBonus ** 2);
 
 /** Why hero i may not build this here, or null if they may. */
 export function canBuild(s, i, type, cx, cy) {
@@ -1204,8 +1231,8 @@ export function canBuild(s, i, type, cx, cy) {
   }
   const cap = STRUCTS[type].maxPerTeam;
   if (cap && s.structs.reduce((n, o) => n + (o.type === type && o.team === h.team ? 1 : 0), 0) >= cap) return 'limit';
-  if (nearLivingEmber(s, x, y, 60, -1)) return 'ember';
-  if (nearLivingEmber(s, x, y, NO_BUILD_NEAR_RIVAL, h.team)) return 'rival';
+  if (nearLivingEmber(s, x, y, 60, -1) || nearCradle(s, x, y, MARCH.clear)) return 'ember';
+  if (nearLivingEmber(s, x, y, NO_BUILD_NEAR_RIVAL, h.team) && !nearCradle(s, x, y, MARCH.fortify)) return 'rival';
   if (STRUCTS[type].blocks && hostileInCell(s, h.team, cx, cy)) return 'unit';
   if (s.teams[h.team].scrap < buildCost(h.kind, type, h)) return 'scrap';
   return null;
@@ -1214,7 +1241,7 @@ export function canBuild(s, i, type, cx, cy) {
 function tryBuild(s, h, b) {
   if (canBuild(s, h.i, b.type, b.cx, b.cy) !== null) return;
   let st = structAt(s, b.cx, b.cy);
-  const base = STRUCTS[b.type].hp;
+  const base = structBaseHp(s, b.type);
   const baseHp = st ? st.max / tier(st) : base;
   const nextTier = st ? (st.tier ?? 1) + 1 : 1;
   const paid = st ? upgradeCost(h.kind, b.type, nextTier, h) : buildCost(h.kind, b.type, h);
@@ -1280,7 +1307,7 @@ export function triage(s, h, mx, my) {
 }
 /** Hearth Compass: is its holder out of building reach of its own Ember? */
 const roaming = (s, h) => hasRelic(h, 'hearth_compass') && s.teams[h.team] !== undefined &&
-  dist2(h.x, h.y, s.teams[h.team].ember.x, s.teams[h.team].ember.y) > BUILD_RANGE * BUILD_RANGE;
+  dist2(h.x, h.y, emberOf(s, h.team).x, emberOf(s, h.team).y) > BUILD_RANGE * BUILD_RANGE;
 /** World units a second. Pass the match for the Core blessing and movement direction for Triage. */
 export const heroSpeed = (h, s, mx = 0, my = 0) =>
   heroDef(h).speed * (h.rush > 0 ? POWERUPS.rush.speed : 1) * (s && triage(s, h, mx, my) ? HEROES.patch.triage.speed : 1)
@@ -1421,7 +1448,7 @@ function ability(s, h, mx, my) {
     const cx = cellOf(h.x), cy = cellOf(h.y);
     const spot = [[0, 0], ...DIRS].find(([dx, dy]) => {
       const x = (cx + dx) * CELL + CELL / 2, y = (cy + dy) * CELL + CELL / 2;
-      return onLand(cx + dx, cy + dy) && !pillar(s, x, y) && !structAt(s, cx + dx, cy + dy) && !nearLivingEmber(s, x, y, 60, -1) && !hostileInCell(s, h.team, cx + dx, cy + dy);
+      return onLand(cx + dx, cy + dy) && !pillar(s, x, y) && !structAt(s, cx + dx, cy + dy) && !nearLivingEmber(s, x, y, 60, -1) && !nearCradle(s, x, y, MARCH.clear) && !hostileInCell(s, h.team, cx + dx, cy + dy);
     });
     if (!spot) return false;
     const st = addStruct(s, 'turret', h.team, cx + spot[0], cy + spot[1], q.ttl);
@@ -1454,9 +1481,9 @@ function ultimate(s, h) {
       heal(s, h, o, o.max, false); // no charge from its own healing, or it would refill itself
     }
   } else if (h.kind === 'forge') {
-    const T = s.teams[h.team];
-    T.aegis = r.time;
-    if (T.ember.hp > 0) T.ember.hp = Math.min(T.ember.max, T.ember.hp + (aspectExtra(h).aegisEmberHeal ?? 0));
+    const em = emberOf(s, h.team);
+    s.teams[h.team].aegis = r.time;
+    if (em.hp > 0) em.hp = Math.min(em.max, em.hp + (aspectExtra(h).aegisEmberHeal ?? 0));
   } else if (h.kind === 'loom') { // Maelstrom Well
     const range = aimedRange(s, h, r.range), x = h.x + Math.cos(h.aim) * range, y = h.y + Math.sin(h.aim) * range;
     zone(s, 'maelstrom', h, x, y, r.time, { r: r.r });
@@ -1517,13 +1544,15 @@ function hitZone(s, z, dmg) {
   else z.ttl = 0;
 }
 
-function foesIn(s, team, point, radius, apply) {
+function foesIn(s, team, point, radius, apply, rewind) {
   const rr = radius * radius;
   for (const e of s.enemies) {
     if (!e.dead && dist2(e.x, e.y, point.x, point.y) <= rr) apply(e);
   }
   if (s.pvp !== false) for (const h of s.heroes) {
-    if (h.alive && h.team !== team && dist2(h.x, h.y, point.x, point.y) <= rr) apply(h);
+    if (!h.alive || h.team === team) continue;
+    const at = seenAt(s, h, rewind);
+    if (dist2(at.x, at.y, point.x, point.y) <= rr) apply(h, at);
   }
 }
 
@@ -1726,7 +1755,7 @@ function dealDraft(s, h, cap = 6) {
     }
     return;
   }
-  if (h.relics.length < cap) h.draft = { choices: rollRelics(s, h), rerolls: 1 };
+  if (h.relics.length < Math.min(8, cap + (s.expedition?.vows.length ?? 0))) h.draft = { choices: rollRelics(s, h), rerolls: 1 }; // each Shroud Vow is one more slot
   else {
     const choices = Object.keys(MASTERY_CHOICES).filter((id) => id !== 'empower' || h.relics.some((r) => !isEmpowered(h, r)));
     h.draft = { choices, rerolls: 0, mastery: true };
@@ -1769,7 +1798,8 @@ function pickRelic(s, h, index) {
     h.ult = Math.min(100, h.ult + 30);
     addFx(s, 'scrap', h.x, h.y, 38, h.team, h.i);
   } else if (id === 'mend_ember') {
-    T.ember.hp = Math.min(T.ember.max, T.ember.hp + 150);
+    const em = emberOf(s, h.team);
+    em.hp = Math.min(em.max, em.hp + 150);
     h.ult = Math.min(100, h.ult + 25);
     addFx(s, 'heal', h.x, h.y, 44, h.team, h.i);
   }
@@ -1821,7 +1851,7 @@ function updateHero(s, h, raw, dt) {
     if (s.structs.some((st) => st.team === h.team && dist2(h.x, h.y, st.x, st.y) <= r * r)) heal(s, h, h, stat(h, 'graft_sap', 'nearStructRegen') * dt, false);
   }
   if (h.hp < h.max && hasRelic(h, 'ember_heart')) {
-    const em = s.teams[h.team].ember;
+    const em = emberOf(s, h.team);
     if (dist2(h.x, h.y, em.x, em.y) <= stat(h, 'ember_heart', 'emberRadius') ** 2)
       heal(s, h, h, stat(h, 'ember_heart', 'emberRegen') * dt, false);
   }
@@ -1922,10 +1952,13 @@ function updateHero(s, h, raw, dt) {
     const arcVolley = h.shotsFired % 4 === 0 && hasRelic(h, 'arc_coil');
     const rail = g.pierce ?? aspectExtra(h).pierce; // a Harpoonist's bolt goes through one
     let centre = null, closest = Infinity;
-    if (g.cone) fireCone(s, h, g, dmg, arcVolley);
+    // Only a player on a slow line sends an aimTick. A campaign mission keeps to the present, as it always has.
+    const rewind = Number.isInteger(inp.aimTick) && inp.aimTick > 0 && s.trail && !s.campaign ? Math.min(inp.aimTick, REWIND_TICKS, s.trail.length) : undefined;
+    if (g.cone) fireCone(s, h, g, dmg, arcVolley, rewind);
     else for (let p = 0; p < g.pellets; p++) {
       const offset = (rand(s) - 0.5) * g.spread;
       const sh = shoot(s, h.x, h.y, h.aim + offset, speed, g.range, dmg, h.team, h.i);
+      sh.rewind = rewind;
       if (rail) sh.rail = rail;
       if (g.bounces) sh.bounces = g.bounces;
       if (hasRelic(h, 'ricochet')) sh.ricochet = true;
@@ -2174,12 +2207,15 @@ function updateStructs(s, dt) {
 // ---------------------------------------------------------------- AI enemies
 
 /** How hard tonight is: the night's number, or in endless mode ENDLESS_PACE of the way from night to night, so it climbs slowly. */
-const level = (s) => (s.campaign ? campaignLevel(s) : s.endless || s.citadel ? 1 + (s.wave - 1) * ENDLESS_PACE : s.wave);
+const level = (s) => (s.campaign ? campaignLevel(s) : s.expedition ? expeditionLevel(s) : s.endless || s.citadel ? 1 + (s.wave - 1) * ENDLESS_PACE : s.wave);
 
 // Past level five, raise the pressure per enemy instead of growing the spawn queue faster.
 const enemyScale = (s, growth, late) => 1 + growth * Math.max(0, level(s) - 1) + late * Math.max(0, level(s) - 5) * (s.endless || s.citadel ? 1.8 : 1);
 /** Damage per hit before elite or target modifiers. */
-export const enemyDmg = (s, type) => ENEMIES[type].dmg * enemyScale(s, 0.1, 0.38) * (s.stake >= 4 ? 1.1 : 1) * (s.campaign ? campaignEnemyDmg(s) : 1);
+export const enemyDmg = (s, type) => ENEMIES[type].dmg * enemyScale(s, 0.1, 0.38) * (s.stake >= 4 ? 1.1 : 1) * (s.campaign ? campaignEnemyDmg(s) : s.march ? marchTide(s) : 1);
+
+/** Whether a structure stands between this enemy and its Ember: its own target team's, or anybody's in a March. */
+const inWay = (s, e, st) => s.march !== undefined || st.team === e.team;
 
 const SPAWN_NEAR = 430, SPAWN_FAR = 760; // how far from its Ember the Tide rises
 const TIDE_SECTORS = 24;
@@ -2190,23 +2226,24 @@ const TIDE_SECTORS = 24;
  * Ember; before that, the stretch of shore near enough for it to rise on.
  */
 export function tideArcs(s, team, seen = () => true) {
-  const T = TEAMS[team], ox = T.x - ARENA.x, oy = T.y - ARENA.y, d = Math.hypot(ox, oy), sectors = new Set();
+  const T = emberOf(s, team), ox = T.x - ARENA.x, oy = T.y - ARENA.y, d = Math.hypot(ox, oy), sectors = new Set();
   for (const e of s.enemies) {
     const dx = e.x - T.x, dy = e.y - T.y, l = Math.hypot(dx, dy);
-    if (e.team !== team || !l || !seen(e)) continue;
+    if ((e.team !== team && !s.march) || !l || !seen(e)) continue; // every team's Tide comes at a March's one Cradle
     const ux = dx / l, uy = dy / l, b = ox * ux + oy * uy;
     const t = -b + Math.sqrt(b * b - (d * d - ARENA.r ** 2)); // along the ray from our Ember to the edge
     sectors.add(Math.round(Math.atan2(oy + uy * t, ox + ux * t) / (2 * Math.PI) * TIDE_SECTORS));
   }
   const step = 2 * Math.PI / TIDE_SECTORS;
   if (sectors.size) return [...sectors].map(k => [(k - 0.5) * step, (k + 0.5) * step]);
+  if (d < ARENA.r - SPAWN_FAR) return []; // a Cradle near mid-map: it rises on the land about it, not on a shore
   const half = Math.acos(clamp((ARENA.r ** 2 + d * d - SPAWN_FAR ** 2) / (2 * ARENA.r * d), -1, 1)), mid = Math.atan2(oy, ox);
   return [[mid - half, mid + half]];
 }
 
 /** A random on-land point around a team's Ember (outside the base ring, avoiding blocking structures). */
 function spawnPoint(s, team, type, fixedAngle = null) {
-  const T = TEAMS[team], pad = ENEMIES[type].r + 8, R = ARENA.r - pad;
+  const T = emberOf(s, team), pad = ENEMIES[type].r + 8, R = ARENA.r - pad;
   const ox = T.x - ARENA.x, oy = T.y - ARENA.y, c = ox * ox + oy * oy - R * R;
   let fallback = { x: T.x, y: T.y };
   for (let tries = 0; tries < 8; tries++) {
@@ -2224,7 +2261,7 @@ function spawnPoint(s, team, type, fixedAngle = null) {
 
 export function spawnEnemy(s, type, team, x, y, elite = null) {
   const def = ENEMIES[type], armored = def.boss && s.stake >= 4;
-  const hp = def.hp * enemyScale(s, 0.25, 1) * (ELITES[elite]?.hpMult ?? 1) * (armored ? 1.35 : 1) * (s.campaign ? campaignEnemyHp(s, def) : 1);
+  const hp = def.hp * enemyScale(s, 0.25, 1) * (ELITES[elite]?.hpMult ?? 1) * (armored ? 1.35 : 1) * (s.campaign ? campaignEnemyHp(s, def) : s.march ? marchTide(s) : 1) * (def.boss ? runMult(s, 'tyrantHp') : 1);
   const e = { id: s.nextId++, type, team, x, y, hp, max: hp, cd: 0, stun: 0,
     slam: undefined, brood: undefined, blink: undefined, shield: undefined, elite: undefined, frost: undefined, brittle: undefined, deepBrittle: undefined,
     shred: undefined, burn: undefined, root: undefined, snared: undefined, fuse: undefined, channel: undefined, hex: undefined, tunnel: undefined,
@@ -2241,7 +2278,7 @@ export function spawnEnemy(s, type, team, x, y, elite = null) {
   if (def.turrets) {
     e.turrets = Array.from({ length: def.turrets.count }, (_, n) =>
       ({ side: n ? 1 : -1, hp: def.turrets.hp, cd: 0 }));
-    positionFlanks(e);
+    positionFlanks(s, e);
   }
   if (def.beam) e.beamCd = def.beam.every;
   if (def.slam) e.slam = def.slam.every;
@@ -2289,7 +2326,7 @@ function pickPrey(s, e) {
   return prey;
 }
 
-function spawnRing(s, center, team, type, count, radius, eliteLast = false, avoidWalls = true) {
+export function spawnRing(s, center, team, type, count, radius, eliteLast = false, avoidWalls = true) {
   const pad = ENEMIES[type].r + 4;
   for (let i = 0; i < count; i++) {
     const a = i * 2 * Math.PI / count;
@@ -2313,7 +2350,7 @@ function spawnRing(s, center, team, type, count, radius, eliteLast = false, avoi
 
 /** Where an Ash Sovereign will land if it blinks now (stopped by walls and the arena edge). */
 export function sovereignStep(s, e) {
-  const def = ENEMIES.sovereign, em = s.teams[e.team]?.ember ?? ARENA;
+  const def = ENEMIES.sovereign, em = s.teams[e.team] ? emberOf(s, e.team) : ARENA;
   const target = nearest(s.heroes, e.x, e.y, Infinity, (h) => h.alive) ?? em;
   const dx = target.x - e.x, dy = target.y - e.y, length = Math.hypot(dx, dy);
   const stride = Math.min(160, length) / (length || 1) / 16;
@@ -2442,7 +2479,7 @@ function explodeSapper(s, e) {
     const st = s.structs[i];
     if (dist2(e.x, e.y, st.x, st.y) <= f.r ** 2) hurtStruct(s, st, dmg * f.structMult * eclipsed(s, 'structDmg'), -1);
   }
-  const em = s.teams[e.team].ember;
+  const em = emberOf(s, e.team);
   if (dist2(e.x, e.y, em.x, em.y) <= (f.r + EMBER_R) ** 2) hurtEmber(s, e.team, dmg, -1, -1);
 }
 
@@ -2486,7 +2523,7 @@ function burrow(s, e, em, tunnel, dt) {
     e.digCd -= dt;
     return false;
   }
-  const wall = nearest(s.structs, e.x, e.y, tunnel.dist * 0.8, st => st.team === e.team && blocks(st) &&
+  const wall = nearest(s.structs, e.x, e.y, tunnel.dist * 0.8, st => inWay(s, e, st) && blocks(st) &&
     dist2(st.x, st.y, em.x, em.y) < dist2(e.x, e.y, em.x, em.y));
   if (!wall) return false;
   const [dx, dy] = push(e, em, Math.min(tunnel.dist, Math.hypot(em.x - e.x, em.y - e.y)));
@@ -2505,8 +2542,8 @@ function drainShield(s, e, o, amount) {
   addFx(s, 'leech', o.x, o.y, 28, -1);
 }
 
-function positionFlanks(e) {
-  const [dx, dy] = push(e, TEAMS[e.team], ENEMIES.leviathan.turrets.offset);
+function positionFlanks(s, e) {
+  const [dx, dy] = push(e, emberOf(s, e.team), ENEMIES.leviathan.turrets.offset);
   for (const part of e.turrets) {
     part.x = e.x - dy * part.side;
     part.y = e.y + dx * part.side;
@@ -2515,7 +2552,7 @@ function positionFlanks(e) {
 }
 
 function fireFlanks(s, e, config, dt) {
-  positionFlanks(e);
+  positionFlanks(s, e);
   for (const part of e.turrets) {
     if ((part.cd -= dt) > 0) continue;
     const target = nearest(s.heroes, part.x, part.y, config.range, h => h.alive && visible(s, e, h, config.range));
@@ -2539,7 +2576,7 @@ function splitWeaver(s, e) {
   const { spawnMirages, mirageHp } = bossPhaseConfig(e.type, e);
   if (!spawnMirages) return;
   e.splitDone = true;
-  const [dx, dy] = push(e, TEAMS[e.team], ENEMIES.void_weaver.split.offset);
+  const [dx, dy] = push(e, emberOf(s, e.team), ENEMIES.void_weaver.split.offset);
   for (let i = 0; i < spawnMirages; i++) {
     const side = i ? 1 : -1;
     const clone = spawnEnemy(s, e.type, e.team, e.x + dy * side, e.y - dx * side);
@@ -2554,7 +2591,7 @@ function splitWeaver(s, e) {
 function sweepBeam(s, e, config, dt) {
   if (!e.beam) {
     if ((e.beamCd -= dt) > 0) return false;
-    const o = nearest(s.heroes, e.x, e.y, config.range, h => h.alive) ?? s.teams[e.team].ember;
+    const o = nearest(s.heroes, e.x, e.y, config.range, h => h.alive) ?? emberOf(s, e.team);
     const start = Math.atan2(o.y - e.y, o.x - e.x) - config.sweep / 2;
     e.beam = { start, aim: start, age: -config.windup };
     addFx(s, 'beam', e.x, e.y, config.range, -1).ttl = config.windup;
@@ -2619,7 +2656,7 @@ function updateEnemy(s, e, dt) {
     if (k < 0) return;
     e.team = k;
   }
-  const em = s.teams[e.team].ember;
+  const em = emberOf(s, e.team);
   const elite = ELITES[e.elite], dmg = enemyDmg(s, e.type) * (elite?.dmgMult ?? 1)
     * (e.mirage ? def.split.dmgMult : e.mini ? ECLIPSES.twin_moon.bossDmg : 1);
   const emberD = Math.hypot(em.x - e.x, em.y - e.y);
@@ -2640,7 +2677,7 @@ function updateEnemy(s, e, dt) {
   if (def.tunnel && !e.root && burrow(s, e, em, def.tunnel, dt)) return;
   let objective = null;
   if (def.fuse) {
-    objective = nearest(s.structs, e.x, e.y, 320, st => st.team === e.team && blocks(st) && visible(s, e, st, 320));
+    objective = nearest(s.structs, e.x, e.y, 320, st => inWay(s, e, st) && blocks(st) && visible(s, e, st, 320));
     if (e.fuse || (objective ? dist2(e.x, e.y, objective.x, objective.y) <= def.fuse.triggerR ** 2 :
       emberD < EMBER_R + def.fuse.triggerR)) {
       e.fuse ??= def.fuse.time;
@@ -2770,9 +2807,11 @@ function separate(s) {
  * What a shot has run into where it now is, or null: a rival's blocking structure (st), a rival
  * Ember (ember: its team), an AI enemy (e) or a rival hero (h), tried in that order. A shot is
  * hostile to everything not on its own team; AI shots (team -1) are hostile to all. The client
- * asks the same of the shots it predicts, so they stop where the server's will.
+ * asks the same of the shots it predicts, so they stop where the server's will. A shot with a `rewind`
+ * meets rival heroes where they were that many ticks ago, and everything else, cover above all, as it
+ * stands now. heroes: the client's drawn heroes, which is what the server rewinds to.
  */
-export function shotHit(s, sh) {
+export function shotHit(s, sh, heroes) {
   if (pillar(s, sh.x, sh.y)) return { terrain: true };
   if (sh.team >= 0 && s.convoy && dist2(sh.x, sh.y, s.convoy.x, s.convoy.y) < 32 ** 2) return { convoy: s.convoy };
   if (s.zones) { // an area that can be shot down: a Decoy by AI shots, a Rootling by any foe's, an Obelisk by any hero's
@@ -2783,7 +2822,9 @@ export function shotHit(s, sh) {
   const pvp = sh.team < 0 || s.pvp !== false;
   const st = structAt(s, cellOf(sh.x), cellOf(sh.y));
   if (pvp && blocks(st) && st.team !== sh.team) return { st };
-  for (let i = 0; i < s.teams.length; i++) {
+  if (s.march) { // no Hearthstone can be hit in a March, and only AI shots hurt the Cradle
+    if (sh.team < 0 && nearCradle(s, sh.x, sh.y, EMBER_R)) return { ember: 0 };
+  } else for (let i = 0; i < s.teams.length; i++) {
     const T = s.teams[i];
     if (pvp && T.alive && i !== sh.team && dist2(sh.x, sh.y, T.ember.x, T.ember.y) < EMBER_R2) return { ember: i };
   }
@@ -2798,16 +2839,8 @@ export function shotHit(s, sh) {
     }
   }
   if (!pvp) return null;
-  let target = null, best = HERO_HIT_R2;
-  for (const o of s.heroes) {
-    if (!o.alive || o.team === sh.team || sh.hits?.includes(-1 - o.i) || sh.hitId === -1 - o.i) continue;
-    const d = dist2(sh.x, sh.y, o.x, o.y);
-    if (d < best || d === best && target && nearerMid(o, target)) {
-      best = d;
-      target = o;
-    }
-  }
-  return target ? { h: target } : null;
+  const h = rewindHitCheck(s, sh.rewind ?? 0, sh.x, sh.y, 3, sh.team, sh, heroes);
+  return h ? { h } : null;
 }
 
 function arcHit(s, target, h, dmg) {
@@ -2879,7 +2912,7 @@ function chillGun(h, o) {
   o[key] = Math.max(o[key] ?? 0, stat(h, 'cryo_core', 'chillTime'));
 }
 
-function fireCone(s, h, g, dmg, arcVolley) {
+function fireCone(s, h, g, dmg, arcVolley, rewind) {
   const c = Math.cos(h.aim), t = Math.sin(h.aim);
   const inside = o => {
     const dx = o.x - h.x, dy = o.y - h.y;
@@ -2891,11 +2924,11 @@ function fireCone(s, h, g, dmg, arcVolley) {
   effect.ttl = 0.18;
   // Sweep the cone against units. The centre ray also scorches the first solid object.
   let centre, closest = Infinity;
-  foesIn(s, h.team, h, g.range, o => {
-    if (!inside(o)) return;
-    const steps = Math.ceil(Math.hypot(o.x - h.x, o.y - h.y) / 12);
+  foesIn(s, h.team, h, g.range, (o, at = o) => {
+    if (!inside(at)) return;
+    const steps = Math.ceil(Math.hypot(at.x - h.x, at.y - h.y) / 12);
     for (let i = 1; i <= steps; i++) {
-      const x = h.x + (o.x - h.x) * i / steps, y = h.y + (o.y - h.y) * i / steps;
+      const x = h.x + (at.x - h.x) * i / steps, y = h.y + (at.y - h.y) * i / steps;
       const st = structAt(s, cellOf(x), cellOf(y));
       if (pillar(s, x, y) || blocks(st) && st.team !== h.team) return;
     }
@@ -2907,7 +2940,7 @@ function fireCone(s, h, g, dmg, arcVolley) {
       closest = d;
       centre = o;
     }
-  });
+  }, rewind);
   if (centre && arcVolley) arc(s, { owner: h.i, team: h.team, dmg }, centre);
   if (centre && hasRelic(h, 'ricochet')) {
     const target = nextBounce(s, centre, h.team, stat(h, 'ricochet', 'bounceRange'), [hitKey(centre)]);
@@ -2948,6 +2981,7 @@ function continueShot(s, sh, struck, h) {
   sh.vx = speed * Math.cos(aim);
   sh.vy = speed * Math.sin(aim);
   sh.ttl = (range + 40) / speed;
+  sh.rewind = undefined; // the shot picked this target itself, from where things stand now: nobody aimed it
   if (sh.bounces) {
     sh.dmg *= g.bounceMult;
     if (!--sh.bounces) sh.bounces = undefined;
@@ -2969,6 +3003,7 @@ function reflect(s, sh, x, y) {
     sh.team = z.team;
     sh.owner = z.owner;
     sh.source = 'ability';
+    sh.rewind = undefined; // it is the dome's shot now
     sh.ttl = Math.max(sh.ttl, 0.8);
     sh.arc = undefined;
     sh.rail = undefined;
@@ -3081,6 +3116,7 @@ function twinMoon(s, list) {
 }
 
 function upcomingEclipse(s, wave) {
+  if (hasVow(s, 'ash')) return 'ash_storm';
   const due = s.stake >= 3 ? wave % 2 === 0 : wave % 3 === 0 || (s.endless && wave >= 12 && wave % 2 === 0);
   if (!due) return null;
   if (ECLIPSE_IDS.includes(s.onlyEclipse)) return s.onlyEclipse;
@@ -3168,17 +3204,18 @@ export function startNight(s) {
   s.shrine = null;
   s.solar = undefined;
   if (s.convoy) retireConvoy(s);
+  if (s.march) marchDusk(s);
   const eclipse = upcomingEclipse(s, s.wave);
   if (eclipse) s.eclipse = s.lastEclipse = eclipse;
   if (s.eclipse === 'phantom_fog') spawnAmbientLore(s, 'fog', 2);
   s.dusk = s.t;
   const told = s.campaign && campaignBoss(s);
-  const boss = s.wave % 5 === 0 ? (told === undefined ? bossForWave(s.wave) : told) : null;
-  const list = pack(level(s), boss, eclipsed(s, 'breakers'), (s.citadel ? 1.3 : 1) * s.waveScale, s.wave, s.campaign?.canonLock ? campaignRisen(s) : undefined);
+  const boss = s.expedition ? (s.wave === s.expedition.last ? s.expedition.tyrant : null) : s.wave % 5 !== 0 ? null : told === undefined ? bossForWave(s.wave) : told;
+  const list = pack(level(s), boss, eclipsed(s, 'breakers'), (s.citadel ? 1.3 : s.march ? MARCH.tide.size : 1) * s.waveScale, s.wave, s.campaign?.canonLock ? campaignRisen(s) : undefined);
   hook(s, 'pack', list);
   const gap = Math.min(0.45, 16 / list.length);
   const extra = s.stake >= 1 && s.wave >= 2;
-  const count = (s.wave >= 10 ? 3 : s.wave >= 6 ? 2 : s.wave >= 3 || extra ? 1 : 0) + Number(extra);
+  const count = (s.wave >= 10 ? 3 : s.wave >= 6 ? 2 : s.wave >= 3 || extra ? 1 : 0) + Number(extra) + runSum(s, 'elites');
   // Space the elite slots through the pack so later waves include ranged and heavy elites.
   const slots = new Set(Array.from({ length: count }, (_, i) => Math.floor((i + 0.5) * list.length / count)));
   const elites = s.campaign?.era === '187D' ? ELITE_IDS.filter((id) => id !== 'frost') : ELITE_IDS;
@@ -3213,6 +3250,7 @@ export function startDay(s) {
   if (s.zones) for (const z of s.zones) if (z.kind === 'living_grove') z.ttl = 0; // a grove lasts the day and the night it was grown in
   s.coreSpawned = false;
   s.shrineSpawned = false;
+  if (s.expedition) s.teams[0].ember.hp = Math.min(s.teams[0].ember.max, s.teams[0].ember.hp + runSum(s, 'dawnMend'));
   if (s.wave >= 1) {
     for (const h of s.heroes) {
       if (s.teams[h.team].alive) dealDraft(s, h);
@@ -3223,6 +3261,7 @@ export function startDay(s) {
     st.hp = Math.min(st.max, st.hp + st.max * repair);
   }
   spawnWrecks(s);
+  if (s.march) marchDawn(s);
 }
 
 /**
@@ -3234,7 +3273,7 @@ export function coreContestants(s) {
   return contestants(s, s.core, CORE_DEF.radius);
 }
 
-function contestants(s, c, radius) {
+export function contestants(s, c, radius) {
   const r2 = radius * radius;
   const n = [0, 0, 0];
   for (const h of s.heroes) {
@@ -3540,11 +3579,13 @@ export function step(s, inputs, dt = 1 / 60) {
   if (s.phase === 'over') return s;
   inputs ||= IDLE;
   if (s.campaign && campaignBegin(s, inputs, dt)) return s; // a cutscene: the match stands still
-  if (s.lagComp) recordPositions(s);
+  if (s.trail) recordPositions(s);
   s.t += dt;
   if (s.phase === 'day') {
     s.timer -= dt;
-    if (s.timer <= 0) startNight(s);
+    // skipDay: the players voted the day away. The server alone sets it, on every seated hero's input.
+    if (s.timer <= 0 || s.heroes.some((h) => inputs[h.i]?.skipDay === true)) startNight(s);
+    else if (s.march) { /* the Cradle is the day's prize: no Core and no shrine */ }
     else if (s.wave >= 1 && s.wave % 2 === 1 && !s.coreSpawned && s.dayLength - s.timer >= CORE_DEF.spawnDelay) {
       s.core = { ...objective(s), team: -1, prog: 0 };
       s.coreSpawned = true;
@@ -3588,6 +3629,7 @@ export function step(s, inputs, dt = 1 / 60) {
   for (const h of s.heroes) updateHero(s, h, inputs[h.i], dt);
   if (s.core) updateCore(s, dt);
   if (s.shrine) updateShrine(s, dt);
+  if (s.march) marchStep(s, dt);
   updateStructs(s, dt);
   updateZones(s, dt);
   for (const e of s.enemies) if (!e.dead) updateEnemy(s, e, dt);
@@ -3659,6 +3701,11 @@ export function step(s, inputs, dt = 1 / 60) {
   if (livingCount <= (s.endless || s.citadel || s.campaign ? 0 : 1)) {
     s.phase = 'over';
     s.winner = livingCount ? livingLast : s.endless && !s.citadel && beforeCount === 1 ? beforeLast : -1;
+  } else if (s.expedition && s.phase === 'day' && s.wave >= s.expedition.last) { // the stage's Tyrant is down and it is dawn: on to the Waystation
+    s.phase = 'over';
+    s.winner = 0;
   }
+  const end = s.march && marchEnd(s);
+  if (end) Object.assign(s, { phase: 'over', winner: end.winner });
   return s;
 }

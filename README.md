@@ -111,7 +111,10 @@ then build as above. Three fingers down show the scoreboard.
 The game is built to play over the internet: each player uses about 40 KB/s, your own hero
 answers your keys at once whatever the lag, your shots, the structures you place or remove, Cog's
 Sentry and Dart's Dash happen on screen at once too, with Auto-fire on your gun keeps firing in a hidden tab, and a dropped connection reconnects by itself and gives you your hero back (an empty
-match is kept for 60 seconds). Hits still land when the server hears them.
+match is kept for 60 seconds). A shot at a rival hero is judged by where you saw them when you aimed,
+up to a sixth of a second back, so on a slow line you aim at what you see. It never reaches past
+cover, a rival who has dashed away is safe, and Ultimates and shots at anything else land when the
+server hears them. A room's host can turn this off (lag compensation).
 
 The server has to run somewhere the other players can reach. Start it with `npm run lan`,
 which listens on every network interface, on the port in the `PORT` environment variable or
@@ -141,7 +144,8 @@ unlisted room is reached only by its link.
 
 The player who made the room is its host and sets its rules for the next match (mutators): one, two
 or three teams (one is a Citadel), starting Scrap (0 to 500), day length (15 to 120 seconds), rival
-heroes on or off, bot skill (Casual, Standard or Veteran), the map, Endless, the Stake, a fixed seed,
+heroes on or off, bot skill (Casual, Standard or Veteran), the map, Endless, the Cradle March, the
+Stake, a fixed seed,
 lag compensation, and how many players fit (up to 15). The host can remove a player. When the match
 ends, Play again is a vote: more than half the room starts the next match with the same heroes and
 seats. A player whose team the host has removed goes back to hero select when the next match
@@ -231,7 +235,7 @@ is half as steep as in a normal match. The first player in picks the mode; Play 
 
 ## Citadel, the Daily Run and Ember Stakes
 
-The bar over the teams on the hero select screen has three more choices. Like Endless mode they
+The bar over the teams on the hero select screen has more choices. Like Endless mode they
 belong to whoever starts the match, show (greyed) what a match in progress was started with, and
 are kept by Play again.
 
@@ -258,6 +262,73 @@ Stake I is open from the start. The rest open with trophies (2, 5, 10 and 15 of 
 clearing the Stake below: win a normal match on it, or reach night 10 of an Endless or Citadel
 match with your Ember standing. A locked Stake says in the list what opens it. The match's
 Stake, Citadel and Daily Run show as a short tag beside the clock (S3, CIT, DAILY).
+
+## Cradle March
+
+Tick **Cradle March** on the hero select screen (or in a room's rules) and there is only one Ember. It
+burns in a chain cradle in the middle of the arena, and each team wants it on its own Hearthstone.
+
+- **By day** the team with the most living heroes in the Cradle's ring hauls it towards home. On a rival's
+  leg of the track it goes back to the middle first. Three heroes haul as fast as five; a tie holds it.
+- **Mooring Anchors** stand along each leg. Once the Cradle has passed one on your leg, your team can
+  build round it from anywhere. Near the Cradle anyone may build, a rival's Hearthstone or not.
+- **At dusk** the Cradle drops its chains, and every AI enemy goes for it. The Hearthstones are cold and
+  cannot be attacked. If the Cradle breaks, it is thrown back to the middle at half health. Dawn mends
+  part of it.
+- **You win** by hauling it home. After night 8 the team whose leg it stands on wins; in the very middle
+  it is a draw.
+
+There is no Core and there are no shrines. The top panel shows the Cradle's health and how far it is along
+whose leg. With **Citadel** ticked too it is a co-op escort: haul it home against the Ash, who also contest
+the ring by day, and a broken Cradle ends the run. The March is never Endless or the Daily Run.
+
+## Expedition
+
+**Expedition** on the hero select screen, beside Campaign, starts a run of three stages. Each stage is three
+nights on another map, with all of you on Team Amber around one Ember against the AI alone, as in a
+Citadel. A different Tyrant comes on the last night of each stage, and the stage is cleared at the dawn
+after it. Lose the Ember and the run is over. Play it alone with four bots, or with up to four friends,
+who come and go as they do in a room: a bot plays whoever leaves, and whoever joins takes a bot's hero
+with everything it carries. Stage 2 goes on where stage 1 stopped, so its first night is the run's fourth.
+
+Your hero, its Relics (empowered ones too) and the Ember's wounds go with you. Structures and Scrap
+stay behind. A quarter of the Scrap you leave, up to 60, becomes **Salvage**, on top of 60 for the stage.
+Stage 2 starts with 200 more Scrap, and stage 3 with 400, to raise a new base with.
+
+Between stages you rest at a **Waystation**. The clock stands still until every player has pressed
+**Set out**. Each player reforges their own hero. The host does the rest, for everybody:
+
+- **Relic Reforge**: swap one of your Relics for one of three on offer. Free, once for each hero at each stop.
+- **Kindling**: 25 Salvage mends the Ember by 300.
+- **Barge Blessings**: three on offer, and each lasts for the rest of the run.
+- **Shroud Vows**: two on offer, and you may swear one. It is a curse for the rest of the run, but every
+  hero can hold one more Relic, and the score is multiplied by 1.4.
+
+| Barge Blessing | Salvage | What it does |
+|---|---|---|
+| Moored Guns | 45 | Every stage starts with two Tier 2 Turrets |
+| Tarred Timbers | 35 | +15% health for everything you build |
+| Ferryman's Coin | 30 | Each hero's first death in a stage costs no respawn wait |
+| Barge Stores | 40 | Every stage starts with 60 more Scrap |
+| Winter Rations | 40 | +15% health for every hero |
+| Black Whetstone | 45 | +10% damage for every hero |
+| Spare Lanterns | 30 | Days last 12 s longer |
+| Dry Tinder | 35 | Every dawn mends the Ember by 100 |
+
+| Shroud Vow | The curse |
+|---|---|
+| Ashen Sky | Every night is an Ash Storm |
+| Bare Ground | Nobody can build Walls |
+| Marked | Two more elites every night, from the first |
+| Early Dusk | Days last 15 s less |
+| Heavy Crown | Tyrants have 40% more health |
+
+The **score** is 200 for each night held, 500 for each Tyrant, half the Ember's health at the end, and
+what the party did (counted as on the leaderboards), times the Vows. The last sheet shows how it adds up.
+
+The **Weekly Expedition** has the same maps, Tyrants and offers for everybody. The week turns on Monday at
+midnight UTC. Its runs are ranked on that week's board, which the server keeps for five weeks. A
+**Free run** is a new one every time and is not ranked.
 
 ## Dawn Relic Draft and Duo Synergies
 
@@ -619,11 +690,19 @@ are kept on that computer.
 ## Replay Theater
 
 Every match but a sandbox's is recorded on the server as its inputs, so a replay is small and plays
-back exactly (up to the moment a day was skipped with N, after which it drifts). **Replay Theater** keeps replays in your browser (twelve at most, within about 1.5 MB) and imports and
-exports `.ehrep` files. Play, pause, seek, change speed (half, 1, 2 or 4 times) or step a tick at a
+back exactly, skipped days included. **Replay Theater** keeps replays in your browser (twelve at most, within about 1.5 MB) and imports and
+exports `.ehrep` files. A file too big to keep, as a whole match often is, plays when you import it. Play, pause, seek, change speed (half, 1, 2 or 4 times) or step a tick at a
 time, with markers for waves, bosses, fallen Embers, captures and Eclipses, and a camera that
 directs itself, follows one hero, or flies free. Watching plays the match in your browser; nothing
-is sent to the server meanwhile. A replay plays from the hero select screen (leave a match first).
+is sent to the server meanwhile.
+
+The theater also looks through the match for its best moments, up to twelve: an Ember saved when nearly
+out, a Core taken from a rival's progress, three or more kills in four seconds, a Tyrant's fall, an
+Ember's fall, and a hero left alone at night who lives. They are marked under the timeline and listed.
+**Next highlight** (N) jumps to the next one, and **Watch highlights** (H) plays them one after another,
+each from five seconds before to three after.
+
+A replay plays from the hero select screen (leave a match first).
 While one plays, Space plays and pauses, the left and right arrows skip five seconds (one tick with
 Shift), comma and full stop step a tick, WASD flies the free camera, and Escape closes the theater.
 
@@ -810,12 +889,14 @@ runs Turrets, Frost Pylons, Spikes and Shield Generators at 2x speed for 8 secon
 npm test
 npm run balance
 npm run balance:endless
+npm run balance:march
 ```
 
 `npm run balance` plays 60 bot-only matches and reports each hero's damage, kills and deaths
 beside the lineup's average, failing if a hero strays too far from it.
 `npm run balance:endless` plays 12 endless matches and reports how many nights they last, how long
 the last Ember stands alone, and the numbers of the team that was last standing.
+`npm run balance:march` plays 30 bot-only Cradle Marches and checks their length and who wins.
 
 `public/sim.js` holds every rule and runs headless, with the expansions' tables in `public/content.js`
 and `public/content-thaw.js`
@@ -829,6 +910,7 @@ both in code with no in-game sprite or audio files (the seven films, app icons, 
 `public/gamepad.js` reads a controller and `public/telemetry.js` gathers the end screen's chart;
 `public/pings.js`, `public/blueprints.js`, `public/replay.js` and `public/scenarios.js` hold the ping
 wheel and kill feed, the blueprints, the replay format and the scenarios; `public/campaign.js` runs the
-Story Campaign, with its missions, screens, art and sound in the other `public/campaign-*.js` files. Each match wears one of three colour moods (Frostfall, Thaw, Dusk).
+Story Campaign, with its missions, screens, art and sound in the other `public/campaign-*.js` files; `public/expedition.js` holds the Expedition's rules and
+`public/expedition-ui.js` its screens. Each match wears one of three colour moods (Frostfall, Thaw, Dusk).
 Big moments (an Ember falling, a boss going down) throw sparks and shake the screen. Settings has
 "Screen shake: off" to keep the camera still; it starts off if your system asks for reduced motion.

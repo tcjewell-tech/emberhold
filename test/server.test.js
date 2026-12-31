@@ -750,6 +750,27 @@ test('Citadel takes precedence over Endless in MAIN, including a mutator request
   await a.close();
 });
 
+test('a Cradle March is started by the join or a mutator, drops Endless and the Daily Run, and survives Play again', async (t) => {
+  let game;
+  const { port } = await withServer(t, { newGame: (seed, opts) => (game = createGame(seed, opts)) });
+  const a = await connect(port);
+  for (const flags of [{ march: true }, { mutators: { march: true } }]) {
+    a.send({ t: 'join', slot: 0, endless: true, daily: '2026-12-18', ...flags });
+    assert.equal((await a.next((m) => isLobby(m) && m.running)).march, true);
+    const { s } = await a.next(isState);
+    assert.deepEqual([s.march.max, s.march.leg, s.endless, s.daily], [game.march.max, -1, false, '']);
+    game.march.along = 1e4;
+    await a.next((m) => isState(m) && m.s.phase === 'over');
+    a.send({ t: 'restart' });
+    assert.equal((await a.next((m) => isState(m) && m.s.phase === 'day')).s.march.along, 0);
+    a.send({ t: 'leave' });
+    await a.next((m) => m.t === 'left');
+  }
+  a.send({ t: 'join', slot: 0, march: 'yes' });
+  assert.equal((await a.next(isState)).s.march, undefined);
+  await a.close();
+});
+
 test('malformed daily, stake and Citadel options fall back to standard mode', async (t) => {
   for (const stake of [-1, 6, 1.5, '3']) {
     const { port } = await withServer(t, { seed: 37 });
@@ -862,6 +883,88 @@ test('skipDay starts night immediately when solo, requires unanimous vote in mul
   const started = await p1.next((m) => isState(m) && m.s.phase === 'night');
   assert.deepEqual([started.s.wave, started.skip], [1, [0, 1]]);
   await p1.close();
+});
+
+test('a replay with two skipped days and shots aimed in the past ends in the very state of the match', async (t) => {
+  // A few weak enemies, so the first night is over in seconds. The player that replays it starts from the same world.
+  const begin = (seed, opts) => {
+    const g = createGame(seed, opts);
+    g.waveScale = 0.1;
+    for (const h of g.heroes) h.damageDealtMult = 1000;
+    return g;
+  };
+  let live;
+  const { port } = await withServer(t, { newGame: (seed, opts) => (live = begin(seed, opts)) });
+  const a = await connect(port);
+  a.send({ t: 'join', slot: AMBER_DART });
+  const first = await a.next(isState);
+  a.send({ t: 'input', seq: 1, mx: 0, my: 0, aim: 0, skipDay: true }); // an order only the server gives
+  const later = await a.next((m) => isState(m) && m.n >= first.n + 10);
+  assert.equal(later.s.phase, 'day');
+  let seq = 1;
+  const shooting = setInterval(() => {
+    const m = a.inbox.findLast(isState);
+    a.send({ t: 'input', seq: ++seq, mx: Math.sin(seq), my: 0.3, aim: seq / 5, use: false, shoot: true, aimTick: m.n - seq % 9 });
+  }, 40);
+  t.after(() => clearInterval(shooting));
+  a.send({ t: 'skipDay' });
+  await a.next((m) => isState(m) && m.s.phase === 'night' && m.s.wave === 1, 'the first night');
+  await a.next((m) => isState(m) && m.s.phase === 'day', 'the second day', 30000);
+  a.send({ t: 'skipDay' });
+  await a.next((m) => isState(m) && m.s.phase === 'night' && m.s.wave === 2, 'the second night');
+  const { s: { t: dusk } } = a.inbox.findLast(isState);
+  await a.next(stateAfter(dusk + 0.5));
+  clearInterval(shooting);
+  a.send({ t: 'pause' });
+  await a.next((m) => isState(m) && m.paused);
+  a.send({ t: 'getReplay' });
+  const parsed = parseReplay((await a.next((m) => m.t === 'replay')).replay);
+  assert.equal(parsed.ok, true, parsed.error);
+  assert.equal(parsed.replay.version, 2);
+  const player = createReplayPlayer(parsed.replay, { createGameFn: begin, stepFn: step });
+  const inputs = Array.from({ length: parsed.replay.totalTicks }, (_, n) => player.getInputsAt(n)[AMBER_DART]);
+  assert.equal(inputs.filter((i) => i.skipDay).length, 2);
+  assert.ok(inputs.some((i) => i.aimTick > 0));
+  const plain = (s) => JSON.parse(JSON.stringify(s));
+  assert.deepEqual(plain(player.seek(parsed.replay.totalTicks)), plain(live));
+  await a.close();
+});
+
+test('a strafing rival is hit by a slow line that aims true, and is missed with lag compensation off', async (t) => {
+  const duel = async (lagComp) => {
+    let g;
+    const { port } = await withServer(t, { lag: 90, newGame(seed, opts) {
+      g = createGame(seed, { ...opts, mutators: { ...opts.mutators, lagComp } });
+      Object.assign(g, { timer: 1e9, wrecks: [], structs: [], sv: g.sv + 1 });
+      for (const h of g.heroes) if (h.i !== AMBER_DART && h.i !== AZURE_DART) Object.assign(h, { alive: false, out: true });
+      Object.assign(g.heroes[AMBER_DART], { x: ARENA.x, y: ARENA.y });
+      Object.assign(g.heroes[AZURE_DART], { x: ARENA.x + 330, y: ARENA.y - 200, max: 1e4, hp: 1e4 });
+      return g;
+    } });
+    const a = await connect(port), b = await connect(port);
+    b.send({ t: 'join', slot: AZURE_DART });
+    await b.next((m) => m.t === 'joined');
+    a.send({ t: 'join', slot: AMBER_DART });
+    await a.next((m) => m.t === 'joined');
+    b.send({ t: 'input', seq: 1, mx: 0, my: 1, aim: 0 });
+    await a.next((m) => isState(m) && m.s.heroes[AZURE_DART].y > ARENA.y - 150);
+    // Every picture that comes is aimed at as a player would: where the rival will be when the shot gets there.
+    const gun = heroDef(g.heroes[AMBER_DART]).gun;
+    let seq = 0, last = null;
+    a.ws.addEventListener('message', () => {
+      const m = a.inbox.at(-1);
+      if (!isState(m) || m === last || m.s.heroes[AZURE_DART].y > ARENA.y + 200) return;
+      const me = m.s.heroes[AMBER_DART], it = m.s.heroes[AZURE_DART], old = last?.s.heroes[AZURE_DART];
+      const pace = old ? (it.y - old.y) / (m.n - last.n) * 60 : 0, flight = Math.hypot(it.x - me.x, it.y - me.y) / gun.speed;
+      last = m;
+      if (old) a.send({ t: 'input', seq: ++seq, mx: 0, my: 0, aim: Math.atan2(it.y + pace * flight - me.y, it.x - me.x), shoot: true, aimTick: m.n });
+    });
+    await a.next((m) => isState(m) && m.s.heroes[AZURE_DART].y > ARENA.y + 230, 'the rival walks past');
+    await Promise.all([a.close(), b.close()]);
+    return g.matchStats.heroes?.[AMBER_DART] ?? g.heroes[AMBER_DART].stats.dmg;
+  };
+  const [fair, late] = await Promise.all([duel(true), duel(false)]);
+  assert.ok(fair > 20 && fair > late * 3, `${fair} damage with it, ${late} without`);
 });
 
 test('leave ends a solo match immediately for a new mode, and in multiplayer hands the hero to a bot and resolves skip votes', async (t) => {
@@ -1650,6 +1753,33 @@ test('a drafting room: the host starts the draft, turns are kept, and the match 
   await Promise.all(socks.map((c) => c.close()));
 });
 
+test('whoever is in the room without a seat when a draft starts gets a bot\'s seat after it', async (t) => {
+  const { port } = await withServer(t);
+  const host = await connect(port), watcher = await connect(port), cut = await connect(port);
+  host.send({ t: 'createRoom', key: 'h', mutators: { draftPick: true } });
+  const { code } = (await host.next(isRoomJoined)).room;
+  for (const [c, key] of [[watcher, 'w'], [cut, 'c']]) {
+    c.send({ t: 'joinRoom', code, key });
+    await c.next(isRoomJoined);
+  }
+  for (const [c, slot] of [[host, 0], [cut, TEAM_SIZE]]) {
+    const told = c.next((m) => isLobby(m) && m.seat === slot, `seat ${slot}`);
+    c.send({ t: 'join', slot });
+    await told;
+  }
+  host.send({ t: 'roomConfig', mutators: { draftPick: true, teams: 1 } }); // Azure's player loses the seat
+  host.send({ t: 'startDraft' });
+  const view = (pred, what) => host.first((m) => m.t === 'draft' && m.view && pred(m.view), what);
+  await view((v) => v.phase === 'map', 'the vote');
+  host.send({ t: 'draft', action: 'vote', map: 0 });
+  await view((v) => v.turn?.slot === 0, 'the pick'); // one team alone bans nobody
+  host.send({ t: 'draft', action: 'lock', kind: 'cinder' });
+  const seats = [(await watcher.first(isJoined, 'the watcher\'s seat')).slot, (await cut.first((m) => isJoined(m) && m.slot < TEAM_SIZE, 'the cut player\'s seat')).slot];
+  assert.deepEqual(seats.map((slot) => slot > 0 && slot < TEAM_SIZE), [true, true], String(seats));
+  assert.notEqual(seats[0], seats[1]);
+  await Promise.all([host.close(), watcher.close(), cut.close()]);
+});
+
 test('a draft goes on past a dropped player, a late joiner gets a seat after it, and a rematch drafts again', async (t) => {
   const ends = firstOneEnds();
   const { port } = await withServer(t, { newGame: ends.newGame });
@@ -1666,6 +1796,9 @@ test('a draft goes on past a dropped player, a late joiner gets a seat after it,
   }
   host.send({ t: 'startDraft' });
   await view(host, (v) => v.phase === 'map', 'the vote');
+
+  for (let n = 0; n < 130; n++) guest.send({ t: 'draft', action: 'choose', kind: n % 2 ? 'dart' : 'anvil' }); // each is told to the whole room
+  assert.equal((await guest.next(isDenied)).reason, 'busy');
 
   late.send({ t: 'joinRoom', code, key: 'l' });
   await view(late, (v) => v.you === -1, 'a watcher\'s view');

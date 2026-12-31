@@ -6,9 +6,10 @@ import {
   REPLAY_VERSION, REPLAY_SPEEDS, CAMERA_MODES,
   createReplayRecorder, exportReplay, parseReplay, createReplayPlayer,
   createReplayLibrary, replayTimelineSummary, computeInputStats,
-  findReplayHighlights, formatReplayTime,
+  findHighlights, createHighlightReel, formatReplayTime,
 } from '../public/replay.js';
 import { createGame, step, ARENA } from '../public/sim.js';
+import { botInput } from '../public/bots.js';
 
 const createGameFn = (seed, opts) => ({ seed, opts, x: 0, t: 0, shots: 0, builds: [], picks: [], actions: 0 });
 function stepFn(s, inputs, dt) {
@@ -47,7 +48,7 @@ function fixture() {
 
 test('EHREP1 delta round trip reproduces every frame of an independent sim', () => {
   const { rec, replay, expected } = fixture();
-  assert.equal(REPLAY_VERSION, 1);
+  assert.equal(replay.version, 1);
   assert.equal(replay.magic, 'EHREP1');
   assert.equal(rec.tickCount(), 100);
   assert.equal(replay.deltas.length, 7);
@@ -206,7 +207,7 @@ test('director priorities follow combat, contested objectives and Ember danger',
 test('parser rejects malformed files, corrupt data, bounds violations and strips unsafe keys', () => {
   const { replay } = fixture();
   for (const raw of [null, undefined, 'bad', [], {}, { ...replay, magic: 'bad' },
-    { ...replay, version: 2 }, { ...replay, totalTicks: 1e12 }, { ...replay, tickRate: -2 },
+    { ...replay, version: REPLAY_VERSION + 1 }, { ...replay, version: 0 }, { ...replay, version: '1' }, { ...replay, totalTicks: 1e12 }, { ...replay, tickRate: -2 },
     { ...replay, markers: [{ type: 'evil', tick: 1 }] }, { ...replay, deltas: [[0, [-1, 1, 0]]] }]) {
     assert.equal(parseReplay(raw).ok, false);
   }
@@ -264,7 +265,6 @@ test('analytics count spans and distinct orders, sort clips, and format long tim
   assert.equal(computeInputStats(replay, 1).build, 1);
   assert.equal(computeInputStats(replay, 0).pick, 1);
   assert.equal(replayTimelineSummary(replay).counts.boss, 1);
-  assert.deepEqual(findReplayHighlights(replay).map(h => h.type), ['wave', 'boss', 'end']);
   assert.equal(formatReplayTime(3661), '1:01:01');
   assert.equal(formatReplayTime(90, 10), '00:09');
 });
@@ -306,3 +306,145 @@ test('timeline partitions events into waves and counts marker-only tails', () =>
   assert.equal(parseReplay({ ...replay, summary: { ...replay.summary, wave: -1 } }).ok, false);
 });
 
+test('a file is version 2 only once it holds a skipped day or an aim in the past, and version 1 files still play', () => {
+  // As a version 1 browser wrote it: every bit it had, in its order.
+  const old = '{"version":1,"magic":"EHREP1","header":{},"seed":5,"opts":{},"tickRate":60,"totalTicks":1,"deltas":[[0,[0,16383,1000,-500,15000,1,1,{"type":"wall","cx":1,"cy":2},{"cx":3,"cy":4},2,"raid",{"x":5,"y":6}]]],"markers":[],"summary":null,"checksum":"f1da3b28"}';
+  const read = parseReplay(old);
+  assert.equal(read.ok, true, read.error);
+  assert.deepEqual(play(old).getInputsAt(0)[0], {
+    mx: 1, my: -0.5, aim: 1.5, fire: true, use: true, q: true, r: true, sprint: true, reroll: true,
+    build: { type: 'wall', cx: 1, cy: 2 }, remove: { cx: 3, cy: 4 }, pick: 2, ping: 'raid', pingPos: { x: 5, y: 6 },
+  });
+  const rec = createReplayRecorder({ seed: 5 });
+  rec.recordTick(0, [{ mx: 1, fire: true }]);
+  assert.equal(rec.toObject().version, 1);
+  rec.recordTick(1, [{ mx: 1, fire: true, aimTick: 7 }, { skipDay: true }]);
+  rec.recordTick(2, [{ mx: 1, fire: true, aimTick: 11 }, {}]); // out of range: the sim would not take it either
+  assert.equal(rec.sizeEstimate(), new TextEncoder().encode(exportReplay(rec)).length);
+  const replay = rec.toObject(), p = play(replay);
+  assert.equal(replay.version, 2);
+  assert.equal(parseReplay(replay).ok, true);
+  assert.deepEqual([p.getInputsAt(1)[0].aimTick, p.getInputsAt(1)[1].skipDay], [7, true]);
+  assert.deepEqual([p.getInputsAt(2)[0].aimTick, p.getInputsAt(2)[1].skipDay], [undefined, undefined], 'each is for one tick');
+  assert.equal(computeInputStats(replay, 0).actions, 0, 'an aim is part of a shot, not an action');
+  const forged = JSON.stringify({ ...replay, version: 1 });
+  assert.equal(parseReplay(forged).error, 'invalid_mask', 'a version 1 file cannot hold them');
+});
+
+/** Run a search to its end: the shares it gave on the way, and its list. */
+function search(gen) {
+  const shares = [];
+  for (;;) {
+    const { done, value } = gen.next();
+    if (done) return { shares, list: value };
+    shares.push(value);
+  }
+}
+/** A short match played by a script: `at[tick]` changes the world after that step. */
+function staged(totalTicks, at, begin) {
+  const rec = createReplayRecorder({ tickRate: 10 });
+  for (let i = 0; i < totalTicks; i++) rec.recordTick(i, []);
+  let tick;
+  const createGameFn = (seed, opts) => {
+    const s = createGame(seed, opts);
+    tick = 0;
+    begin?.(s);
+    return s;
+  };
+  return search(findHighlights(rec.finalize(), { createGameFn, stepFn: s => { at[++tick]?.(s); } }));
+}
+
+test('the highlight search finds each kind of moment, and leaves out what came to nothing', () => {
+  const night = s => { s.phase = 'night'; }, day = s => { s.phase = 'day'; };
+  const hurt = (k, share) => s => { s.teams[k].ember.hp = s.teams[k].ember.max * share; };
+  const down = (k, n) => s => { for (const h of s.heroes.filter(o => o.team === k).slice(0, n)) h.alive = false; };
+  const pvp = i => s => { s.heroes[i].stats.pvp++; };
+  let boss;
+  const all = (...fns) => s => fns.forEach(fn => fn(s));
+  const { list, shares } = staged(1500, {
+    10: s => { s.core = { team: 1, prog: 6, x: 0, y: 0 }; },
+    11: s => { s.core = { team: 0, prog: 1, x: 0, y: 0 }; },
+    30: s => { s.core = null; s.teams[0].coreBuff = 1; },
+    150: all(night, hurt(0, 0.05)), 160: hurt(0, 0.4), 250: day, // saved
+    300: all(night, hurt(1, 0.1)), 310: s => { s.teams[1].alive = false; s.teams[1].ember.hp = 0; }, // not saved
+    450: pvp(2), 460: pvp(2), 470: pvp(2),
+    600: s => { boss = { type: 'colossus', team: 2, dead: false }; s.enemies.push(boss); },
+    610: s => { boss.dead = true; s.enemies.length = 0; s.heroes[3].stats.kills++; },
+    700: down(2, 4), 760: s => { s.heroes[10].alive = true; }, // alone for six seconds, and lived
+    900: down(2, 4), 960: down(2, 5), // alone, and did not
+    1200: s => { s.heroes[4].stats.pvp += 2; }, 1300: s => { s.heroes[4].stats.pvp++; }, // three kills, but ten seconds apart
+  });
+  assert.deepEqual(list.map(({ tick, kind, team, slot }) => [tick, kind, team, slot]), [
+    [30, 'steal', 0, null], [150, 'save', 0, null], [310, 'ember', 1, null],
+    [470, 'streak', 0, 2], [610, 'boss', 0, 3], [760, 'stand', 2, 14],
+  ]);
+  assert.deepEqual([0, 1, 2, 4].map(i => list[i].label), ['Amber took the Core from Azure', 'Amber Ember saved at 5%', 'Azure Ember fell', 'Colossus fell to Amber Cog']);
+  assert.match(list[3].label, /^Amber \w+: 3 kills in 4 s, 3 of them heroes$/);
+  assert.match(list[5].label, /^Jade \w+ stood alone for 6 s$/);
+  assert.ok(shares.length > 100 && shares.every((v, i) => v > (shares[i - 1] ?? 0) && v <= 1), 'it stops often, and says how far it is');
+});
+
+test('at most twelve highlights, the best ones, no two clips overlapping', () => {
+  const at = {};
+  for (let n = 1; n <= 20; n++) for (let k = 0; k < 3 + n % 2; k++) at[n * 100 + k] = s => { s.heroes[1].stats.pvp++; };
+  for (let k = 0; k < 3; k++) at[1050 + k] = s => { s.heroes[6].stats.pvp++; }; // five seconds after a better one
+  const { list } = staged(2200, at);
+  assert.equal(list.length, 12);
+  assert.equal(list.filter(h => /4 kills/.test(h.label)).length, 10, 'the longer runs first');
+  assert.ok(list.every((h, i) => !i || h.tick - list[i - 1].tick >= 80));
+});
+
+test('a real match gives the same highlights each time, and its search leaves checkpoints for the jumps', () => {
+  const rec = createReplayRecorder({ seed: 1001 }), g = createGame(1001);
+  for (let i = 0; i < 3000; i++) {
+    rec.recordTick(i, g.heroes.map(h => ({ ...botInput(g, h.i), skipDay: i === 5 })));
+    step(g, rec.getLastInputs());
+  }
+  const p = createReplayPlayer(rec.finalize(), { createGameFn: createGame, stepFn: step });
+  const first = search(p.findHighlights()).list, before = p.stats();
+  assert.deepEqual(search(p.findHighlights()).list, first);
+  assert.equal(p.getTick(), 0, 'the match being watched is left where it was');
+  assert.equal(before.checkpoints, 5);
+  assert.equal(JSON.stringify(p.seek(3000)), JSON.stringify(g), 'the skipped day is in the replay');
+  assert.equal(p.stats().simulatedTicks, 0);
+});
+
+test('a full checkpoint store still spans the match', () => {
+  const rec = createReplayRecorder({ tickRate: 10 });
+  for (let i = 0; i < 2000; i++) rec.recordTick(i, [{ mx: 1 }]);
+  const p = play(rec.finalize(), 1);
+  p.seek(2000);
+  assert.equal(p.stats().checkpoints, 96);
+  for (const tick of [100, 900, 1700]) {
+    const before = p.stats().simulatedTicks;
+    assert.equal(p.seek(tick).x, tick);
+    assert.ok(p.stats().simulatedTicks - before <= 80, `a jump to ${tick} starts near it`);
+  }
+});
+
+test('the highlight reel plays each clip in turn, then stops', () => {
+  const p = play(fixture().replay), reel = createHighlightReel(p, 10);
+  reel.next();
+  reel.watch(true);
+  assert.deepEqual([p.getTick(), p.isPlaying(), reel.watching()], [0, false, false], 'nothing to show yet');
+  reel.load([{ tick: 20 }, { tick: 95 }]);
+  reel.next();
+  assert.deepEqual([p.getTick(), p.isPlaying()], [45, true], 'the first clip starts here already');
+  reel.next();
+  assert.equal(p.getTick(), 0, 'round to the first');
+  reel.watch(true);
+  p.seek(49);
+  reel.step();
+  assert.equal(p.getTick(), 49);
+  p.seek(50);
+  reel.step();
+  assert.deepEqual([p.getTick(), reel.watching()], [45, true]);
+  p.seek(100);
+  reel.step();
+  assert.deepEqual([reel.watching(), p.isPlaying()], [false, false]);
+  reel.watch(true);
+  reel.stop();
+  p.seek(60);
+  reel.step();
+  assert.equal(p.getTick(), 60, 'a reel that was stopped does not move on');
+});

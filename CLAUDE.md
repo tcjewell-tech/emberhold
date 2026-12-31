@@ -17,6 +17,7 @@ npm test           # node --test "test/*.test.js"
 npm run balance    # 60 bot-only matches from a random seed, every hero checked against bounds (under a minute)
 node test/balance.test.js 100 4242   # the same for any match count and first seed; a seed repeats a run exactly
 npm run balance:endless   # 12 bot-only endless matches from a random seed (about half a minute); `node test/balance.test.js endless 30 7` for any count and seed
+npm run balance:march   # 30 bot-only Cradle Marches; `node test/balance.test.js march 30 1` for any count and seed
 node test/balance.test.js 30 1001 --eclipse=volatile   # any balance run with every Eclipse night under one Eclipse (blood_moon, iron_tide, ash_storm, volatile)
 node --test test/bots.test.js                                     # one file
 node --test --test-name-pattern="Anvil bot raids" test/bots.test.js   # one test
@@ -41,9 +42,11 @@ One code path: the server is always authoritative, solo play included. Humans an
 | `public/net.js`, `interp.js` | Netcode and prediction, free of the DOM. |
 | `public/content.js`, `content-thaw.js`, `maps.js` | Expansion tables; the Thaw's tables; map layouts and terrain. |
 | `public/rooms.js` | Rooms, mutators, profile string, leaderboard. |
+| `public/march.js` | The Cradle March: its numbers, track, step, outcome and bot orders. |
 | `public/scenarios.js`, `replay.js`, `blueprints.js`, `pings.js` | Tutorial and challenges, replays, blueprints, ping wheel. |
 | `public/achievements.js`, `lore.js` | Trophies; Chronicles and lore fragments. |
 | `public/campaign*.js` | Story Campaign: engine, mission packs, lore, UI, art. |
+| `public/expedition.js`, `expedition-ui.js` | Expedition: the run's record, Waystation, Blessings and Vows; its screens. |
 | `public/hud.js`, `theater.js` | Client sheets (DOM builders). |
 | `public/art*.js`, `sound*.js` | Procedural painting and sound. |
 | `public/touch.js`, `gamepad.js` | Touch and controller input. |
@@ -82,10 +85,10 @@ Keep these files short. Put a new note in the area file it belongs to, and write
 ## Known limits
 
 - Rooms have no accounts or ban list. A passcode is the only lock, and it cannot be changed once the room is made. The room code limit only slows a search.
-- Lag compensation is recorded but not used: hits land where heroes are when the server hears the shot.
+- Lag compensation covers guns against rival heroes, up to 10 ticks back. A slower line still misses by the rest.
 - A predicted shot can differ from the server's, and on a line slower than a second may draw twice.
 - A pause works for a solo player only.
-- A replay drifts after Skip day or a sandbox command, because neither is recorded.
+- A sandbox match is not recorded: its commands change the match outside `step`.
 - Leaderboards are in memory unless the server has `leaderboardPath`. Other progress is browser storage only.
 
 The `architectural-review` skill (in the user's skills folder, not this repo) writes `*_codebase_context.md` bundles in the project root. Do not commit them.

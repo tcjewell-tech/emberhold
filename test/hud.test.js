@@ -155,7 +155,7 @@ test('mutator badges show only what differs from the defaults', () => {
   const back = hud.formatMutatorBadges({ stake: 0 }, { stake: 2 });
   assert.deepEqual(back.map((b) => b.text), ['No Stake']);
   const rows = hud.describeMutators({ teams: 2, seed: null, dayLength: 30 });
-  assert.deepEqual(rows.map((r) => r.key), ['teams', 'map', 'startScrap', 'dayLength', 'pvp', 'botDifficulty', 'seed', 'lagComp', 'endless', 'stake', 'draftPick']);
+  assert.deepEqual(rows.map((r) => r.key), ['teams', 'map', 'startScrap', 'dayLength', 'pvp', 'botDifficulty', 'seed', 'lagComp', 'endless', 'march', 'stake', 'draftPick']);
   assert.equal(rows.find((r) => r.key === 'teams').text, 'Duel');
   assert.equal(rows.find((r) => r.key === 'seed').text, 'Random');
   assert.equal(rows.find((r) => r.key === 'dayLength').text, '30 s');
@@ -467,7 +467,7 @@ test('room lobby: the room panel, share link and host-aware mutator bar', async 
   assert.equal(byClass(ui.root, 'roomTitle')[0].textContent, 'Ours · ABCD');
   assert.equal(byClass(ui.root, 'host')[0].hidden, true);
   assert.equal(byClass(ui.root, 'shareLink')[0].value, 'http://localhost:3000/?room=ABCD&seed=5');
-  assert.equal(byTag(byClass(ui.root, 'mutatorList')[0], 'dt').length, 11, 'read-only for a guest');
+  assert.equal(byTag(byClass(ui.root, 'mutatorList')[0], 'dt').length, 12, 'read-only for a guest');
   assert.equal(byTag(byClass(ui.root, 'mutatorBar')[0], 'select').length, 0);
   assert.deepEqual(byClass(ui.root, 'mutator').map((b) => b.textContent).sort(), ['Duel', MAPS.caldera.name, 'Seed: 5'].sort());
   const quiet = mutations;
@@ -478,7 +478,7 @@ test('room lobby: the room panel, share link and host-aware mutator bar', async 
   assert.equal(byClass(ui.root, 'host')[0].hidden, false);
   const bar = byClass(ui.root, 'mutatorBar')[0];
   const selects = byTag(bar, 'select'), inputs = byTag(bar, 'input');
-  assert.equal(selects.length + inputs.length, 11);
+  assert.equal(selects.length + inputs.length, 12);
   const teams = selects[0];
   assert.equal(teams.value, '2');
   teams.value = '1';

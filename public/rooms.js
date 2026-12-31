@@ -10,6 +10,7 @@ export const MUTATOR_DEFAULTS = Object.freeze({
   map: 'glacier',
   endless: false,
   citadel: false,
+  march: false,
   stake: 0,
   daily: '',
   seed: null,
@@ -66,6 +67,7 @@ export function sanitizeMutators(raw) {
   const read = key => own(raw, key);
   const teams = [1, 2, 3].includes(read('teams')) ? read('teams') : d.teams;
   const citadel = teams === 1 || read('citadel') === true;
+  const march = read('march') === true; // a March ends on its own terms, so it is never endless nor the day's run
   const difficulty = read('botDifficulty');
   return {
     teams: citadel ? 1 : teams,
@@ -75,10 +77,11 @@ export function sanitizeMutators(raw) {
     botDifficulty: typeof difficulty === 'string' && Object.hasOwn(BOT_DIFFICULTIES, difficulty)
       ? difficulty : d.botDifficulty,
     map: MAPS.includes(read('map')) ? read('map') : d.map,
-    endless: !citadel && read('endless') === true,
+    endless: !citadel && !march && read('endless') === true,
     citadel,
+    march,
     stake: integer(read('stake'), 0, 5),
-    daily: calendarDate(read('daily')),
+    daily: march ? '' : calendarDate(read('daily')),
     seed: Number.isSafeInteger(read('seed')) ? read('seed') : null,
     lagComp: flag(read('lagComp'), d.lagComp),
     maxPlayers: integer(read('maxPlayers'), 1, 15, d.maxPlayers),
@@ -112,6 +115,7 @@ function patchedMutators(current, patch) {
       if (next.teams === 1) next.teams = 3;
     }
   }
+  if (own(patch, 'endless') === true && own(patch, 'march') !== true) next.march = false; // the last box ticked wins
   return sanitizeMutators(next);
 }
 
@@ -774,6 +778,7 @@ function boardName(board) {
   if (typeof board !== 'string' || board.length > 73) return '';
   if (board.startsWith('daily:') && calendarDate(board.slice(6))) return board;
   if (board.startsWith('scenario:') && identifier(board.slice(9))) return board;
+  if (/^expedition:\d{4}-W(?:0[1-9]|[1-4]\d|5[0-3])$/.test(board)) return board; // a Weekly Expedition's, by its ISO week
   return '';
 }
 

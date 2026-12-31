@@ -5,6 +5,7 @@ import { TEAMS, WORLD, CELL, ARENA, STRUCTS, CORE_DEF, inArena, clamp } from './
 import * as sim from './sim.js'; // for a table that may not be there yet (SHRINE_DEF): a missing name read this way is undefined, not an error
 import { bindArt, clearExtra, terrain, aspectTrim, createExtraArt, EXTRA_RELIC_ICONS, EXTRA_HERO_ART, EXTRA_HERO_WIDE, EXTRA_ENEMY_ART } from './art-extra.js';
 import { bindThawArt, createThawArt, thawAspectTrim, THAW_HERO_ART, THAW_HERO_WIDE, THAW_ENEMY_ART, THAW_RELIC_ICONS } from './art-thaw.js';
+import { bindMarchArt, createMarchArt } from './art-march.js';
 import { bindThawBiomes, clearThawBiomes, createThawBiomeArt } from './art-thaw-biomes.js';
 import { createCampaignArt } from './campaign-art.js';
 
@@ -64,6 +65,7 @@ const POWER_COL = { rush: '#5ad1ff', fury: ALARM, mend: GOOD, surge: VIOLET, gol
 const FX_COL = { heal: '#7dffa8', down: ALARM, blast: HOT, scrap: GOLD, ult: WHITE, arc: ICE, relic: GOLD, streak: GOLD, brood: '#b9f27c', blink: VIOLET, sprint: ICE, scrapdrop: GOLD, goldrush: GOLD, unity: GOLD,
   // the expansion's: fire is hot, the void violet, ice ice, the earth brown, whoever's they are
   flame: HOT, nova: HOT, mortar: HOT, eruption: HOT, ventTelegraph: HOT, shatter: ICE, snare: '#5f8f4a', reflect: '#7dbb55', leech: '#d9423f', hex: VIOLET, beam: VIOLET, split: VIOLET, burrow: '#8a5a34', jump: ICE, convoy: GOLD, lore: GOLD, craneTelegraph: ALARM, craneDrop: '#c3ccdb',
+  cradle_lock: '#c3ccdb', cradle_break: HOT, // the Cradle March's
   // the Thaw's: water is cyan, what grows green, the barges' brass gold, the Shroud violet
   breakwater: ICE, maelstrom: '#4fc3d9', tide_surge: '#4fc3d9', rootling: '#7dbb55', canopy: EMERALD, grove_bloom: '#ffb9cd', harpoon: '#c3ccdb', salvo: HOT, arc_chain: ICE, repair_spark: GOLD, foghorn: '#c99a3f',
   tether: '#6f6480', obelisk: VIOLET, stance_shift: GOLD, ring_break: VIOLET, shroud_meteor: '#ff6a2a', crystal_pulse: '#ffb454' };
@@ -117,6 +119,7 @@ const kit = { INK, STEEL, SKIN, GOLD, ALARM, GOOD, ICE, HOT, VIOLET, WHITE, EMER
 bindArt(kit);
 bindThawArt(kit);
 bindThawBiomes(kit);
+bindMarchArt(kit);
 
 const HERO_ART = { ...EXTRA_HERO_ART, ...THAW_HERO_ART }, HERO_WIDE = { ...EXTRA_HERO_WIDE, ...THAW_HERO_WIDE }, ENEMY_ART = { ...EXTRA_ENEMY_ART, ...THAW_ENEMY_ART };
 
@@ -645,6 +648,7 @@ export function createArt(g) {
     // ambient (a biome's air over the view), blueprintPreview (a blueprint card's thumbnail) and analyticsChart (the end screen's trend)
     ...thaw, // the Thaw's: arc_beacon, lamp, press, trioCrest and the thaw* painters that the ones below fall back on
     ...thawBiomes, // tideOverlay, conveyorOverlay, crystalOverlay, weatherThaw and ambientThaw
+    ...createMarchArt(helpers), // marchTrack, marchAnchor, marchRing and marchCradle
     ...createCampaignArt(g), // the campaign's: cradle, beacon, portrait, warTable and cutsceneBackdrop
     /** An area from the snapshot (s.zones). One nobody knows gets a plain dotted ring in its team's colour. */
     zone(z, x, y, t = 0) {

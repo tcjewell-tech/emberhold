@@ -5,6 +5,8 @@
 //   node test/balance.test.js 100 4242       any number of matches, from a first seed of your choice (repeats a run exactly)
 //   npm run balance:endless                  endless mode: 12 matches from a random first seed, with its own report
 //   node test/balance.test.js endless 30 7   the same for any match count and first seed
+//   npm run balance:march                    the Cradle March: 30 matches from a random first seed, with its own bounds
+//   node test/balance.test.js march 30 1     the same for any match count and first seed
 //   node test/balance.test.js 30 1001 --eclipse=volatile   any of the runs above with every Eclipse night under one Eclipse
 //
 // A hero is flagged when its damage per minute or its deaths per match stray too far from the
@@ -38,6 +40,11 @@ const QUICK = { matches: 12, firstSeed: 1, dmg: 0.3, deaths: [0.33, 2], minutes:
 // 2026-11-22, with the bot Anvil holding the ring of the Core: 21.4 min and 17.1 nights, alone 0.7 min; Amber 12, Azure 8, Jade 10.
 // A match costs about three times a normal one to play, hence only ten under npm test.
 const ENDLESS = { matches: 10, firstSeed: 1, nights: [14, 20], minutes: [18, 26], alone: [0.3, 4], ups: 36, seats: 3 };
+
+// The Cradle March. most: the largest share of the matches one team may win, checked on the full run alone.
+// Where the mode stood when these were set (60 matches from seed 1): 10.1 min, wins 18, 21 and 14, 7 draws, at most 65 KB (78 KB before the hauling was slowed).
+const MARCH_RUN = { matches: 4, firstSeed: 1, minutes: [9, 15], quick: [7, 16], // quick: the minutes allowed on so few matches under npm test
+  most: 0.5, bytes: 80000 };
 
 const LIMIT = 3600; // seconds of match time after which a match counts as unfinished
 
@@ -227,8 +234,18 @@ async function expandedRoster(t) {
   }
 }
 
+async function marchRun(t, n, first, full) {
+  const B = MARCH_RUN, seeds = seedsFrom(first, n), sum = summarise(await playAll(seeds.map((seed) => ({ seed, opts: { march: true } }))));
+  t.diagnostic(`The Cradle March. ${report(sum, seeds)}\nRepeat this exact run with: node test/balance.test.js march ${n} ${first}`);
+  assert.equal(sum.unfinished, 0, 'every match ends');
+  assert.ok(between(sum.minutes, full ? B.minutes : B.quick), `average match is ${sum.minutes.toFixed(1)} min`);
+  assert.ok(sum.maxSnapBytes < B.bytes, `largest snapshot ${sum.maxSnapBytes}`);
+  if (full) assert.ok(Math.max(...sum.wins) <= n * B.most, `a team won more than half: ${sum.wins}`);
+}
+
 if (!isMainThread) parentPort.on('message', (job) => parentPort.postMessage(playMatch(job)));
 else if (process.argv[2] === 'expanded') test('expanded roster and alternate aspects', expandedRoster);
+else if (process.argv[2] === 'march') test('the Cradle March', (t) => marchRun(t, Math.max(1, +process.argv[3] || 30), anySeed(process.argv[4]), true));
 else {
   // No argument: the quick sample of both modes (npm test). A match count: the full run of normal matches. "endless": endless mode alone.
   // --eclipse=<id>, anywhere on the line: every Eclipse night of every match falls under that one, so a rule that comes up one night in twelve can be judged.
@@ -246,6 +263,7 @@ else {
   const played = await playAll([...seeds.map((seed) => ({ seed, eclipse })), ...endlessSeeds.map((seed) => ({ seed, endless: true, eclipse }))]);
   const sum = summarise(played.filter((r) => !r.endless)), longRuns = played.filter((r) => r.endless);
   if (mode === 'quick') test('expanded roster and alternate aspects', expandedRoster);
+  if (mode === 'quick') test('the Cradle March', (t) => marchRun(t, MARCH_RUN.matches, MARCH_RUN.firstSeed));
   test('sampled snapshots stay below 90 KB', () => {
     for (const r of played) assert.ok(r.maxSnapBytes < 90000, 'seed ' + r.seed + ' maxSnapBytes ' + r.maxSnapBytes);
   });
