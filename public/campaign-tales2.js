@@ -69,9 +69,9 @@ function thereWasOne(ctx, type, at, cells) {
   if (ctx.clock > at && !works(ctx, type).length && once(ctx, `there_was_${type}`)) raise(ctx, type, cells);
 }
 
-/** Beside a phase's `waves`: `hard` comes on Veteran and the Iron Vow. Call it from onStep. */
+/** Beside a phase's `waves`: `hard` comes on Veteran. Call it from onStep. */
 function hardWaves(ctx) {
-  if (ctx.difficulty.id === 'keeper') return;
+  if (ctx.difficulty.id !== 'veteran') return; // on the Iron Vow the Tide is already four stakes strong, and these on top of it put both tales out
   const sent = ctx.vars.sent ??= {};
   for (const [i, w] of (ctx.phase.hard ?? []).entries()) {
     const key = `${ctx.phase.id}:${i}`, n = sent[key] ?? 0, most = w.count ?? (w.every ? Infinity : 1);
@@ -92,7 +92,7 @@ function dawnIsHere(ctx) {
 
 /** No objectives: ends once everything has been said, so victory cuts no line off. */
 const lastWord = (label, onEnter) => ({
-  id: 'last_word', label, objectives: [], emberSafe: true, checkpoint: false,
+  id: 'last_word', label, clock: 'held', objectives: [], emberSafe: true, checkpoint: false, // held: no next night while they talk
   onStep(ctx) {
     if (quiet(ctx) && once(ctx, 'last_word')) onEnter(ctx);
   },

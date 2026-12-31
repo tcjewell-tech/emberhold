@@ -87,14 +87,14 @@ function works(ctx) {
   raise(ctx, 'wall', [[-5, 4], [-4, 5], [-3, 6], [3, 6], [4, 5], [5, 4], [-6, 0], [6, 0]], 2);
 }
 
-/** Beside a phase's `waves`: `hard` comes on Veteran and the Iron Vow, `vow` on the Iron Vow alone. */
+/** Beside a phase's `waves`: `hard` comes on Veteran and the Iron Vow (or on Veteran alone, where it says `only`), `vow` on the Iron Vow alone. */
 const HARD_WAVES = { veteran: ['hard'], iron_vow: ['hard', 'vow'] };
 function hardWaves(ctx) {
   const sent = ctx.vars.sent ??= {};
   for (const name of HARD_WAVES[ctx.difficulty.id] ?? []) {
     for (const [i, w] of (ctx.phase[name] ?? []).entries()) {
       const key = `${ctx.phase.id}:${name}:${i}`, n = sent[key] ?? 0, most = w.count ?? (w.every ? Infinity : 1);
-      if (n >= most || ctx.clock < w.at + n * (w.every ?? 0)) continue;
+      if ((w.only && w.only !== ctx.difficulty.id) || n >= most || ctx.clock < w.at + n * (w.every ?? 0)) continue;
       sent[key] = n + 1;
       ctx.spawnWave(w);
     }
@@ -151,7 +151,7 @@ function everyMission(ctx, say, e) {
 }
 
 const lastWord = (label, onEnter, more) => ({
-  id: 'last_word', label, objectives: [], emberSafe: true, checkpoint: false, ...more,
+  id: 'last_word', label, clock: 'held', objectives: [], emberSafe: true, checkpoint: false, ...more, // held: no next night while they talk
   onStep(ctx) { if (once(ctx, 'last_word')) onEnter(ctx); },
 });
 
@@ -173,7 +173,7 @@ const STREETS = [
 ];
 const COIL_HOLD = 18, WADING = 1 / 3; // seconds to work a coil loose, and how much of that a second is worth under water
 const COOLING = 0.032, COOL_EVERY = 8, COOL_FLOOR = 0.5, COIL_HEAT = 0.12; // shares of the Ember: a cutting off its slag burns itself, a spit at a time
-const LEANING = { keeper: 7, veteran: 8, iron_vow: 8.5 }; // the two on the last coil have their heels in
+const LEANING = { keeper: 7, veteran: 8, iron_vow: 7 }; // the two on the last coil have their heels in. The Iron Vow already gives them a fifth more
 const IN_THE_DARK = 0.5; // and nobody gets them below this until there is a light to see them by
 
 const c17 = {
@@ -220,19 +220,18 @@ const c17 = {
         { id: 'ropes', kind: 'manual', label: 'Get two Mire-Draggers off the coil', target: 2 },
       ],
       beacons: [marker('tower', TOWER, 'The empty tower', 'lamp', { hold: 14 })],
-      hard: [{ at: 14, types: { skitter: 5, spitter: 1 }, near: 'hold', radius: 430 }],
-      vow: [{ at: 24, types: { breaker: 2 }, near: 'hold', radius: 430 }],
+      hard: [{ at: 14, only: 'veteran', types: { skitter: 5, spitter: 1 }, near: 'hold', radius: 430 }], // three are away at the tower: on the Iron Vow the night alone is enough
       onStep: twoOnTheRope,
     },
 
     {
       id: 'high_water',
       label: 'High water',
+      clock: 'held', // after the dawn it waits for the coils, not for Night 40
       say: C17('phase_3'),
       objectives: [{ id: 'lift', kind: 'manual', label: 'Stand under the hook and see four coils aboard', target: 4 }, holdUntilDawn],
       beacons: [marker('hook', HOOK, 'The hook', 'coil', { hold: Infinity }), marker('candle', HOUSE, 'The top window', 'lamp', { hold: 3 })],
       waves: [{ at: 5, every: 13, count: 5, types: { skitter: 6, spitter: 1, tetherer: 1 }, near: 'hold', radius: 430 }],
-      vow: [{ at: 12, types: { breaker: 1, skitter: 4 }, near: 'hold', radius: 430 }],
       onStep: upSheGoes,
     },
 

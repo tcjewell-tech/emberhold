@@ -144,7 +144,7 @@ const free = ctx => { ctx.vars.bound = {}; };
 
 /** No objectives: ends once everything has been said, so victory cuts no line off. It waits its turn to begin. */
 const lastWord = (label, say) => ({
-  id: 'last_word', label, objectives: [], emberSafe: true, checkpoint: false,
+  id: 'last_word', label, clock: 'held', objectives: [], emberSafe: true, checkpoint: false, // held: no next night while they talk
   onStep(ctx) { if (!ctx.rt.queue.length && once(ctx, 'last_word')) ctx.say(say); },
 });
 
@@ -331,7 +331,7 @@ const c13PearWhip = {
       const { s, ember, helpers } = ctx;
       if (phase.id === 'three_sides') holdTheNight(ctx);
       if (phase.id === 'worst') {
-        for (const st of works(ctx)) if (st.x > ember.x + 3.5 * CELL && gap(st, ember) < 330) helpers.hurtStruct(s, st, Infinity, -1, -1);
+        for (const st of works(ctx)) if (st.x > ember.x + 3.5 * CELL && gap(st, ember) < 330) helpers.hurtStruct(s, st, st.hp * 10, -1, -1); // not Infinity: the end screen's sums would be NaN
         for (const st of works(ctx)) st.hp = Math.min(st.hp, st.max * 0.4); // it has been at them all night
       }
       if (phase.id === 'rootlight') {

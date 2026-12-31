@@ -65,6 +65,8 @@ class FakeNode {
   addEventListener(type, fn) { (this.listeners[type] ??= []).push(fn); }
   dispatch(type, extra = {}) { for (const fn of this.listeners[type] ?? []) fn({ type, target: this, ...extra }); }
   click() { if (!this.disabled) this.dispatch('click'); }
+  querySelector(tag) { return elements(this).find((n) => n.tagName === tag.toUpperCase()) ?? null; }
+  focus() { document.activeElement = this; }
   getContext() { return (this.ctx ??= fakeContext()); }
 }
 globalThis.document = { createElement: (tag) => new FakeNode(tag), activeElement: null };
@@ -415,6 +417,7 @@ test('debrief: after chapter 16 Next Mission asks for the doctrine and then goes
   debrief.update(won('c16_three_weights'), null, { isHost: true });
   button(root, 'Next Mission').click();
   assert.equal(byClass(root, 'campDoctrine').length, 3);
+  assert.equal(document.activeElement, byTag(byClass(root, 'campDoctrine')[0], 'button')[0], 'the keyboard is on the first of them');
   button(root, 'Back').click();
   assert.equal(byTag(root, 'h2')[0].textContent, 'Victory');
   assert.equal(onAction.calls.length, 0);
@@ -425,6 +428,9 @@ test('debrief: after chapter 16 Next Mission asks for the doctrine and then goes
   assert.equal(onAction.calls.length, 2, 'asked once');
   debrief.update(won('t04_iron_and_void'), null, { isHost: true });
   assert.equal(button(root, 'Next Mission'), undefined, 'the tale after it is told later');
+  assert.match(text(root), /still shut in your save/);
+  debrief.update(won('t04_iron_and_void'), null, { isHost: true, doctrine: 'alloy' });
+  assert.ok(button(root, 'Next Mission'), 'a crew that has a doctrine goes on under a host whose own save is behind');
 });
 
 test('War Table: Book II offers the third Aspect with its kit, and a traveler once a tale has given them', () => {

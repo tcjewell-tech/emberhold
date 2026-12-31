@@ -754,11 +754,13 @@ function hear(s) {
       else if (s.phase === 'day') sound.play('Dawn');
       else if (s.phase === 'over' && !s.campaign) sound.stinger(s.winner === team); // Victory or Defeat (a mission has its own, among its cues)
     }
-    if (ember.hp < heard.hp && now > heard.hitAt + 900) {
+    // On a mission's held day a fire may burn low by itself: with nothing near it, nobody is attacking.
+    const attacked = ember.hp < heard.hp && !(s.campaign?.clock === 'held' && !s.enemies.some((e) => Math.hypot(e.x - ember.x, e.y - ember.y) < 600));
+    if (attacked && now > heard.hitAt + 900) {
       heard.hitAt = now;
       sound.play('Ember hit', 0.8);
     }
-    if (ember.hp < heard.hp) {
+    if (attacked) {
       alarmUntil = now + 1500;
       badge(s.march ? 'Cradle under attack' : 'Ember under attack', 1500, 'bad');
     }
@@ -1067,7 +1069,7 @@ function hud() {
     $('bossShield').style.width = boss.shield > 0 ? `${clamp(boss.shield / enemyShieldMax(s, boss), 0, 1) * 100}%` : '0%';
   }
   drafting();
-  $('skipDay').hidden = !(s.phase === 'day' && !paused && !h.out);
+  $('skipDay').hidden = !(s.phase === 'day' && s.campaign?.clock !== 'held' && !paused && !h.out);
   $('skipLabel').textContent = skipNeed > 1 ? `Start night (${skipCount}/${skipNeed})` : 'Start night';
 
   const over = buildType ? structAt(s, cellOf(mouse.wx), cellOf(mouse.wy)) : null;
@@ -1449,7 +1451,7 @@ function leaveMatch() {
 }
 /** N or the Start night button: skip the rest of the day timer (solo starts immediately; multiplayer votes). */
 function skipDay() {
-  if (slot < 0 || paused || !latest || latest.phase !== 'day' || latest.heroes[slot]?.out) return;
+  if (slot < 0 || paused || !latest || latest.phase !== 'day' || latest.campaign?.clock === 'held' || latest.heroes[slot]?.out) return;
   send({ t: 'skipDay' });
   sound.play('Click', 0.7);
 }
@@ -2680,7 +2682,7 @@ const cutsceneUI = createCutscenePlayer({ container: document.body, callbacks: {
 function showDebrief(outcome, gains = null) {
   campOutcome = outcome;
   campGains = outcome ? gains : null;
-  debriefUI.update(campOutcome, campGains, { isHost: hosting() });
+  debriefUI.update(campOutcome, campGains, { isHost: hosting(), doctrine: latest?.campaign?.doctrine });
   $('campaignDebrief').hidden = !campOutcome;
 }
 /** Every mission pack, loaded once: before the War Table opens, and before a mission is replayed. */

@@ -119,6 +119,14 @@ function suite() {
     }
   });
 
+  test('c17: after its dawn the day waits for the coils, and no Night 40 comes', () => {
+    const s = at('c17_sunk_marches', 'high_water'), night = s.wave, away = () => { for (const h of s.heroes) put(h, { x: 1800, y: 1900 }); };
+    s.enemies = [];
+    s.spawn = [];
+    stand(s, 100, away);
+    assert.deepEqual([s.phase, s.wave, s.campaign.outcome], ['day', night, null]);
+  });
+
   test('c17: the sea takes the streets from the bottom up, and a coil under it is slow, wet work and not dry', () => {
     const work = clock => { // seconds to take the Quay Street coil from `clock` on
       const s = at('c17_sunk_marches', 'coils'), h = s.heroes[0], coil = beacon(s, 'quay');

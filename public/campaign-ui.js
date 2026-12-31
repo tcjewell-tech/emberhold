@@ -1122,12 +1122,12 @@ export function createCampaignHudUI({ container, callbacks = {} } = {}) {
 
 /**
  * The sheet a mission ends on: Victory or Defeat, the medal, the objectives, what was gained, and what its people say.
- * createDebriefUI({ container, store, callbacks }) -> { root, update(outcome, gains, { isHost }), destroy() }
+ * createDebriefUI({ container, store, callbacks }) -> { root, update(outcome, gains, { isHost, doctrine }), destroy() }
  *   store      optional, createCampaignStore's: when its save must choose a doctrine before the next mission, Next Mission
  *              shows the three here and goes on once one is chosen, so a co-op crew stays together in its room.
  *   callbacks  onAction('requestNext' | 'retryCheckpoint'): the host's. onLeave(): back to the War Table.
  *   update     outcome: the server's campaignOutcome (nothing hides the sheet). gains: store.recordResult's answer,
- *              or null for a guest, who is shown what was earned and that it was not saved.
+ *              or null for a guest, who is shown what was earned and that it was not saved. doctrine: the match's own, if it has one.
  */
 export function createDebriefUI({ container, store = null, callbacks = {} } = {}) {
   const root = el('div', 'campDebrief ui');
@@ -1135,20 +1135,22 @@ export function createDebriefUI({ container, store = null, callbacks = {} } = {}
   container?.append(root);
   let shown = '';
 
-  function update(outcome, gains = null, { isHost = false } = {}) {
+  function update(outcome, gains = null, { isHost = false, doctrine = null } = {}) {
     const v = debriefView(outcome, gains);
     show(root, Boolean(v));
     if (!v) return void (shown = '');
-    const key = JSON.stringify([outcome, gains, isHost]);
+    const key = JSON.stringify([outcome, gains, isHost, doctrine]);
     if (key === shown) return;
     shown = key;
     const next = () => {
       if (!store?.needsDoctrine?.() || !usesDoctrine(getMission(nextMissionId(v.missionId)))) return void call(callbacks.onAction, 'requestNext');
       const top = el('div', 'row ends');
-      const back = () => { shown = ''; update(outcome, gains, { isHost }); };
+      const back = () => { shown = ''; update(outcome, gains, { isHost, doctrine }); };
       top.append(el('h3', 'campBriefTitle', 'Three captains, three answers'), btn('Back', back, 'campBack'));
       clear(root);
-      root.append(top, el('p', 'note', DOCTRINE_NOTE), doctrineCards(store, () => { back(); call(callbacks.onAction, 'requestNext'); }));
+      const cards = doctrineCards(store, () => { back(); call(callbacks.onAction, 'requestNext'); });
+      root.append(top, el('p', 'note', DOCTRINE_NOTE), cards);
+      cards.querySelector('button').focus(); // the button that was pressed is gone
     };
     clear(root);
     toggleClass(root, 'won', v.won);
@@ -1191,13 +1193,14 @@ export function createDebriefUI({ container, store = null, callbacks = {} } = {}
 
     if (v.invite) root.append(el('p', 'campBookNote', v.invite));
     const row = el('div', 'row campDebriefActs');
-    // A tale's next tale may still be shut behind its chapter and a doctrine, and then there is nowhere to go on to.
-    const after = nextMissionId(v.missionId), shut = usesDoctrine(getMission(after)) && Boolean(store?.active?.()) && !store.isUnlocked(after) && !(store.needsDoctrine() && store.nextMission() === after);
+    // A tale's next tale may still be shut behind its chapter and a doctrine, and then there is nowhere to go on to. A crew whose match has a doctrine goes on with that one.
+    const after = nextMissionId(v.missionId), shut = !doctrine && usesDoctrine(getMission(after)) && Boolean(store?.active?.()) && !store.isUnlocked(after) && !(store.needsDoctrine() && store.nextMission() === after);
     if (isHost && v.canNext && !shut) row.append(btn('Next Mission', next, 'primary'));
     if (isHost && v.canRetry) row.append(btn('Retry Checkpoint', () => call(callbacks.onAction, 'retryCheckpoint'), 'primary'));
     row.append(btn('War Table', () => call(callbacks.onLeave)));
     root.append(row);
     if (v.canRetry) root.append(el('p', 'note', 'Each retry mends the fire, and the Tide comes back weaker.'));
+    if (isHost && v.canNext && shut) root.append(el('p', 'note', 'The next mission is still shut in your save. A host who has come further can start it.'));
     if (!isHost) root.append(el('p', 'note', 'The host chooses what comes next.'));
   }
 
