@@ -514,7 +514,7 @@ on the far end of it. The Tide goes round whoever is not in its way, and a boat'
 to get somebody out of the way. In forty-seven nights nobody is lost. Cog counts them every dawn.
 
 - **Joss Pellow.** The boatman of chapters 1 and 12, who would not put a foot on the island.
-  Fifty, wary, plain. He blows the green boat's horn.
+  Fifty, wary, plain. He blows the green boat's horn, and lends it to Lir on Night 45.
 - **Ilsabet Rusk, called Ilka.** Steers the blue boat. Forty-six. A Keeper of Breakwater Point
   until 241 D. She is the Keeper of 239 in Salvage Record 11. For twenty-one years she has rowed
   out every vigil, stood off three hundred yards from the shore and told nobody why.

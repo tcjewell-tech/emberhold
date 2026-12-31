@@ -1113,7 +1113,7 @@ const c16ThreeWeights = {
       if (phase.id === 'seats' || phase.id === 'breath') {
         const dark = (c.beacons ?? []).filter(b => !b.done);
         const mine = dark.find(b => SEATS[b.id.slice(5)].ks.includes(k)) ?? (phase.id === 'seats' && clock > 12 ? dark[k % dark.length] : undefined);
-        const empty = clock > 25 ? dark.find(b => !near(ctx.s.heroes.filter(h => h.team === hero.team && h.alive), b, 300).length) : undefined; // nobody has gone to that one
+        const empty = clock > 25 ? dark.find(b => !near(ctx.s.heroes.filter(h => h.team === hero.team && h.alive && h !== hero), b, 300).length) : undefined; // nobody has gone to that one
         const go = k === COG && empty ? empty : mine;
         return go ? { ...at(go), stopAt: 45, transit: true } : null;
       }

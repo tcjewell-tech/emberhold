@@ -229,6 +229,17 @@ function suite() {
     assert.equal(row(s, 'rings').cur, 3);
   });
 
+  test('c19: a post may stand empty for a breath, and no longer', () => {
+    const s = at('c19_ilkas_voice', 'one_each'), posts = s.campaign.beacons;
+    const man = n => () => { s.enemies = s.enemies.filter(e => e.id === vars(s).star); s.heroes.forEach((h, i) => { put(h, i < n ? posts[i] : { x: 1800, y: 420 }); h.hp = h.max; }); };
+    stand(s, 3, man(3));
+    stand(s, 0.8, man(2));
+    assert.equal(vars(s).dropped, false);
+    stand(s, 1, man(3));
+    stand(s, 1.5, man(2));
+    assert.equal(vars(s).dropped, true);
+  });
+
   test('c19: a level horn call holds the note for whoever has lost theirs', () => {
     const s = at('c19_ilkas_voice', 'one_each'), posts = s.campaign.beacons;
     const one = () => { s.enemies = s.enemies.filter(e => e.id === vars(s).star); s.heroes.forEach((h, i) => { put(h, i ? { x: 1800, y: 420 } : posts[0]); h.hp = h.max; }); };
