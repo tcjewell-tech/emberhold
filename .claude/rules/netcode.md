@@ -52,6 +52,7 @@ Only the picture is predicted, never an outcome. Damage, kills, healing and Scra
 - If the host cuts `teams` below a taken seat, `begin` unseats that player. A leaver re-counts the rematch vote, or the rest wait forever. The host's crown passes on when the host leaves. An empty room is dropped at once when its last member left on purpose, and after `grace` when the line dropped.
 - On `roomJoined`, `leftRoom` and `kicked` the client resets its timeline, every predictor, `trophySnap` and `dropBorn`, since the new room's `n` is unrelated.
 - A reconnect starts in `MAIN`, so the client names its old room: `matchRoom` in `join` when it held a seat, `was` in `joinRoom` when it had not picked one. `roomPass` is kept in memory only.
+- A room with Draft on (`draft.js`): `join` only takes a seat until the host sends `startDraft`, so such a client has no slot and learns its seat from the lobby's `seat`. `play` (not `begin`) starts every next match, so a rematch drafts again. A seated member is found again by their key; anyone else who enters mid-draft is seated when the match starts. The draft's chance comes from the match's seed, on its own stream.
 - In `MAIN` the roster picks are the client's own until `join` carries them, laid over lobby `heroChoices` for slots no human holds.
 
 ## Solo pause

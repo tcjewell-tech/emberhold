@@ -1,5 +1,5 @@
 // Playtest gate for the whole campaign: all nineteen missions (Prologue, Acts I to IV, Travelers' Tales) by bots alone,
-// headless and over the real server, and the saves, the EHP1. profile and the campaign trophies they feed.
+// headless and over the real server, and the saves, the EHP2. profile and the campaign trophies they feed.
 // The headless runs go on worker threads (this file is its own worker), each mission played twice from one seed.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -312,7 +312,7 @@ function suite() {
     });
   }
 
-  test('campaign saves: three slots keep their own progress, survive a reload, and travel in one EHP1. profile', () => {
+  test('campaign saves: three slots keep their own progress, survive a reload, and travel in one EHP2. profile', () => {
     const disk = memory(), store = createCampaignStore(disk);
     const won = (missionId) => ({ missionId, outcome: 'victory', medal: 'silver', difficulty: 'keeper', salvage: 10, stats: { seconds: 100 } });
     ['Wren', 'Tamsin', 'Corin'].forEach((name, i) => {
@@ -329,7 +329,7 @@ function suite() {
     assert.deepEqual(reload.progress().missions, MISSION_IDS.slice(0, 3));
 
     const profile = createAchievementStore(memory()).exportProfile({ campaign: reload.exportCampaignBlock() });
-    assert.ok(profile.startsWith('EHP1.'));
+    assert.ok(profile.startsWith('EHP2.'));
     const read = createAchievementStore(memory()).importProfile(profile), fresh = createCampaignStore(memory());
     assert.ok(read.ok, read.error);
     assert.equal(fresh.importCampaignBlock(read.campaign), true);
@@ -339,7 +339,7 @@ function suite() {
     assert.deepEqual(createCampaignStore(disk).list().map((r) => r.empty), [false, true, false]);
   });
 
-  test('the whole story and all four tales: store, EHP1. export, import into a fresh browser, all 8 campaign trophies', async (t) => {
+  test('the whole story and all four tales: store, EHP2. export, import into a fresh browser, all 8 campaign trophies', async (t) => {
     start();
     const store = createCampaignStore(memory());
     store.create(0, { name: 'Wren', difficulty: 'veteran', travelerPack: true });
@@ -355,7 +355,7 @@ function suite() {
 
     // the exporting browser never told its trophies, so every unlock below comes from the imported saves
     const text = createAchievementStore(memory()).exportProfile({ campaign: store.exportCampaignBlock() });
-    assert.ok(text.startsWith('EHP1.'));
+    assert.ok(text.startsWith('EHP2.'));
     const disk = memory(), trophies = createAchievementStore(disk), saves = createCampaignStore(disk), read = trophies.importProfile(text);
     assert.ok(read.ok, read.error);
     assert.equal(saves.importCampaignBlock(read.campaign), true);
@@ -364,7 +364,7 @@ function suite() {
     const earned = trophies.recordExternal('campaign_progress', saves.progress());
     for (const id of ids) assert.ok(earned.includes(id), `${id} did not unlock (${earned})`);
     assert.deepEqual(Object.keys(createAchievementStore(disk).state.unlocked).filter((id) => id.startsWith('campaign_')).sort(), [...ids].sort(), 'and they are kept');
-    t.diagnostic(`EHP1 ${text.length} characters, ${progress.missions.length} missions, ${progress.records.length} records, trophies ${earned.join(' ')}`);
+    t.diagnostic(`EHP2 ${text.length} characters, ${progress.missions.length} missions, ${progress.records.length} records, trophies ${earned.join(' ')}`);
   });
 
   server();

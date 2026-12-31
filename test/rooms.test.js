@@ -285,8 +285,8 @@ test('lobby summary includes numeric aspects and votes without revealing who own
 
 // Form a fresh checksum for hostile but structurally valid envelopes. A checksum
 // alone cannot make imported data trustworthy.
-function envelope(payload) {
-  return 'EHP1.' + payload + '.' + fnv1a32(payload).toString(16).padStart(8, '0');
+function envelope(payload, prefix = 'EHP2.') {
+  return prefix + payload + '.' + fnv1a32(payload).toString(16).padStart(8, '0');
 }
 
 function packRaw(text) {
@@ -300,8 +300,10 @@ test('UTF-8 profile agrees with independent base64url encoding and known FNV-1a 
   for (const title of ['A', 'AB', 'ABC', '火の番人 🛡️', 'Équipe', '𠮷']) {
     const encoded = encodeProfile({ title });
     assert.equal(encoded, packRaw(JSON.stringify({ title })));
-    assert.match(encoded, /^EHP1\.[A-Za-z0-9_-]+\.[0-9a-f]{8}$/);
-    assert.deepEqual(decodeProfile(encoded), { ok: true, data: { title }, version: 1 });
+    assert.match(encoded, /^EHP2\.[A-Za-z0-9_-]+\.[0-9a-f]{8}$/);
+    assert.deepEqual(decodeProfile(encoded), { ok: true, data: { title }, version: 2 });
+    const old = envelope(encoded.slice(5, -9), 'EHP1.'); // a string from before version 2 still imports
+    assert.deepEqual(decodeProfile(old), { ok: true, data: { title }, version: 1 });
   }
 });
 
@@ -322,7 +324,7 @@ test('profile round-trip preserves real achievement, daily, scenario and bluepri
   };
   const encoded = encodeProfile(data);
   const imported = decodeProfile('  ' + encoded + '\n');
-  assert.deepEqual(imported, { ok: true, data, version: 1 });
+  assert.deepEqual(imported, { ok: true, data, version: 2 });
   assert.equal(encodeProfile(imported.data), encoded);
   const sparse = {
     achievements: ['first_blood'], title: null, dailyBest: { '2026-03-04': 10 },
@@ -353,7 +355,7 @@ test('malformed, corrupted, noncanonical and oversized profiles fail without thr
   const good = encodeProfile({ title: 'A' });
   const corrupt = good.slice(0, -1) + (good.endsWith('0') ? '1' : '0');
   assert.equal(decodeProfile(corrupt).error, 'checksum');
-  assert.equal(decodeProfile(good.replace('EHP1.', 'EHP2.')).error, 'version');
+  assert.equal(decodeProfile(good.replace('EHP2.', 'EHP3.')).error, 'version');
   assert.equal(decodeProfile(' '.repeat(MAX_PROFILE_LENGTH + 1)).error, 'size');
   for (const value of [
     null, {}, 5, '', 'EHP1.', good.slice(0, -5), good + 'x', good.replace('ey', 'ex'),

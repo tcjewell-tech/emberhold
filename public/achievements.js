@@ -442,7 +442,7 @@ export function createAchievementStore(storage) {
       save(now);
       return earned.map((a) => a.id);
     },
-    /** The player's progress as a profile string (rooms.js's EHP1 format) to carry to another browser. extra: more profile fields, such as scenarios. */
+    /** The player's progress as a profile string (rooms.js's EHP2 format) to carry to another browser. extra: more profile fields, such as scenarios. */
     exportProfile(extra = {}) {
       const { unlocked, progress, stats, title } = data, dailyBest = extra.dailyBest ?? readDaily();
       return encodeProfile({ ...extra, achievements: { unlocked, progress, stats, title }, title, ...(dailyBest && { dailyBest }), exportedAt: extra.exportedAt ?? Date.now() });
@@ -457,7 +457,8 @@ export function createAchievementStore(storage) {
       if (!res.ok) return { ok: false, error: res.error, unlocked: [] };
       const a = res.data.achievements;
       const campaign = res.data.campaign; // for the campaign store's importCampaignBlock: this store only passes it on
-      if (a === undefined && res.data.dailyBest === undefined && !campaign) return { ok: false, error: 'empty', unlocked: [] };
+      const loadouts = res.data.loadouts?.length ? res.data.loadouts : null; // passed on too, for the loadout store to merge
+      if (a === undefined && res.data.dailyBest === undefined && !campaign && !loadouts) return { ok: false, error: 'empty', unlocked: [] };
       const kept = Array.isArray(a)
         ? { unlocked: Object.fromEntries(a.map((id) => [id, now])) }
         : a && typeof a === 'object' && !a.unlocked && !a.stats && !a.progress
@@ -474,7 +475,7 @@ export function createAchievementStore(storage) {
       settle((id) => VALUE[id]({ stats: data.stats, others }), now, [...CAMPAIGN_ACHIEVEMENT_EVENTS.map((e) => e.id), ...LORE_STAT_TROPHIES, 'emberlord']);
       const dailyBest = mergeDaily(res.data.dailyBest);
       save(now);
-      return { ok: true, unlocked: Object.keys(data.unlocked).filter((id) => !before.has(id)), title: selectedTitle(data).id, dailyBest, ...(campaign && { campaign }) };
+      return { ok: true, unlocked: Object.keys(data.unlocked).filter((id) => !before.has(id)), title: selectedTitle(data).id, dailyBest, ...(campaign && { campaign }), ...(loadouts && { loadouts }) };
     },
     /** Wear a title that is open. Returns whether it was. */
     selectTitle(id) {

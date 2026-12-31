@@ -17,6 +17,7 @@ import {
   createRoomManager, createLeaderboard, sanitizeMutators, diffMutators, summarizeRoom, rematchStatus, formatRoomCode, computeRunScore,
 } from './public/rooms.js';
 import { createReplayRecorder, exportReplay } from './public/replay.js';
+import { createDraft, draftAct, draftTick, draftGone, draftView } from './public/draft.js';
 import { evaluateScenarioMedal } from './public/scenarios.js';
 import {
   applyCampaignAction, campaignActionError, campaignOrderWord, evaluateCampaignOutcome, getMission, loadMissionPacks, readAction, sanitizeCampaignLaunch,
@@ -220,6 +221,7 @@ export async function startServer({
       recorder: null, liveReplay: null, replayData: null, tickCount: 0, owed: 0, heroChoices: new Map(), lastBroadcast: 0,
       matchRecorded: false, match: null, scenarioId: null, clients: new Set(), ownerAddr, memberIds: new Map(), nextMemberId: 1,
       campaign: null, // the launch of a campaign room's mission
+      draft: null, // the draft before the room's next match: { d, plan, keys (member key -> slot), late, sent }
     };
     runtimes.set(rec.code, rt);
     return rt;
@@ -324,6 +326,7 @@ export async function startServer({
       citadel: game?.citadel ?? false, stake: game?.stake ?? 0, daily: game?.daily ?? '', paused: rt.paused,
       out: game && game.phase !== 'over' && !rt.campaign ? game.teams.map((T) => !T.alive) : TEAMS.map((_, k) => shut(k, opts, game)),
       room: rt.code, heroChoices: Object.fromEntries(rt.heroChoices), ...(rt !== main && { info: roomView(rt, ws) }),
+      ...(ws && waiting(rt) && { seat: ws.slot }), // the seat they wait in; -1 for none
     };
   };
   const tellRoom = (rt) => rt.clients.forEach((ws) => send(ws, lobby(rt, ws)));
@@ -332,16 +335,102 @@ export async function startServer({
   function roomPlan(rt) {
     const mut = rt.rec.mutators, mode = { endless: mut.endless, citadel: mut.citadel, stake: mut.stake, daily: mut.daily };
     const diff = diffMutators(mut);
+    delete diff.draftPick; // the room's business, not the match's
     return { opts: Object.keys(diff).length ? { ...mode, mutators: diff } : { ...mode }, mode, seed: mut.seed };
   }
   /** A room whose match is not made from its mutators: MAIN, a scenario's and a campaign's. */
   const fixed = (rt) => rt === main || !!rt.scenarioId || !!rt.campaign;
   const replan = (rt) => (fixed(rt) ? rt.plan : roomPlan(rt));
 
+  /** The seed a plan's match is made from: the Daily Run's own, a mutator's, or the server's next. */
+  const seedOf = (plan) => (plan.opts.daily ? dailySeed(plan.opts.daily) : plan.seed ?? seed++);
+
+  /** Does this room draft before a match? MAIN, a scenario and a campaign never do. */
+  const drafts = (rt) => !fixed(rt) && rt.rec.mutators.draftPick;
+  /** Seats taken in a room that drafts, waiting for the draft to be started. */
+  const waiting = (rt) => !rt.game && !rt.draft && drafts(rt);
+
+  /** The next match: at once, or through a draft first. */
+  function play(rt, plan) {
+    if (!drafts(rt) || !rt.seats.size) return begin(rt, plan);
+    const gameSeed = seedOf(plan), teams = teamsIn(plan.opts, null);
+    for (const seat of [...rt.seats.values()]) if (rt.game) send(seat.ws, { t: 'left' }); // from the last match's end screen back to the room
+    for (const [slot, seat] of rt.seats) if (teamOf(slot) >= teams) unseat(rt, seat.ws); // the host cut their team
+    endGame(rt);
+    manager.clearRematchVotes(rt.code);
+    const players = [...rt.seats].map(([slot, seat]) => ({ slot, name: seat.playerName, choice: rt.heroChoices.get(slot) }));
+    rt.draft = { d: createDraft({ seed: gameSeed, teams, players }), plan: { ...plan, seed: gameSeed }, keys: new Map([...rt.seats].map(([slot, seat]) => [seat.key, slot])), late: new Set(), sent: '' };
+  }
+
+  /** What has changed of the draft goes to everyone in the room. */
+  function tellDraft(rt, everyone = false) {
+    const { d } = rt.draft, sig = JSON.stringify(draftView(d));
+    if (!everyone && sig === rt.draft.sent) return;
+    rt.draft.sent = sig;
+    for (const ws of rt.clients) send(ws, { t: 'draft', view: draftView(d, ws.slot) });
+  }
+
+  /** The draft is made: the match starts on the map voted, with the heroes picked, and those who came in the middle get a bot's seat. */
+  function drafted(rt) {
+    const { d, plan, late } = rt.draft;
+    rt.draft = null;
+    for (const [slot, pick] of Object.entries(d.picks)) rt.heroChoices.set(Number(slot), { ...pick });
+    for (const ws of rt.clients) send(ws, { t: 'draft', view: null });
+    begin(rt, { ...plan, opts: { ...plan.opts, map: d.map } });
+    for (const [slot, seat] of rt.seats) send(seat.ws, { t: 'joined', slot });
+    for (const ws of late) {
+      if (ws.slot >= 0 || !rt.clients.has(ws)) continue;
+      const crew = (k) => [...rt.seats.keys()].filter((slot) => teamOf(slot) === k).length;
+      const free = Array.from({ length: teamsIn(plan.opts, rt.game) * TEAM_SIZE }, (_, i) => i).filter((i) => !rt.seats.has(i));
+      const [slot] = free.sort((a, b) => crew(teamOf(a)) - crew(teamOf(b)) || a % TEAM_SIZE - b % TEAM_SIZE);
+      if (slot === undefined) continue;
+      sit(rt, ws, slot, ws.key);
+      send(ws, { t: 'joined', slot });
+    }
+    tellRoom(rt);
+  }
+
+  function sit(rt, ws, slot, key) {
+    ws.slot = slot;
+    rt.seats.set(slot, newSeat(ws, key, rt === main ? '' : rt.rec.members.get(key)?.playerName ?? 'Player'));
+  }
+
+  /** Back in the room during a draft, on a new connection: their seat in it is theirs again. */
+  function redraft(rt, ws) {
+    const slot = rt.draft.keys.get(ws.key);
+    if (slot === undefined) return void rt.draft.late.add(ws);
+    const old = rt.seats.get(slot);
+    if (old) { // a connection that died unnoticed still holds it
+      old.ws.slot = -1;
+      old.ws.terminate();
+    }
+    sit(rt, ws, slot, ws.key);
+    draftGone(rt.draft.d, slot, false);
+  }
+
+  /** The host starts a drafting room's match, once somebody is seated. */
+  function startDraft(ws) {
+    const rt = ws.rt;
+    if (!isHost(ws)) return deny(ws, 'not_host');
+    if (!waiting(rt) || !rt.seats.size) return deny(ws, 'bad');
+    clearTimeout(rt.idle);
+    play(rt, roomPlan(rt));
+    tellRoom(rt);
+    tellDraft(rt, true);
+  }
+
+  /** A player's vote, pointed-at hero, ban or pick. The draft refuses what is not theirs to do. */
+  function draftCmd(ws, m) {
+    const rt = ws.rt;
+    if (!rt.draft || ws.slot < 0) return deny(ws, 'bad');
+    if (!draftAct(rt.draft.d, ws.slot, { type: m.action, map: m.map, kind: m.kind, aspect: m.aspect })) return deny(ws, 'turn');
+    tellDraft(rt, true); // a chosen hero is in its owner's view alone, so the shared one does not show the change
+  }
+
   function begin(rt, plan) {
     const opts = { ...plan.opts };
     if (rt.heroChoices.size) opts.heroChoices = Object.fromEntries(rt.heroChoices);
-    const gameSeed = opts.daily ? dailySeed(opts.daily) : plan.seed ?? seed++;
+    const gameSeed = seedOf(plan);
     Object.assign(rt, { plan, paused: false, matchRecorded: false, match: `${boot} ${++matches}`, recorder: null, liveReplay: null });
     rt.skipVotes.clear();
     for (const [slot, seat] of rt.seats) { // the host cut a team (or made it a Citadel) since the last match: its players go back to hero select
@@ -362,12 +451,13 @@ export async function startServer({
   }
 
   function endGame(rt) {
-    Object.assign(rt, { game: null, match: null, paused: false, recorder: null, liveReplay: null });
+    Object.assign(rt, { game: null, match: null, paused: false, recorder: null, liveReplay: null, draft: null });
     rt.skipVotes.clear();
     if (rt === main) rt.heroChoices.clear(); // MAIN starts afresh, as it always has
   }
 
   function unseat(rt, ws) {
+    if (rt.draft) draftGone(rt.draft.d, ws.slot, true);
     rt.seats.delete(ws.slot);
     rt.skipVotes.delete(ws.slot);
     ws.slot = -1;
@@ -403,6 +493,7 @@ export async function startServer({
     unseat(rt, ws);
     if (rt.seats.size) return resolveVotes(rt);
     clearTimeout(rt.idle);
+    for (const o of rt.clients) if (rt.draft) send(o, { t: 'draft', view: null }); // nobody is left to draft
     endGame(rt);
   }
 
@@ -418,6 +509,7 @@ export async function startServer({
     rt.idle = setTimeout(() => {
       if (rt.seats.size) return;
       if (rt !== main && !rt.clients.size) return dropRoom(rt);
+      for (const ws of rt.clients) if (rt.draft) send(ws, { t: 'draft', view: null });
       endGame(rt);
       tellRoom(rt);
     }, grace * 1000);
@@ -430,7 +522,10 @@ export async function startServer({
   }
   /** A member left: the votes already in may now be enough. */
   const recheckRematch = (rt) => {
-    if (rt !== main && rt.clients.size && rt.game?.phase === 'over' && rematchStatus(rt.rec).ready) begin(rt, replan(rt));
+    if (rt !== main && rt.clients.size && rt.game?.phase === 'over' && rematchStatus(rt.rec).ready) {
+      play(rt, replan(rt));
+      tellRoom(rt);
+    }
   };
 
   /** Out of the room the connection is in, on purpose. A room nobody is left in goes at once. */
@@ -492,8 +587,10 @@ export async function startServer({
       return deny(ws, res.error), false;
     }
     enter(ws, rt, m.key);
+    if (rt.draft) redraft(rt, ws);
     send(ws, { t: 'roomJoined', room: roomView(rt, ws) });
     tellRoom(rt);
+    if (rt.draft) tellDraft(rt, true);
     return true;
   }
 
@@ -635,7 +732,9 @@ export async function startServer({
     if (ws.rt.campaign && m.mutators !== undefined) return deny(ws, 'campaign'); // the mission sets the rules
     const patch = {};
     for (const k of ['mutators', 'name', 'public']) if (m[k] !== undefined) patch[k] = m[k];
+    const wasWaiting = waiting(ws.rt);
     if (!manager.updateConfig(ws.rt.code, ws.key, patch)) return deny(ws, 'bad');
+    if (wasWaiting && !drafts(ws.rt)) for (const seat of [...ws.rt.seats.values()]) unseat(ws.rt, seat.ws); // the draft was switched off: choose again, which starts the match
     tellRoom(ws.rt);
   }
 
@@ -672,8 +771,9 @@ export async function startServer({
     if (rt.game?.phase !== 'over') return deny(ws, 'not_over');
     const status = manager.voteRematch(rt.code, ws.key);
     if (!status) return deny(ws, 'member');
-    if (status.ready) begin(rt, replan(rt)); // same seats, same mutators, same heroes
+    if (status.ready) play(rt, replan(rt)); // same seats, same mutators, same heroes (or a new draft)
     tellRoom(rt);
+    if (rt.draft) tellDraft(rt, true);
   }
 
   /** Only a sandbox match, and only its one human: in any other match a command would be cheating. */
@@ -703,10 +803,11 @@ export async function startServer({
     let { slot, key } = request;
     const back = typeof request.match === 'string' ? request.match : '';
     if (!Number.isInteger(slot) || slot < 0 || slot >= SLOTS) return deny(ws, 'bad');
-    if (ws.slot >= 0) return deny(ws, 'seated');
+    if (ws.slot >= 0 && !waiting(ws.rt)) return deny(ws, 'seated');
     if (back && !back.startsWith(boot)) return deny(ws, 'restarted');
     if (request.code !== undefined && formatRoomCode(request.code) !== ws.rt.code && !enterRoom(ws, request)) return;
     const rt = ws.rt, game = rt.game;
+    if (rt.draft) return deny(ws, 'draft'); // a newcomer watches, and gets a seat when the match starts
     key = rt === main ? (typeof key === 'string' ? key.slice(0, 64) : '') : ws.key; // in a room, the key it was let in with
     const old = rt.seats.get(slot), ours = Boolean(key) && old?.key === key;
     if (back && back !== rt.match && !ours) return deny(ws, 'ended'); // a seat still held for them goes on into the next match
@@ -714,13 +815,18 @@ export async function startServer({
     const plan = game ? rt.plan : rt === main ? mainPlan(request) : replan(rt);
     if (shut(teamOf(slot), plan.opts, game)) return deny(ws, 'out');
     if (game && game.phase !== 'over' && !game.teams[teamOf(slot)].alive) return deny(ws, 'out');
-    if (old) {
+    if (old && old.ws !== ws) { // ws itself: a waiting player pressing their own seat again
       old.ws.slot = -1; // so its close does not give the seat away
       old.ws.terminate();
     }
     clearTimeout(rt.idle);
     const pick = heroPick(request.kind, request.aspect);
     if (pick && (!rt.campaign || mayPlay(rt.campaign, pick))) rt.heroChoices.set(slot, pick);
+    if (waiting(rt)) { // a drafting room: take a seat (or move to another) and wait for the host to start
+      if (ws.slot >= 0) unseat(rt, ws);
+      sit(rt, ws, slot, key);
+      return tellRoom(rt);
+    }
     if (!game) begin(rt, plan); // whoever starts the match picks its mode
     ws.slot = slot;
     rt.seats.set(slot, newSeat(ws, key, rt === main ? nameOf(request.playerName) : rt.rec.members.get(key)?.playerName ?? 'Player'));
@@ -745,6 +851,8 @@ export async function startServer({
       case 'startCampaign': return startCampaign(ws, m);
       case 'campaignAction': return campaignAction(ws, m);
       case 'sandboxCmd': return sandboxCmd(ws, m);
+      case 'startDraft': return startDraft(ws);
+      case 'draft': return draftCmd(ws, m);
       case 'getLeaderboard': return send(ws, { t: 'leaderboard', ...boardView(m.board, m.limit) });
       case 'getReplay': return getReplay(ws);
     }
@@ -817,7 +925,7 @@ export async function startServer({
       let changed = removeMember(rt, ws);
       if (changed) recheckRematch(rt);
       if (seated) {
-        unseat(rt, ws); // a bot takes the hero over
+        unseat(rt, ws); // a bot takes the hero over (or a draft stops waiting for them)
         if (!rt.seats.size) rt.paused = false;
         else resolveVotes(rt);
         changed = true;
@@ -918,6 +1026,11 @@ export async function startServer({
   }
 
   function run(rt, elapsed, now) {
+    if (rt.draft) {
+      draftTick(rt.draft.d, elapsed);
+      if (rt.draft.d.phase === 'done') drafted(rt);
+      else tellDraft(rt);
+    }
     rt.owed = Math.min(rt.owed + elapsed, 0.25); // after a stall, drop the backlog rather than fast-forward
     const { game } = rt;
     if (!game) return void (rt.owed = 0);
@@ -952,6 +1065,7 @@ export async function startServer({
         run(rt, elapsed, now);
       } catch (err) { // one room's match must not take the other rooms down: end it and send its players back to hero select
         console.error(`Room ${rt.code}'s match failed and was ended:`, err);
+        rt.draft = null;
         for (const seat of [...rt.seats.values()]) {
           unseat(rt, seat.ws);
           send(seat.ws, { t: 'left' });

@@ -15,6 +15,7 @@ export const MUTATOR_DEFAULTS = Object.freeze({
   seed: null,
   lagComp: true,
   maxPlayers: 15,
+  draftPick: false, // a map vote, bans and picks before each of the room's matches (draft.js)
 });
 
 export const BOT_DIFFICULTIES = Object.freeze({
@@ -81,6 +82,7 @@ export function sanitizeMutators(raw) {
     seed: Number.isSafeInteger(read('seed')) ? read('seed') : null,
     lagComp: flag(read('lagComp'), d.lagComp),
     maxPlayers: integer(read('maxPlayers'), 1, 15, d.maxPlayers),
+    draftPick: flag(read('draftPick'), d.draftPick),
   };
 }
 
@@ -460,9 +462,10 @@ export function createRoomManager({
 
 // ---- Profile interchange -------------------------------------------------
 
-export const PROFILE_VERSION = 1;
+export const PROFILE_VERSION = 2;
 export const MAX_PROFILE_LENGTH = 65536;
 const PREFIX = 'EHP' + PROFILE_VERSION + '.';
+const PREFIXES = ['EHP1.', PREFIX]; // every version this build reads
 const BASE64URL = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 const utf8 = new TextEncoder();
 const decoder = new TextDecoder('utf-8', { fatal: true });
@@ -680,6 +683,22 @@ function cleanCampaign(value) {
   return { version: integer(value.version, 1, MAX_INT), active: integer(value.active, 0, 2), slots };
 }
 
+/** Loadout presets (loadouts.js): a name, a hero, an Aspect, the blueprint to use and a title. A row without a name or a hero is dropped. */
+export function cleanLoadouts(value) {
+  const rows = [];
+  for (const row of Array.isArray(value) ? value : []) {
+    const name = label(own(row, 'name'), 24), hero = identifier(own(row, 'hero'));
+    if (!name || !hero || rows.some(r => r.name === name)) continue;
+    rows.push({
+      name, hero, aspect: integer(own(row, 'aspect'), 0, 9, 0), blueprint: identifier(own(row, 'blueprint')),
+      blueprintName: label(own(row, 'blueprintName'), 40), title: identifier(own(row, 'title')),
+    });
+    if (rows.length === MAX_LOADOUTS) break;
+  }
+  return rows;
+}
+export const MAX_LOADOUTS = 8;
+
 /**
  * Preserve sparse exports. Achievement stores and blueprint/scenario formats
  * can evolve independently, so their structured data is bounded recursively.
@@ -705,6 +724,8 @@ export function sanitizeProfile(data) {
       default: result[key] = copy;
     }
   }
+  const loadouts = own(data, 'loadouts');
+  if (Array.isArray(loadouts)) result.loadouts = cleanLoadouts(loadouts);
   const title = own(data, 'title');
   if (title === null || typeof title === 'string') result.title = title === null ? null : label(title, 64);
   const exportedAt = own(data, 'exportedAt');
@@ -712,7 +733,7 @@ export function sanitizeProfile(data) {
   return result;
 }
 
-/** EHP1.<base64url JSON>.<FNV-1a of the encoded payload>. The checksum
+/** EHP2.<base64url JSON>.<FNV-1a of the encoded payload>. The checksum
  * detects copy mistakes. Imported progress is always untrusted. */
 export function encodeProfile(data) {
   const bytes = utf8.encode(JSON.stringify(sanitizeProfile(data)));
@@ -727,17 +748,18 @@ export function decodeProfile(str) {
   if (typeof str !== 'string') return { ok: false, error: 'format' };
   if (str.length > MAX_PROFILE_LENGTH) return { ok: false, error: 'size' };
   const text = str.trim();
-  if (!text.startsWith(PREFIX)) return { ok: false, error: 'version' };
+  const prefix = PREFIXES.find(p => text.startsWith(p));
+  if (!prefix) return { ok: false, error: 'version' };
   const separator = text.length - 9;
   const digest = text.slice(separator + 1);
-  if (separator <= PREFIX.length || text[separator] !== '.' || !/^[0-9a-f]{8}$/i.test(digest)) {
+  if (separator <= prefix.length || text[separator] !== '.' || !/^[0-9a-f]{8}$/i.test(digest)) {
     return { ok: false, error: 'format' };
   }
-  const payload = text.slice(PREFIX.length, separator);
+  const payload = text.slice(prefix.length, separator);
   if (checksum(payload) !== digest.toLowerCase()) return { ok: false, error: 'checksum' };
   try {
     const raw = JSON.parse(decoder.decode(decodeBytes(payload)));
-    return { ok: true, data: sanitizeProfile(raw), version: PROFILE_VERSION };
+    return { ok: true, data: sanitizeProfile(raw), version: Number(prefix[3]) };
   } catch {
     return { ok: false, error: 'data' };
   }

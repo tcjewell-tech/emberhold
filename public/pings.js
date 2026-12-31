@@ -1,4 +1,4 @@
-import { ECLIPSES } from './sim.js';
+import { ECLIPSES, STRUCTS } from './sim.js';
 
 // Screen coordinates, radians clockwise from the positive x axis.
 // Half-open sectors share endpoints. Zero belongs to the first sector.
@@ -30,6 +30,10 @@ export const PING_WHEEL = Object.freeze(definitions.map((row, index) => {
   });
 }));
 
+/** The quick build wheel: a sector for each structure, in the build bar's order. */
+export const BUILD_WHEEL = Object.freeze(Object.keys(STRUCTS).map((id, index, all) => Object.freeze(
+  { id, index, angleStart: (tau * index) / all.length, angleEnd: (tau * (index + 1)) / all.length, angleMid: (tau * (index + 0.5)) / all.length })));
+
 const byId = new Map(PING_WHEEL.map((slice) => [slice.id, slice]));
 const byKey = new Map(PING_WHEEL.map((slice) => [slice.key, slice]));
 
@@ -44,17 +48,17 @@ export function sliceByKey(code) {
   return byKey.get(key) ?? null;
 }
 
-export function sliceFromVector(dx, dy, deadzone = 0.25) {
+export function sliceFromVector(dx, dy, deadzone = 0.25, slices = PING_WHEEL) {
   if (!Number.isFinite(dx) || !Number.isFinite(dy)) return null;
   if (!Number.isFinite(deadzone) || deadzone < 0 || (!dx && !dy)) return null;
   if (Math.hypot(dx, dy) < deadzone) return null;
   const raw = Math.atan2(dy, dx);
   const theta = raw < 0 ? raw + tau : raw;
   // atan2(sin(a), cos(a)) can land a few ulps before a shared edge.
-  for (const slice of PING_WHEEL) {
+  for (const slice of slices) {
     if (theta < slice.angleEnd - 1e-14) return slice;
   }
-  return PING_WHEEL[0];
+  return slices[0];
 }
 
 const validTeam = (team) => Number.isSafeInteger(team) && team >= 0;

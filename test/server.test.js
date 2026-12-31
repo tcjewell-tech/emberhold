@@ -1571,3 +1571,99 @@ test('Thaw: a room takes its heroes and a classic hero\'s third Aspect, refuses 
   }
   await Promise.all([a.close(), b.close()]);
 });
+
+test('a drafting room: the host starts the draft, turns are kept, and the match opens with what was drafted', async (t) => {
+  const { port } = await withServer(t);
+  const socks = await Promise.all([connect(port), connect(port), connect(port)]);
+  const [host, rival, friend] = socks;
+  const view = (c, pred, what) => c.first((m) => m.t === 'draft' && m.view && pred(m.view), what);
+  host.send({ t: 'createRoom', key: 'h', playerName: 'H', mutators: { draftPick: true } });
+  const { code } = (await host.next(isRoomJoined)).room;
+  for (const [c, key] of [[rival, 'r'], [friend, 'f']]) {
+    c.send({ t: 'joinRoom', code, key, playerName: key });
+    await c.next(isRoomJoined);
+  }
+  host.send({ t: 'startDraft' });
+  assert.equal((await host.next(isDenied)).reason, 'bad', 'nobody is seated');
+  const seat = async (c, slot) => {
+    const told = c.next((m) => isLobby(m) && m.seat === slot, `seat ${slot}`);
+    c.send({ t: 'join', slot });
+    await told;
+  };
+  await seat(host, 0);
+  await seat(friend, AZURE_DART);
+  await seat(friend, 1); // moving to another seat while waiting
+  await seat(rival, AZURE_DART);
+  assert.equal(host.inbox.some(isState), false, 'no match yet');
+  rival.send({ t: 'startDraft' });
+  assert.equal((await rival.next(isDenied)).reason, 'not_host');
+  host.send({ t: 'startDraft' });
+
+  const opened = await view(host, (v) => v.phase === 'map', 'the vote');
+  assert.equal(opened.view.maps.length, 3);
+  for (const c of socks) c.send({ t: 'draft', action: 'vote', map: 1 });
+  const banning = (await view(host, (v) => v.phase === 'ban', 'the bans')).view;
+  const bySlot = { 0: host, 1: friend, [AZURE_DART]: rival };
+  const kinds = ['anvil', 'cinder', 'kestrel', 'loom', 'vesper'];
+  let turn = banning.turn, n = 0;
+  const picked = {};
+  while (turn) {
+    const cheat = socks.find((c) => c !== bySlot[turn.slot]);
+    cheat.send({ t: 'draft', action: 'lock', kind: 'patch' });
+    assert.equal((await cheat.next(isDenied)).reason, 'turn', 'a pick out of turn');
+    const after = host.next((m) => m.t === 'draft' && (!m.view || m.view.turn?.slot !== turn.slot || m.view.turn.ban !== turn.ban), 'the next turn');
+    if (!turn.ban) picked[turn.slot] = kinds[n];
+    bySlot[turn.slot].send({ t: 'draft', action: 'lock', kind: kinds[n++], aspect: 0 });
+    turn = (await after).view?.turn;
+  }
+  const { s } = await host.first(isState, 'the match');
+  assert.equal(s.map, banning.maps[1]);
+  assert.equal(s.heroes.length, TEAM_SIZE * 3);
+  for (const [slot, kind] of Object.entries(picked)) assert.equal(s.heroes[slot].kind, kind, `slot ${slot} plays its pick`);
+  assert.equal(Object.keys(picked).length, 3);
+  for (const team of [0, 1, 2]) {
+    const mine = s.heroes.slice(team * TEAM_SIZE, (team + 1) * TEAM_SIZE).map((h) => h.kind);
+    assert.equal(new Set(mine).size, TEAM_SIZE, 'no repeats in a team');
+    assert.ok(!mine.includes(kinds[0]) && !mine.includes(kinds[1]), 'the banned stay out');
+  }
+  await Promise.all(socks.map((c) => c.close()));
+});
+
+test('a draft goes on past a dropped player, a late joiner gets a seat after it, and a rematch drafts again', async (t) => {
+  const ends = firstOneEnds();
+  const { port } = await withServer(t, { newGame: ends.newGame });
+  const host = await connect(port), guest = await connect(port), late = await connect(port);
+  const view = (c, pred, what) => c.first((m) => m.t === 'draft' && m.view && pred(m.view), what);
+  host.send({ t: 'createRoom', key: 'h', mutators: { draftPick: true } });
+  const { code } = (await host.next(isRoomJoined)).room;
+  guest.send({ t: 'joinRoom', code, key: 'g' });
+  await guest.next(isRoomJoined);
+  for (const [c, slot] of [[host, 0], [guest, 1]]) {
+    const told = c.next((m) => isLobby(m) && m.seat === slot, `seat ${slot}`);
+    c.send({ t: 'join', slot });
+    await told;
+  }
+  host.send({ t: 'startDraft' });
+  await view(host, (v) => v.phase === 'map', 'the vote');
+
+  late.send({ t: 'joinRoom', code, key: 'l' });
+  await view(late, (v) => v.you === -1, 'a watcher\'s view');
+  late.send({ t: 'join', slot: 6 });
+  assert.equal((await late.next(isDenied)).reason, 'draft');
+
+  await guest.close();
+  host.send({ t: 'draft', action: 'vote', map: 0 });
+  await view(host, (v) => v.turn?.ban && v.turn.slot === 0, 'the ban');
+  host.send({ t: 'draft', action: 'lock', kind: 'loom' });
+  await view(host, (v) => v.turn && !v.turn.ban && v.turn.slot === 0, 'the pick');
+  host.send({ t: 'draft', action: 'lock', kind: 'cinder' });
+  const { slot } = await late.first(isJoined, 'a bot\'s seat');
+  assert.equal(Math.floor(slot / TEAM_SIZE), 1, 'on a team with the fewest players');
+  await host.first((m) => isState(m) && m.s.phase === 'over', 'the first match to end');
+
+  host.send({ t: 'rematchVote' });
+  const again = host.next((m) => m.t === 'draft' && m.view?.phase === 'map', 'a new draft');
+  late.send({ t: 'rematchVote' });
+  await again;
+  await Promise.all([host.close(), late.close()]);
+});

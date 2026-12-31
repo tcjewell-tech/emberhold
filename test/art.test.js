@@ -659,6 +659,7 @@ test('the expansion: every hero, aspect and status, every structure at every tie
     drew('the Merchant\'s Anvil', () => art.shrine({ kind: 'merchant_anvil' }, 80, 80, '#5ab0ff', time));
     drew('a grove', () => art.grove({ x: 900, y: 900, r: 95 }, 80, 80, time, '#5ab0ff'));
     for (const active of [-1, 0, 3, 5]) drew(`the ping wheel on ${active}`, () => art.pingWheel(100, 100, 30, active, time));
+    for (const active of [-1, 0, 10]) drew(`the build wheel on ${active}`, () => art.buildWheel(100, 100, 64, (i, x, y) => art.wall({ type: 'wall', team: 0, hp: 1, max: 1, wait: 0 }, x - 10, y - 10, time), active, time));
     for (const kind of ['defend', 'core', 'raid', 'build', 'heal', 'boss', 'no such call']) drew(`a ${kind} beacon`, () => art.pingBeacon({ kind, x: 900, y: 900, by: 7, ttl: 6 }, 80, 80, time));
   }
   assert.ok(fills(() => art.shrine({ kind: 'merchant_anvil' }, 80, 80, '#5ab0ff', 0)) > 20, 'the Merchant\'s Anvil is a picture of its own');

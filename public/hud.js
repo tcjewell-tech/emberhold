@@ -157,10 +157,10 @@ const stakeShort = (n) => (STAKES[n]?.name ?? `Stake ${n}`).split(' · ')[0];
 export const MUTATOR_LABELS = Object.freeze({
   teams: 'Mode', map: 'Map', startScrap: 'Start Scrap', dayLength: 'Day length', pvp: 'PvP', botDifficulty: 'Bots',
   seed: 'Seed', lagComp: 'Lag compensation', endless: 'Endless', stake: 'Stake', daily: 'Daily', citadel: 'Citadel',
-  maxPlayers: 'Players',
+  maxPlayers: 'Players', draftPick: 'Draft',
 });
 // The order of the mutator bar. daily, citadel and maxPlayers come from the mode and the join, not the bar.
-const BAR_KEYS = ['teams', 'map', 'startScrap', 'dayLength', 'pvp', 'botDifficulty', 'seed', 'lagComp', 'endless', 'stake'];
+const BAR_KEYS = ['teams', 'map', 'startScrap', 'dayLength', 'pvp', 'botDifficulty', 'seed', 'lagComp', 'endless', 'stake', 'draftPick'];
 
 function mutatorValue(key, v) {
   switch (key) {
@@ -476,11 +476,11 @@ export function formatShareSummary(report, { team = null, won = null, wave = nul
 const PROFILE_ERRORS = {
   empty: 'Paste a profile string first.',
   size: 'That text is too long to be a profile.',
-  version: 'This is not an Emberhold profile: a profile starts with EHP1.',
+  version: 'This is not an Emberhold profile: a profile starts with EHP2 (or the older EHP1).',
   format: 'The profile string is cut short or damaged.',
   checksum: 'The checksum does not match: part of the string was lost or changed while it was copied.',
   data: 'The profile string could not be read.',
-  nothing: 'This profile holds no trophies and no Daily Run record.',
+  nothing: 'This profile holds no trophies, loadouts or Daily Run record.',
 };
 export const profileErrorMessage = (code) => own(PROFILE_ERRORS, code) ?? PROFILE_ERRORS.data;
 
@@ -495,14 +495,15 @@ export function validateProfileImportText(str) {
   const res = decodeProfile(str);
   if (!res.ok) return fail(res.error);
   const a = res.data.achievements;
-  if (a === undefined && res.data.dailyBest === undefined) return fail('nothing');
+  const loadouts = res.data.loadouts?.length ?? 0;
+  if (a === undefined && res.data.dailyBest === undefined && !loadouts) return fail('nothing');
   const marks = Array.isArray(a) ? a : isRecord(a?.unlocked) ? a.unlocked : isRecord(a) ? a : {};
   const has = Array.isArray(marks) ? (id) => marks.includes(id) : (id) => Boolean(own(marks, id));
   const trophies = ACHIEVEMENTS.filter((t) => has(t.id)).length;
   const title = TITLES.find((t) => t.id === (a?.title ?? res.data.title))?.name ?? null;
   return {
     ok: true, error: null, trophies, title,
-    message: `A good profile: ${trophies} of ${ACHIEVEMENTS.length} trophies${title ? `, wearing ${title}` : ''}.`,
+    message: `A good profile: ${trophies} of ${ACHIEVEMENTS.length} trophies${title ? `, wearing ${title}` : ''}${loadouts ? `, with ${plural(loadouts, 'loadout', 'loadouts')}` : ''}.`,
   };
 }
 
@@ -531,7 +532,7 @@ export function roomMembers(info) {
  * The room browser, the Create Room form and the room you are in with its share link and mutator bar.
  * callbacks: onListRooms(), onCreateRoom({ name, passcode, public, map }), onJoinRoom(code, passcode),
  * onLeaveRoom(), onUpdateConfig(patch), onOpenLeaderboard(), onShareLink(url), onOpenTheater(),
- * onOpenScenarios(), onOpenBlueprints(), onKick(target) (a host's Kick: the member's slot, or { targetId } for one not seated). A passcode is read from its box when sent and the box emptied:
+ * onOpenScenarios(), onOpenBlueprints(), onStartDraft(), onKick(target) (a host's Kick: the member's slot, or { targetId } for one not seated). A passcode is read from its box when sent and the box emptied:
  * this module keeps it nowhere and never puts it in a link.
  */
 export function createRoomLobbyUI({ container = null, callbacks = {}, baseUrl = globalThis.location?.href ?? 'http://localhost:3000/' } = {}) {
@@ -588,7 +589,12 @@ export function createRoomLobbyUI({ container = null, callbacks = {}, baseUrl = 
   head.append(roomTitle, hostBadge);
   const share = el('div', 'share');
   share.append(shareIn, btn('Copy link', copyLink));
-  roomPanel.append(head, roomInfo, people, share, badges, bar, btn('Leave room', () => cb.onLeaveRoom?.(), 'leave'));
+  const draftBox = el('div', 'draftStart');
+  const draftNote = el('p', 'note');
+  const draftBtn = btn('Start draft', () => cb.onStartDraft?.(), 'primary');
+  draftBox.hidden = true;
+  draftBox.append(draftNote, draftBtn);
+  roomPanel.append(head, roomInfo, people, share, badges, draftBox, bar, btn('Leave room', () => cb.onLeaveRoom?.(), 'leave'));
 
   const links = el('nav', 'lobbyLinks');
   links.append(btn('Leaderboards', () => cb.onOpenLeaderboard?.()), btn('Theater', () => cb.onOpenTheater?.()),
@@ -684,6 +690,7 @@ export function createRoomLobbyUI({ container = null, callbacks = {}, baseUrl = 
     add('lagComp', input('checkbox'));
     add('endless', input('checkbox'));
     add('stake', choice(STAKES.map((s) => [s.id, s.name]), 0));
+    add('draftPick', input('checkbox'));
   }
 
   function readControl(key) {
@@ -751,6 +758,10 @@ export function createRoomLobbyUI({ container = null, callbacks = {}, baseUrl = 
     setText(roomInfo, [`${count(info.players)}/${count(info.maxPlayers)} players`, info.locked && 'Locked',
       info.public === false && 'Unlisted', info.status && info.status !== 'lobby' && 'In match'].filter(Boolean).join(' · '));
     drawMembers(info, Boolean(isHost));
+    draftBox.hidden = !m.draftPick || info.status !== 'lobby';
+    draftBtn.hidden = !isHost;
+    draftBtn.disabled = !info.seats?.length;
+    setText(draftNote, isHost ? 'Draft is on. Everyone takes a seat below, then you start the draft.' : 'Draft is on. Take a seat below. The host starts the draft.');
     const url = buildShareUrl(baseUrl, code, m.seed);
     if (shareIn.value !== url) shareIn.value = url;
     if (hostMode !== Boolean(isHost)) {
@@ -1597,12 +1608,12 @@ export function createProfileTransferUI({ container = null, store = null, onImpo
   out.setAttribute('aria-label', 'Your profile string');
   const outStatus = statusLine();
   const inBox = el('textarea', 'profileIn');
-  inBox.setAttribute('placeholder', 'Paste a profile string (EHP1.…)');
+  inBox.setAttribute('placeholder', 'Paste a profile string (EHP2.…)');
   inBox.setAttribute('aria-label', 'Profile string to import');
   const check = statusLine('profileCheck');
   const importBtn = btn('Import profile', doImport, 'primary');
   importBtn.disabled = true;
-  const note = el('p', 'note', 'Importing merges trophies, the title and the Daily Run best into this browser. It cannot be undone, so export your own profile first if you might want it back.');
+  const note = el('p', 'note', 'Importing merges trophies, the title, loadouts and the Daily Run best into this browser. It cannot be undone, so export your own profile first if you might want it back.');
   let armed = false;
 
   inBox.addEventListener('input', () => {
@@ -1655,7 +1666,8 @@ export function createProfileTransferUI({ container = null, store = null, onImpo
     inBox.value = '';
     importBtn.disabled = true;
     const n = Array.isArray(res.unlocked) ? res.unlocked.length : 0;
-    say(check, `Imported: ${plural(n, 'new trophy', 'new trophies')}.`, 'good');
+    const added = res.loadoutsAdded ? ` and ${plural(res.loadoutsAdded, 'new loadout', 'new loadouts')}` : '';
+    say(check, `Imported: ${plural(n, 'new trophy', 'new trophies')}${added}.`, 'good');
     onImported?.(res);
   }
 

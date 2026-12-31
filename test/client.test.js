@@ -386,7 +386,7 @@ test('the review fixes of the client wave hold: rooms, prediction, sight, drawin
   has("send({ t: 'roomConfig', mutators: patch })", 'a mutator change sends only the patch');
   assert.ok(!client.includes('...room?.mutators, ...patch'), 'not the whole set laid under it');
   has("ws.onopen = () => send({ t: 'listRooms' })", 'the room list is asked for on every connect');
-  has('if (room && (room.host || slot === i)) send({ t: \'selectHero\'', 'only a host, or a member for their own seat, sends selectHero');
+  has('if (room && (room.host || slot === i || lobby?.seat === i)) send({ t: \'selectHero\'', 'only a host, or a member for their own seat, sends selectHero');
   has("Number.isInteger(target) ? { t: 'kick', slot: target } : { t: 'kick', targetId: target?.targetId }", 'a kick by slot or by member id');
   // A new room starts the tutorial panel and the adjacency links afresh.
   const reset = client.slice(client.indexOf('function resetNet()'), client.indexOf('function connect()'));

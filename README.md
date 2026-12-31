@@ -103,7 +103,8 @@ Settings offers two ways to build on a touch screen:
 - **Auto-build:** one button builds the next piece of a ready-made base around your Ember.
 
 Rest a finger (not the move thumb) for about half a second to open the ping wheel, slide it to a
-call and let go. Three fingers down show the scoreboard.
+call and let go. Rest a finger on your own hero for the build wheel: slide to a structure, let go,
+then build as above. Three fingers down show the scoreboard.
 
 ## Play over the internet
 
@@ -145,6 +146,24 @@ lag compensation, and how many players fit (up to 15). The host can remove a pla
 ends, Play again is a vote: more than half the room starts the next match with the same heroes and
 seats. A player whose team the host has removed goes back to hero select when the next match
 starts. When the host leaves, another member becomes host. **Leave** goes back to the open match.
+
+With **Draft** on (off at first), the match does not start when the first player sits down. Everyone
+takes a seat, then the host presses **Start draft**:
+
+1. A vote between three of the maps (20 seconds; the match's seed breaks a tie).
+2. With two or three teams, each team that has a player bans one hero for everybody.
+3. Picks, in seat order that snakes between the teams, 20 seconds each. No team has a hero twice.
+   Out of time, you get the hero you were pointing at if it is free, else the first free one.
+
+Bots take the other seats at the end. Someone who joins during a draft watches, and gets a bot's
+seat when the match starts. A player who drops is not waited for. A rematch drafts again.
+
+## Loadouts
+
+Save up to 8 named picks under the hero cards: hero, Aspect, a blueprint and the title you wear.
+Click one, on hero select or in a draft, to use it. If part of it cannot be had (the hero is banned
+or taken, the blueprint is gone), it says so and uses the rest. Loadouts are kept in your browser
+and travel in your profile string.
 
 ## Story Campaign
 
@@ -191,7 +210,8 @@ After a defeat, **Retry Checkpoint** starts the lost part again with the Ember (
 health. Each retry also takes a tenth off the health and damage of the Tide, down to half.
 
 There are 3 save slots, kept in your browser. **Export profile** in the trophy Codex carries them in
-its `EHP1.` line, and **Import profile** merges them in.
+its `EHP2.` line, and **Import profile** merges them in (an older `EHP1.` line still imports). An
+import adds loadouts and never replaces one of yours.
 
 ## Leaderboards
 
@@ -457,6 +477,10 @@ the Cog and the Forge too; press again to keep it up. A bot that is hurt or alre
 finishes that first. A controller opens the wheel with the right stick's click, a touch screen with
 a resting finger.
 
+The **build wheel** is the same wheel with the eleven structures on it: hold `` ` `` (left of 1),
+point, and let go (or click); right-click or Esc drops it. It does what the number key does. On a
+controller, hold the right stick's click while in build mode. On touch, rest a finger on your hero.
+
 ## Kill feed and spectating
 
 The kill feed lists what just happened: kills, bosses, fallen Embers, Cores, shrines,
@@ -605,7 +629,7 @@ after it was last touched.
 | X (hold) | Scavenge a wreck |
 | Left / right bumper | Q ability / R ultimate (once your Ember is lost: the previous / next to follow) |
 | Left trigger or left stick click | Sprint |
-| Right stick click (hold) | Ping wheel: the right stick picks a call, letting go sends it |
+| Right stick click (hold) | Ping wheel: the right stick picks a call, letting go sends it. In build mode: the build wheel |
 | Guide (hold) | Scoreboard |
 | Left trigger + D-pad up | Blueprints |
 | Start | Pause, playing alone |
@@ -758,6 +782,7 @@ runs Turrets, Frost Pylons, Spikes and Shield Generators at 2x speed for 8 secon
 | T | Auto-fire on or off |
 | Z / X / C / V / G / H | Call your bots: defend / Core / raid / build / heal / boss |
 | Alt (hold), or middle mouse drag | Ping wheel |
+| ` (hold) | Build wheel |
 | U | Trophy Codex |
 | P | Pause, playing alone |
 | ? | Quick help |

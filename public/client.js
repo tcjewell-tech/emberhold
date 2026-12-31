@@ -12,7 +12,7 @@ import { ACHIEVEMENT_CATEGORIES, CATEGORY_LABELS, LORE_CATEGORIES, LORE_CATEGORY
 import { createGamepad, createMenuNavigator } from './gamepad.js';
 import { createRunTelemetry } from './telemetry.js';
 import { buildMatchInsights } from './analytics.js';
-import { PING_WHEEL, sliceById, sliceFromVector, createPingTracker, createKillFeed } from './pings.js';
+import { PING_WHEEL, BUILD_WHEEL, sliceById, sliceFromVector, createPingTracker, createKillFeed } from './pings.js';
 import { generateMap, groveStatus } from './maps.js';
 import { captureBlueprint, previewBlueprint, createBlueprintQueue, createBlueprintStore } from './blueprints.js';
 import { parseReplay, createReplayPlayer, createReplayLibrary } from './replay.js';
@@ -24,6 +24,8 @@ import { campaignNote, createCampaignHudUI, createDebriefUI, createWarTableUI } 
 import { createCampaignArt, drawCampaignWorldOverlay } from './campaign-art.js';
 import { createCutscenePlayer, cutsceneCamera } from './campaign-cutscene.js';
 import { campaignCues, campaignThemeFor, hornSound } from './campaign-sound.js';
+import { createDraftUI } from './draft-ui.js';
+import { createLoadoutStore, createLoadoutUI, planLoadout } from './loadouts.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls = '', text = '') => Object.assign(document.createElement(tag), { className: cls, textContent: text });
@@ -68,7 +70,8 @@ const BUILD_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-'], BUIL
 const CALL_KEYS = { KeyZ: 'defend', KeyX: 'core', KeyC: 'raid', KeyV: 'build', KeyG: 'heal', KeyH: 'boss' };
 const CALLS = { defend: 'Bots called home to defend', core: 'Bots called to the Core', raid: 'Bots called to raid', build: 'Bots called to build here', heal: 'Bots called to heal here', boss: 'Bots called to the boss' };
 const PLACED_CALLS = ['build', 'heal', 'boss']; // calls that carry the point they were made at (pingPos)
-const WHEEL_R = 44; // the ping wheel's radius, in art pixels
+const WHEEL_R = 44, BUILD_WHEEL_R = 64; // the radius of the ping wheel and of the build wheel, in art pixels
+const HERO_HOLD = 30; // how near our hero a thumb must rest to open the build wheel, in screen pixels
 
 let ws, slot = -1, lobby = null, latest = null, humans = [], seq = 0, timeline = createTimeline();
 const key = crypto.getRandomValues(new Uint32Array(4)).join('-'); // proves a reconnecting player is the one who held the seat
@@ -168,6 +171,7 @@ const ROOM_DENIALS = {
   rooms: 'Too many rooms are open on your network. Join one, or try again soon.',
   key: 'Could not join: reload the page.', not_host: 'Only the host can do that.', scenario: 'A scenario room cannot be changed.',
   self: 'You cannot kick yourself.', member: 'Join the room first.', not_over: 'The match is not over yet.', no_room: 'Not in a room.',
+  draft: 'A draft is running: you get a seat when it ends.', turn: 'The draft refused that: it is not your turn, or the hero is gone.',
 };
 const LAUNCH_DENIALS = ['bad', 'key', 'full', 'not_host', 'slow_down', 'rooms']; // what a startCampaign may be turned down with: the War Table says why
 
@@ -217,6 +221,7 @@ function connect() {
   frozen = false;
   let seated = false, confirmed = false; // confirmed: the server has said this connection holds our seat, so what our hero does in its snapshots is our doing
   ws.onclose = (ev) => {
+    showDraft(null);
     confirmed = false;
     trophySnap = null;
     localPinged = false;
@@ -236,6 +241,7 @@ function connect() {
     reconnected = true;
     setBuild(null);
     bpStamp = null;
+    wheel = null;
     firing = false;
     mouse.left = mouse.right = false;
     keys.clear();
@@ -252,6 +258,7 @@ function connect() {
   /** Into another room (or back to the open match): its match is not the one our timeline and predictors know. */
   const moved = (next) => {
     room = next;
+    showDraft(null);
     unseat();
     resetNet();
     roomUI.update(room, Boolean(room?.host));
@@ -309,9 +316,12 @@ function connect() {
         tutorialSig = sig;
       }
       onState(m.s);
+    } else if (m.t === 'draft') {
+      showDraft(m.view);
     } else if (m.t === 'lobby') {
       $('offline').hidden = true;
       lobby = m;
+      if (m.seat >= 0) rosterSlot = m.seat; // waiting for a draft: the roster chooses for the seat we wait in
       if (confirmed) [matchId, matchRoom] = [m.match, m.info?.code];
       humans = m.humans;
       const was = room?.code; // a new connection starts in the open match: remember the room it dropped out of
@@ -474,7 +484,7 @@ function renderSelect() {
     head.style.setProperty('--team', T.color);
     cells.push(head);
     for (let k = 0; k < TEAM_SIZE; k++) {
-      const i = team * TEAM_SIZE + k, { kind, aspect } = choiceOf(i), state = citadel && team ? 'Closed' : lobby.out[team] ? 'Fallen' : lobby.humans[i] ? 'Taken' : 'Open';
+      const i = team * TEAM_SIZE + k, { kind, aspect } = choiceOf(i), state = citadel && team ? 'Closed' : lobby.out[team] ? 'Fallen' : lobby.seat === i ? 'Yours' : lobby.humans[i] ? 'Taken' : 'Open';
       const join = el('button', 'panel join');
       join.style.setProperty('--team', T.color);
       join.disabled = state !== 'Open';
@@ -485,7 +495,7 @@ function renderSelect() {
     }
   });
   $('teams').replaceChildren(...cells);
-  rosterUI.update({ heroChoices, slot: rosterSlot, mutators: room?.mutators ?? (citadel ? { citadel: true } : null), taken: lobby.humans });
+  rosterUI.update({ heroChoices, slot: rosterSlot, mutators: room?.mutators ?? (citadel ? { citadel: true } : null), taken: lobby.humans.map((h, i) => h && i !== lobby.seat) });
   showCareer();
 }
 /** The hero a slot will play: the one picked for it on the roster (the server's lobby echoes every pick), else the slot's own. */
@@ -1202,7 +1212,7 @@ function sendInput(extra) {
   if (extra?.q || extra?.r) cast(extra, mx, my); // before me.sent: a predicted Dash is part of where we say we were
   me.sent(++seq);
   const autoFire = prefs.autofire && latest && targetInRange(latest, latest.heroes[slot]);
-  let fire = (mouse.left || autoFire || Boolean(pad?.fire)) && !buildType, use = keys.has('KeyF') || (Boolean(pad?.use) && $('draft').hidden); // auto-fire: fires only when a target is in range
+  let fire = (mouse.left || autoFire || Boolean(pad?.fire)) && !buildType && !wheel?.build, use = keys.has('KeyF') || (Boolean(pad?.use) && $('draft').hidden); // auto-fire: fires only when a target is in range
   if (latest) {
     const h = latest.heroes[slot], at = me.known ? { ...h, x: me.x, y: me.y } : h;
     if (nearWreck(latest, at) || nearWreck(latest, h)) use = true; // auto-scavenge on both web and touch
@@ -1445,31 +1455,52 @@ function callBots(ping, at = toWorld(mouse.x, mouse.y)) {
   sound.play(sliceById(ping)?.urgent ? 'PingUrgent' : 'Ping');
   sendInput({ ping, ...(pingPos && { pingPos }) });
 }
-/** Open the ping wheel round a world point: held Alt or the middle button, a controller's R3, a thumb held still. */
-function openWheel(via, at) {
+/** The build wheel at (x, y) on the art canvas: each piece as it stands in the world, the one pointed at named with its price. */
+function drawBuildWheel(x, y, now) {
+  const team = teamOf(slot), h = latest?.heroes[slot], active = wheel.slice?.index ?? -1;
+  art.buildWheel(x, y, wheel.r, (i, cx, cy) => {
+    const type = BUILD_WHEEL[i].id;
+    art[type]({ type, team, hp: 1, max: 1, cx: 0, cy: 0, x: 0, y: 0, cd: 0, aim: -Math.PI / 2, ttl: 0, wait: 0, tier: undefined }, Math.round(cx) - TILE / 2, Math.round(cy) - TILE / 2, now);
+  }, active, now);
+  if (active >= 0 && h) art.popText(x, y + wheel.r + 6, `${STRUCTS[wheel.slice.id].name} ${buildCost(h.kind, wheel.slice.id, h)}`, GOLD);
+}
+/**
+ * Open a wheel round a world point. The ping wheel: held Alt or the middle button, a controller's R3, a thumb held still.
+ * The build wheel: held ` (left of 1), R3 in build mode, a thumb held on our own hero.
+ */
+function openWheel(via, at, build = false) {
   if (slot < 0 || paused || wheel || !latest) return;
-  wheel = { via, x: at.x, y: at.y, slice: null };
+  wheel = { via, x: at.x, y: at.y, build, r: build ? BUILD_WHEEL_R : WHEEL_R, slice: null };
+  if (build) mouse.left = mouse.right = false; // choosing a piece neither fires nor paints
 }
 /** Point into the wheel: (dx, dy) measured in wheel radii from its centre. */
 function aimWheel(dx, dy) {
-  if (wheel) wheel.slice = sliceFromVector(dx, dy);
+  if (wheel) wheel.slice = sliceFromVector(dx, dy, 0.25, wheel.build ? BUILD_WHEEL : PING_WHEEL);
 }
-/** Let the wheel go: the slice pointed at is the call, made where the wheel stood. Nothing if the pointer is still in the middle. */
+/** Let the wheel go: the slice pointed at is the call (made where the wheel stood) or the piece. Nothing if the pointer is still in the middle. */
 function closeWheel(cancel = false) {
   const w = wheel;
   wheel = null;
-  if (w?.slice && !cancel) callBots(w.slice.id, w);
+  if (!w?.slice || cancel) return;
+  if (w.build) pickBuild(w.slice.id);
+  else callBots(w.slice.id, w);
 }
-/** The pointer's offset from the wheel's centre, in wheel radii (the wheel is WHEEL_R art pixels across its radius). */
-const wheelVec = (at) => [(at.x - wheel.x) * PX / WHEEL_R, (at.y - wheel.y) * PX / WHEEL_R];
+/** The pointer's offset from the wheel's centre, in wheel radii. */
+const wheelVec = (at) => [(at.x - wheel.x) * PX / wheel.r, (at.y - wheel.y) * PX / wheel.r];
+/** What a number key does, and the build wheel: take the piece up, or put it down if it is already in hand. */
+function pickBuild(type) {
+  setBuild(buildType === type ? null : type);
+  bpStamp = null;
+}
 
 /** Is a sheet open over the game: the Trophy Codex, Settings or Quick help? */
 const SHEETS = ['lbSheet', 'bpSheet', 'scenarioSheet', 'campaignHub']; // the sheets the new menus open in, over everything but the corner
-const modalOpen = () => !$('achievements').hidden || !$('settings').hidden || !$('help').hidden || SHEETS.some((id) => !$(id).hidden);
+const modalOpen = () => !$('achievements').hidden || !$('settings').hidden || !$('help').hidden || SHEETS.some((id) => !$(id).hidden) || !$('draftSheet').hidden;
 /** The sheet a controller's D-pad walks through: the one on top. */
-const openSheet = () => [...SHEETS, 'help', 'achievements', 'settings'].map($).find((n) => !n.hidden) ?? null;
+const openSheet = () => [...SHEETS, 'help', 'achievements', 'settings', 'draftSheet'].map($).find((n) => !n.hidden) ?? null; // the draft last: the others open over it
 /** Escape, and a controller's B: close whatever sheet is open, which leaves build mode alone; with none open, stop stamping, or building. */
 function back() {
+  if (wheel) return void closeWheel(true);
   if (modalOpen()) {
     for (const id of SHEETS) $(id).hidden = true;
     $('settings').hidden = true;
@@ -1516,6 +1547,11 @@ addEventListener('keydown', (e) => {
     if (!e.repeat) openWheel('alt', toWorld(mouse.x, mouse.y));
     return;
   }
+  if (e.code === 'Backquote') { // held: the build wheel round the cursor
+    e.preventDefault();
+    if (!e.repeat) openWheel('key', toWorld(mouse.x, mouse.y), true);
+    return;
+  }
   if (e.repeat) return;
   keys.add(e.code);
   if (e.code === 'KeyM') say(sound.toggle() ? 'Sound off' : 'Sound on'), showSettings();
@@ -1526,7 +1562,7 @@ addEventListener('keydown', (e) => {
   else if ((e.code === 'KeyE' || e.code === 'Space') && spectate(1)) e.preventDefault();
   if (BUILD_CODES.includes(e.code)) {
     const type = Object.keys(STRUCTS)[BUILD_CODES.indexOf(e.code)]; // the build bar's order: 1 Wall to 8 Jump Pad, 9 Arc Beacon, 0 Hearth Lamp, - Scrap Press
-    if (type) setBuild(buildType === type ? null : type), bpStamp = null;
+    if (type) pickBuild(type);
   }
   const ping = CALL_KEYS[e.code];
   if (ping) return void callBots(ping); // Z X C V G H
@@ -1535,6 +1571,7 @@ addEventListener('keydown', (e) => {
 addEventListener('keyup', (e) => {
   keys.delete(e.code);
   if ((e.code === 'AltLeft' || e.code === 'AltRight') && wheel?.via === 'alt') e.preventDefault(), closeWheel();
+  if (e.code === 'Backquote' && wheel?.via === 'key') closeWheel();
   if (e.code === 'Tab') $('scores').hidden = true;
   sendInput();
 });
@@ -1547,7 +1584,7 @@ addEventListener('blur', () => {
 addEventListener('mousemove', (e) => {
   mouse.x = e.clientX;
   mouse.y = e.clientY;
-  if (wheel && (wheel.via === 'alt' || wheel.via === 'mouse')) aimWheel(...wheelVec(toWorld(mouse.x, mouse.y)));
+  if (wheel && (wheel.via === 'alt' || wheel.via === 'mouse' || wheel.via === 'key')) aimWheel(...wheelVec(toWorld(mouse.x, mouse.y)));
   if (mouse.left || mouse.right) order(); // paint while dragging
 });
 addEventListener('mouseup', (e) => {
@@ -1559,6 +1596,10 @@ addEventListener('mouseup', (e) => {
 canvas.addEventListener('mousedown', (e) => {
   mouse.x = e.clientX; // a press can arrive without a move before it (touchpads, automation)
   mouse.y = e.clientY;
+  if (wheel?.build) { // a click picks, a right click drops it: never a shot
+    if (e.button === 0 || e.button === 2) closeWheel(e.button === 2);
+    return;
+  }
   if (e.button === 1) return void (e.preventDefault(), openWheel('mouse', toWorld(mouse.x, mouse.y))); // the middle button: the ping wheel, dragged
   if (bpStamp && slot >= 0) { // stamping: a left click puts the blueprint down, a right click puts it away
     const at = toWorld(mouse.x, mouse.y);
@@ -1647,7 +1688,13 @@ const touch = createTouch(canvas, {
   // A thumb held still on the ground opens the ping wheel there; sliding it picks the call and lifting it makes it.
   pingWheelActive: () => slot >= 0 && !paused && !buildType && !bpStamp,
   onPingStart: (x, y) => openWheel('touch', toWorld(x, y)),
-  onPingMove: ({ dx, dy }) => { if (wheel?.via === 'touch') aimWheel(dx / (WHEEL_R / PX * cam.scale), dy / (WHEEL_R / PX * cam.scale)); },
+  onPingMove: ({ dx, dy }) => { if (wheel?.via === 'touch') aimWheel(dx / (wheel.r / PX * cam.scale), dy / (wheel.r / PX * cam.scale)); },
+  buildAt: (x, y) => {
+    if (slot < 0 || paused || bpStamp || !me.known || !latest?.heroes[slot].alive) return false;
+    const at = toWorld(x, y);
+    return dist2(at.x, at.y, me.x, me.y) < (HERO_HOLD / cam.scale) ** 2;
+  },
+  onBuildStart: (x, y) => openWheel('touch', toWorld(x, y), true),
   onPingEnd: ({ cancelled }) => { if (wheel?.via === 'touch') closeWheel(cancelled); },
   // A long press of the building finger stamps the chosen blueprint there; three fingers show the scores.
   onBlueprintStamp: (x, y) => { // a long press stamps only while a blueprint is armed; otherwise it is an ordinary build press
@@ -1848,7 +1895,8 @@ function showHelp(open) {
       line('Shift', `sprint: ${more(SPRINT.mult)}% faster for ${SPRINT.dur} s, once every ${SPRINT.cd} s. The Shift button beside your health bar does the same.`), line('1 to 9, 0 and -', 'pick a structure to build; the same again on your own upgrades it.'),
       line('B', 'the Dawn Relic Draft tray, shown or hidden.'), line('T', 'auto-fire on or off.'),
       line('Z, X, C, V, G, H', `call your bots, for a few seconds: ${PINGS.map((id) => CALLS[id].replace(/^Bots called /, '')).join('; ')}. Build, heal and boss are made where the cursor points.`), line('M', 'sound effects on or off.'),
-      line('Alt (held)', 'the ping wheel round the cursor: point at a call and let go (or drag with the middle mouse button).'), line('K', 'the blueprint library: capture, turn, mirror and stamp a layout.'),
+      line('Alt (held)', 'the ping wheel round the cursor: point at a call and let go (or drag with the middle mouse button).'),
+      line('` (held, left of 1)', 'the build wheel round the cursor: point at a structure and let go, or click it. Right-click or Esc drops it.'), line('K', 'the blueprint library: capture, turn, mirror and stamp a layout.'),
       line('Tab', 'the scores.'),
       line('F', 'auto-scavenge when near a wreck (F also works).'), line('N', 'skip the rest of the day and start nightfall.'),
       line('?', 'this sheet.'), line('Settings', 'Field of view: Low, Medium or High.'),
@@ -1856,7 +1904,7 @@ function showHelp(open) {
     ),
     el('h3', '', 'Gamepad'),
     line('Left stick', 'moves, the right stick aims, the right trigger fires and X scavenges. The bumpers are Q and R, Start pauses, Back or Y is the Relic tray. While the Relic tray is open, D-pad left and right pick a card, A takes it, X rerolls and B hides it. D-pad up starts building, left and right change the piece, A builds or upgrades the cell ahead of your hero, D-pad down removes it, B stops.'),
-    line('L3 or the left trigger', 'sprints. Hold R3 and point the right stick for the ping wheel; let go to call. The Guide button holds the scores open, and LT with D-pad up opens the blueprints (or stamps the one chosen). In a menu sheet the D-pad moves between its buttons, A presses one and B closes the sheet.'),
+    line('L3 or the left trigger', 'sprints. Hold R3 and point the right stick for the ping wheel; let go to call. In build mode the same R3 hold opens the build wheel. The Guide button holds the scores open, and LT with D-pad up opens the blueprints (or stamps the one chosen). In a menu sheet the D-pad moves between its buttons, A presses one and B closes the sheet.'),
   );
 }
 $('helpOpen').onclick = () => showHelp(true);
@@ -2330,6 +2378,7 @@ const roomUI = createRoomLobbyUI({
     onOpenTheater: () => openTheater(),
     onOpenScenarios: () => openScenarios(),
     onOpenBlueprints: () => toggleBlueprints(true),
+    onStartDraft: () => send({ t: 'startDraft' }),
   },
 });
 const lbUI = createLeaderboardUI({
@@ -2344,14 +2393,7 @@ const rosterUI = createRosterUI({
   container: $('roster'),
   art: { heroSprite: portrait },
   callbacks: {
-    onSelectHero: (i, kind, aspect) => {
-      heroChoices = { ...heroChoices, [i]: { kind, aspect } };
-      // A room keeps the host's choices, and a member's for their own seat, for its next match. Anyone else (the open
-      // match, or a guest not yet seated) keeps the pick here, so lobby messages that know nothing of it do not undo it, and the join carries it.
-      if (room && (room.host || slot === i)) send({ t: 'selectHero', slot: i, kind, aspect });
-      else myPicks = { ...myPicks, [i]: { kind, aspect } };
-      renderSelect();
-    },
+    onSelectHero: (i, kind, aspect) => rosterPick(i, kind, aspect),
     onSelectSeat: (i) => { rosterSlot = i; renderSelect(); },
   },
 });
@@ -2370,14 +2412,87 @@ const specUI = createSpectatorUI({
   container: $('spectatorBar'),
   callbacks: { onPrev: () => spectate(-1), onNext: () => spectate(1), onFreeCam: () => { watch = -1; }, onExit: () => leaveMatch() },
 });
+function rosterPick(i, kind, aspect) {
+  heroChoices = { ...heroChoices, [i]: { kind, aspect } };
+  // A room keeps the host's choices, and a member's for their own seat, for its next match. Anyone else (the open
+  // match, or a guest not yet seated) keeps the pick here, so lobby messages that know nothing of it do not undo it, and the join carries it.
+  if (room && (room.host || slot === i || lobby?.seat === i)) send({ t: 'selectHero', slot: i, kind, aspect });
+  else myPicks = { ...myPicks, [i]: { kind, aspect } };
+  renderSelect();
+}
+
+// The draft (draft-ui.js, over hero select while the room drafts) and the loadouts, whose one row moves between the two.
+let draft = null; // the server's view of the draft running, or null
+const loadouts = createLoadoutStore(localStorage);
+const loadoutUI = createLoadoutUI({
+  store: loadouts,
+  blueprints: () => blueprints.list(),
+  current: () => {
+    const pick = (draft && (draft.picks[draft.you] ?? draft.choice)) || choiceOf(rosterUI.slot);
+    return { hero: pick.kind, aspect: pick.aspect, title: selectedTitle(trophies).id };
+  },
+  apply: applyLoadout,
+});
+$('loadoutBox').append(loadoutUI.root);
+const draftSlot = document.createElement('div');
+const draftUI = createDraftUI({
+  container: $('draftBox'),
+  portrait: (kind, team, aspect) => portrait(kind, team, 0, aspect),
+  extra: draftSlot,
+  callbacks: {
+    onVote: (map) => send({ t: 'draft', action: 'vote', map }),
+    onChoose: (kind, aspect) => send({ t: 'draft', action: 'choose', kind, aspect }),
+    onLock: (kind, aspect) => send({ t: 'draft', action: 'lock', kind, aspect }),
+  },
+});
+
+function showDraft(view) {
+  const opened = Boolean(view) !== Boolean(draft);
+  draft = view;
+  $('draftSheet').hidden = !view;
+  if (opened) {
+    (view ? draftSlot : $('loadoutBox')).append(loadoutUI.root);
+    loadoutUI.render();
+  }
+  if (view) draftUI.update(view);
+}
+
+/** Why a hero cannot be had in the draft now, or ''. */
+function draftRefusal(kind) {
+  if (draft.bans.includes(kind)) return `${HEROES[kind].name} is banned.`;
+  const taken = Object.entries(draft.picks).some(([i, p]) => Number(i) !== draft.you && teamOf(Number(i)) === teamOf(draft.you) && p.kind === kind);
+  return taken ? `${HEROES[kind].name} is already taken.` : '';
+}
+
+/** Does what a loadout preset can do here, and returns a line for each part it could not. */
+function applyLoadout(preset) {
+  const { pick, blueprint, problems } = planLoadout(preset, { blueprints: blueprints.list(), refuse: (kind) => (draft?.you >= 0 ? draftRefusal(kind) : '') });
+  if (pick && !draft) rosterPick(rosterUI.slot, pick.kind, pick.aspect);
+  else if (pick) {
+    if (draft.you < 0 || draft.picks[draft.you]) problems.push('Your hero is already settled.');
+    else if (draft.turn?.ban && draft.turn.slot === draft.you) problems.push('It is your ban now: apply it again for your pick.');
+    else send({ t: 'draft', action: 'choose', kind: pick.kind, aspect: pick.aspect });
+  }
+  if (blueprint) bpUI.select(blueprint.id);
+  if (preset.title) {
+    if (trophies.selectTitle(preset.title)) showTrophies();
+    else problems.push('That title is not open here yet.');
+  }
+  return problems;
+}
+
 // The profile string carries the campaign's saves too: they go out beside the trophies, and are merged back in the same way.
 const profile = {
-  exportProfile: (extra = {}) => trophies.exportProfile({ ...extra, campaign: campaignStore.exportCampaignBlock() }),
+  exportProfile: (extra = {}) => trophies.exportProfile({ ...extra, campaign: campaignStore.exportCampaignBlock(), loadouts: loadouts.list() }),
   importProfile(text) {
     const res = trophies.importProfile(text);
     if (res.campaign && campaignStore.importCampaignBlock(res.campaign)) {
       award(trophies.recordExternal('campaign_progress', campaignStore.progress()));
       warTableUI.update({ refresh: true });
+    }
+    if (res.loadouts) {
+      res.loadoutsAdded = loadouts.merge(res.loadouts);
+      loadoutUI.render();
     }
     return res;
   },
@@ -2817,7 +2932,8 @@ function draw(s, now) {
     }
   }
   if (slot >= 0) for (const p of pingTracker.active(teamOf(slot))) if (inView(p, 60)) art.pingBeacon(p, X(p.x), Y(p.y), now); // our team's calls with a place
-  if (wheel) art.pingWheel(X(wheel.x), Y(wheel.y), WHEEL_R, wheel.slice?.index ?? -1, now);
+  if (wheel?.build) drawBuildWheel(X(wheel.x), Y(wheel.y), now);
+  else if (wheel) art.pingWheel(X(wheel.x), Y(wheel.y), WHEEL_R, wheel.slice?.index ?? -1, now);
   // What is worth going to and is out of sight has a named arrow at the edge of the open view: our Ember while it is
   // being hurt (red), the Core (gold), a shrine (crimson for a Blood Altar, gold for a Cursed Forge), the boss coming for us (violet).
   if (slot >= 0 && s.teams[teamOf(slot)].alive) {
@@ -2868,7 +2984,7 @@ function frame(now) {
   pad = gp.active ? gp : null;
   if (pad) padPress(pad, padReroll);
   if (pad?.pingWheel && slot >= 0 && me.known && !modalOpen()) { // R3 held: the ping wheel round our hero, the right stick picks, letting go calls
-    if (!wheel) openWheel('pad', { x: me.x, y: me.y });
+    if (!wheel) openWheel('pad', { x: me.x, y: me.y }, Boolean(buildType)); // in build mode it is the build wheel
     if (pad.pingVec) aimWheel(pad.pingVec.dx, pad.pingVec.dy);
   } else if (wheel?.via === 'pad') closeWheel();
   const scores = Boolean(pad?.scoreboard && latest && slot >= 0); // Guide held: the scores, as Tab
