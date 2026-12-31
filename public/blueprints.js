@@ -37,6 +37,9 @@ const costs = Object.freeze({
   mortar: 55,
   relay: 45,
   jumppad: 25,
+  arc_beacon: 50,
+  lamp: 30,
+  press: 65,
 });
 
 export const BLUEPRINT_STRUCT_TYPES = Object.freeze(Object.keys(costs));
@@ -57,6 +60,7 @@ const copy = (bp) => ({ ...bp, items: bp.items.map((item) => ({ ...item })) });
 const symbols = {
   W: 'wall', T: 'turret', S: 'spikes', G: 'shield',
   F: 'frost', M: 'mortar', R: 'relay', J: 'jumppad',
+  A: 'arc_beacon', L: 'lamp', P: 'press',
 };
 
 function starter(id, name, desc, rows) {
@@ -118,6 +122,16 @@ export const STARTER_BLUEPRINTS = Object.freeze([
     '.S.',
     'WSW',
     '...',
+  ]),
+  starter('storm_bastion', 'Storm Bastion', 'Face the walls toward the wave. A frost pylon and an Arc Beacon back two turrets.', [
+    'WW.WW',
+    'T.F.T',
+    '..A..',
+  ]),
+  starter('foundry_loop', 'Foundry Loop', 'A walled Scrap Press and Scrap Relay around a Hearth Lamp. The rear stays open.', [
+    'WWWWW',
+    'WPR.W',
+    'W.L.W',
   ]),
 ]);
 
@@ -424,7 +438,7 @@ export function previewBlueprint(state, slot, bp, anchorCx, anchorCy, helpers = 
   return { items, totalCost, buildCount, upgradeCount, blockedCount, affordable, orders };
 }
 
-const priority = ['turret', 'frost', 'mortar', 'shield', 'spikes', 'wall', 'relay', 'jumppad'];
+const priority = ['turret', 'frost', 'mortar', 'arc_beacon', 'shield', 'spikes', 'wall', 'lamp', 'relay', 'press', 'jumppad'];
 
 /**
  * Call next once per input tick. Queue only wire fields, regardless of whether

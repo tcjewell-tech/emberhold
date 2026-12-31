@@ -20,7 +20,7 @@ import {
   SPEAKERS, MISSION_SCRIPTS, SALVAGE_RECORDS, REMEMBRANCE_LORE, TRAVELER_JOURNAL, ISLAND_REGIONS, getDialogue,
 } from './campaign-lore.js';
 import { drawPortrait, drawIslandWarTable, hitTestWarTable } from './campaign-art.js';
-import { HEROES, HERO_ASPECTS, HERO_IDS, RELICS, STRUCTS } from './sim.js';
+import { EXTRA_HERO_IDS, HEROES, HERO_ASPECTS, HERO_IDS, RELICS, STRUCTS } from './sim.js';
 
 // ---- Small shared pieces ------------------------------------------------------------------------
 
@@ -330,9 +330,10 @@ export function briefingView(store, missionId) {
 
 /** The heroes a seat may be given: the five of the story, and the three travelers with the Traveler's Pack on. */
 export function mantleChoices(travelerPack) {
-  return Object.keys(HEROES).filter((kind) => HERO_IDS.includes(kind) || travelerPack).map((kind) => ({
+  return [...HERO_IDS, ...(travelerPack ? EXTRA_HERO_IDS : [])].map((kind) => ({
     kind, name: HEROES[kind].name, role: HEROES[kind].role ?? '', traveler: !HERO_IDS.includes(kind),
-    aspects: list(own(HERO_ASPECTS, kind)).map((a, index) => ({ index, name: a.name, label: heroAspectLabel(kind, index) })),
+    // campaign.js takes Aspect 0 or 1 only, so a classic hero's Thaw third is not offered
+    aspects: list(own(HERO_ASPECTS, kind)).slice(0, 2).map((a, index) => ({ index, name: a.name, label: heroAspectLabel(kind, index) })),
   }));
 }
 

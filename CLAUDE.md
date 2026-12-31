@@ -39,7 +39,7 @@ One code path: the server is always authoritative, solo play included. Humans an
 | `server.js` | Serves `public/`, runs one match per room, sends state snapshots. |
 | `public/client.js` | Only sends input and draws. |
 | `public/net.js`, `interp.js` | Netcode and prediction, free of the DOM. |
-| `public/content.js`, `maps.js` | Expansion tables; map layouts and terrain. |
+| `public/content.js`, `content-thaw.js`, `maps.js` | Expansion tables; the Thaw's tables; map layouts and terrain. |
 | `public/rooms.js` | Rooms, mutators, profile string, leaderboard. |
 | `public/scenarios.js`, `replay.js`, `blueprints.js`, `pings.js` | Tutorial and challenges, replays, blueprints, ping wheel. |
 | `public/achievements.js`, `lore.js` | Trophies; Chronicles and lore fragments. |

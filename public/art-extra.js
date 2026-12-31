@@ -7,6 +7,7 @@ import { WORLD, ARENA, STRUCTS, ENEMIES, ECLIPSES, TEAMS, CONVOY_DEF, clamp, inA
 import * as sim from './sim.js'; // tables that may not be there yet (HEROES' new rows, PINGS): read this way a missing one is undefined
 import { generateMap } from './maps.js';
 import { PING_WHEEL } from './pings.js';
+import { paintThawTerrain } from './art-thaw-biomes.js';
 
 let INK, STEEL, SKIN, GOLD, ALARM, GOOD, ICE, HOT, VIOLET, WHITE, EMERALD, MAGENTA, PX, lit, mix, hash, sprite, newCanvas, pen, scatterX, scatterY, wrap;
 /** art.js hands over its colours and drawing primitives as it loads. Nothing here may run before this. */
@@ -402,6 +403,14 @@ export function terrain(base, mood, mapState) {
   if (terrains.has(key)) return terrains.get(key);
   const c = newCanvas(base.width, base.height), x = c.getContext('2d'), s = pen(x);
   x.drawImage(base, 0, 0);
+  if (!paintThawTerrain(x, s, map)) paintBiome(x, s, map); // a Thaw map paints its own ground, features and props
+  if (terrains.size >= 4) terrains.delete(terrains.keys().next().value);
+  terrains.set(key, c);
+  return c;
+}
+
+/** The four older biomes over the mood's ground: specks, then features, then what stands on them. */
+function paintBiome(x, s, map) {
   const safe = map.safeZones ?? [], specks = BIOME_SPECKS[map.id] ?? [];
   for (let k = 0; k < 900 && specks.length; k++) {
     const wx = scatterX(k + 31) * WORLD.w, wy = scatterY(k + 31) * WORLD.h;
@@ -415,9 +424,6 @@ export function terrain(base, mood, mapState) {
   for (const p of map.brush ?? []) paintBrush(x, s, p);
   for (const p of [...(map.props ?? [])].sort((a, b) => a.y - b.y)) paintProp(x, s, p);
   for (const p of [...(map.pillars ?? [])].sort((a, b) => a.y - b.y)) paintPillar(x, s, p);
-  if (terrains.size >= 4) terrains.delete(terrains.keys().next().value);
-  terrains.set(key, c);
-  return c;
 }
 
 // ------------------------------------------------------------------------------------------------ the Convoy
@@ -463,7 +469,7 @@ const HEAT = ['#5a3c6e', '#c2476f', '#ff5d5d', '#ff9a4d', '#ffd84d', '#ffffff'];
 
 /** Painters for one canvas, made by createArt with its own helpers. Positions are art pixels on that canvas. */
 export function createExtraArt(kit) {
-  const { g, S, ring, meter, shadow, glow, pip, star, heroSprite } = kit;
+  const { g, S, ring, meter, shadow, glow, pip, star, heroSprite, blueprintTile } = kit;
   const alpha = (a, paint) => { g.globalAlpha = a; paint(); g.globalAlpha = 1; };
   /** An ellipse's outline of dots, rx by ry, every gap-th one, turning with a0. */
   const oval = (x, y, rx, ry, col, gap = 1, a0 = 0, size = 1) => { const n = Math.max(8, Math.round(TAU * Math.max(rx, ry))); for (let k = 0; k < n; k += gap) { const a = a0 + (k / n) * TAU; S.R(x + Math.cos(a) * rx - size / 2, y + Math.sin(a) * ry - size / 2, size, size, col); } };
@@ -477,6 +483,8 @@ export function createExtraArt(kit) {
     for (let j = 0; j < h; j++) { const u = j / h, ww = Math.max(1, Math.round(w * (1 - u ** 1.4))), sway = Math.round(Math.sin(f + u * 4) * u * 1.5); S.R(x - ww / 2 + sway, y - j, ww, 1, u < 0.3 ? ALARM : u < 0.7 ? HOT : GOLD); }
     S.R(x, y - Math.round(h * 0.4), 1, 1, PALE);
   };
+  /** A cargo crate off a barge's crane, 11 x 11 and outlined, its foot at (x, y). */
+  const crate = (x, y) => { S.R(x - 6, y - 12, 13, 13, INK); S.R(x - 5, y - 11, 11, 11, COPPER); S.R(x - 5, y - 11, 11, 2, lit(COPPER, 0.35)); S.R(x - 5, y - 2, 11, 2, lit(COPPER, -0.4)); line(S, x - 4, y - 9, x + 4, y - 3, BARK); line(S, x + 4, y - 9, x - 4, y - 3, BARK); S.R(x - 1, y - 7, 3, 3, GOLD); };
   /** A ping's icon, 7 x 7 and outlined, centred on (x, y). */
   function pingIcon(kind, x, y, col = PING_COL[kind] ?? WHITE) {
     x = Math.round(x); y = Math.round(y);
@@ -517,11 +525,21 @@ export function createExtraArt(kit) {
       line(S, x, cy, x + Math.cos(a1) * r * 0.8, cy + Math.sin(a1) * r * 0.8, VIOLET); line(S, x, cy, x + Math.cos(a2) * r * 0.5, cy + Math.sin(a2) * r * 0.5, WHITE);
     }
   }
+  /** What any AI enemy can carry, whichever file paints it: a Hexer's hex, and the statuses above. H: its height on the canvas. */
+  function enemyStatus(e, x, y, t, H, scale) {
+    if (e.hex > 0) { // hexed by a Hexer's aura (faster, shielded): a violet sigil over it, turning
+      const hy = y - H - 6;
+      for (let k = 0; k < 6; k++) { const a = t / 400 + (k * TAU) / 6; S.R(x + Math.cos(a) * 4 - 1, hy + Math.sin(a) * 4 - 1, 3, 3, INK); S.R(x + Math.cos(a) * 4, hy + Math.sin(a) * 4, 1, 1, k % 2 ? VIOLET : '#ecd0ff'); }
+      S.R(x, hy, 1, 1, WHITE);
+    }
+    status(e, x, y, t, H / 2, scale);
+  }
 
   return {
     pingIcon,
     /** The new kits' statuses on a hero (h.burn, h.root, h.snared, h.weave, h.adrenaline, h.warp). x, y: its feet. */
     heroStatus(h, x, y, t = 0) { status(h, x, y, t, 13); },
+    enemyStatus,
 
     /**
      * What the new AI enemies and bosses show over their sprite. mid: the height of its middle; H, R its sprite's height
@@ -578,11 +596,6 @@ export function createExtraArt(kit) {
         alpha(0.9, () => ring(x, y, r, '#ecd0ff', { turn: frac, a0: -Math.PI / 2, thick: 2 }));
         for (let k = 0; k < 4; k++) { const u = ((t / 400 + k / 4) % 1), px = x + 7 + Math.sin(u * 6 + k) * 3, py = y - H - u * 14; alpha(1 - u, () => { S.R(px - 1, py, 3, 1, VIOLET); S.R(px, py - 1, 1, 3, VIOLET); }); }
       }
-      if (e.hex > 0) { // hexed by a Hexer's aura (faster, shielded): a violet sigil over it, turning
-        const hy = y - H - 6;
-        for (let k = 0; k < 6; k++) { const a = t / 400 + (k * TAU) / 6; S.R(x + Math.cos(a) * 4 - 1, hy + Math.sin(a) * 4 - 1, 3, 3, INK); S.R(x + Math.cos(a) * 4, hy + Math.sin(a) * 4, 1, 1, k % 2 ? VIOLET : '#ecd0ff'); }
-        S.R(x, hy, 1, 1, WHITE);
-      }
       if (e.tunnel) { // under the ground: a crack runs to where it will come up, and a ring there fills as it comes
         const D = ENEMIES.burrower?.tunnel ?? { r: 55, crackTime: 1.1, travelTime: 0.6 }, tx = x + (e.tunnel.x - e.x) * PX, ty = y + (e.tunnel.y - e.y) * PX;
         const frac = 1 - clamp((e.tunnel.ttl ?? 0) / (D.crackTime + D.travelTime), 0, 1), n = Math.max(1, Math.round(Math.hypot(tx - x, ty - y) / 2));
@@ -591,7 +604,7 @@ export function createExtraArt(kit) {
         alpha(Math.floor(t / 90) % 2 ? 1 : 0.6, () => oval(tx, ty, D.r * PX, D.r * PX * 0.8, HOT, 3, t / 300, 2));
         for (let k = 0; k < 5; k++) S.R(tx + (scatterX(k + (e.id | 0)) - 0.5) * 14, ty + (scatterY(k) - 0.5) * 8 - frac * 3, 2, 2, BARK);
       }
-      status(e, x, y, t, H / 2, scale);
+      enemyStatus(e, x, y, t, H, scale);
     },
 
     /** A Flame Mortar: a stone ring under a fat iron barrel tilted to fire where it aims, kicking back as it fires. Tier 2 bands it in gold, Tier 3 keeps a fire in its mouth. */
@@ -667,9 +680,9 @@ export function createExtraArt(kit) {
       if (st.hp < st.max) { cracks(x, y + 4, st.hp / st.max); meter(x + 2, y + 21, 16, st.hp / st.max, T, 2); }
     },
 
-    /** An adjacency synergy between two structures, from (x1, y1) to (x2, y2): a dotted line in its colours, pulses running along it, a node at each end. */
-    conduit(x1, y1, x2, y2, kind, t = 0) {
-      const [dim, bright] = CONDUIT_COL[kind] ?? ['#e8ecf5', WHITE], len = Math.hypot(x2 - x1, y2 - y1), n = Math.max(1, Math.round(len / 2));
+    /** An adjacency synergy between two structures, from (x1, y1) to (x2, y2): a dotted line in its colours, pulses running along it, a node at each end. colours: [dim, bright] for a kind this file does not know. */
+    conduit(x1, y1, x2, y2, kind, t = 0, colours) {
+      const [dim, bright] = CONDUIT_COL[kind] ?? colours ?? ['#e8ecf5', WHITE], len = Math.hypot(x2 - x1, y2 - y1), n = Math.max(1, Math.round(len / 2));
       alpha(0.55, () => { for (let i = 0; i <= n; i += 2) S.R(x1 + ((x2 - x1) * i) / n, y1 + ((y2 - y1) * i) / n, 1, 1, dim); });
       for (let k = 0; k < 3; k++) {
         const u = ((t / 700 + k / 3) % 1), px = x1 + (x2 - x1) * u, py = y1 + (y2 - y1) * u;
@@ -678,10 +691,14 @@ export function createExtraArt(kit) {
       for (const [px, py] of [[x1, y1], [x2, y2]]) { S.R(px - 2, py - 2, 5, 5, INK); S.R(px - 1, py - 1, 3, 3, dim); S.R(px, py, 1, 1, bright); }
     },
 
-    /** An active terrain hazard from the snapshot (s.hazards): a Caldera vent warning that it will blow, then erupting. */
+    /** An active terrain hazard from the snapshot (s.hazards): a Caldera vent warning that it will blow, then erupting, or a barge's crane pad about to be hit. */
     hazard(hz, x, y, t = 0) {
       const r = (hz.r ?? 60) * PX, f = Math.floor(t / 80);
-      if (hz.phase === 'telegraph') { // the cracks glow brighter and faster, smoke rises, a dashed rim beats
+      if (hz.kind === 'crane') { // the pad's rim beats in amber and red; the crate itself is the craneTelegraph and craneDrop bursts
+        const beat = Math.floor(t / 140) % 2;
+        alpha(0.1 + beat * 0.1, () => S.E(x, y, r, r, GOLD));
+        alpha(beat ? 1 : 0.65, () => { ring(x, y, r, ALARM, { gap: 3, thick: 2, a0: t / 400 }); ring(x, y, r - 4, GOLD, { gap: 5, thick: 2, a0: -t / 400 }); });
+      } else if (hz.phase === 'telegraph') { // the cracks glow brighter and faster, smoke rises, a dashed rim beats
         const beat = Math.floor(t / 140) % 2;
         alpha(0.12 + beat * 0.1, () => S.E(x, y, r, r, LAVA));
         alpha(beat ? 1 : 0.65, () => ring(x, y, r, ALARM, { gap: 3, thick: 2, a0: t / 400 }));
@@ -700,6 +717,7 @@ export function createExtraArt(kit) {
     /**
      * An area from the snapshot (s.zones), at (x, y): Cinder's Flame Wall and Supernova, Prism's decoy and Orbital Beam,
      * Bramble's Snare Mine and Thorn Dome, a Flame Mortar's shell in flight and the embers it leaves, a Solar Flare's strike.
+     * Returns whether it knew the kind.
      */
     zone(z, x, y, t = 0) {
       const T = TEAMS[z.team]?.color ?? GOLD, f = Math.floor(t / 80), H = sim.HEROES ?? {};
@@ -779,8 +797,9 @@ export function createExtraArt(kit) {
           S.E(x, y, r * 0.25, r * 0.25, GOLD); S.R(x - 1, y - 1, 2, 2, WHITE);
           break;
         }
-        default: alpha(0.6, () => ring(x, y, 12, T, { gap: 3, a0: t / 600 }));
+        default: return false;
       }
+      return true;
     },
 
     /** The Armored Convoy at (x, y), where its wheels touch: the wagon, a banner flying from its mast, its health and its time left. */
@@ -988,6 +1007,7 @@ export function createExtraArt(kit) {
           case 'mortar': S.E(x + e / 2, y + e / 2, e / 2, e / 2, COPPER); S.E(x + e / 2, y + e / 2, Math.max(0.6, e / 4), Math.max(0.6, e / 4), INK); S.R(x + m, y + m, 1, 1, HOT); break;
           case 'relay': S.R(x + m - Math.floor(q / 2), y, q, e, GOLD); S.R(x + q, y + e - q, e - q * 2, q, lit(GOLD, -0.3)); S.R(x + m - q, y, q * 2, q, T); break;
           case 'jumppad': S.E(x + e / 2, y + e / 2, e / 2, e / 3, '#c3ccdb'); S.R(x + m - q, y + m - q, q * 2, 1, T); S.R(x + m, y + m - q * 2, 1, 1, WHITE); break;
+          default: blueprintTile?.(it.type, x, y, e, c, q, m, T);
         }
         n++;
       }
@@ -1087,6 +1107,17 @@ export function createExtraArt(kit) {
         case 'convoy': for (let k = 0; k < 9; k++) { const a = scatterX(k + id) * TAU, far = rad * (0.4 + 0.7 * scatterY(k + id)), px = x + Math.cos(a) * far, py = y + Math.sin(a) * far - p * 14; S.R(px - 1, py - 1, 4, 4, INK); S.R(px, py, 2, 2, k % 3 ? GOLD : STEEL); S.R(px, py, 1, 1, WHITE); } break;
         case 'eruption': for (let j = 0; j < 60; j += 2) S.R(x - 2 + Math.round(Math.sin(j / 5 + p * 9) * 2), y - j, 4, 2, j < 20 ? HOT : j < 40 ? GOLD : PALE); for (let k = 0; k < 8; k++) { const a = (k / 8) * TAU + id; S.R(x + Math.cos(a) * rad, y + Math.sin(a) * rad * 0.7, 2, 2, k % 2 ? GOLD : HOT); } break;
         case 'ventTelegraph': ring(x, y, r * (0.4 + 0.6 * p), ALARM, { gap: 3, thick: 2, a0: p * 3 }); for (let k = 0; k < 6; k++) { const a = (k / 6) * TAU + id; line(S, x, y, x + Math.cos(a) * r * (0.3 + 0.5 * p), y + Math.sin(a) * r * (0.3 + 0.5 * p), k % 2 ? HOT : GOLD); } break;
+        case 'craneTelegraph': { // a crate let down on its chain, swaying, over a shadow that gathers as it comes
+          const up = (1 - p) * 70 + 8, px = x + Math.sin(p * 9 + id) * 3 * (1 - p);
+          g.globalAlpha = 0.15 + 0.3 * p; S.E(x, y, 3 + 7 * p, 1.5 + 3.5 * p, '#141a33');
+          g.globalAlpha = 1; for (let d = 12; d < 60; d += 3) S.R(px, y - up - d, 1, 2, d % 2 ? '#c3ccdb' : INK);
+          crate(px, y - up);
+          break;
+        }
+        case 'craneDrop': // it lands: a flash, planks thrown out, dust rolling along the deck
+          if (p < 0.5) crate(x, y); else S.E(x, y - 2, 6, 3, lit(COPPER, -0.4));
+          for (let k = 0; k < 9; k++) { const a = (k / 9) * TAU + id, far = rad * (0.4 + 0.6 * p), px = x + Math.cos(a) * far, py = y + Math.sin(a) * far * 0.8; S.E(px, py, 2 + p * 3, 1.5 + p * 2, '#c3ccdb'); S.R(px - 1, py - Math.sin(p * Math.PI) * 12 - 1, 5, 3, INK); S.R(px, py - Math.sin(p * Math.PI) * 12, 3, 1, k % 3 ? COPPER : GOLD); }
+          break;
         case 'hex': for (let k = 0; k < 6; k++) { const a = p * 3 + (k * TAU) / 6, b = a + TAU / 6; line(S, x + Math.cos(a) * rad * 0.6, y + Math.sin(a) * rad * 0.6, x + Math.cos(b) * rad * 0.6, y + Math.sin(b) * rad * 0.6, VIOLET); S.R(x + Math.cos(a) * rad * 0.6 - 1, y + Math.sin(a) * rad * 0.6 - 1 - p * 6, 3, 3, '#ecd0ff'); } break;
         case 'jump': oval(x, y, rad, rad * 0.45, '#c3ccdb', 2); for (let c = 0; c < 3; c++) { const cy = y - p * 20 - c * 5; for (let v = -3; v <= 3; v++) S.R(x + v, cy + Math.abs(v), 1, 1, c ? ICE : WHITE); } break;
         case 'leech': for (let k = 0; k < 8; k++) { const a = (k / 8) * TAU + id, far = rad * (1 - p) + 2, px = x + Math.cos(a) * far, py = y + Math.sin(a) * far; S.R(px - 1, py - 1, 3, 3, INK); S.R(px, py, 1, 1 + (k % 2), BLOOD); } break;

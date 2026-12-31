@@ -1,9 +1,9 @@
 // Run totals count only intervals we observed. Squad shares use the server's
 // scoreboard so a reconnect doesn't change the relative contributions.
-const bosses = new Set(['colossus', 'matriarch', 'sovereign', 'leviathan', 'void_weaver']); // BOSS_IDS, kept here so this module needs no sim
+const bosses = new Set(['colossus', 'matriarch', 'sovereign', 'leviathan', 'void_weaver', 'chorus', 'hollow_star']); // BOSS_IDS, kept here so this module needs no sim
 const breakdownKeys = ['gun', 'ability', 'relic', 'struct', 'heal', 'mitigated'];
 const MAX_DEATHS = 512;
-const defenses = new Set(['turret', 'spikes', 'frost', 'mortar']);
+const defenses = new Set(['turret', 'spikes', 'frost', 'mortar', 'arc_beacon']);
 const abilities = new Set(['ring', 'ult', 'fix', 'nova', 'orbital', 'snare', 'reflect']);
 const windowSeconds = 5;
 const positive = (n) => Number.isFinite(n) && n > 0 ? n : 0;

@@ -9,7 +9,7 @@ import { DeflateRaw } from 'node:zlib';
 import WS from 'ws';
 import { startServer } from '../server.js';
 import { createUnpacker } from '../public/net.js';
-import { createGame, step, dailySeed, canBuild, CELL, HEROES, TEAM_SIZE, ARENA, WORLD, PINGS } from '../public/sim.js';
+import { createGame, step, dailySeed, canBuild, heroDef, CELL, HEROES, TEAM_SIZE, ARENA, WORLD, PINGS } from '../public/sim.js';
 import { parseReplay, createReplayPlayer } from '../public/replay.js';
 
 const AMBER_DART = 1, AZURE_DART = TEAM_SIZE + 1;
@@ -1542,4 +1542,32 @@ test('serves icons, manifest and art assets with proper MIME types and blocks un
   for (const bad of ['/assets/../sim.js', '/assets/%2e%2e/sim.js', '/assets/evil.js', '/assets/index.html', '/assets/sub/icon-192.png']) {
     assert.equal(await rawStatus(bad), 404, bad);
   }
+});
+
+test('Thaw: a room takes its heroes and a classic hero\'s third Aspect, refuses an Aspect a hero does not have, and a sandbox opens on its maps', async (t) => {
+  const { port } = await withServer(t);
+  const a = await connect(port), b = await connect(port);
+  a.send({ t: 'createRoom', key: 'a' });
+  await a.next(isRoomJoined);
+  a.send({ t: 'selectHero', slot: 0, kind: 'anvil', aspect: 2 });
+  a.send({ t: 'selectHero', slot: 1, kind: 'kestrel', aspect: 1 });
+  a.send({ t: 'selectHero', slot: 2, kind: 'loom' });
+  for (const bad of [{ kind: 'loom', aspect: 2 }, { kind: 'anvil', aspect: 3 }, { kind: 'anvil', aspect: -1 }, { kind: 'anvil', aspect: 1.5 }, { kind: 'anvil', aspect: '2' }]) {
+    a.send({ t: 'selectHero', slot: 0, ...bad });
+    assert.equal((await a.next(isDenied)).reason, 'bad', JSON.stringify(bad));
+  }
+  const picked = await a.first((m) => isLobby(m) && Object.keys(m.heroChoices).length === 3, 'the picks');
+  assert.deepEqual([picked.heroChoices[0], picked.heroChoices[1], picked.heroChoices[2]], [{ kind: 'anvil', aspect: 2 }, { kind: 'kestrel', aspect: 1 }, { kind: 'loom', aspect: 0 }]);
+  a.send({ t: 'join', slot: 0 });
+  const { s } = await a.next(isState, 'the match');
+  assert.deepEqual(s.heroes.slice(0, 3).map((h) => [h.kind, h.aspect]), [['anvil', 2], ['kestrel', 1], ['loom', undefined]]);
+  assert.equal(s.heroes[0].max, heroDef(s.heroes[0]).hp, 'a Gatekeeper on its own numbers');
+
+  for (const map of ['marches', 'barge', 'hearthvein']) {
+    const replies = Promise.all([b.next(isRoomJoined, map), b.next(isJoined, 'a seat'), b.next((m) => isState(m) && m.s.sandbox && m.s.map === map, 'its match')]);
+    b.send({ t: 'startScenario', id: 'sandbox', key: 'b', map, heroChoices: { 0: { kind: 'vesper', aspect: 1 }, 1: { kind: 'dart', aspect: 2 }, 2: { kind: 'vesper', aspect: 2 } } });
+    const [, , { s: box }] = await replies;
+    assert.deepEqual(box.heroes.slice(0, 3).map((h) => [h.kind, h.aspect]), [['vesper', 1], ['dart', 2], ['patch', undefined]], map);
+  }
+  await Promise.all([a.close(), b.close()]);
 });

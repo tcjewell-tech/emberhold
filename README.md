@@ -8,7 +8,7 @@ Three teams (Amber, Azure, Jade) each guard an Ember. AI enemies attack every Em
 night; rival heroes can attack at any time. The last Ember standing wins. Bots play every
 hero nobody picks, and bot teammates build a base with your team's Scrap, as you can too.
 Each dawn your hero drafts a Relic, so no two matches play the same. A match is played on one
-of four maps, in the open match every server has or in a room of your own. Emberhold can also be installed as a web app on mobile and desktop (with adaptive icons, splash art, and a manifest).
+of seven maps, in the open match every server has or in a room of your own. Emberhold can also be installed as a web app on mobile and desktop (with adaptive icons, splash art, and a manifest).
 
 The story behind it all (where the Ember came from, who the five heroes are and why three
 teams fight over one fire) is in [the lore](lore/README.md). You can play it in the
@@ -17,8 +17,8 @@ teams fight over one fire) is in [the lore](lore/README.md). You can play it in 
 ## Heroes
 
 Every team has five places. Bots play the five classic heroes below, one in each place. A player
-takes any of eight heroes for their place (the five classic ones and Cinder, Prism and Bramble),
-each in one of two **Aspects**, chosen on the hero select screen.
+takes any of eleven heroes for their place (the five classic ones, Cinder, Prism, Bramble, Loom,
+Vesper and Kestrel), each in one of two or three **Aspects**, chosen on the hero select screen.
 
 | Hero | Role | Passive | Q | R |
 |---|---|---|---|---|
@@ -27,14 +27,18 @@ each in one of two **Aspects**, chosen on the hero select screen.
 | Patch | Medic | **Triage**: 20% faster towards an injured teammate | **Mend**: heals 75 round it, clears stun and chill, and gives **Haste**, 20% more speed for 2.5 s | **Second Wind**: revives downed teammates and fully heals the team |
 | Cog | Engineer | **Tinker Aura**: nearby Turrets, Pylons and Generators run 15% faster; builds for 25% less, in 30% less time | **Sentry**: a free Turret for 20 s | **Overclock**: repairs your structures and runs them at 2x for 8 s |
 | Forge | Support | A 50-point shield field for itself and teammates beside it | **Reforge**: repairs structures by 110, **tempers** them (20% less damage for 5 s, a cyan rim) and gives allies 25 shield | **Aegis**: 6 s of half damage for your team and 35% less for your structures |
-| Cinder | Pyromancer | **Flamethrower** (235 range) sets foes burning, 12 a second for 2 s, renewed by every hit | **Flame Wall**: a 240-wide line of fire for 4 s that burns whatever crosses it | **Supernova**: a ring that sweeps out 420 units and detonates every burning foe it reaches for 85, with 28 to those beside it |
+| Cinder | Pyromancer | **Flamethrower** (235 range) sets foes burning, 8 a second for 2 s, renewed by every hit | **Flame Wall**: a 240-wide line of fire for 4 s that burns whatever crosses it | **Supernova**: a ring that sweeps out 420 units and detonates every burning foe it reaches for 65, with 28 to those beside it |
 | Prism | Marksman | **Railgun** (44 a shot, 640 range) pierces two more targets | **Decoy Blink**: blinks 160 forward and leaves a decoy for 3 s | **Orbital Beam**: marks a lane 760 long and 96 wide, which is struck for 155 after 0.7 s |
 | Bramble | Controller | **Chakram** bounces to two more foes nearby | **Snare Mine**: a trap that roots foes within 105 units for 1.8 s, and for 4 s they take 20% more damage | **Thorn Dome**: for 6 s, a dome 175 units round that turns hostile shots back at its edge for 70% of their damage |
+| Loom | Controller | **Undertow**: casting Q makes teammates nearby 18% faster for 2 s. Its lance pushes foes back and **soaks** them: 15% more damage for 3 s | **Breakwater Surge**: a wide wave that knocks foes back for 18, clears enemy ground zones and gives allies 20 shield | **Maelstrom Well**: for 5 s, a vortex 190 units round drags foes in and deals 14 a second |
+| Vesper | Bio-Alchemist | **Symbiosis**: structures and Rootlings within 180 units mend 4 a second. Three hits of pollen burst for 20 and heal teammates there by 8 | **Seedling Pod**: grows a Rootling (two at most, 18 s) that chases foes and bursts into healing mist | **Canopy Bloom**: for 7 s, a field 200 units round heals allies 12 a second, roots foes that enter and stops Breakers tearing structures |
+| Kestrel | Aerial Skirmisher | **High Ground**: no sliding on ice, sees 50% further into brush, and 12% more damage for 3 s after a Jump Pad or a Tether | **Harpoon Tether**: pulls Kestrel to a friendly structure, a pillar or a foe up to 340 units off. A foe takes 26 and is marked for 4 s: 20% more damage | **Provident Salvo**: three shells along your aim, 110 each. The last leaves a 20 Scrap crate |
 
-An Ultimate's own hits never charge the next one: Supernova and Orbital Beam can hit a whole pack
-without paying for themselves.
+An Ultimate's own hits never charge the next one: Supernova, Orbital Beam, Maelstrom Well and
+Provident Salvo can hit a whole pack without paying for themselves.
 
-Each hero has two Aspects. The first is the hero as above; the second trades some numbers for others:
+Each hero has two Aspects, and the five classic heroes a third. The first is the hero as above; the
+second trades some numbers for others:
 
 | Hero | First Aspect | Second Aspect |
 |---|---|---|
@@ -46,10 +50,23 @@ Each hero has two Aspects. The first is the hero as above; the second trades som
 | Cinder | Kindler | **Firebreak**: a 30% wider flame and a 40% wider, 25% longer Flame Wall; 15% less damage; Supernova 20% less, splashing 30% wider; 5% slower |
 | Prism | Lancer | **Parallax**: 40% faster fire at 75% range and 80% damage; blinks 25% further; a 25% narrower Orbital Beam that lands sooner; 5% faster |
 | Bramble | Briar | **Hedge Warden**: roots 30% longer, Thorn Dome 25% wider and 15% longer; 15% less chakram damage; 5% slower |
+| Loom | Tidebreaker | **Riptide**: a 25% narrower Surge that pushes 20% further and comes 20% sooner; a 20% wider, 20% shorter Well; 10% more range at 90% damage; 5% faster |
+| Vesper | Grafter | **Blightwarden**: 15% more gun damage at 90% range; Rootlings have 30% more health and hit 40% harder, but come 10% later; Canopy Bloom heals 25% less and roots 40% longer; 10% more health |
+| Kestrel | Skyhand | **Spotter**: a Tether 20% longer and 15% sooner; a 20% wider Salvo for 15% less; 15% more range at 85% damage; 5% less health |
+
+The third Aspect adds something new:
+
+| Hero | Third Aspect |
+|---|---|
+| Anvil | **Gatekeeper**: Shockwave lunges half as far, sweeps a wide cone in front of you, and raises a 60-point barrier for 3 s; 12 damage back at whatever strikes you in melee; a 10% slower sprint |
+| Dart | **Harpoonist**: 25% more range at 85% fire rate, and shots pierce one foe; a kill adds 1.5 s to Tempo |
+| Patch | **Botanist**: Mend leaves a blossom that heals 10 a second for 3 s; Triage answers a teammate under 70% health |
+| Cog | **Bargewright**: Sentries make structure links; Overclock also drives Flame Mortars and Scrap Relays, 35% faster |
+| Forge | **Ringmaster**: Reforge passes half its repair to the structures beside each one it mends; Aegis gives the Ember 60 health |
 
 ## Maps
 
-The arena is round, ringed by water. Each match is played on one of four maps; pick one on the hero
+The arena is round, ringed by water. Each match is played on one of seven maps; pick one on the hero
 select screen (Random leaves it to the server, which plays Glacier Basin).
 
 | Map | What is different |
@@ -58,6 +75,9 @@ select screen (Random leaves it to the server, which plays Glacier Basin).
 | Sunken Ruin | Stone pillars block movement and sight, with bridges across the causeways |
 | Cinder Caldera | At night the vents in the outer lanes glow for 2 seconds and then erupt, every 12 seconds: 28 damage to heroes and 48 to AI enemies within 96 units |
 | Overgrown Spire | Tall brush hides a hero from rivals more than 112 units off and shortens how far AI enemies notice it; three groves heal 8 health a second while one team alone holds them |
+| The Sunk Marches | Low flats flood at night and slow whoever wades in them by 30%. The stone viaducts stay dry |
+| The Provident Deck | Belts carry whoever stands on them. At night cranes drop crates on the marked pads, with a 1.5 second warning: 45 damage within 80 units, and a small wreck to scavenge |
+| The Hearthvein Rift | Every 8 seconds at night, a crystal with one of your finished structures within 120 units heals your heroes near it by 10 and gives them 15 shield. Living fissures mend 3 health a second |
 
 ## Run
 
@@ -77,7 +97,7 @@ Q and R for your ability and ultimate, and the Shift button beside your health b
 A faint ring shows how far your gun reaches.
 
 Settings offers two ways to build on a touch screen:
-- **Drag to place:** drag any of the eight pieces onto the ground and let go (Remove switches to
+- **Drag to place:** drag any of the eleven pieces onto the ground and let go (Remove switches to
   removing). A long press of the building finger stamps the Blueprint you have chosen there; with none chosen
   it builds as a tap does.
 - **Auto-build:** one button builds the next piece of a ready-made base around your Ember.
@@ -259,6 +279,14 @@ your team and 30% Ultimate) or **Ember Kindling** (150 health back on your Ember
 | Scrap Magnet | Collect Scrap from 80 units further away |
 | Berserker | 25% faster fire below half health |
 | Chrono Shard | Each kill takes 0.4 s off what is left of your Q's cooldown |
+| Pyre Brand | Your abilities burn foes for 10 damage a second for 2.5 s |
+| Graft Sap | Recover 6 health a second within 190 units of a friendly structure |
+| Tidestone | Gun hits soak foes for 2.2 s and slow them by 15% |
+| Barge Anchor | 20% less damage while you stand still |
+| Shatter Lens | 30% more damage to stunned, rooted and chilled foes |
+| Echo Chime | A Q that reaches a target gives back 20% of its cooldown |
+| Slag Capacitor | Scavenging a wreck gives 18 shield and 6% Ultimate |
+| Hearth Compass | 15% faster outside your own build range |
 
 Two Relics that belong together make a **Duo Synergy**, a third power on top of both. A card
 that would complete one says so in gold, and the Synergy shows as a gold badge beside your Relics.
@@ -275,8 +303,24 @@ that would complete one says so in gold, and the Synergy shows as a gold badge b
 | Iron Fortress | Fortifier + Siege Breaker | Your team's Walls within 200 units take 20% less damage |
 | Greed Engine | Scrap Magnet + Bounty Hunter | Scrap drops are worth 30% more |
 | Time Warp | Chrono Shard + Overcharge | Your Ultimate also clears your Q's cooldown and gives 3 s of haste |
+| Living Bastion | Graft Sap + Fortifier | Friendly structures within 190 units of you mend 3 a second |
+| Tempest Surge | Tidestone + Arc Coil | Arcs do 30% more damage to soaked foes and renew the soak |
+| Apex Hunter | Shatter Lens + Executioner | Executioner starts below 50% health, and killing a stunned, rooted or chilled foe gives 3% Ultimate |
+| Skyline Raider | Hearth Compass + Swiftstep | Jump Pads throw you 25% further, and you take 15% less damage for 2 s after landing |
 
-## Elites, specialists, kill streaks and the five bosses
+### Trio Resonance
+
+Every Relic belongs to one of four kinds. Three different Relics of one kind wake its **Trio
+Resonance**, shown as a crest beside your Relics.
+
+| Resonance | Its Relics | What it adds |
+|---|---|---|
+| Pyre | Hollow Point, Overcharge, Arc Coil, Ricochet, Tesla Pylon, Berserker, Pyre Brand, Slag Capacitor | Abilities and burns do 15% more damage |
+| Bastion | Thorns, Salvager, Fortifier, Ember Heart, Siege Breaker, Scrap Magnet, Graft Sap, Barge Anchor | Your Tier 3 structures have 15% more health and take 20% less damage |
+| Hunter | Rapid Bolt, Pierce, Swiftstep, Executioner, Bounty Hunter, Adrenaline, Shatter Lens, Hearth Compass | 15% more damage to elites, bosses and rival heroes |
+| Tide | Vampiric, Capacitor, Cryo Core, Aegis Weave, Phase Cloak, Chrono Shard, Tidestone, Echo Chime | Q comes back 15% sooner, and your shields and heals are 15% stronger |
+
+## Elites, specialists, kill streaks and the seven bosses
 
 From night 3 some AI enemies in each wave are **elites** (one a wave, two from night 6, three from
 night 10), marked by a crown: **Plated** has 75% more health and always drops a gem, **Frenzied**
@@ -287,14 +331,18 @@ From night 2 a few light AI enemies in each wave are specialists instead: a **Le
 drains shields and heals itself on them, a **Sapper** (night 3 on) runs at your Walls and blows up
 beside them, a **Hexer** (night 3 on) shields and speeds up the AI enemies round it, and a
 **Burrower** (night 4 on) tunnels 120 units under your Walls towards the Ember and hurts the heroes
-where it comes up.
+where it comes up. Three more join later: an **Aegis-Husk** (night 4 on) takes 60% less damage from the
+front, so shoot it from behind; a **Cinder-Spire** (night 5 on) plants an Obelisk that makes the AI
+enemies round it 25% faster until you break it; and a **Mire-Dragger** (night 6 on) hooks a hero within
+190 units, reels it in for 2 seconds and stops its sprint.
 
 Kills in quick succession are a streak: every fifth (every tenth past 20) is called out over your
 hero and gives 6% Ultimate charge.
 
-Every fifth night brings a boss, one for each Ember still standing, and the five take turns:
+Every fifth night brings a boss, one for each Ember still standing, and the seven take turns:
 the **Colossus** on night 5, the **Hive Matriarch** on night 10, the **Ash Sovereign** on night
-15, the **Iron Leviathan** on night 20, the **Void Weaver** on night 25, then round again. Its name
+15, the **Iron Leviathan** on night 20, the **Void Weaver** on night 25, the **Chorus** on night
+30, the **Hollow Star** on night 35, then round again. Its name
 and health are shown under the top panel, it is announced as it walks in, each has a tune of its
 own, and a ring fills on the ground for a second before each of the first three's blows: be outside
 it when it closes.
@@ -306,6 +354,8 @@ it when it closes.
 | Ash Sovereign | Every 5 seconds it steps up to 160 units towards the nearest hero and bursts 145 units out, taking 40 points of shield before it hurts | Violet |
 | Iron Leviathan | Two turrets ride on it (260 health each) and fire at whatever is near; each one standing cuts the damage the Leviathan takes by 20% | — |
 | Void Weaver | Every 7 seconds a beam winds up for 1.1 s and sweeps 360 units out for 2 s. At half health it splits off two mirages that hit half as hard and fade after 12 seconds | — |
+| The Chorus | Every 8 seconds it copies another hero: as Anvil it takes 55% less damage and slows down, as Dart it is faster and strikes more often, as Patch it heals itself and those round it | None |
+| The Hollow Star | Three rings (220 health each) turn round it and stop shots: shoot through the gaps or break them. Every 7 seconds a beam winds up for 1.1 s and sweeps 380 units out for 2 s | None |
 
 ## Power-ups
 
@@ -336,6 +386,8 @@ day before its night.
 | Solar Flare | By day, every 6 seconds a strike marks the hero of each team nearest mid-map and lands 1.5 s later for 32 damage within 105 units; all Scrap from kills and wrecks that day is worth 30% more |
 | Phantom Fog | Heroes, Turrets and AI enemies see half as far, and the minimap shows only what is near |
 | Twin Moon | Two smaller Colossi (40% of the health, 65% of the damage) march on each Ember besides the wave |
+| Shroud Fall | Every 5 seconds a piece of the Shroud falls near a hero of each team, 1.4 s after its mark shows: 34 damage within 95 units. It leaves 10 Scrap, and now and then a gem |
+| King Tide | The tide covers the outer 140 units of the arena and slows heroes who wade in it by 25%. Scrap is worth 20% more |
 
 ## The Core
 
@@ -372,7 +424,7 @@ them too. Drops are the larger gold dots on the minimap.
 ## Shrines
 
 On the days between Cores, from day 3 (days 3, 5, 7 and so on), a shrine appears where the Core
-would, 12 seconds into the day: a **Blood Altar**, a **Cursed Forge** or a **Merchant's Anvil**. Stand a hero in its ring
+would, 12 seconds into the day: a **Blood Altar**, a **Cursed Forge**, a **Merchant's Anvil**, a **Pear Sapling** or a **Provident Beacon**. Stand a hero in its ring
 with no rival there for 3 seconds to make the offering; rivals in the ring stop it. It is gone
 at dusk. What it gives, it gives for a fight:
 
@@ -381,6 +433,8 @@ at dusk. What it gives, it gives for a fight:
 | Blood Altar | Your Ember loses a tenth of its full health (never its last point), and 5 Skitters, one of them an elite, rise round the shrine | 35 Scrap, 25% Ultimate charge for each of your living heroes, and a second Relic Draft for the hero who made the offering (a hero carries 8 Relics at most) |
 | Cursed Forge | 3 Breakers, one of them an elite, rise round the shrine | One Relic of the hero who made the offering is **empowered**: what it does grows by a quarter, and it wears a gold rim. Two of your team's finished structures are raised a tier for nothing (those not yet upgraded first) |
 | Merchant's Anvil | Your team's Scrap: 40 to empower, 55 for a draft, 25 for a repair | The first of these your team can afford and that would do something: **Temper** (one of the offering hero's Relics is empowered), **Mystery Chest** (a Relic Draft, up to 8 Relics) or **Rekindle** (up to 200 health back on your Ember). Until one does, it waits, full |
+| The Pear Sapling | 30 Scrap. Until your team has it, it waits, full | A grove round your Ember heals your heroes 8 health a second until the next dawn, and one of the offering hero's Relics is empowered |
+| The Provident Beacon | 5 Skitters, one of them an elite, hear the foghorn and rise round it | Three full Scrap drops and a gem, all round the shrine |
 
 In a Citadel the Core and the shrines stand in front of the Ember, not mid-map.
 
@@ -464,17 +518,17 @@ wave.
 
 ## Trophies, titles and the Codex
 
-There are 89 trophies, kept on that computer, in seven categories: First Steps, Combat, World +
+There are 92 trophies, kept on that computer, in seven categories: First Steps, Combat, World +
 Siege, Heroes, Maps + Mastery (the maps, the new structures, scenario medals, Blueprints and
 replays, and eight for the campaign: one for each of its five parts, all 12 Salvage Records, the
 last chapter on Iron Vow, and all four Tales), Chronicles (the lore you have read), and Endless +
 Secrets. Seven of them are secret and show only a hint until they are unlocked. Emberlord, for every
-other trophy, needs the other 88. One unlocked slides in at the side of the screen, and the end screen lists the ones
+other trophy, needs the other 91. One unlocked slides in at the side of the screen, and the end screen lists the ones
 that match unlocked. **Trophies** (top right, or U, on hero select too) opens the Codex: how far
 along you are, the three trophies nearest to done, every trophy by category with its progress,
 and the Ember Stakes you have opened.
 
-Trophies open titles, at 0, 1, 5, 10, 15, 20, 30, 48, 64 and all 89: Spark, Kindled, Ember Guard,
+Trophies open titles, at 0, 1, 5, 10, 15, 20, 30, 48, 64 and all 92: Spark, Kindled, Ember Guard,
 Siegebreaker, Eclipse Walker, Warden of Ash, Ashen Sovereign, Flame Architect, Chronicler, Grand Emberlord. Pick any that is open in the
 Codex; it shows on hero select and beside your hero's name in a match (in full in its tooltip).
 **Reset progress** erases every trophy and Chronicle entry, on a second click within four seconds. **Export profile**
@@ -493,7 +547,7 @@ by wrecks and Scrap drops you scavenge, a Convoy destroyed, a boss killed, a shr
 whole Core capture and a Phantom Fog night. Each lies for 75 seconds, at most four at once, and
 shows as a violet dot on the minimap. Other entries are found just by playing: a Relic or Duo
 Synergy taken, and the hero, the Eclipse, the bosses and the specialists of a night you survive.
-Each find shows a badge (`Lore: <title>`). The 72 entries, one of them secret, are kept with your
+Each find shows a badge (`Lore: <title>`). The 99 entries, one of them secret, are kept with your
 trophies; switch the Codex to **Chronicles** to read them by shelf (World + Shrines, Heroes,
 Relics + Synergies, Bestiary, Eclipses, Field Notes + Origins). An entry not yet found says where to look.
 The [Story Campaign](#story-campaign) has no Lore Fragments and opens no entries: its pages are the Salvage Records.
@@ -585,8 +639,8 @@ Quick help and the Trophy Codex, and while one of them is open the game's keys d
 
 Build the same structure again on one of your team's own finished ones and it goes up a tier,
 twice at most. Each time it is mended, and its health and what it does grow: a Turret's damage,
-Spikes' damage, a Shield Generator's barrier, a Frost Pylon's damage, a Flame Mortar's damage and
-a Scrap Relay's Scrap.
+Spikes' damage, a Shield Generator's barrier, a Frost Pylon's damage, a Flame Mortar's damage,
+a Scrap Relay's Scrap and an Arc Beacon's damage.
 
 | Tier | Costs | Health and output | Shows as | Also |
 |---|---|---|---|---|
@@ -597,7 +651,10 @@ What Tier 3 adds: a **Wall** hurts an AI enemy for 8 each time it strikes the Wa
 reaches 40 units further (320); **Spikes** slow the AI enemies on them by 45%, as a Frost Pylon
 does; a **Shield Generator**'s barrier lingers 6 seconds, not 4, after you leave its ring; a
 **Frost Pylon** makes AI enemies **Deep Brittle**: 65% slower, and hurt 25% more by everything; a
-**Flame Mortar**'s shells leave embers that burn for 12 a second for 3 seconds within 75 units.
+**Flame Mortar**'s shells leave embers that burn for 12 a second for 3 seconds within 75 units; an
+**Arc Beacon** stuns for 0.4 seconds with every fourth volley (not bosses); a **Hearth Lamp** heals your
+heroes within 180 units by 6 a second; a **Scrap Press** mends your worst hurt structure within 240
+units by 35 every 3.5 seconds.
 
 Click the structure to upgrade it; dragging a line of Walls across it does not. While building,
 the hint under the banner gives the next tier and its price, and the cell shows gold (with the
@@ -635,6 +692,19 @@ A **Jump Pad** (25 Scrap, key 8) lies flat and starts working a second after you
 teammate who steps onto it is thrown 240 units the way they are aiming (a Wall stops the throw),
 and can use a pad again 4 seconds later.
 
+## Arc Beacon, Hearth Lamp and Scrap Press
+
+An **Arc Beacon** (50 Scrap, key 9) starts working 2 seconds after you place it. Its bolt jumps
+through the three nearest foes within 210 units for 24 damage each, and does 35% more to one that is
+shielded or soaked.
+
+A **Hearth Lamp** (30 Scrap, key 0) starts working 1.5 seconds after you place it. It lets your team
+build within 160 units of it, away from your Ember, and shows what comes within 200. A team can have
+three at most.
+
+A **Scrap Press** (65 Scrap, key -) starts working 2.5 seconds after you place it. Your team's kills
+within 240 units of it pay 25% more Scrap, and it mends the pieces touching it by 8 a second.
+
 ## Structure links
 
 Some pieces work better side by side, each touching the other (diagonals count). The game draws a
@@ -646,6 +716,10 @@ conduit between the two.
 | Reinforced Plating | Shield Generator + Wall | The Wall takes 20% less damage |
 | Overcharged Relay | Scrap Relay + Turret or Flame Mortar | The gun reaches 15% further |
 | Ember Conduit | Frost Pylon + Flame Mortar, or Shield Generator + Scrap Relay | The Mortar fires 15% faster, or the Relay makes 15% more Scrap |
+| Storm Grid | Frost Pylon + Arc Beacon | The Beacon's bolt jumps to one more foe and does 30% more damage to Brittle ones |
+| Forward Bastion | Hearth Lamp + Wall or Turret | The Turret fires 15% faster, and the Lamp shows 60 units further |
+| Foundry Loop | Scrap Press + Scrap Relay | The Relay makes 25% more Scrap, and the Press mends 40% faster |
+| Catapult Battery | Jump Pad + Flame Mortar | The Mortar's shells land 25% sooner |
 
 A piece gets each kind of link once, however many partners it touches.
 
@@ -675,7 +749,7 @@ runs Turrets, Frost Pylons, Spikes and Shield Generators at 2x speed for 8 secon
 | R | Ultimate (when charged) |
 | F (or stand near wreck) | Auto-scavenge a wreck for Scrap (holding F also works) |
 | N | Skip the remaining day timer and start nightfall (unanimous vote in multiplayer) |
-| 1 to 8 | Build Wall / Turret / Spikes / Shield Generator / Frost Pylon / Flame Mortar / Scrap Relay / Jump Pad: left-click places (drag to paint), left-click on your own structure upgrades it (to Tier 2, then Tier 3), right-click removes, Esc stops |
+| 1 to 9, 0 and - | Build Wall / Turret / Spikes / Shield Generator / Frost Pylon / Flame Mortar / Scrap Relay / Jump Pad / Arc Beacon / Hearth Lamp / Scrap Press: left-click places (drag to paint), left-click on your own structure upgrades it (to Tier 2, then Tier 3), right-click removes, Esc stops |
 | K | Blueprint library: save, turn, mirror and stamp whole bases |
 | B | Show or hide the Dawn Relic Draft tray |
 | Tab (hold) | Scoreboard |
@@ -701,7 +775,8 @@ beside the lineup's average, failing if a hero strays too far from it.
 `npm run balance:endless` plays 12 endless matches and reports how many nights they last, how long
 the last Ember stands alone, and the numbers of the team that was last standing.
 
-`public/sim.js` holds every rule and runs headless, with the expansion's tables in `public/content.js`
+`public/sim.js` holds every rule and runs headless, with the expansions' tables in `public/content.js`
+and `public/content-thaw.js`
 and the maps in `public/maps.js`; `public/bots.js` plays the bot heroes; `server.js` runs one
 authoritative match a room (`public/rooms.js` holds the room rules, profiles and leaderboards);
 `public/client.js` only sends input and draws, with its sheets in `public/hud.js` and

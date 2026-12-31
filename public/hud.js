@@ -288,13 +288,13 @@ export function boardLabel(board) {
   return board;
 }
 
-/** "Anvil · Battering Ram". aspect: 0 or 1 as the sim keeps it, or an aspect id as the leaderboard may. */
+/** "Anvil · Battering Ram". aspect: an index as the sim keeps it, or an aspect id as the leaderboard may. */
 export function heroAspectLabel(kind, aspect) {
   const hero = own(HEROES, kind);
   if (!hero) return '—';
-  const pair = own(HERO_ASPECTS, kind);
-  const alt = aspect === 1 || (typeof aspect === 'string' && aspect === pair?.[1]?.id);
-  const name = pair?.[alt ? 1 : 0]?.name;
+  const list = own(HERO_ASPECTS, kind);
+  const chosen = Number.isInteger(aspect) ? list?.[aspect] : list?.find((a) => a.id === aspect);
+  const name = (chosen ?? list?.[0])?.name;
   return name ? `${hero.name} · ${name}` : hero.name;
 }
 
@@ -331,14 +331,15 @@ const seatKind = (heroChoices, slot) => {
 };
 
 /**
- * One card for each of the eight heroes, with both of its Aspects. The card of the hero chosen for the seat
+ * One card for each hero, with all of its Aspects. The card of the hero chosen for the seat
  * (heroChoices[slot], or the seat's own hero when nothing is chosen, as the sim does) is selected and carries
  * the chosen aspect.
  */
 export function heroRosterCards(heroChoices, slot = 0) {
   const at = Number.isInteger(slot) && slot >= 0 ? slot : 0;
   const chosen = seatKind(heroChoices, at);
-  const chosenAspect = heroChoices?.[at]?.aspect === 1 ? 1 : 0;
+  const want = heroChoices?.[at]?.aspect;
+  const chosenAspect = Number.isInteger(want) && HERO_ASPECTS[chosen][want] ? want : 0;
   return ALL_HERO_IDS.map((kind) => {
     const d = HEROES[kind];
     return {
@@ -355,8 +356,8 @@ export function heroRosterCards(heroChoices, slot = 0) {
 // ---- Blueprints ---------------------------------------------------------------------------------
 
 const ROLE_ORDER = ['Defense', 'Offense', 'Control', 'Support', 'Economy', 'Mobility'];
-const ROLE_OF = { wall: 'Defense', spikes: 'Defense', turret: 'Offense', mortar: 'Offense', frost: 'Control', shield: 'Support', relay: 'Economy', jumppad: 'Mobility' };
-const CELL_LETTER = { wall: 'W', turret: 'T', spikes: 'S', shield: 'G', frost: 'F', mortar: 'M', relay: 'R', jumppad: 'J' };
+const ROLE_OF = { wall: 'Defense', spikes: 'Defense', turret: 'Offense', mortar: 'Offense', frost: 'Control', shield: 'Support', relay: 'Economy', jumppad: 'Mobility', arc_beacon: 'Offense', lamp: 'Support', press: 'Economy' };
+const CELL_LETTER = { wall: 'W', turret: 'T', spikes: 'S', shield: 'G', frost: 'F', mortar: 'M', relay: 'R', jumppad: 'J', arc_beacon: 'A', lamp: 'L', press: 'P' };
 
 /**
  * What a blueprint card shows: size, tile count, roles and the Scrap to build it from bare ground for this
@@ -916,7 +917,7 @@ export function createLeaderboardUI({ container = null, callbacks = {}, today = 
 // ---- Roster -------------------------------------------------------------------------------------
 
 /**
- * The eight heroes as cards, each with its Standard and alternate Aspect, above a seat picker for the teams
+ * The heroes as cards, each with its Standard and other Aspects, above a seat picker for the teams
  * the match allows. art: optional, { heroSprite(kind, team, f, aspect) } from art.js for the portraits.
  * callbacks: onSelectHero(slot, kind, aspect), onSelectSeat(slot).
  * update({ heroChoices, slot, mutators, taken }): heroChoices by slot as createGame takes them; taken[slot]

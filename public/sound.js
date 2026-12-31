@@ -1,10 +1,12 @@
 // Emberhold's score and effects, made on the spot from tones and filtered noise.
 // Everything runs through a low-pass filter and a short echo so it sits soft rather than shrill.
 // The newer effects, the boss leitmotifs, the biome beds and the adaptive stems are in sound-extra.js.
+// The Thaw's beds, boss themes and effects are in sound-thaw.js.
 // The campaign's loops, horn-calls and chimes are in campaign-sound.js.
 import {
   EXTRA_THEMES, EXTRA_VARY_PITCH, BIOMES, cleanPan, easeIntensity, extraEffects, stemLevels, stemNotes, stingerFor,
 } from './sound-extra.js';
+import { THAW_THEMES, THAW_VARY_PITCH, THAW_BIOMES, thawEffects } from './sound-thaw.js';
 import { CAMPAIGN_SOUNDS, CAMPAIGN_THEMES } from './campaign-sound.js';
 
 export { panFromWorld } from './sound-extra.js';
@@ -80,10 +82,12 @@ const themes = {
     ],
   },
   ...EXTRA_THEMES,
+  ...THAW_THEMES,
   ...CAMPAIGN_THEMES,
 };
 const hz = (midi) => 440 * 2 ** ((midi - 69) / 12);
-const varyPitch = new Set(['Pulse rifle', 'Scattergun', 'Needler', 'Rivet gun', 'Nailgun', 'Turret', 'Spit', 'Hit', ...EXTRA_VARY_PITCH]);
+const varyPitch = new Set(['Pulse rifle', 'Scattergun', 'Needler', 'Rivet gun', 'Nailgun', 'Turret', 'Spit', 'Hit', ...EXTRA_VARY_PITCH, ...THAW_VARY_PITCH]);
+const biomes = [...BIOMES, ...THAW_BIOMES];
 
 export function createSound() {
   let ac, out, bus, noiseBuf, scale = 1, pitch = 1, muted = false, master = 1;
@@ -252,6 +256,7 @@ export function createSound() {
     Pause: () => seq([659, 494], 0.055, { type: 'sine', attack: 0.004, vol: 0.12 }),
     Click: () => note({ type: 'square', f: 880, to: 660, attack: 0.003, len: 0.045, vol: 0.045 }),
     ...extraEffects({ note, seq, chord }),
+    ...thawEffects({ note, seq, chord }),
     // The campaign's are lists of notes. Each goes through `note`, so they share the pitch, gain, pan and the one noise buffer.
     ...Object.fromEntries(Object.entries(CAMPAIGN_SOUNDS).map(([name, notes]) => [name, () => notes.forEach(note)])),
   };
@@ -400,9 +405,9 @@ export function createSound() {
       if (Number.isFinite(v)) intensity = Math.max(0, Math.min(1, v));
       return intensity;
     },
-    /** Pick the map whose ambient bed plays by day (one of BIOMES); null for none. Anything else is ignored. */
+    /** Pick the map whose ambient bed plays by day (one of BIOMES or THAW_BIOMES); null for none. Anything else is ignored. */
     biome(mapId) {
-      const next = mapId === null ? null : BIOMES.includes(mapId) ? mapId : biomeId;
+      const next = mapId === null ? null : biomes.includes(mapId) ? mapId : biomeId;
       if (next !== biomeId) {
         biomeId = next;
         if (currentMode === 'day') restart();

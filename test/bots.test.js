@@ -40,7 +40,7 @@ function assertSane(g) {
   assert.equal(cells.size, g.structs.length, `two structures share a cell${at}`);
   for (const st of g.structs) assert.ok(st.hp > 0 && st.hp <= st.max && g.teams[st.team].alive, `bad structure ${JSON.stringify(st)}${at}`);
   // One layout for each kind: an optional field is undefined, never deleted or added late ("State is plain JSON" in CLAUDE.md).
-  for (const [kind, list] of Object.entries({ hero: g.heroes, enemy: g.enemies, shot: g.shots, structure: g.structs, effect: g.fx, wreck: g.wrecks, team: g.teams })) {
+  for (const [kind, list] of Object.entries({ hero: g.heroes, enemy: g.enemies, shot: g.shots, structure: g.structs, effect: g.fx, wreck: g.wrecks, team: g.teams, zone: g.zones ?? [] })) {
     const layouts = new Set(list.map((o) => Object.keys(o).join()));
     assert.ok(layouts.size <= 1, `${kind}s have ${layouts.size} layouts${at}: ${[...layouts].join(' | ')}`);
   }
@@ -1088,4 +1088,161 @@ test('bot-only play stays deterministic with the new heroes, Aspects, maps and E
     assert.equal(a[0], eclipse, `${map}: the night falls under ${eclipse}`);
     assert.equal(a[1], b[1], `${map} under ${eclipse} replays exactly`);
   }
+});
+
+// ---------------------------------------------------------------- the Thaw
+
+test('Thaw: every hero ranks its Relics, and Loom, Vesper and Kestrel draft by role', () => {
+  const g = kit({ [AMBER + ANVIL]: { kind: 'loom' }, [AMBER + DART]: { kind: 'vesper' }, [AMBER + PATCH]: { kind: 'kestrel' } });
+  const pick = (slot, ...choices) => {
+    g.heroes[slot].draft = { choices, rerolls: 1 };
+    return choices[botInput(g, slot).pick];
+  };
+  assert.equal(pick(AMBER + ANVIL, 'thorns', 'echo_chime', 'pierce'), 'echo_chime', 'Loom wants its Surge back sooner');
+  assert.equal(pick(AMBER + DART, 'hollowpoint', 'graft_sap', 'thorns'), 'graft_sap', 'Vesper stands by what its team built');
+  assert.equal(pick(AMBER + PATCH, 'pierce', 'hearth_compass', 'thorns'), 'hearth_compass', 'Kestrel lives on its legs');
+  assert.equal(pick(AZURE + ANVIL, 'pierce', 'barge_anchor', 'swiftstep'), 'barge_anchor', 'an Anvil holds its ground');
+  // Every Thaw Relic has a place of its own on every hero's list, ahead of the cards a hero has no use for.
+  for (const h of g.heroes.filter((h) => h.team !== 2)) { // Berserker is on none of these heroes' lists
+    for (const id of S.RELIC_IDS.slice(-8)) assert.equal(pick(h.i, 'berserker', id), id, h.kind + ' ' + id);
+  }
+});
+
+test('Thaw: Loom, Vesper and Kestrel bots spend their kits on what is in front of them', () => {
+  const lone = (kind, dx) => {
+    const g = kit({ [AMBER + DART]: { kind } }), h = place(g.heroes[AMBER + DART], MID.x, MID.y);
+    return { g, h, def: S.heroDef(h), foe: S.spawnEnemy(g, 'breaker', 1, MID.x + dx, MID.y) };
+  };
+  const loom = lone('loom', 200);
+  let input = botInput(loom.g, loom.h.i);
+  assert.ok(input.fire && input.q && !input.r, 'a foe inside the wave: the Surge, and no Well for one');
+  for (const dy of [-50, 50, 90]) S.spawnEnemy(loom.g, 'skitter', 1, loom.foe.x, MID.y + dy);
+  assert.ok(botInput(loom.g, loom.h.i).r, 'a pack round its target: the Well');
+  for (const e of loom.g.enemies) e.x += 150;
+  input = botInput(loom.g, loom.h.i);
+  assert.ok(!input.q && input.fire, 'past the wave it keeps to the lance');
+
+  const vesper = lone('vesper', S.HEROES.vesper.gun.range - 30);
+  input = botInput(vesper.g, vesper.h.i);
+  assert.ok(input.q && !input.r, 'a foe in gun range: a Rootling, and no Canopy for one');
+  for (const k of [ANVIL, PATCH]) Object.assign(place(vesper.g.heroes[AMBER + k], MID.x + 40, MID.y + 40 * k), { hp: 20 });
+  assert.ok(botInput(vesper.g, vesper.h.i).r, 'two hurt teammates in its reach: the Canopy');
+
+  const kestrel = lone('kestrel', 300);
+  assert.ok(!botInput(kestrel.g, kestrel.h.i).q, 'a healthy target: no hook, which would land it beside its mark');
+  kestrel.foe.hp = kestrel.def.q.dmg;
+  input = botInput(kestrel.g, kestrel.h.i);
+  assert.ok(input.q && !input.r, 'a lone target the hook and a volley will kill: finish it');
+  kestrel.h.hp = kestrel.h.max * 0.5;
+  assert.ok(!botInput(kestrel.g, kestrel.h.i).q, 'not when hurt');
+  kestrel.h.hp = kestrel.h.max;
+  for (const dy of [-60, 60]) S.spawnEnemy(kestrel.g, 'skitter', 1, kestrel.foe.x, MID.y + dy);
+  input = botInput(kestrel.g, kestrel.h.i);
+  assert.ok(!input.q && input.r, 'a pack: the Salvo, and no hook into the middle of it');
+  kestrel.g.enemies.length = 0;
+  S.spawnEnemy(kestrel.g, 'colossus', 1, MID.x + 300, MID.y);
+  assert.ok(!botInput(kestrel.g, kestrel.h.i).q, 'and never onto a boss');
+  const cog = kit({});
+  place(cog.heroes[AMBER + COG], MID.x, MID.y);
+  S.spawnEnemy(cog, 'breaker', 1, MID.x + 200, MID.y);
+  assert.ok(botInput(cog, AMBER + COG).q, 'the Cog still sets its Sentry');
+});
+
+test('Thaw: bots get out from under the Shroud, a crane, a rival Salvo and the Hollow Star beam', () => {
+  const g = quiet(), dart = place(g.heroes[AMBER + DART], MID.x, MID.y);
+  const flees = () => {
+    const input = botInput(g, dart.i);
+    return input.mx < -0.99 && input.sprint;
+  };
+  g.zones = [{ kind: 'shroud_meteor', team: -1, x: MID.x + 30, y: MID.y, r: 95, ttl: 1 }];
+  assert.ok(flees(), 'a piece of the Shroud marked on the ground over it');
+  g.zones[0].x = MID.x + 300;
+  assert.ok(!flees(), 'not one that falls well clear');
+  g.zones = [{ kind: 'salvo', team: 1, owner: AZURE + DART, x: MID.x + 30, y: MID.y, r: 95, ttl: 0.5 }];
+  assert.ok(flees(), 'a rival Kestrel shell');
+  g.zones[0].team = 0;
+  assert.ok(!flees(), 'not its own team\'s');
+  g.zones = undefined;
+  g.hazards = [{ kind: 'crane', phase: 'telegraph', padId: 0, x: MID.x + 30, y: MID.y, r: 80 }];
+  assert.ok(flees(), 'a crane pad with a load coming');
+  g.hazards = undefined;
+  const star = S.spawnEnemy(g, 'hollow_star', 1, MID.x + 250, MID.y);
+  assert.ok(!botInput(g, dart.i).sprint, 'the Hollow Star with no beam');
+  star.beam = { aim: Math.PI - 0.1, age: 0.2, start: Math.PI - 0.1 };
+  const input = botInput(g, dart.i);
+  assert.ok(input.sprint && Math.abs(input.my) > 0.99, 'its beam coming round: sideways, behind the sweep');
+});
+
+test('Thaw: bots shoot a Cinder-Spire, a Mire-Dragger and an Obelisk first, and an Aegis-Husk from its unplated side', () => {
+  const g = quiet(), dart = place(g.heroes[AMBER + DART], MID.x, MID.y), range = S.heroDef(dart).gun.range;
+  const aimsAt = (o) => Math.abs(Math.atan2(Math.sin(botInput(g, dart.i).aim - Math.atan2(o.y - dart.y, o.x - dart.x)), 1)) < 0.01;
+  const breaker = S.spawnEnemy(g, 'breaker', 1, MID.x + 200, MID.y);
+  breaker.hp = 80;
+  for (const type of ['obelisk_bearer', 'tetherer']) {
+    const urgent = S.spawnEnemy(g, type, 1, MID.x, MID.y + 200);
+    assert.ok(urgent.hp > breaker.hp && aimsAt(urgent), type + ', healthier though it is');
+    g.enemies.splice(g.enemies.indexOf(urgent), 1);
+  }
+  const husk = Object.assign(S.spawnEnemy(g, 'warden_husk', 1, MID.x - 200, MID.y), { hp: 60, aim: 0 });
+  assert.ok(aimsAt(breaker), 'a Husk that faces it turns most of a shot: the Breaker first');
+  husk.aim = Math.PI;
+  assert.ok(aimsAt(husk), 'the same Husk seen from behind is the weaker of the two');
+  breaker.x = MID.x + range * 0.6;
+  husk.x = MID.x - range * 0.6;
+  g.zones = [{ kind: 'obelisk', team: -1, x: MID.x, y: MID.y - range + 40, r: 160, hp: 90, max: 90, ttl: 10 }];
+  assert.ok(aimsAt(g.zones[0]) && botInput(g, dart.i).fire, 'an Obelisk in range comes down first');
+  breaker.x = MID.x + range * 0.3;
+  assert.ok(aimsAt(breaker), 'unless something is already on top of it');
+});
+
+test('Thaw: a full bot match on the Provident Deck with its heroes and third Aspects stays sane', (t) => {
+  const heroChoices = { 0: { kind: 'loom' }, 1: { kind: 'kestrel' }, 2: { kind: 'vesper' }, 3: { kind: 'cog', aspect: 2 }, 4: { kind: 'forge', aspect: 2 },
+    5: { kind: 'anvil', aspect: 2 }, 6: { kind: 'dart', aspect: 2 }, 7: { kind: 'patch', aspect: 2 }, 10: { kind: 'kestrel', aspect: 1 }, 11: { kind: 'loom', aspect: 1 }, 12: { kind: 'vesper', aspect: 1 } };
+  const g = S.createGame(4, { map: 'barge', heroChoices });
+  let biggest = 0;
+  const zones = new Set(), walkers = new Set();
+  play(g, 40 * 60, {
+    until: (g) => g.phase === 'over',
+    each: (g, n) => {
+      if (n % 20 === 0) {
+        assertSane(g);
+        for (const z of g.zones ?? []) zones.add(z.kind);
+        for (const e of g.enemies) walkers.add(e.type);
+      }
+      if (n % 600 === 0) biggest = Math.max(biggest, S.snapshot(g).length);
+    },
+  });
+  assertSane(g);
+  assert.equal(g.phase, 'over');
+  for (const kind of ['rootling', 'breakwater', 'salvo', 'maelstrom', 'canopy']) assert.ok(zones.has(kind), kind + ' among ' + [...zones]);
+  assert.ok(walkers.has('warden_husk'), [...walkers].join());
+  assert.ok(g.heroes.every((h) => h.stats.dmg > 0), 'every hero fought');
+  t.diagnostic(`wave ${g.wave} after ${(g.t / 60).toFixed(1)} min; biggest snapshot ${(biggest / 1024).toFixed(1)} KB; zones ${[...zones].join(' ')}`);
+});
+
+test('Thaw: bot-only play stays sane and deterministic on its maps, under its Eclipses, and after a trip through JSON', () => {
+  const heroChoices = { 0: { kind: 'loom' }, 1: { kind: 'kestrel', aspect: 1 }, 2: { kind: 'patch', aspect: 2 }, 6: { kind: 'vesper' }, 8: { kind: 'cog', aspect: 2 },
+    10: { kind: 'anvil', aspect: 2 }, 11: { kind: 'dart', aspect: 2 }, 12: { kind: 'vesper', aspect: 1 }, 14: { kind: 'forge', aspect: 2 } };
+  const walkers = new Set();
+  for (const [map, eclipse] of [['marches', 'tide_surge'], ['barge', 'shroud_fall'], ['hearthvein', 'shroud_fall']]) {
+    const run = () => {
+      const g = Object.assign(S.createGame(5, { map, heroChoices }), { onlyEclipse: eclipse, wave: 5, timer: 1 });
+      let seen = null;
+      play(g, 30, { each: (g, n) => {
+        seen ??= g.eclipse;
+        if (n % 30 === 0) assertSane(g);
+        for (const e of g.enemies) walkers.add(e.type);
+      } });
+      return [seen, g];
+    };
+    const [a, b] = [run(), run()];
+    assert.equal(a[0], eclipse, `${map}: the night falls under ${eclipse}`);
+    assert.equal(JSON.stringify(a[1]), JSON.stringify(b[1]), `${map} under ${eclipse} replays exactly`);
+    const back = S.reshape(JSON.parse(JSON.stringify(a[1])));
+    play(a[1], 5);
+    play(back, 5);
+    assertSane(back);
+    assert.equal(JSON.stringify(back), JSON.stringify(a[1]), `${map}: a state back from JSON plays on the same`);
+  }
+  for (const id of ['warden_husk', 'obelisk_bearer', 'tetherer']) assert.ok(walkers.has(id), id + ' walked');
 });

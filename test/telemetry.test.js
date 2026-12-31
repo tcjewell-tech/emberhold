@@ -96,7 +96,7 @@ test('only fresh personal abilities or team arcs move damage out of gun credit',
 
 test('defenses share only the residual shield and HP loss near them after all hero credit', () => {
   const enemy = (id, x, hp) => ({ id, x, y: 0, hp });
-  for (const type of ['turret', 'spikes', 'frost']) {
+  for (const type of ['turret', 'spikes', 'frost', 'arc_beacon']) {
     const run = createRunTelemetry(), a = state(0), b = state(2, 10, 5, 25);
     a.enemies = [{ ...enemy(1, 320, 100), shield: 20 }, enemy(2, 1000, 100), enemy(3, 0, 100)];
     b.enemies = [enemy(2, 1000, 60), enemy(1, 320, 60), enemy(4, 0, 20)];
@@ -293,8 +293,8 @@ test('wave markers note when each wave was first seen, and the report exports th
   assert.ok(lines[3].endsWith(',"blood_moon, red",'), 'a cell with a comma is quoted');
 });
 
-test('every boss in the game is caught on its wave, the two newest included', () => {
-  const run = createRunTelemetry(), types = ['leviathan', 'void_weaver'];
+test('every boss in the game is caught on its wave, the newest included', () => {
+  const run = createRunTelemetry(), types = ['leviathan', 'void_weaver', 'chorus', 'hollow_star'];
   let prev = null;
   for (const [i, type] of types.entries()) {
     const wave = (i + 4) * 5;

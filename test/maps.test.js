@@ -6,10 +6,15 @@ import {
   terrainBlockingCells, terrainBlocked, hasLineOfSight, terrainRaycast, zoneAt, isSafeSpawnCell,
   inBrush, onIce, nearestGrove, nearestVent, iceDriftVelocity, mapVisionRange, mapCanSee,
   activeMapHazards, stepMapHazards, groveStatus, ventTiming,
+  inFloodedTide, onViaduct, conveyorForce, craneTiming, nearCrystalVein, inRootFissure,
 } from '../public/maps.js';
 
 const DT = 1 / 60;
-const FEATURES = ['pillars', 'bridges', 'ice', 'brush', 'groves', 'vents'];
+const TURN = 2 * Math.PI / 3;
+const FEATURES = [
+  'pillars', 'bridges', 'ice', 'brush', 'groves', 'vents',
+  'tidalFlats', 'viaducts', 'conveyors', 'cranePads', 'crystals', 'rootFissures',
+];
 const roundTrip = (v) => JSON.parse(JSON.stringify(v));
 const gap = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-8, `${a} != ${b}`);
@@ -18,20 +23,28 @@ const idx = ({ cx, cy }) => cy * COLS + cx;
 const grid = (p) => [Math.floor(p.x / CELL), Math.floor(p.y / CELL)];
 
 function turn(p) {
-  const a = Math.atan2(p.y - ARENA.y, p.x - ARENA.x) + 2 * Math.PI / 3;
+  const a = Math.atan2(p.y - ARENA.y, p.x - ARENA.x) + TURN;
   const d = gap(p, ARENA);
   return { x: ARENA.x + d * Math.cos(a), y: ARENA.y + d * Math.sin(a) };
 }
 
 test('biome catalogue and fallback match the classic arena', () => {
-  assert.deepEqual(MAP_IDS, ['glacier', 'ruin', 'caldera', 'spire']);
+  assert.deepEqual(MAP_IDS, ['glacier', 'ruin', 'caldera', 'spire', 'marches', 'barge', 'hearthvein']);
   assert.deepEqual(Object.keys(MAPS), MAP_IDS);
-  assert.deepEqual(MAP_IDS.map((id) => MAPS[id].name),
-    ['Glacier Basin', 'Sunken Ruin', 'Cinder Caldera', 'Overgrown Spire']);
+  assert.deepEqual(MAP_IDS.map((id) => MAPS[id].name), [
+    'Glacier Basin', 'Sunken Ruin', 'Cinder Caldera', 'Overgrown Spire',
+    'The Sunk Marches', 'The Provident Deck', 'The Hearthvein Rift',
+  ]);
+  assert.deepEqual(MAP_IDS.slice(4).map((id) => [MAPS[id].mood, MAPS[id].ambientTrack, MAPS[id].featureFlags]), [
+    [1, 'marches', { tidalFlats: true, viaducts: true }],
+    [0, 'barge', { conveyors: true, cranePads: true }],
+    [2, 'hearthvein', { crystals: true, rootFissures: true }],
+  ]);
   for (const id of MAP_IDS) {
     const d = MAPS[id];
     assert.ok(d.tagline && d.description && d.ambientTrack);
     assert.ok(Number.isInteger(d.mood) && d.mood >= 0 && d.mood <= 2);
+    assert.deepEqual(Object.keys(d.palette), ['ground', 'shadow', 'edge', 'accent', 'water']);
     assert.ok(Object.values(d.palette).every((v) => /^#[0-9a-f]{6}$/i.test(v)));
   }
   const glacier = generateMap('glacier', 17);
@@ -62,13 +75,15 @@ for (const id of MAP_IDS) {
       assert.equal(a[key].length > 0, Boolean(MAPS[id].featureFlags[key]));
     }
     assert.equal(summary.blockedCells, terrainBlockingCells(a).length);
+    // One layout for every map: the same keys in the same order.
+    assert.deepEqual(Object.keys(a), Object.keys(generateMap('glacier', 1001)));
     a.props[0].x++;
     a.safeZones[0].r = 0;
     a.hazards.elapsed = 10;
     assert.deepEqual(b, generateMap(id, 1001));
   });
 
-  test(`${id} rotates complete features including radii, deck sizes and eruption timings`, () => {
+  test(`${id} rotates complete features including radii, deck sizes, headings and timings`, () => {
     for (const seed of [-2147483648, -42, 0, 1, 7, 999, 2147483647]) {
       const m = generateMap(id, seed);
       assert.deepEqual(validateMapState(roundTrip(m)), { ok: true, errors: [] });
@@ -79,7 +94,15 @@ for (const id of MAP_IDS) {
           const rotated = turn(p);
           const q = list.find((other) => gap(other, rotated) < 1e-8);
           assert.ok(q && q !== p, `missing rotation of ${key} for seed ${seed}`);
-          assert.deepEqual({ ...q, x: p.x, y: p.y }, p);
+          const same = { ...q, x: p.x, y: p.y };
+          if (p.angle !== undefined) {
+            // A heading turns a third with its deck.
+            close(Math.cos(q.angle), Math.cos(p.angle + TURN));
+            close(Math.sin(q.angle), Math.sin(p.angle + TURN));
+            same.angle = p.angle;
+          }
+          assert.equal(p.angle !== undefined, key === 'viaducts' || key === 'conveyors');
+          assert.deepEqual(same, p);
           if (key === 'pillars') {
             const area = (pillar) => terrainBlockingCells({ pillars: [pillar] }).length;
             assert.equal(area(p), area(q));
@@ -207,7 +230,8 @@ test('zone queries distinguish the shoreline, open ground and neutral spawn clea
   const m = generateMap('caldera');
   assert.deepEqual(zoneAt(m, ARENA.x, ARENA.y), {
     kind: 'ground', zone: null, inArena: true, ice: false, brush: false,
-    grove: false, bridge: false, vent: false, blocked: false,
+    grove: false, bridge: false, vent: false, tidalFlat: false, viaduct: false,
+    conveyor: false, cranePad: false, crystal: false, rootFissure: false, blocked: false,
   });
   assert.ok(zoneAt(m, ARENA.x + ARENA.r, ARENA.y).inArena);
   const water = zoneAt(m, ARENA.x + ARENA.r + 1, ARENA.y);
@@ -340,7 +364,7 @@ test('vent warning, single impact and cooldown hit only live units in the blast'
   assert.equal(hits.length, 2);
   stepMapHazards(state, d.ventDuration / 2, hooks);
   assert.equal(fx.length, 6);
-  assert.ok(!('hazards' in state));
+  assert.ok('hazards' in state && state.hazards === undefined);
   assert.equal(ventTiming(v, d.ventTelegraph + d.ventDuration).phase, 'cooldown');
   assert.deepEqual(state.heroes, before.heroes);
   assert.deepEqual(state.enemies, before.enemies);
@@ -355,14 +379,14 @@ test('dawn cancels pending vents, clears the clock and grants the next night a f
   state.phase = 'day';
   stepMapHazards(state, 50, hooks);
   assert.deepEqual(state.mapState.hazards, {});
-  assert.ok(!('hazards' in state));
+  assert.ok('hazards' in state && state.hazards === undefined);
   state.phase = 'night';
   stepMapHazards(state, 2 * DT, hooks);
   assert.equal(eruptions, 0);
   assert.equal(state.hazards[0].phase, 'telegraph');
   state.phase = 'over';
   stepMapHazards(state, 10, hooks);
-  assert.ok(!('hazards' in state));
+  assert.equal(state.hazards, undefined);
   assert.equal(eruptions, 0);
 });
 
@@ -434,7 +458,7 @@ test('a held grove heals injured allies up to their caps, halts when contested a
   state.phase = 'over';
   stepMapHazards(state, 1, hooks);
   assert.equal(healed.length, 3);
-  assert.ok(!('hazards' in state));
+  assert.ok(!('hazards' in state) && !('tideLevel' in state));
   assert.deepEqual(groveStatus(g, []), { owner: null, contested: false, occupants: 0, healPerSec: 0 });
 });
 
@@ -455,8 +479,226 @@ test('different teams can hold separate groves and fractional healing is indepen
   }
 });
 
+// ------------------------------------------------------------ Thaw biomes
+
+test('Marches flats flood only at night and a radial viaduct stays dry above its flat', () => {
+  const m = generateMap('marches', 77);
+  for (const deck of m.viaducts) {
+    const flat = m.tidalFlats.find((f) => gap(f, deck) < 1e-6);
+    assert.ok(flat && flat.r * 2 < deck.length && flat.r > deck.width);
+    const c = Math.cos(deck.angle), s = Math.sin(deck.angle);
+    const at = (u, v) => [deck.x + u * c - v * s, deck.y + u * s + v * c];
+    // The long axis points along the lane.
+    close(Math.abs(c * (deck.x - ARENA.x) + s * (deck.y - ARENA.y)), gap(deck, ARENA));
+    assert.ok(onViaduct(m, ...at(0, 0)));
+    assert.equal(zoneAt(m, ...at(0, 0)).zone, deck);
+    assert.deepEqual([zoneAt(m, ...at(0, 0)).kind, zoneAt(m, ...at(0, 0)).tidalFlat], ['viaduct', true]);
+    for (const side of [-1, 1]) {
+      assert.ok(onViaduct(m, ...at(side * (deck.length / 2 - 1), side * (deck.width / 2 - 1))));
+      assert.ok(!onViaduct(m, ...at(side * (deck.length / 2 + 1), 0)));
+      const wade = at(0, side * (deck.width / 2 + 1));
+      assert.ok(!onViaduct(m, ...wade));
+      assert.equal(zoneAt(m, ...wade).zone, flat);
+      assert.deepEqual([zoneAt(m, ...wade).kind, zoneAt(m, ...wade).viaduct], ['tidalFlat', false]);
+      assert.ok(inFloodedTide(m, ...wade, 'night'));
+      assert.ok(inFloodedTide(m, ...wade, 1));
+      for (const dry of ['day', 'over', undefined, 0, 0.25]) assert.ok(!inFloodedTide(m, ...wade, dry));
+    }
+    assert.ok(!inFloodedTide(m, ...at(0, 0), 'night'));
+  }
+  assert.ok(!inFloodedTide(m, ARENA.x, ARENA.y, 'night'));
+  const flat = m.tidalFlats.at(-1);
+  assert.ok(inFloodedTide(m, flat.x + flat.r, flat.y, 'night'));
+  assert.ok(!inFloodedTide(m, flat.x + flat.r + 0.01, flat.y, 'night'));
+  assert.ok(!inFloodedTide(generateMap('glacier'), flat.x, flat.y, 'night'));
+  assert.ok(!inFloodedTide(undefined, flat.x, flat.y, 'night') && !onViaduct(undefined, 0, 0));
+  assert.equal(MAPS.marches.tideSpeedMult, 0.7);
+  assert.equal(MAPS.glacier.tideSpeedMult, 1);
+
+  const state = { mapState: m, phase: 'night', heroes: [], enemies: [] };
+  stepMapHazards(state, DT);
+  assert.equal(state.tideLevel, 1);
+  for (let seed = 1; seed <= 500; seed++) {
+    const sample = generateMap('marches', seed);
+    for (const deck of sample.viaducts) {
+      const flat = sample.tidalFlats.find((f) => gap(f, deck) < 1e-6);
+      assert.ok(flat && flat.r * 2 < deck.length, `seed ${seed}: flat radius ${flat?.r} vs length ${deck.length}`);
+      const c = Math.cos(deck.angle), s = Math.sin(deck.angle);
+      for (const u of [-flat.r, -flat.r / 2, 0, flat.r / 2, flat.r]) {
+        assert.ok(!inFloodedTide(sample, deck.x + u * c, deck.y + u * s, 1), `seed ${seed}: wet centreline at ${u}`);
+      }
+    }
+  }
+  state.phase = 'day';
+  stepMapHazards(state, DT);
+  assert.equal(state.tideLevel, 0);
+  assert.ok(!('hazards' in state));
+  assert.deepEqual(m.hazards, {});
+  assert.deepEqual(activeMapHazards(m), []);
+});
+
+test('Barge belts push along their heading and stop at their edges', () => {
+  const m = generateMap('barge', 9);
+  const still = { vx: 0, vy: 0 };
+  for (const b of m.conveyors) {
+    const c = Math.cos(b.angle), s = Math.sin(b.angle);
+    const at = (u, v) => [b.x + u * c - v * s, b.y + u * s + v * c];
+    assert.equal(b.speed, MAPS.barge.conveyorSpeed);
+    assert.deepEqual(conveyorForce(m, ...at(0, 0)), { vx: b.speed * c, vy: b.speed * s });
+    assert.deepEqual(conveyorForce(m, ...at(b.length / 2 - 1, 1 - b.width / 2)), conveyorForce(m, b.x, b.y));
+    assert.deepEqual(conveyorForce(m, ...at(b.length / 2 + 1, 0)), still);
+    assert.deepEqual(conveyorForce(m, ...at(0, b.width / 2 + 1)), still);
+    assert.equal(zoneAt(m, b.x, b.y).zone, b);
+    assert.deepEqual([zoneAt(m, b.x, b.y).kind, zoneAt(m, b.x, b.y).conveyor], ['conveyor', true]);
+  }
+  // Lane belts run along the lane and the others across it, each trio at one pace round the Core.
+  const [lane, , , ring] = m.conveyors;
+  const radial = (b) => (Math.cos(b.angle) * (b.x - ARENA.x) + Math.sin(b.angle) * (b.y - ARENA.y)) / gap(b, ARENA);
+  close(Math.abs(radial(lane)), 1);
+  close(radial(ring), 0);
+  assert.deepEqual(conveyorForce(m, ARENA.x, ARENA.y), still);
+  assert.deepEqual(conveyorForce(generateMap('ruin'), lane.x, lane.y), still);
+  assert.deepEqual(conveyorForce(undefined, lane.x, lane.y), still);
+});
+
+test('a crane warns its pad, drops once on live units, leaves a crate and rests until its next cycle', () => {
+  const state = { mapState: generateMap('barge', 9), phase: 'night', t: 40, heroes: [], enemies: [] };
+  const m = state.mapState, d = MAPS.barge;
+  const [pad, p1, p2, late] = m.cranePads;
+  assert.deepEqual([d.craneDamageHero, d.craneScrap], [45, 12]);
+  assert.deepEqual(craneTiming(pad, 0), { phase: 'telegraph', remaining: d.craneTelegraph, nextDrop: d.craneTelegraph });
+  const landing = craneTiming(pad, d.craneTelegraph);
+  assert.deepEqual([landing.phase, landing.nextDrop], ['drop', d.craneTelegraph + d.craneCycle]);
+  close(landing.remaining, d.craneDuration);
+  assert.equal(craneTiming(pad, d.craneTelegraph + d.craneDuration).phase, 'cooldown');
+  assert.deepEqual(craneTiming(late, 0), { phase: 'cooldown', remaining: late.offset, nextDrop: late.offset + d.craneTelegraph });
+  assert.equal(craneTiming(late, late.offset).phase, 'telegraph');
+  for (const p of m.cranePads) {
+    assert.equal(zoneAt(m, p.x, p.y).zone, p);
+    assert.ok(zoneAt(m, p.x, p.y).cranePad);
+    assert.ok(!isSafeSpawnCell(m, ...grid(p)));
+  }
+
+  const hero = { x: pad.x, y: pad.y, alive: true, hp: 100 };
+  const enemy = { x: pad.x + pad.r, y: pad.y, hp: 60 };
+  state.heroes = [hero, { ...hero, x: pad.x + pad.r + 1 }, { ...hero, alive: false }];
+  state.enemies = [enemy, { ...enemy, hp: 0 }];
+  const before = roundTrip(state);
+  const log = [];
+  const hooks = {
+    onFx: (...args) => log.push(args),
+    onHazardDamageHero: (...args) => log.push(['hero', ...args]),
+    onHazardDamageEnemy: (...args) => log.push(['enemy', ...args]),
+    onCraneCrate: (p) => log.push(['crate', p]),
+  };
+  stepMapHazards(state, DT, hooks);
+  assert.deepEqual(log, [pad, p1, p2].map((p) => ['craneTelegraph', p.x, p.y, p.r, d.craneTelegraph]));
+  assert.deepEqual(state.hazards, [pad, p1, p2].map((p, padId) => (
+    { kind: 'crane', phase: 'telegraph', padId, x: p.x, y: p.y, r: p.r })));
+  log.length = 0;
+  stepMapHazards(state, d.craneTelegraph, hooks);
+  const drop = (p) => ['craneDrop', p.x, p.y, p.r, d.craneDuration];
+  assert.deepEqual(log, [
+    drop(pad), ['hero', hero, d.craneDamageHero, pad], ['enemy', enemy, d.craneDamageEnemy, pad], ['crate', pad],
+    drop(p1), ['crate', p1], drop(p2), ['crate', p2],
+  ]);
+  assert.ok(state.hazards.every((h) => h.phase === 'drop'));
+  assert.deepEqual(activeMapHazards(m), state.hazards);
+  assert.equal(mapSummary(m).activeHazards, 3);
+  stepMapHazards(state, d.craneDuration, hooks);
+  assert.equal(log.length, 8);
+  assert.ok('hazards' in state && state.hazards === undefined);
+  // The second trio takes its turn half a cycle later.
+  log.length = 0;
+  stepMapHazards(state, late.offset + d.craneTelegraph - m.hazards.elapsed, hooks);
+  assert.deepEqual(log.map(([kind]) => kind),
+    ['craneTelegraph', 'craneTelegraph', 'craneTelegraph', 'craneDrop', 'crate', 'craneDrop', 'crate', 'craneDrop', 'crate']);
+  assert.deepEqual(state.hazards.map((h) => h.padId), [3, 4, 5]);
+  assert.ok(validateMapState(roundTrip(m)).ok);
+  state.phase = 'day';
+  stepMapHazards(state, 5, hooks);
+  assert.deepEqual(m.hazards, {});
+  assert.equal(state.hazards, undefined);
+  assert.equal(log.length, 9);
+  assert.deepEqual(state.heroes, before.heroes);
+  assert.deepEqual(state.enemies, before.enemies);
+});
+
+test('crane events are the same in one long step, in 60 Hz steps and after a JSON restore', () => {
+  function run(dt, count, restore = false) {
+    let state = { mapState: generateMap('barge', 4), phase: 'night', heroes: [], enemies: [] };
+    const events = [];
+    const hooks = { onFx: (...args) => events.push(args), onCraneCrate: (p) => events.push(['crate', p.x, p.y]) };
+    for (let i = 0; i < count; i++) {
+      stepMapHazards(state, dt, hooks);
+      if (restore && i === 311) state = roundTrip(state);
+    }
+    return { events, active: state.hazards };
+  }
+  const seconds = 2 * MAPS.barge.craneCycle + MAPS.barge.craneTelegraph;
+  const full = run(seconds, 1);
+  assert.deepEqual(run(DT, seconds * 60, true), full);
+  assert.deepEqual(run(0.25, seconds * 4), full);
+  assert.equal(full.events.filter(([kind]) => kind === 'crate').length, 3 * 3 + 3 * 2);
+  assert.equal(full.active[0].phase, 'drop');
+});
+
+test('Hearthvein fissures mend every living hero in them and each crystal reports with the step', () => {
+  const mapState = generateMap('hearthvein', 12);
+  const f = mapState.rootFissures[0], c = mapState.crystals[0];
+  assert.ok(inRootFissure(mapState, f.x + f.r, f.y));
+  assert.ok(!inRootFissure(mapState, f.x + f.r + 0.01, f.y));
+  assert.ok(!inRootFissure(generateMap('spire'), f.x, f.y) && !inRootFissure(undefined, f.x, f.y));
+  assert.deepEqual([zoneAt(mapState, f.x, f.y).kind, zoneAt(mapState, f.x, f.y).rootFissure], ['rootFissure', true]);
+  assert.equal(zoneAt(mapState, c.x, c.y).zone, c);
+  assert.ok(zoneAt(mapState, c.x, c.y).crystal);
+  assert.equal(MAPS.hearthvein.crystalRange, 120);
+  assert.equal(nearCrystalVein(mapState, c.x + 120, c.y), c);
+  assert.equal(nearCrystalVein(mapState, c.x, c.y - 120.01), null);
+  assert.equal(nearCrystalVein(mapState, c.x, c.y - 120.01, 121), c);
+  assert.equal(nearCrystalVein(mapState, ARENA.x, ARENA.y), null);
+  assert.equal(nearCrystalVein(generateMap('spire'), c.x, c.y), null);
+  assert.equal(nearCrystalVein(undefined, c.x, c.y), null);
+  // A tie at the Core resolves by position, not by the order of the list.
+  const tie = nearCrystalVein(mapState, ARENA.x, ARENA.y, 2000);
+  mapState.crystals.reverse();
+  assert.equal(nearCrystalVein(mapState, ARENA.x, ARENA.y, 2000), tie);
+  mapState.crystals.reverse();
+
+  const a = { x: f.x, y: f.y, team: 0, hp: 50, max: 100, alive: true };
+  const rival = { ...a, team: 2, hp: 99.5, x: f.x + f.r };
+  const state = {
+    mapState, phase: 'night', enemies: [{ x: f.x, y: f.y, hp: 10 }],
+    heroes: [a, rival, { ...a, alive: false }, { ...a, hp: 100 }, { ...a, x: f.x + f.r + 1 }],
+  };
+  const healed = [], pulses = [];
+  const hooks = {
+    onFissureHealHero(h, amount, fissure) {
+      assert.equal(fissure, f);
+      healed.push([h, amount]);
+      h.hp += amount;
+    },
+    onCrystalPulse: (crystal, dt) => pulses.push([crystal, dt]),
+  };
+  stepMapHazards(state, 0.5, hooks);
+  assert.deepEqual(healed.map(([h]) => h), [a, rival]);
+  close(a.hp, 50 + 0.5 * MAPS.hearthvein.fissureHealPerSec);
+  assert.equal(MAPS.hearthvein.fissureHealPerSec, 3);
+  assert.equal(rival.hp, rival.max);
+  assert.deepEqual(pulses, mapState.crystals.map((k) => [k, 0.5]));
+  state.phase = 'day';
+  for (let i = 0; i < 30; i++) stepMapHazards(state, DT, hooks);
+  close(a.hp, 53);
+  assert.equal(healed.length, 2 + 30);
+  state.phase = 'over';
+  stepMapHazards(state, 1, hooks);
+  assert.equal(healed.length, 32);
+  assert.equal(pulses.length, 31 * mapState.crystals.length);
+  assert.ok(!('hazards' in state) && !('tideLevel' in state));
+});
+
 test('missing maps, inactive biomes, invalid steps and absent callbacks do not change unrelated state', () => {
-  for (const state of [{}, { t: 7, heroes: [] }, { mapState: generateMap('glacier') }, { mapState: generateMap('ruin') }]) {
+  for (const state of [{}, { t: 7, heroes: [] }, ...['glacier', 'ruin', 'barge', 'hearthvein'].map((id) => ({ mapState: generateMap(id) }))]) {
     const before = roundTrip(state);
     stepMapHazards(state, DT);
     assert.deepEqual(state, before);
@@ -466,9 +708,9 @@ test('missing maps, inactive biomes, invalid steps and absent callbacks do not c
     stepMapHazards(s, dt);
     assert.deepEqual(s, night());
   }
-  for (const id of ['spire', 'caldera']) {
+  for (const id of ['spire', 'caldera', 'barge', 'hearthvein']) {
     const mapState = generateMap(id);
-    const { x, y } = mapState.groves[0] ?? mapState.vents[0];
+    const { x, y } = mapState.groves[0] ?? mapState.vents[0] ?? mapState.cranePads[0] ?? mapState.rootFissures[0];
     const hero = { x, y, hp: 40, max: 50 };
     const state = { phase: 'night', heroes: [hero], mapState };
     stepMapHazards(state, 2);
@@ -496,6 +738,19 @@ test('validation rejects broken geometry, corrupt protections, unbalanced rotati
     ['caldera', (m) => { m.vents[0].offset = 3; }],
     ['caldera', (m) => m.vents.forEach((v) => { v.offset = 0; })],
     ['caldera', (m) => m.vents.slice(3, 6).forEach((v) => { v.offset = 1; })],
+    ['marches', (m) => { m.viaducts[0].angle += 0.1; }],
+    ['marches', (m) => { m.viaducts[0].length += 10; }],
+    ['marches', (m) => m.viaducts.forEach((d) => { d.x += 200; })],
+    ['marches', (m) => m.tidalFlats[0].x++],
+    ['marches', (m) => { m.hazards.elapsed = 1; }],
+    ['barge', (m) => { m.conveyors[0].speed = 0; }],
+    ['barge', (m) => { m.conveyors[3].angle = NaN; }],
+    ['barge', (m) => { m.cranePads[0].offset = 3; }],
+    ['barge', (m) => m.cranePads.forEach((p) => { p.offset = 0; })],
+    ['barge', (m) => m.cranePads.forEach((p) => { p.r = 60; })],
+    ['hearthvein', (m) => Object.assign(m.crystals[0], ARENA)],
+    ['hearthvein', (m) => m.rootFissures.splice(0, 1)],
+    ['hearthvein', (m) => m.ice.push(...roundTrip(m.crystals))],
   ]) {
     const m = generateMap(id, 2);
     corrupt(m);

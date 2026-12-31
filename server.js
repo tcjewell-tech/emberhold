@@ -10,7 +10,7 @@ import { createDeflateRaw, constants } from 'node:zlib';
 import { WebSocketServer } from 'ws';
 import {
   createGame, dailySeed, startNight, step, snapshot, applySandboxCommand, STRUCTS, TEAMS, TEAM_SIZE, PINGS, STAKES,
-  ALL_HERO_IDS, HERO_IDS, MAP_IDS, SCENARIO_IDS, ENEMIES, WORLD, teamOf, clamp, num,
+  ALL_HERO_IDS, HERO_ASPECTS, HERO_IDS, MAP_IDS, SCENARIO_IDS, ENEMIES, WORLD, teamOf, clamp, num,
 } from './public/sim.js';
 import { botInput, RESERVE } from './public/bots.js';
 import {
@@ -47,7 +47,8 @@ const angle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const cell = (c) => (c && Number.isInteger(c.cx) && Number.isInteger(c.cy) ? { cx: c.cx, cy: c.cy } : null);
 const record = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const point = (p) => (record(p) && Number.isFinite(p.x) && Number.isFinite(p.y) && p.x >= 0 && p.x <= WORLD.w && p.y >= 0 && p.y <= WORLD.h ? { x: p.x, y: p.y } : null);
-const heroPick = (kind, aspect) => (ALL_HERO_IDS.includes(kind) && (aspect === undefined || aspect === 0 || aspect === 1) ? { kind, aspect: aspect ?? 0 } : null);
+const heroPick = (kind, aspect) => (ALL_HERO_IDS.includes(kind) && (aspect === undefined || Number.isInteger(aspect) && aspect >= 0 && aspect < HERO_ASPECTS[kind].length)
+  ? { kind, aspect: aspect ?? 0 } : null);
 const goodKey = (k) => typeof k === 'string' && k.length <= 64 && k.trim().length > 0;
 // One line, no control or direction-override characters, at most 24 code points: as rooms.js cleans a member's name.
 const nameOf = (v) => (typeof v === 'string' ? Array.from(v.slice(0, 96).replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, ' ').trim().replace(/\s+/g, ' ')).slice(0, 24).join('').trim() : '');

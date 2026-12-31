@@ -117,7 +117,7 @@ test('computeMatchAwards: empty, missing and corrupt input give an empty or part
   assert.equal(award(awards, 'siegebreaker'), undefined);
 });
 
-test('gradeHeroPerformance: grades all eight roles on their own measure', () => {
+test('gradeHeroPerformance: grades all ten roles on their own measure', () => {
   const roles = new Set();
   const s = match();
   for (const kind of ALL_HERO_IDS) {
@@ -132,15 +132,15 @@ test('gradeHeroPerformance: grades all eight roles on their own measure', () => 
     assert.ok(strong.roleMetric.value > 0 && strong.roleMetric.label.length);
     assert.ok(strong.score >= 0 && strong.score <= 100);
   }
-  assert.deepEqual([...roles].sort(), ['Controller', 'Engineer', 'Marksman', 'Medic', 'Pyromancer', 'Striker', 'Support', 'Vanguard']);
+  assert.deepEqual([...roles].sort(), ['Aerial Skirmisher', 'Bio-Alchemist', 'Controller', 'Engineer', 'Marksman', 'Medic', 'Pyromancer', 'Striker', 'Support', 'Vanguard']);
 });
 
 test('gradeHeroPerformance: playing as well as a bot grades B or A in every role', () => {
   // Ten minutes at about the bots' averages from the 12-match mixed-roster balance run.
   const s = match();
   const fair = { dmg: 50000, heal: 10000, scrap: 1500, size: 5 };
-  for (const kind of ['cinder', 'patch', 'anvil', 'cog', 'prism', 'bramble', 'dart', 'forge']) {
-    const g = gradeHeroPerformance({ kind, stats: stat({ dmg: { cinder: 15500, prism: 12200, bramble: 12200 }[kind] ?? 10800, heal: kind === 'patch' ? 2000 : kind === 'forge' ? 8000 : 50, scrap: 250, kills: 42, deaths: 1 }) }, s, fair);
+  for (const kind of ['cinder', 'patch', 'anvil', 'cog', 'prism', 'bramble', 'dart', 'forge', 'loom', 'vesper', 'kestrel']) {
+    const g = gradeHeroPerformance({ kind, stats: stat({ dmg: { cinder: 15500, prism: 12200, bramble: 12200, loom: 12200, vesper: 14800, kestrel: 16500 }[kind] ?? 10800, heal: kind === 'patch' ? 2000 : kind === 'forge' ? 8000 : kind === 'vesper' ? 2700 : 50, scrap: 250, kills: 42, deaths: 1 }) }, s, fair);
     assert.ok(['A', 'B'].includes(g.grade), `${kind} graded ${g.grade} (${g.score})`);
   }
 });

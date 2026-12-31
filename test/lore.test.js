@@ -2,11 +2,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as L from '../public/lore.js';
 import * as S from '../public/sim.js';
+import { MAP_IDS } from '../public/maps.js';
+import { thawContentManifest } from '../public/content-thaw.js';
 
 const icons = ['sword', 'wall', 'crown', 'coin', 'gem', 'target', 'skull', 'shield', 'heart', 'fort', 'core',
   'moon', 'flag', 'fire', 'star', 'trophy', 'lock', 'relic', 'boss', 'shrine', 'map', 'convoy', 'blueprint',
   'replay', 'medal', 'prism', 'flame', 'bramble', 'scroll', 'book'];
-const specialists = ['leech', 'sapper', 'hexer', 'burrower'];
+const specialists = ['leech', 'sapper', 'hexer', 'burrower', 'warden_husk', 'obelisk_bearer', 'tetherer'];
 
 test('loreHash is a repeatable, independently salted Mulberry32 draw in [0, 1)', () => {
   for (const seed of [0, 1, -1, 0x7fffffff, -0x80000000]) {
@@ -28,19 +30,19 @@ test('the sim shares the immutable fragment rules and source vocabulary with the
   assert.deepEqual(L.LORE_FRAGMENT_SOURCES, ['map', 'wreck', 'drop', 'convoy', 'boss', 'shrine', 'core', 'fog']);
 });
 
-test('72 unique, profile-safe entries are indexed in reading order, with one secret origin', () => {
-  assert.equal(L.LORE_ENTRIES.length, 72);
-  assert.equal(new Set(L.LORE_IDS).size, 72);
+test('99 unique, profile-safe entries are indexed in reading order, with one secret origin', () => {
+  assert.equal(L.LORE_ENTRIES.length, 99);
+  assert.equal(new Set(L.LORE_IDS).size, 99);
   assert.deepEqual(L.LORE_IDS, L.LORE_ENTRIES.map(e => e.id));
   assert.deepEqual([...L.LORE_BY_ID.values()], L.LORE_ENTRIES);
   for (const id of L.LORE_IDS) assert.match(id, /^[a-z0-9_]{1,64}$/);
   assert.deepEqual(Object.keys(L.LORE_CATEGORY_LABELS), L.LORE_CATEGORIES);
-  assert.deepEqual(L.LORE_CATEGORIES.map(cat => L.LORE_ENTRIES.filter(e => e.category === cat).length), [8, 8, 34, 9, 7, 6]);
-  const sizes = { maps: 4, shrines: 3, convoy: 1, heroes: 8, relics: 24, synergies: 10, bosses: 5,
-    specialists: 4, eclipses: 7, field_notes: 5, origin: 1 };
+  assert.deepEqual(L.LORE_CATEGORIES.map(cat => L.LORE_ENTRIES.filter(e => e.category === cat).length), [13, 11, 46, 14, 9, 6]);
+  const sizes = { maps: 7, shrines: 5, convoy: 1, heroes: 11, relics: 32, synergies: 14, bosses: 7,
+    specialists: 7, eclipses: 9, field_notes: 5, origin: 1, bestiary: 14 };
   for (const [group, count] of Object.entries(sizes)) {
     assert.equal(L.LORE_GROUPS[group].length, count);
-    assert.deepEqual(L.LORE_GROUPS[group], L.LORE_ENTRIES.filter(e => e.group === group).map(e => e.id));
+    if (group !== 'bestiary') assert.deepEqual(L.LORE_GROUPS[group], L.LORE_ENTRIES.filter(e => e.group === group).map(e => e.id));
   }
   assert.deepEqual(L.LORE_GROUPS.bestiary, [...L.LORE_GROUPS.bosses, ...L.LORE_GROUPS.specialists]);
   assert.deepEqual(L.LORE_GROUPS.convoy, ['lore_convoy_manifest']);
@@ -54,6 +56,12 @@ test('the journal covers live content tables and supported icons, reporting omis
     synergies: S.SYNERGIES, bosses: S.BOSS_IDS, specialists, shrines: S.SHRINE_IDS, eclipses: S.ECLIPSE_IDS, icons }), []);
   const errors = L.validateLoreCatalog({ maps: ['missing'], synergies: ['missing'], icons: icons.filter(i => i !== 'scroll') });
   for (const name of ['lore_map_missing', 'lore_duo_missing', 'scroll']) assert.ok(errors.some(e => e.includes(name)));
+});
+
+test('the journal covers every Thaw definition', () => {
+  const { heroes, relics, synergies, bosses, enemies, shrines, eclipses } = thawContentManifest();
+  assert.deepEqual(L.validateLoreCatalog({ maps: MAP_IDS, heroes, relics, synergies, bosses,
+    specialists: enemies, shrines, eclipses, icons }), []);
 });
 
 test('loreIdFor accepts only supported kinds and live keys', () => {

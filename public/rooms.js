@@ -23,7 +23,7 @@ export const BOT_DIFFICULTIES = Object.freeze({
   veteran: Object.freeze({ name: 'Veteran', aimSpread: 0.75, reaction: 1.2, spend: 1.15, macro: 1.25 }),
 });
 
-const MAPS = ['glacier', 'ruin', 'caldera', 'spire'];
+const MAPS = ['glacier', 'ruin', 'caldera', 'spire', 'marches', 'barge', 'hearthvein'];
 const TEAM_SIZE = 5;
 const MAX_INT = Number.MAX_SAFE_INTEGER;
 const unsafeKey = key => key === '__proto__' || key === 'prototype' || key === 'constructor';
@@ -233,7 +233,7 @@ export function summarizeLobby(room) {
 
 // Simulation snapshots use indices, while content summaries use aspect IDs.
 function aspectValue(value) {
-  if (value === 0 || value === 1) return value;
+  if (value === 0 || value === 1 || value === 2) return value;
   if (value == null || value === '') return '';
   return identifier(value) || null;
 }

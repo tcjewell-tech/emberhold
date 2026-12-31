@@ -6,10 +6,10 @@ import {
   blueprintCostEstimate, diffBlueprints, previewBlueprint, createBlueprintQueue, createBlueprintStore,
 } from '../public/blueprints.js';
 import {
-  createGame, addStruct, snapshot, buildCost, upgradeCost, canBuild, structAt, CELL,
+  createGame, addStruct, snapshot, buildCost, upgradeCost, canBuild, structAt, computeAdjacencies, CELL,
 } from '../public/sim.js';
 
-const types = ['wall', 'turret', 'spikes', 'shield', 'frost', 'mortar', 'relay', 'jumppad'];
+const types = ['wall', 'turret', 'spikes', 'shield', 'frost', 'mortar', 'relay', 'jumppad', 'arc_beacon', 'lamp', 'press'];
 const tile = (dx, dy, type = 'wall', tier) => ({ dx, dy, type, ...(tier && { tier }) });
 const base = (...items) => ({ name: 'Rampart', items });
 const order = (cx, cy, type = 'wall') => ({ cx, cy, type });
@@ -25,6 +25,9 @@ const sim = { canBuild, buildCost, upgradeCost, structAt };
 test('starter library has unique, immutable, normalized and usable layouts', () => {
   assert.deepEqual(BLUEPRINT_STRUCT_TYPES, types);
   assert.ok(STARTER_BLUEPRINTS.length >= 5);
+  const built = (id) => new Set(STARTER_BLUEPRINTS.find((bp) => bp.id === id).items.map((i) => i.type));
+  assert.deepEqual(built('storm_bastion'), new Set(['frost', 'arc_beacon', 'wall', 'turret']));
+  assert.deepEqual(built('foundry_loop'), new Set(['press', 'relay', 'lamp', 'wall']));
   assert.equal(new Set(STARTER_BLUEPRINTS.map((bp) => bp.id)).size, STARTER_BLUEPRINTS.length);
   for (const bp of STARTER_BLUEPRINTS) {
     assert.ok(bp.builtIn && bp.name && bp.desc && bp.id);
@@ -120,8 +123,8 @@ test('bounds, statistics and estimates use inclusive cells and cumulative upgrad
   assert.deepEqual(blueprintBounds(bp), bounds);
   assert.equal(blueprintBounds(base()).width, 0);
   assert.deepEqual(blueprintStats(bp), { count: 3, byType: { wall: 2, turret: 1 }, bounds, totalCost: 85 });
-  assert.equal(blueprintCostEstimate(all), 255);
-  assert.equal(blueprintCostEstimate(all, () => 2), 16);
+  assert.equal(blueprintCostEstimate(all), 400);
+  assert.equal(blueprintCostEstimate(all, () => 2), 22);
   const hero = { kind: 'cog', relics: ['fortifier'] };
   assert.equal(blueprintCostEstimate(bp, hero, sim),
     2 * buildCost('cog', 'wall', hero) + buildCost('cog', 'turret', hero) +
@@ -237,12 +240,25 @@ test('queue prioritizes defenses, filters non-orders and drains one independent 
   assert.equal(q.next(), null);
   assert.equal(q.isEmpty(), true);
   const result = previewBlueprint(state(999), 0, all, 1, 1);
-  assert.equal(q.enqueue(result.orders), 8);
-  assert.equal(q.cancel(), 8);
+  assert.equal(q.enqueue(result.orders), 11);
+  assert.equal(q.cancel(), 11);
   assert.equal(q.next(), null);
-  assert.equal(q.enqueue(result.items), 8);
+  assert.equal(q.enqueue(result.items), 11);
   q.clear();
   assert.deepEqual(q.snapshot(), []);
+  q.enqueue([order(1, 1, 'press'), order(2, 1, 'lamp'), order(3, 1, 'arc_beacon'), order(4, 1, 'turret')]);
+  assert.deepEqual(q.snapshot().map((o) => o.type), ['turret', 'arc_beacon', 'lamp', 'press']);
+});
+
+test('storm_bastion and foundry_loop starter blueprints form their adjacency synergies', () => {
+  const materialize = (id) => {
+    const bp = STARTER_BLUEPRINTS.find((b) => b.id === id);
+    return bp.items.map((item, i) => ({
+      id: i + 1, team: 0, type: item.type, cx: 10 + item.dx, cy: 10 + item.dy, wait: 0, ttl: 0, hp: 100, max: 100,
+    }));
+  };
+  assert.ok(computeAdjacencies(materialize('storm_bastion')).links.some((l) => l.kind === 'storm_grid'));
+  assert.ok(computeAdjacencies(materialize('foundry_loop')).links.some((l) => l.kind === 'foundry_loop'));
 });
 
 function memory() {

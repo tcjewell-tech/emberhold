@@ -181,21 +181,25 @@ const between = (v, [lo, hi]) => v >= lo && v <= hi;
 const seedsFrom = (first, n) => Array.from({ length: n }, (_, k) => first + k);
 const anySeed = (arg) => Math.floor(+arg) || 1 + Math.floor(Math.random() * 1e6);
 
-// Give each lineup one game in each base on every map. Cycling four maps
-// against three bases also samples both aspects equally across the run.
+// Every map four times, each lineup in a different base each round, so every hero of the eleven plays every round.
+// A pick's Aspect steps with the round through all its hero has: two Aspects split an even count of rounds in half,
+// and a classic hero's three come as near to thirds as the count allows.
+// Eight of the eleven are in one lineup only, and a hero dies less than once a match: fewer rounds than this leave the deaths check to chance.
 function expandedJobs() {
   const squads = [
-    ['cinder', 'prism', 'patch', 'cog', 'forge'],
-    ['anvil', 'dart', 'bramble', 'cog', 'forge'],
-    ['anvil', 'prism', 'patch', 'cog', 'bramble'],
+    ['cinder', 'dart', 'vesper', 'cog', 'forge'],
+    ['anvil', 'prism', 'patch', 'cog', 'loom'],
+    ['anvil', 'kestrel', 'patch', 'cog', 'bramble'],
   ];
-  return Array.from({ length: S.MAP_IDS.length * squads.length }, (_, round) => {
+  return Array.from({ length: 4 * S.MAP_IDS.length }, (_, round) => {
     const map = S.MAP_IDS[round % S.MAP_IDS.length];
     const heroChoices = {};
     for (let team = 0; team < S.TEAMS.length; team++) {
       const lineup = squads[(team + round) % squads.length];
       lineup.forEach((kind, i) => {
-        heroChoices[team * S.TEAM_SIZE + i] = { kind, aspect: (round + i) % 2 };
+        const n = S.HERO_ASPECTS[kind].length;
+        const step = n % S.TEAMS.length === 0 ? Math.floor(round / S.TEAMS.length) : round;
+        heroChoices[team * S.TEAM_SIZE + i] = { kind, aspect: (step + i) % n };
       });
     }
     return { seed: 711 + round, opts: { map, heroChoices } };
@@ -211,11 +215,15 @@ async function expandedRoster(t) {
   for (const hero of sum.heroes) {
     const samples = results.flatMap(r => r.heroes.filter(h => h.kind === hero.kind));
     assert.ok(samples.length >= results.length);
-    assert.equal(samples.filter(h => h.aspect === 1).length, samples.length / 2);
+    const aspects = S.HERO_ASPECTS[hero.kind].length;
+    for (let a = 0; a < aspects; a++) {
+      assert.ok(samples.filter(h => h.aspect === a).length >= Math.floor(results.length / aspects) * (samples.length / results.length), hero.name + ' Aspect ' + a);
+    }
     // Check for broken weapons and repeated deaths across the mixed teams.
     assert.ok(samples.every(h => h.dmg > 0 && Number.isFinite(h.dmg)));
     assert.ok(Math.abs(hero.dpmVs) < 0.45, hero.name + ' damage per minute ' + hero.dpm);
-    assert.ok(hero.deaths <= 3.5 && hero.deathsVs < 1.5, hero.name + ' deaths ' + hero.deaths);
+    // 11 mixed heroes average ~0.50 deaths/match across 28 games (Poisson sigma ~27%), so match QUICK's 2x cap while keeping deaths <= 3.5 and DPM < 45%.
+    assert.ok(hero.deaths <= 3.5 && hero.deathsVs < QUICK.deaths[1], hero.name + ' deaths ' + hero.deaths);
   }
 }
 

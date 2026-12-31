@@ -7,6 +7,14 @@ import { readFile } from 'node:fs/promises';
 import { STRUCTS, ENEMIES, HEROES, ALL_HERO_IDS, POWERUPS, RELIC_IDS, ELITE_IDS, ECLIPSES, TEAMS, CELL, BOSS_IDS, MAP_IDS, ECLIPSE_IDS, createGame, addStruct, spawnEnemy } from '../public/sim.js';
 import { generateMap } from '../public/maps.js';
 
+// The Thaw's things, by name, so that what draws them is tested whatever the sim's tables hold.
+const THAW_RELICS = ['pyre_brand', 'graft_sap', 'tidestone', 'barge_anchor', 'shatter_lens', 'echo_chime', 'slag_capacitor', 'hearth_compass'];
+const THAW_HEROES = ['loom', 'vesper', 'kestrel'], CLASSIC_FIVE = ['anvil', 'dart', 'patch', 'cog', 'forge'], THAW_STRUCTS = ['arc_beacon', 'lamp', 'press'];
+const THAW_ENEMIES = ['warden_husk', 'obelisk_bearer', 'tetherer', 'chorus', 'hollow_star'];
+const THAW_ZONES = ['breakwater', 'maelstrom', 'rootling', 'canopy', 'salvo', 'obelisk', 'shroud_meteor', 'living_grove', 'blossom'];
+const THAW_FX = ['breakwater', 'maelstrom', 'rootling', 'canopy', 'harpoon', 'salvo', 'arc_chain', 'repair_spark', 'foghorn', 'tether', 'obelisk', 'stance_shift', 'ring_break', 'shroud_meteor', 'tide_surge', 'crystal_pulse', 'grove_bloom'];
+const THAW_ECLIPSES = ['shroud_fall', 'tide_surge'];
+
 /** A 2D context that accepts anything and counts what it was asked to fill. Sprites are made on canvases like it. */
 function fakeCanvas() {
   const made = { fills: 0 };
@@ -21,7 +29,7 @@ function fakeCanvas() {
 }
 
 test('every browser module but the client itself loads without a page', async () => {
-  for (const file of ['art', 'art-extra', 'maps', 'interp', 'touch', 'sound', 'net', 'bots', 'sim']) await import(`../public/${file}.js`);
+  for (const file of ['art', 'art-extra', 'art-thaw', 'art-thaw-biomes', 'maps', 'interp', 'touch', 'sound', 'sound-thaw', 'net', 'bots', 'sim']) await import(`../public/${file}.js`);
 });
 
 test('the art module keeps its scale, and has a mood for every match', async () => {
@@ -102,9 +110,9 @@ test('everything the game can hold has a painter, and each one draws without thr
     assert.ok(heroSprite(h.kind, h.team), `${h.kind} has a sprite`);
     for (const walking of [false, true]) art.hero({ ...h, shield: 20, shieldMax: 50 }, 50, 50, 1, { walking, mine: walking, t: 250, aegis: walking });
   }
-  for (const kind of ALL_HERO_IDS) for (const team of [0, 1, 2]) for (const aspect of [0, 1]) {
+  for (const kind of ALL_HERO_IDS) for (const team of [0, 1, 2]) for (const aspect of [0, 1, 2]) {
     assert.ok(heroSprite(kind, team, 0, aspect), `${kind} has a sprite`);
-    art.hero({ ...g.heroes[team * 5], kind, aspect, shield: 20, shieldMax: 50 }, 50, 50, 1, { walking: aspect === 1, t: 250 });
+    art.hero({ ...g.heroes[team * 5], kind, aspect, shield: 20, shieldMax: 50 }, 50, 50, 1, { walking: aspect > 0, t: 250 });
   }
   assert.deepEqual(Object.keys(HEROES), ALL_HERO_IDS, 'and there is no hero the loops above missed');
   TEAMS.forEach((_, k) => { art.ember(k, 60, 60, 0.5, true, 300); art.ember(k, 60, 60, 0, false, 300); });
@@ -132,7 +140,7 @@ test('every relic has an icon of its own, and an unknown one gets the star', asy
   const { relicIcon, setPalette } = await import('../public/art.js');
   setPalette(false); // empties the sprite cache, so every icon below is painted here
   assert.deepEqual(RELIC_IDS, ['hollowpoint', 'rapidbolt', 'pierce', 'vampiric', 'overcharge', 'thorns', 'swiftstep', 'salvager', 'fortifier', 'executioner', 'capacitor', 'arc_coil',
-    'cryo_core', 'ember_heart', 'ricochet', 'aegis_weave', 'bounty_hunter', 'adrenaline', 'siege_breaker', 'phase_cloak', 'tesla_pylon', 'scrap_magnet', 'berserker', 'chrono_shard'], 'the relics this test was written for');
+    'cryo_core', 'ember_heart', 'ricochet', 'aegis_weave', 'bounty_hunter', 'adrenaline', 'siege_breaker', 'phase_cloak', 'tesla_pylon', 'scrap_magnet', 'berserker', 'chrono_shard', ...THAW_RELICS], 'the relics this test was written for');
   const star = relicIcon('no such relic');
   assert.ok(made.at(-1).fills > 3, 'the star drew nothing');
   for (const id of [...RELIC_IDS, 'no such relic', 'toString']) {
@@ -202,7 +210,7 @@ test('the telegraph, the weather, the muzzle flash, the crosshair and the pixel 
   assert.ok(fills(() => art.telegraph(80, 80, 30, 0.5, '#ffd84d', 900)) > fills(() => art.telegraph(80, 80, 30, 0, '#ffd84d', 900)), 'it fills as the slam comes');
   assert.equal(fills(() => art.telegraph(80, 80, 30, 7)), fills(() => art.telegraph(80, 80, 30, 1)), 'and is full at 1, whatever it is given');
 
-  assert.deepEqual(Object.keys(ECLIPSES), ['blood_moon', 'iron_tide', 'ash_storm', 'volatile', 'solar_flare', 'phantom_fog', 'twin_moon'], 'the Eclipses this test was written for');
+  assert.deepEqual(Object.keys(ECLIPSES), ['blood_moon', 'iron_tide', 'ash_storm', 'volatile', 'solar_flare', 'phantom_fog', 'twin_moon', ...THAW_ECLIPSES], 'the Eclipses this test was written for');
   assert.deepEqual(ECLIPSE_IDS, Object.keys(ECLIPSES));
   for (const eclipse of Object.keys(ECLIPSES)) for (const time of [0, 1234, 987654]) {
     assert.ok(fills(() => art.weather(eclipse, 480, 270, time)) > 10, `${eclipse} has weather at ${time} ms`);
@@ -214,7 +222,8 @@ test('the telegraph, the weather, the muzzle flash, the crosshair and the pixel 
     art.weather(eclipse, 480, 270, time);
     ctx.fillRect = real;
     assert.deepEqual(seen, first, `${eclipse} is the same picture for the same time`);
-    for (const [x, y, w] of first) if (w < 100) assert.ok(x >= -2 && x <= 480 && y >= 0 && y <= 270 + 5, `${eclipse}: a fleck at ${x}, ${y}`);
+    for (const [x, y, w] of first) if (w < 100 && !THAW_ECLIPSES.includes(eclipse)) // falling slag and driven spray come in from outside the view
+      assert.ok(x >= -2 && x <= 480 && y >= 0 && y <= 270 + 5, `${eclipse}: a fleck at ${x}, ${y}`);
   }
   for (const none of [null, undefined, '', 'no such eclipse']) assert.equal(fills(() => art.weather(none, 480, 270, 500)), 0, 'no weather on any other night');
 
@@ -578,10 +587,15 @@ test('the expansion: every hero, aspect and status, every structure at every tie
       const plain = fills(() => art.enemy(e, 50, 50, time));
       art.enemy({ ...e, stun: 1, elite: 'frenzied' }, 50, 50, time, 40, { flash: true });
       art.enemy({ ...e, mini: true }, 50, 50, time); art.eyes({ ...e, mini: true }, 50, 50);
-      const over = {
+      const carried = {
+        hex: { hex: 2 }, root: { root: 1 }, snared: { snared: 2 }, burn: { burn: { owner: 0, ttl: 1 } },
+        soaked: { soaked: 1 }, marked: { marked: 1 }, pollen: { pollen: 2 }, tethered: { tethered: 1 },
+      };
+      const over = THAW_ENEMIES.includes(type) ? carried : {
+        ...carried,
         mirage: { mirage: 3 }, turrets: { turrets: [{ side: -1, hp: 260, cd: 0, x: e.x - 65, y: e.y }, { side: 1, hp: 90, cd: 0.4, x: e.x + 65, y: e.y }] },
         windup: { beam: { start: 0.3, aim: 0.3, age: -0.5 } }, sweep: { beam: { start: 0.3, aim: 1.1, age: 0.8 } }, fuse: { fuse: 0.4 }, channel: { channel: 0.6 },
-        hex: { hex: 2 }, tunnel: { tunnel: { x: e.x + 120, y: e.y, ttl: 0.9 } }, root: { root: 1 }, snared: { snared: 2 }, burn: { burn: { owner: 0, ttl: 1 } },
+        tunnel: { tunnel: { x: e.x + 120, y: e.y, ttl: 0.9 } },
       };
       for (const [what, add] of Object.entries(over)) assert.ok(fills(() => art.enemy({ ...e, ...add }, 50, 50, time)) > plain, `a ${type} with ${what} shows it at ${time} ms`);
     }
@@ -600,9 +614,8 @@ test('the expansion: every hero, aspect and status, every structure at every tie
   setPalette(true); setPalette(false); // which empties the terrain too, and it can be painted again
   assert.ok(ground(0, { id: 'ruin', seed: 7 }));
 
-  // The 37 bursts the sim adds, at any point in their life.
-  const KINDS = ['arc', 'beam', 'blast', 'brood', 'burrow', 'capture', 'convoy', 'dash', 'down', 'eruption', 'fall', 'fix', 'flame', 'goldrush', 'heal', 'hex', 'jump', 'leech', 'lore', 'mortar', 'nova', 'orbital', 'pop', 'power', 'reflect', 'relic', 'ring', 'scrap', 'scrapdrop', 'shatter', 'shrine', 'snare', 'split', 'sprint', 'streak', 'ult', 'unity'];
-  assert.equal(KINDS.length, 37);
+  // The bursts the sim adds, at any point in their life.
+  const KINDS = ['arc', 'beam', 'blast', 'brood', 'burrow', 'capture', 'convoy', 'dash', 'down', 'eruption', 'fall', 'fix', 'flame', 'goldrush', 'heal', 'hex', 'jump', 'leech', 'lore', 'mortar', 'nova', 'orbital', 'pop', 'power', 'reflect', 'relic', 'ring', 'scrap', 'scrapdrop', 'shatter', 'shrine', 'snare', 'split', 'sprint', 'streak', 'ult', 'unity', 'craneTelegraph', 'craneDrop', ...THAW_FX];
   const sim = await import('node:fs/promises').then((fs) => fs.readFile(new URL('../public/sim.js', import.meta.url), 'utf8'));
   const emitted = new Set([...sim.matchAll(/addFx\(s, '(\w+)'/g)].map((m) => m[1]));
   for (const kind of emitted) assert.ok(KINDS.includes(kind), `the sim adds a ${kind} burst this test does not draw`);
@@ -635,6 +648,7 @@ test('the expansion: every hero, aspect and status, every structure at every tie
 
   // Hazards, zones, conduits, the Convoy, the Merchant's Anvil, a grove, pings and the heatmap.
   for (const time of [0, 777, 98765]) {
+    for (const phase of ['telegraph', 'drop']) drew(`a crane pad at ${phase}`, () => art.hazard({ kind: 'crane', phase, padId: 0, x: 900, y: 900, r: 80 }, 80, 80, time));
     for (const phase of ['telegraph', 'eruption', 'cooldown']) drew(`a vent at ${phase}`, () => art.hazard({ kind: 'vent', phase, ventId: 0, x: 900, y: 900, r: 70 }, 80, 80, time));
     for (const z of [{ kind: 'flameWall', aim: 1 }, { kind: 'nova', radius: 120 }, { kind: 'orbital', aim: 2, ttl: 0.3 }, { kind: 'dome', r: 175 }, { kind: 'mine' }, { kind: 'decoy', hp: 30 },
       { kind: 'mortar', ttl: 0.4, fromX: 700, fromY: 700, hot: true }, { kind: 'embers' }, { kind: 'solar', ttl: 0.8, r: 105 }, { kind: 'no such zone' }]) {
@@ -661,12 +675,13 @@ test('the expansion\'s extra painters: each biome\'s air, every hero\'s aspect t
   t.after(() => delete globalThis.document);
   const { createArt, heroSprite, setPalette } = await import('../public/art.js');
   const { aspectTrim } = await import('../public/art-extra.js');
+  const { thawAspectTrim } = await import('../public/art-thaw.js');
   const { STARTER_BLUEPRINTS } = await import('../public/blueprints.js');
   const art = createArt(ctx);
   const fills = (paint) => { const before = made.fills, out = paint(); return [made.fills - before, out]; };
 
   // The air of each biome, at any time; an unknown map gets none.
-  assert.deepEqual(MAP_IDS, ['glacier', 'ruin', 'caldera', 'spire'], 'the maps this test was written for');
+  assert.deepEqual(MAP_IDS, ['glacier', 'ruin', 'caldera', 'spire', 'marches', 'barge', 'hearthvein'], 'the maps this test was written for');
   for (const id of MAP_IDS) for (const time of [0, 777, 98765]) {
     const [n, known] = fills(() => art.ambient(id, 320, 180, time));
     assert.equal(known, true, `${id} is a biome`);
@@ -676,14 +691,14 @@ test('the expansion\'s extra painters: each biome\'s air, every hero\'s aspect t
   for (const id of ['no such map', undefined]) assert.deepEqual(fills(() => art.ambient(id, 320, 180, 500)), [0, false], `${id}: nothing drawn`);
 
   // Every hero's alternate aspect wears gear of its own, all of it on the sprite.
-  const WIDE = { anvil: 8, dart: 5.5, forge: 7, cinder: 6, prism: 5.5, bramble: 6.5 };
+  const WIDE = { anvil: 8, dart: 5.5, forge: 7, cinder: 6, prism: 5.5, bramble: 6.5, kestrel: 5.5 };
   const trace = (kind) => {
     const out = [], wide = WIDE[kind] ?? 6.5, inside = (x0, y0, x1, y1) => assert.ok(x0 >= 0 && y0 >= 0 && x1 <= 26 && y1 <= 31, `${kind}'s trim stays on its 26 x 31 sprite: ${[x0, y0, x1, y1]}`);
     const s = {
       R: (x, y, w, h, col) => { inside(Math.round(x), Math.round(y), Math.round(x) + w, Math.round(y) + h); out.push(`R${[Math.round(x), Math.round(y), w, h, col]}`); },
       E: (x, y, rx, ry, col) => { inside(x - rx, y - ry, x + rx, y + ry); out.push(`E${[x, y, rx, ry, col]}`); },
     };
-    aspectTrim(s, kind, 1, wide);
+    if (!thawAspectTrim(s, kind, 1, wide)) aspectTrim(s, kind, 1, wide);
     assert.ok(out.length > 5, `${kind} has a trim`);
     return out.join(';');
   };
@@ -725,4 +740,87 @@ test('the expansion\'s extra painters: each biome\'s air, every hero\'s aspect t
   assert.ok(marked > fills(() => art.analyticsChart(unmarked, 120, 60, 4, 4))[0], 'bosses and Eclipses are marked');
   assert.ok(fills(() => art.analyticsChart(many, 120, 60))[0] > fills(() => art.analyticsChart(one, 120, 60))[0], 'more waves, more chart');
   assert.equal(art.analyticsChart([{ scrapEarned: NaN, emberHpPct: 7 }, null, { scrapEarned: -5 }], 30, 20), 3, 'and bad rows do not break it');
+});
+
+test('the Thaw: its heroes and aspects, structures, enemies, statuses, zones, shrines, links, weather, air and bursts draw through art.js', async (t) => {
+  const { ctx, made } = fakeCanvas();
+  globalThis.document = { createElement: () => fakeCanvas().canvas };
+  t.after(() => delete globalThis.document);
+  const { createArt, setPalette, heroSprite, relicIcon, trioCrestIcon, ground } = await import('../public/art.js');
+  setPalette(false);
+  const art = createArt(ctx), g = createGame(1);
+  const fills = (paint) => { const before = made.fills; paint(); return made.fills - before; };
+  const drew = (what, paint) => { assert.ok(fills(paint) > 0, `${what} drew nothing`); assert.equal(ctx.globalAlpha, 1, `${what} leaves the alpha as it found it`); };
+  const rects = (paint) => {
+    const seen = [], real = ctx.fillRect;
+    ctx.fillRect = (...a) => seen.push([ctx.fillStyle, ...a]);
+    paint();
+    ctx.fillRect = real;
+    return seen;
+  };
+  const colours = (paint) => new Set(rects(paint).map(([col]) => col));
+
+  // Heroes: no kind, team, step or aspect shares another's sprite.
+  const looks = [];
+  for (const kind of [...CLASSIC_FIVE, ...THAW_HEROES]) for (const team of [0, 1, 2]) for (const f of [0, 1, 2]) for (const aspect of [0, 1, 2]) {
+    looks.push(heroSprite(kind, team, f, aspect));
+    assert.equal(heroSprite(kind, team, f, aspect), looks.at(-1), 'painted once');
+  }
+  assert.equal(new Set(looks).size, looks.length, 'each has a sprite of its own');
+  assert.equal(heroSprite('dart', 1, 0, undefined), heroSprite('dart', 1), 'no aspect is aspect 0');
+  const h = g.heroes[3], still = { walking: false, t: 250 }, bare = fills(() => art.hero(h, 50, 50, 1, still));
+  for (const kind of THAW_HEROES) for (const aspect of [0, 1, 2]) drew(`${kind} at aspect ${aspect}`, () => art.hero({ ...h, kind, aspect }, 50, 50, 1, still));
+  for (const status of ['soaked', 'marked', 'pollen', 'tethered']) {
+    assert.ok(fills(() => art.hero({ ...h, [status]: 1 }, 50, 50, 1, still)) > bare, `a hero shows ${status}`);
+    assert.equal(fills(() => art.hero({ ...h, [status]: 0 }, 50, 50, 1, still)), bare, `and not once ${status} has run out`);
+  }
+
+  // Icons.
+  const icons = [...THAW_RELICS, 'no such relic'].map(relicIcon), crests = ['pyre', 'bastion', 'hunter', 'tide', 'no such trio'].map(trioCrestIcon);
+  assert.equal(new Set([...icons, ...crests]).size, icons.length + crests.length, 'every Relic and every Trio has a picture of its own');
+  drew('a crest', () => art.trioCrest(40, 40, 'tide', 300));
+
+  // Structures, at every tier, being built and hurt.
+  for (const type of THAW_STRUCTS) for (const look of [{ wait: 1 }, {}, { tier: 2, hp: 60 }, { tier: 3, hp: 20 }]) drew(`a ${type}`, () => art[type]({ type, team: 1, hp: 100, max: 100, wait: 0, tier: 1, ...look }, 10, 10, 500));
+
+  // Enemies, and the older ones under the Thaw's statuses.
+  for (const type of [...THAW_ENEMIES, 'grunt', 'leviathan', 'colossus']) {
+    const e = { id: 4, type, x: 900, y: 900, hp: 50, max: 50 }, plain = fills(() => art.enemy(e, 50, 50, 100));
+    drew(`the eyes of a ${type}`, () => art.eyes(e, 50, 50));
+    for (const add of [{ soaked: 1 }, { marked: 1 }, { pollen: 3 }, { tethered: 1 }, { burn: { owner: 0, ttl: 1 } }, { root: 1 }, { snared: 1 }, { hex: 1 }]) assert.ok(fills(() => art.enemy({ ...e, ...add }, 50, 50, 100)) > plain, `a ${type} shows ${Object.keys(add)}`);
+  }
+  const star = { id: 4, type: 'hollow_star', x: 900, y: 900, hp: 50, max: 50 };
+  for (const age of [-0.5, 0.8]) {
+    const seen = colours(() => art.enemy({ ...star, beam: { start: 0.3, aim: 0.6, age } }, 200, 200, 100));
+    assert.ok(seen.has('#ffb03a') && !seen.has('#c47dff'), 'a Hollow Star\'s beam is its own fire, with no Void Weaver\'s violet over it');
+  }
+
+  // Zones, shrines and links: none is the stand-in an unknown kind gets.
+  for (const time of [0, 777, 98765]) {
+    const zone = (kind) => () => art.zone({ id: 9, kind, x: 900, y: 900, team: 1, ttl: 0.5 }, 200, 200, time);
+    for (const kind of THAW_ZONES) { drew(`a ${kind} zone`, zone(kind)); assert.notDeepEqual(rects(zone(kind)), rects(zone('no such zone')), `${kind} is not the plain ring`); }
+    const shrine = (kind) => () => art.shrine({ kind }, 80, 80, '#5ab0ff', time);
+    for (const kind of ['root_shrine', 'barge_beacon']) { drew(`a ${kind}`, shrine(kind)); assert.notDeepEqual(rects(shrine(kind)), rects(shrine('relic_forge')), `${kind} is not the Relic Forge`); }
+    const link = (kind) => rects(() => art.conduit(10, 10, 60, 30, kind, time));
+    for (const kind of ['storm_grid', 'forward_bastion', 'foundry_loop', 'catapult_battery']) assert.notDeepEqual(link(kind), link('no such link'), `${kind} has colours of its own`);
+  }
+
+  // Maps: ground, air and what moves on it; weather.
+  for (const id of ['marches', 'barge', 'hearthvein']) {
+    assert.notEqual(ground(1, generateMap(id, 7)), ground(1), `${id} has its own ground`);
+    for (const time of [0, 777, 98765]) { let known; drew(`${id}'s air`, () => (known = art.ambient(id, 320, 180, time))); assert.equal(known, true); }
+  }
+  drew('the tide', () => art.tideOverlay(generateMap('marches', 7), 1, 500));
+  drew('the belts', () => art.conveyorOverlay(generateMap('barge', 7), 500));
+  drew('the crystals', () => art.crystalOverlay(generateMap('hearthvein', 7), 500));
+  for (const eclipse of THAW_ECLIPSES) for (const time of [0, 1234, 987654]) drew(`${eclipse}'s weather`, () => art.weather(eclipse, 480, 270, time));
+
+  // Bursts: more than a ring, and in their own colour whoever's they are.
+  const burst = (kind, ttl = 0.2, team = 0, aim) => () => art.fx({ kind, team, ttl, r: 40, id: 3, aim }, 50, 50, 20), ring = fills(burst('ring'));
+  assert.equal(THAW_FX.length, 17);
+  for (const kind of [...THAW_FX, 'craneTelegraph', 'craneDrop']) {
+    for (const ttl of [1.5, 0.45, 0.01, 0]) for (const team of [-1, 0, 2]) for (const aim of [undefined, 0.7]) drew(`${kind} at ${ttl}`, burst(kind, ttl, team, aim));
+    assert.ok(fills(burst(kind)) > ring, `the ${kind} burst is more than a ring`);
+    assert.deepEqual(rects(burst(kind, 0.2, 0)), rects(burst(kind, 0.2, 1)), `${kind} is the same for every team`);
+  }
 });

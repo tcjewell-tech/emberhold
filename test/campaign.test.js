@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { startServer } from '../server.js';
 import { createUnpacker } from '../public/net.js';
-import { createGame, step, snapshot, startNight, spawnEnemy, addStruct, enemyDmg, ENEMIES, RELIC_IDS, STRUCTS, PINGS, HEROES, ALL_HERO_IDS, campaignHelpers } from '../public/sim.js';
+import { createGame, step, snapshot, startNight, spawnEnemy, addStruct, canBuild, enemyDmg, ENEMIES, RELIC_IDS, STRUCTS, PINGS, HEROES, ALL_HERO_IDS, campaignHelpers } from '../public/sim.js';
 import { botInput } from '../public/bots.js';
 import { EXTRA_ENEMIES, EXTRA_RELICS } from '../public/content.js';
 import { encodeProfile, decodeProfile, summarizeRoom, createRoomManager } from '../public/rooms.js';
@@ -143,9 +143,27 @@ test('canon lock: the five of the chronicle and the classic works; the Traveler\
   const picks = { heroChoices: { 11: { kind: 'prism', aspect: 1 }, 12: { kind: 'dart', aspect: 1 } } };
   const canon = launch(picks), pack = launch({ ...picks, travelerPack: true });
   assert.deepEqual([canon.heroes[11].kind, canon.heroes[12].kind, canon.heroes[12].aspect], ['dart', 'dart', 1]);
-  assert.deepEqual([canon.campaign.canonLock, canon.disabledStructs], [true, ['mortar', 'relay', 'jumppad']]);
+  assert.deepEqual([canon.campaign.canonLock, canon.disabledStructs], [true, ['mortar', 'relay', 'jumppad', 'arc_beacon', 'lamp', 'press']]);
+  for (const type of ['arc_beacon', 'lamp', 'press']) assert.equal(canBuild(canon, 10, type, 10, 10), 'type');
+  assert.equal(sanitizeCampaignLaunch({ missionId: STAGE, travelerPack: false, relicVault: ['pyre_brand', 'thorns'], upgrades: ['capstone_shelf'] }).relicVault.includes('pyre_brand'), false);
   assert.deepEqual([pack.heroes[11].kind, pack.campaign.canonLock, pack.disabledStructs], ['prism', false, undefined]);
   assert.equal(createGame(1, { campaign: { missionId: 't01_sunken_causeway', travelerPack: false } }).campaign.travelerPack, true, 'a tale always has the pack');
+  const h = canon.heroes[10];
+  h.relics.push('hollowpoint', 'overcharge', 'arc_coil');
+  const dummy = spawnEnemy(canon, 'breaker', 2, h.x + 120, h.y);
+  dummy.stun = 9;
+  const canonHp = dummy.hp;
+  h.qCd = 0;
+  step(canon, { 10: { q: true, aim: 0 } }, DT);
+  const canonDealt = canonHp - dummy.hp;
+  const packH = pack.heroes[10];
+  packH.relics.push('hollowpoint', 'overcharge', 'arc_coil');
+  const packDummy = spawnEnemy(pack, 'breaker', 2, packH.x + 120, packH.y);
+  packDummy.stun = 9;
+  const packHp = packDummy.hp;
+  packH.qCd = 0;
+  step(pack, { 10: { q: true, aim: 0 } }, DT);
+  assert.ok(packHp - packDummy.hp > canonDealt * 1.1, 'Trio Resonance is off under canonLock');
 });
 
 test('turning the Traveler\'s Pack on in a mission leaves that mission as it was', (t) => {

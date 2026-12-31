@@ -2,11 +2,20 @@
 // so the server can stringify it and tests can replay it.
 
 import {
-  EXTRA_HERO_IDS, EXTRA_HEROES, applyAspectToHeroDef, EXTRA_STRUCTS, computeAdjacencies,
+  EXTRA_HERO_IDS, EXTRA_HEROES, HERO_ASPECTS as BASE_ASPECTS, aspectOf as aspectIn, applyAspectToHeroDef as aspectDef,
+  EXTRA_STRUCTS, ADJACENCY_SYNERGIES as BASE_ADJACENCY, computeAdjacencies as linkGraph,
   EXTRA_ENEMIES, EXTRA_BOSSES, bossPhaseConfig, EXTRA_ECLIPSES, EXTRA_RELICS, EXTRA_SYNERGIES,
   EXTRA_SHRINES, evaluateMerchantOffer, CONVOY_DEF, convoyWindow, convoyPosition, EXTRA_PINGS,
 } from './content.js';
-import { MAP_IDS, MAPS, generateMap, terrainBlockingCells, onIce, mapVisionRange, stepMapHazards } from './maps.js';
+import {
+  THAW_HERO_IDS, THAW_HEROES, THAW_ASPECTS, THAW_STRUCTS, THAW_ADJACENCY_SYNERGIES, THAW_ENEMIES, THAW_BOSSES,
+  THAW_ECLIPSES, THAW_RELICS, THAW_SYNERGIES, THAW_SHRINES, RELIC_ARCHETYPES, TRIO_RESONANCES, computeTrioResonances,
+  chorusStanceAt, hollowStarRingBlocked,
+} from './content-thaw.js';
+import {
+  MAP_IDS, MAPS, generateMap, terrainBlockingCells, onIce, inBrush, mapVisionRange, stepMapHazards,
+  inFloodedTide, onViaduct, conveyorForce, nearCrystalVein, inRootFissure,
+} from './maps.js';
 import { LORE_FRAGMENT_DEF, LORE_FRAGMENT_SOURCES, loreHash } from './lore.js';
 import { sanitizeMutators } from './rooms.js';
 import { SCENARIO_IDS, createScenarioGame, scenarioStepHook, applySandboxCommand as sandboxCommand } from './scenarios.js';
@@ -15,9 +24,13 @@ import {
   campaignEnemyHp, campaignEnemyDmg, campaignScrap, campaignPrey, campaignHurtCradle,
 } from './campaign.js'; // called only while a state has s.campaign, and only from inside functions: the two files import each other
 
-export { EXTRA_HERO_IDS, computeAdjacencies, CONVOY_DEF, MAP_IDS, MAPS, SCENARIO_IDS };
+export { EXTRA_HERO_IDS, THAW_HERO_IDS, CONVOY_DEF, MAP_IDS, MAPS, SCENARIO_IDS };
+export { RELIC_ARCHETYPES, TRIO_RESONANCES, computeTrioResonances };
+export { inFloodedTide, onViaduct, conveyorForce, nearCrystalVein, inRootFissure }; // the terrain tests the rules below use, for bots and the client
 export { LORE_FRAGMENT_DEF, LORE_FRAGMENT_SOURCES };
-export { HERO_ASPECTS, aspectOf, ADJACENCY_SYNERGIES } from './content.js';
+/** The link rules of both expansions, and the graph they make of a list of structures. */
+export const ADJACENCY_SYNERGIES = { ...BASE_ADJACENCY, ...THAW_ADJACENCY_SYNERGIES };
+export const computeAdjacencies = (structs) => linkGraph(structs, THAW_ADJACENCY_SYNERGIES);
 export { SCENARIOS } from './scenarios.js';
 export { MUTATOR_DEFAULTS, BOT_DIFFICULTIES, sanitizeMutators } from './rooms.js';
 
@@ -66,7 +79,8 @@ const PICKUP_R = 26; // how close a hero must walk to grab one
 const PICKUP_R2 = PICKUP_R * PICKUP_R;
 const PICKUP_MAGNET_R = 95;
 const DROP = { skitter: 0.03, spitter: 0.06, breaker: 0.25, colossus: 1, matriarch: 1, sovereign: 1,
-  sapper: 0.05, hexer: 0.1, burrower: 0.12, leech: 0.05, leviathan: 1, void_weaver: 1 };
+  sapper: 0.05, hexer: 0.1, burrower: 0.12, leech: 0.05, leviathan: 1, void_weaver: 1,
+  warden_husk: 0.1, obelisk_bearer: 0.12, tetherer: 0.08, chorus: 1, hollow_star: 1 };
 
 export const MASTERY_CHOICES = {
   empower: { name: 'Empower Relic', text: 'Empower a random Relic (+25% bonus)' },
@@ -88,6 +102,7 @@ export const RELICS = {
   capacitor: { name: 'Capacitor', text: '+35 regenerating shield' },
   arc_coil: { name: 'Arc Coil', text: 'Every fourth volley arcs to a nearby foe for 55% gun damage' },
   ...EXTRA_RELICS,
+  ...THAW_RELICS,
 };
 export const RELIC_IDS = Object.keys(RELICS);
 export const SYNERGIES = {
@@ -96,6 +111,7 @@ export const SYNERGIES = {
   gatling: { name: 'Gatling', req: ['rapidbolt', 'pierce'], text: '+10% fire rate and pierced shots deal 80% damage' },
   architect: { name: 'Architect', req: ['fortifier', 'salvager'], text: 'Friendly Turrets within 220 units fire 15% faster' },
   ...EXTRA_SYNERGIES,
+  ...THAW_SYNERGIES,
 };
 export const hasRelic = (h, id) => Boolean(Array.isArray(h?.relics) && h.relics.includes(id));
 export const isEmpowered = (h, id) => Boolean(Array.isArray(h?.empowered) && h.empowered.includes(id));
@@ -105,6 +121,17 @@ const stat = (h, id, key) => hasRelic(h, id) ? relicFlat(h, id, RELICS[id].stats
 const capacitor = (h) => hasRelic(h, 'capacitor') ? Math.round(relicFlat(h, 'capacitor', 35)) : 0;
 const hasDuo = (h, id) => SYNERGIES[id].req.every((r) => hasRelic(h, r));
 export const heroSynergies = (h) => Object.keys(SYNERGIES).filter((id) => hasDuo(h, id));
+// A Trio Resonance: three Relics of one archetype. Worked out when the list grows, not on every hit.
+const NONE = Object.freeze({});
+const trios = new WeakMap();
+function trio(h, s) {
+  if (s?.campaign?.canonLock) return NONE;
+  const relics = h?.relics;
+  if (!relics || relics.length < 3) return NONE;
+  let known = trios.get(relics);
+  if (!known || known.n !== relics.length) trios.set(relics, known = { n: relics.length, effects: computeTrioResonances(relics).effects });
+  return known.effects;
+}
 
 export const ELITES = {
   plated: { name: 'Plated', hpMult: 1.75, speedMult: 1, dmgMult: 1, scrapBonus: 6, dropChance: 1 },
@@ -128,6 +155,7 @@ export const SHRINES = {
   blood_altar: { name: 'Blood Altar', text: 'Pay 10% Ember HP + face 4 Skitters & 1 Elite: +35 Scrap, +25% Ult, bonus Relic Draft (cap 8)' },
   relic_forge: { name: 'Cursed Forge', text: 'Face 2 Breakers & 1 Elite: Empower 1 Relic (+25%) & upgrade 2 structures by one tier' },
   ...EXTRA_SHRINES,
+  ...THAW_SHRINES,
 };
 export const SHRINE_IDS = Object.keys(SHRINES);
 export const SHRINE_DEF = { spawnDelay: 12, radius: 75, channelTime: 3, scrapReward: 35, ultGrant: 25, emberDrain: 0.1 };
@@ -154,7 +182,7 @@ const ULT_PER_HEAL = 0.4;
 const ENDLESS_PACE = 0.5; // endless mode: how much of a normal night's step up in difficulty each night brings
 
 export const HERO_IDS = ['anvil', 'dart', 'patch', 'cog', 'forge'];
-export const ALL_HERO_IDS = [...HERO_IDS, ...EXTRA_HERO_IDS];
+export const ALL_HERO_IDS = [...HERO_IDS, ...EXTRA_HERO_IDS, ...THAW_HERO_IDS];
 export const TEAM_SIZE = HERO_IDS.length;
 export const SLOTS = TEAM_SIZE * TEAMS.length;
 /** A hero's slot is team * TEAM_SIZE + its place in HERO_IDS. */
@@ -193,11 +221,20 @@ export const HEROES = {
     r: { name: 'Aegis', time: 6, taken: 0.5, structTaken: 0.65, text: '6 s: your whole team takes half damage and your structures take 35% less' },
   },
   ...EXTRA_HEROES,
+  ...THAW_HEROES,
 };
-// Definitions are immutable during play. Apply each alternate once, including for bot decisions.
-const alternate = Object.fromEntries(ALL_HERO_IDS.map(kind =>
-  [kind, applyAspectToHeroDef({ kind, aspect: 1 }, HEROES[kind])]));
-export const heroDef = h => (h.aspect === 1 ? alternate : HEROES)[h.kind];
+/** Every hero's Aspects: `h.aspect` is a place in its list (0, or undefined, is the plain kit). The classic five have three, the rest two. */
+export const HERO_ASPECTS = Object.fromEntries(ALL_HERO_IDS.map(kind =>
+  [kind, [...(BASE_ASPECTS[kind] ?? []), ...(THAW_ASPECTS[kind] ?? [])]]));
+export const aspectOf = (h) => aspectIn(h, HERO_ASPECTS);
+export const applyAspectToHeroDef = (h, base = HEROES[h?.kind]) => aspectDef(h, base, HERO_ASPECTS);
+// Definitions are immutable during play. Apply each Aspect once, including for bot decisions.
+const aspectDefs = Object.fromEntries(ALL_HERO_IDS.map(kind =>
+  [kind, HERO_ASPECTS[kind].map((_, aspect) => applyAspectToHeroDef({ kind, aspect }))]));
+const aspectExtras = Object.fromEntries(ALL_HERO_IDS.map(kind => [kind, HERO_ASPECTS[kind].map(a => a.extra ?? NONE)]));
+export const heroDef = h => aspectDefs[h.kind][h.aspect || 0] ?? HEROES[h.kind];
+/** What a hero's Aspect changes that no multiplier can say (a flag, a flat amount): empty for most. */
+export const aspectExtra = h => aspectExtras[h.kind]?.[h.aspect || 0] ?? NONE;
 
 export const STRUCTS = {
   wall: { name: 'Wall', cost: 10, hp: 300, blocks: true, thorns: 8 },
@@ -208,6 +245,7 @@ export const STRUCTS = {
   shield: { name: 'Shield Generator', cost: 35, hp: 120, blocks: true, buildTime: 2, size: 28, radius: 90, absorb: 50, delay: 4, rate: 25, linger: 4 },
   frost: { name: 'Frost Pylon', cost: 30, hp: 130, blocks: true, buildTime: 1.5, size: 28, radius: 150, slow: 0.45, dps: 8 },
   ...EXTRA_STRUCTS,
+  ...THAW_STRUCTS,
 };
 const SHIELD_R2 = STRUCTS.shield.radius ** 2;
 
@@ -235,8 +273,11 @@ export const ENEMIES = {
   sovereign: { name: 'Ash Sovereign', hp: 2400, speed: 62, dmg: 34, rate: 0.7, r: 30, bounty: 1, structMult: 1.8, boss: true, blink: { every: 5, r: 145, drain: 40 } },
   ...EXTRA_ENEMIES,
   ...EXTRA_BOSSES,
+  ...THAW_ENEMIES,
+  ...THAW_BOSSES,
 };
-export const BOSS_IDS = ['colossus', 'matriarch', 'sovereign', ...Object.keys(EXTRA_BOSSES)];
+export const BOSS_IDS = ['colossus', 'matriarch', 'sovereign', ...Object.keys(EXTRA_BOSSES), ...Object.keys(THAW_BOSSES)];
+const THAW_SPECIALISTS = Object.keys(THAW_ENEMIES);
 export const bossForWave = (wave) => wave >= 5 ? BOSS_IDS[(Math.floor(wave / 5) - 1) % BOSS_IDS.length] : null;
 const ENEMY_HIT_R2 = Object.fromEntries(Object.entries(ENEMIES).map(([k, d]) => [k, (d.r + 3) ** 2]));
 const enemyRadius = e => ENEMIES[e.type].r * (e.mini ? ECLIPSES.twin_moon.bossSize : 1);
@@ -263,6 +304,7 @@ export const ECLIPSES = {
   ash_storm: { name: 'Ash Storm', turretRange: 0.75, shield: 26, shieldGrow: 0.15, text: 'Turrets see less far, and AI enemies come shielded' },
   volatile: { name: 'Volatile', blast: 22, blastGrow: 0.05, toEnemies: 0.45, r: 75, scrap: 1, text: 'AI enemies burst when they die' },
   ...EXTRA_ECLIPSES,
+  ...THAW_ECLIPSES,
 };
 export const ECLIPSE_IDS = Object.keys(ECLIPSES);
 /** What tonight's Eclipse sets a number to, or `none` when there is no Eclipse or it leaves that number alone. */
@@ -282,6 +324,8 @@ export const ECLIPSE_HOOKS = {
   solar_flare: { day: solarPulse },
   phantom_fog: { vision: mapVisionRange },
   twin_moon: { pack: twinMoon },
+  shroud_fall: { night: shroudFall },
+  tide_surge: { night: tideRoll },
 };
 const hook = (s, when, ...args) => ECLIPSE_HOOKS[s.eclipse]?.[when]?.(s, ...args);
 
@@ -373,7 +417,7 @@ export function createGame(seed = 1, opts = {}) {
     // undefined out. Here and on every entity they stand in the snapshot's order.
     sandbox: undefined, scenario: undefined, scenarioProgress: undefined, disabledStructs: undefined, campaign: undefined,
     hazards: undefined, zones: undefined, convoy: undefined, solar: undefined, lore: undefined, loreSpawned: undefined, dusk: undefined, convoySpawned: undefined,
-    onlyEclipse: undefined,
+    onlyEclipse: undefined, tideLevel: undefined,
   };
   if (opts.scenario === 'tutorial') s.scenario = 'tutorial';
   if (opts.sandbox === true) s.sandbox = true;
@@ -381,7 +425,7 @@ export function createGame(seed = 1, opts = {}) {
     HERO_IDS.forEach((base, k) => {
       const i = team * TEAM_SIZE + k, choice = opts.heroChoices?.[i];
       const kind = ALL_HERO_IDS.includes(choice?.kind) ? choice.kind : base;
-      const aspect = choice?.aspect === 1 ? 1 : undefined;
+      const aspect = Number.isInteger(choice?.aspect) && choice.aspect > 0 && choice.aspect < HERO_ASPECTS[kind].length ? choice.aspect : undefined;
       const def = heroDef({ kind, aspect }), hp = def.hp, shield = def.shield?.max ?? 0;
       const alive = s.teams[team].alive;
       s.heroes.push({
@@ -391,6 +435,8 @@ export function createGame(seed = 1, opts = {}) {
         stats: { dmg: 0, heal: 0, scrap: 0, kills: 0, pvp: 0, deaths: 0 },
         drift: undefined, burn: undefined, root: undefined, snared: undefined, jumpCd: undefined, weave: undefined, adrenaline: undefined, warp: undefined, phoenix: undefined, pendingCaps: undefined,
         godmode: undefined, damageDealtMult: undefined, damageTakenMult: undefined,
+        soaked: undefined, marked: undefined, pollen: undefined, tethered: undefined, slipstream: undefined, highGround: undefined, stationTime: undefined,
+        pollenTtl: undefined, phoenixTtl: undefined, soakSlow: undefined, // these stay off the wire
       });
     });
   }
@@ -458,6 +504,8 @@ export function snapshot(s) {
       drift: rounded(h.drift), burn: rounded(h.burn), root: timer(h.root), snared: timer(h.snared),
       jumpCd: timer(h.jumpCd), weave: timer(h.weave), adrenaline: timer(h.adrenaline), warp: timer(h.warp),
       godmode: h.godmode, damageDealtMult: h.damageDealtMult, damageTakenMult: h.damageTakenMult,
+      soaked: timer(h.soaked), marked: timer(h.marked), pollen: h.pollen, tethered: timer(h.tethered),
+      slipstream: timer(h.slipstream), highGround: timer(h.highGround), stationTime: timer(h.stationTime),
     })),
     enemies: s.enemies.map((e) => ({
       id: e.id, type: e.type, team: e.team, x: r2(e.x), y: r2(e.y), hp: r2(e.hp), max: r2(e.max), cd: r2(e.cd), stun: r2(e.stun),
@@ -473,6 +521,8 @@ export function snapshot(s) {
       fuse: timer(e.fuse), channel: timer(e.channel), hex: timer(e.hex), tunnel: rounded(e.tunnel),
       turrets: rounded(e.turrets), beam: rounded(e.beam), mirage: timer(e.mirage), ...(e.mini && { mini: true }),
       escort: e.escort, dummy: e.dummy,
+      aim: e.aim === undefined ? undefined : r2(e.aim), spin: e.spin === undefined ? undefined : r2(e.spin), stance: e.stance,
+      rings: rounded(e.rings), tetherTarget: rounded(e.tetherTarget), soaked: timer(e.soaked), marked: timer(e.marked), pollen: e.pollen,
     })),
     shots: s.shots.map((sh) => ({
       id: sh.id, x: r2(sh.x), y: r2(sh.y), vx: r2(sh.vx), vy: r2(sh.vy), ttl: r2(sh.ttl), dmg: r2(sh.dmg), team: sh.team, owner: sh.owner,
@@ -481,7 +531,7 @@ export function snapshot(s) {
     })),
     structs: s.structs.map((st) => ({
       id: st.id, type: st.type, team: st.team, cx: st.cx, cy: st.cy, x: st.x, y: st.y, hp: r2(st.hp), max: r2(st.max),
-      cd: r2(st.cd), aim: r2(st.aim), ttl: r2(st.ttl), wait: r2(st.wait), cost: st.cost, placedAt: r2(st.placedAt), tier: st.tier, temper: st.temper > 0 ? r2(st.temper) : undefined,
+      cd: r2(st.cd), aim: r2(st.aim), ttl: r2(st.ttl), wait: r2(st.wait), cost: st.cost, placedAt: r2(st.placedAt), tier: st.tier, temper: st.temper > 0 ? r2(st.temper) : undefined, linked: st.linked,
     })),
     wrecks: s.wrecks.map((w) => ({ id: w.id, x: r2(w.x), y: r2(w.y), scrap: w.scrap, ...(w.drop && { drop: true }) })),
     pickups: s.pickups.map((p) => ({ id: p.id, kind: p.kind, x: r2(p.x), y: r2(p.y), ttl: r2(p.ttl) })),
@@ -489,7 +539,7 @@ export function snapshot(s) {
     sandbox: s.sandbox, ...(s.scenario && { scenario: s.scenario }), scenarioProgress: rounded(s.scenarioProgress), disabledStructs: s.disabledStructs,
     campaign: s.campaign && campaignSnapshot(s),
     hazards: rounded(s.hazards), zones: rounded(s.zones), convoy: rounded(s.convoy), solar: s.solar,
-    lore: rounded(s.lore), loreSpawned: s.loreSpawned,
+    lore: rounded(s.lore), loreSpawned: s.loreSpawned, tideLevel: s.tideLevel,
     pending: s.spawn.length,
   });
 }
@@ -510,7 +560,8 @@ export function reshape(s) {
     const g = createGame(1);
     samples = { state: g, team: g.teams[0], ember: g.teams[0].ember, heroes: g.heroes[0], wrecks: g.wrecks[0],
       enemies: spawnEnemy(g, 'skitter', 0, ARENA.x, ARENA.y), shots: shoot(g, ARENA.x, ARENA.y, 0, 1, 1, 0, 0, 0),
-      structs: addStruct(g, 'wall', 0, 0, 0), fx: addFx(g, 'hit', ARENA.x, ARENA.y, 1, 0) };
+      structs: addStruct(g, 'wall', 0, 0, 0), fx: addFx(g, 'hit', ARENA.x, ARENA.y, 1, 0),
+      zones: zone(g, 'mine', g.heroes[0], ARENA.x, ARENA.y, 1) };
   }
   const like = (sample, o) => {
     const out = { ...sample };
@@ -519,7 +570,7 @@ export function reshape(s) {
   };
   const out = like(samples.state, s);
   out.teams = s.teams.map(T => ({ ...like(samples.team, T), ember: like(samples.ember, T.ember) }));
-  for (const list of ['heroes', 'enemies', 'shots', 'structs', 'fx', 'wrecks']) if (Array.isArray(s[list])) out[list] = s[list].map(o => like(samples[list], o));
+  for (const list of ['heroes', 'enemies', 'shots', 'structs', 'fx', 'wrecks', 'zones']) if (Array.isArray(s[list])) out[list] = s[list].map(o => like(samples[list], o));
   return out;
 }
 
@@ -535,7 +586,7 @@ function cache(s) {
   if (!c || c.sv !== s.sv) {
     const old = c;
     const shields = [];
-    c = { sv: s.sv, cells: new Map(), wall: new Uint8Array(COLS * ROWS), flows: [null, null, null], shields, frosts: [] };
+    c = { sv: s.sv, cells: new Map(), wall: new Uint8Array(COLS * ROWS), flows: [null, null, null], shields, frosts: [], lamps: [], presses: [] };
     c.map = s.map;
     c.seed = s.mapSeed;
     c.terrain = old?.terrain ?? generateMap(s.map, s.mapSeed);
@@ -547,6 +598,8 @@ function cache(s) {
       if (STRUCTS[st.type].blocks) c.wall[idx] = 1;
       if (st.type === 'shield') shields.push(st);
       if (st.type === 'frost') c.frosts.push(st);
+      if (st.type === 'lamp') c.lamps.push(st);
+      if (st.type === 'press') c.presses.push(st);
     }
     // A flow field reads nothing but the wall grid: Spikes laid or worn out leave it as it was, and the fields with it.
     if (old && sameBytes(old.wall, c.wall)) c.flows = old.flows;
@@ -570,9 +623,24 @@ export function visible(s, observer, target, range) {
   if (s.map === 'spire' && target.cx == null && ENEMIES[target.type]?.range && target.cd > 0)
     return dist2(observer.x, observer.y, target.x, target.y) <= (range * (s.eclipse === 'phantom_fog' ? 0.5 : 1)) ** 2;
   const view = { mapState: mapTerrain(s), eclipse: s.eclipse };
-  const sight = (ECLIPSE_HOOKS[s.eclipse]?.vision ?? mapVisionRange)(view,
+  let sight = (ECLIPSE_HOOKS[s.eclipse]?.vision ?? mapVisionRange)(view,
     { x: observer.x, y: observer.y, team: observer.team, type: observer.type, cx: observer.cx, visionRange: range }, target);
+  if (sight > 0 && sight < range) { // hidden by brush or fog, not by a pillar
+    if (observer.kind === 'kestrel' && inBrush(view.mapState, target.x, target.y)) sight = Math.min(range, sight * HEROES.kestrel.highGround.brushSight);
+    // A team's Lamps show it what stands near them. An AI enemy's `team` is the Ember it attacks, so it gets nothing from them.
+    if (observer.team >= 0 && (observer.type === undefined || observer.cx !== undefined) && lamplit(s, observer.team, target)) sight = range;
+  }
   return sight > 0 && dist2(observer.x, observer.y, target.x, target.y) <= sight ** 2;
+}
+
+function lamplit(s, team, target) {
+  const L = STRUCTS.lamp;
+  for (const st of cache(s).lamps) {
+    if (st.team !== team || st.wait > 0) continue;
+    const r = L.revealRadius + (structureAdjacencies(s).byId[st.id]?.counts.forward_bastion ? ADJACENCY_SYNERGIES.forward_bastion.effect.lampRevealBonus : 0);
+    if (dist2(st.x, st.y, target.x, target.y) <= r * r) return true;
+  }
+  return false;
 }
 
 // Each row holds the living hero centres immediately before a tick. Tick zero
@@ -619,7 +687,7 @@ const blocks = (st) => st !== undefined && STRUCTS[st.type].blocks;
 export function addStruct(s, type, team, cx, cy, ttl = 0) {
   const hp = STRUCTS[type].hp;
   const st = { id: s.nextId++, type, team, cx, cy, x: cx * CELL + CELL / 2, y: cy * CELL + CELL / 2, hp, max: hp, cd: 0, aim: 0, ttl, wait: STRUCTS[type].buildTime ?? 0, cost: STRUCTS[type].cost, placedAt: s.t,
-    tier: undefined, temper: undefined, accrued: undefined, dead: undefined };
+    tier: undefined, temper: undefined, accrued: undefined, linked: undefined, dead: undefined };
   s.structs.push(st);
   s.sv++;
   return st;
@@ -769,15 +837,71 @@ function credit(s, owner, dmg, team, source) {
   charge(h, dmg * ULT_PER_DMG * chargeRate);
 }
 
-function damageTo(h, target, dmg) {
+function damageTo(h, target, dmg, source, s) {
   dmg *= h?.damageDealtMult ?? 1;
   if (target.snared > 0) dmg *= 1 + HEROES.bramble.q.shred;
   if (h?.kind === 'dart' && (target.kind || target.type === 'spitter' || target.elite || ENEMIES[target.type]?.boss)) dmg *= 1.15;
-  return target.elite || ENEMIES[target.type]?.boss || target.hp < target.max * 0.35 ? dmg * relicBonus(h, 'executioner', 1.28) : dmg;
+  if (!h) return dmg;
+  const prize = target.elite || ENEMIES[target.type]?.boss;
+  if (h.kind === 'kestrel' && (!source || source === 'gun') && (target.marked > 0 || ENEMIES[target.type]?.boss)) dmg *= heroDef(h).gun.markedMult;
+  const resonance = trio(h, s);
+  if (source === 'ability') dmg *= resonance.abilityDmgMult ?? 1;
+  if (prize || target.kind) dmg *= resonance.eliteBossRivalMult ?? 1;
+  if (target.stun > 0 || target.root > 0 || target.frost > 0 || target.chill > 0) dmg *= 1 + stat(h, 'shatter_lens', 'ccCritBonus');
+  const execute = hasDuo(h, 'apex_hunter') ? SYNERGIES.apex_hunter.effect.executeBelow : 0.35;
+  return prize || target.hp < target.max * execute ? dmg * relicBonus(h, 'executioner', 1.28) : dmg;
+}
+
+// ---- what the Thaw adds to a unit: soaked, a barrier lent for a while, a brand
+
+/** A soaked unit takes more from Frost and Arc and wades: how much, for any soak whoever laid it. */
+const SOAK = { taken: HEROES.loom.gun.soak.taken, slow: 1 - RELICS.tidestone.stats.soakSlow };
+const soak = (o, time, slow = RELICS.tidestone.stats.soakSlow) => {
+  if (!(o.soaked >= time)) o.soaked = time;
+  if (!(o.soakSlow >= slow)) o.soakSlow = slow;
+};
+/** How fast a unit moves through the water where it stands: 1 on dry ground. The Marches' night tide floods its flats, a Tide Surge the arena's outer ring. */
+function wade(s, o) {
+  let speed = 1;
+  if (s.tideLevel === 1 && inFloodedTide(mapTerrain(s), o.x, o.y, 1)) speed = MAPS.marches.tideSpeedMult;
+  if (s.eclipse === 'tide_surge' && !inArena(o.x, o.y, ECLIPSES.tide_surge.ringInward)) speed = Math.min(speed, 1 - ECLIPSES.tide_surge.slow);
+  return speed;
+}
+/** A barrier on top of a hero's own, kept where Phoenix Protocol keeps its: the larger stands, none stack, and it goes when spent or after `time` seconds (never, with none). */
+function overshield(h, amount, time) {
+  const add = amount - (h.phoenix ?? 0);
+  if (add <= 0) return;
+  h.phoenix = amount;
+  h.phoenixTtl = time;
+  h.shieldMax += add;
+  h.shield += add;
+}
+const weaveShield = (h, s) => stat(h, 'aegis_weave', 'qShield') * (trio(h, s).shieldHealMult ?? 1);
+/** Pyre Brand: an ability's hit sets what it leaves standing alight, unless it burns already. */
+function brand(s, o, owner) {
+  const h = s.heroes[owner];
+  if (h && !o.burn && hasRelic(h, 'pyre_brand')) o.burn = { owner, ttl: stat(h, 'pyre_brand', 'abilityBurnTime'), dps: stat(h, 'pyre_brand', 'abilityBurnDps') };
+}
+/** Whether no more drops can lie (null), one can (-1), or one can in place of the old drop at this index. */
+function dropSlot(s, maxEvict = Infinity) {
+  const D = SCRAP_DROP;
+  if (s.wrecks.filter((w) => w.drop).length >= D.maxActive) {
+    const retire = s.wrecks.findIndex((w) => w.drop && w.scrap <= maxEvict && !s.heroes.some((h) => h.alive && h.scavId === w.id));
+    return retire < 0 ? null : retire;
+  }
+  return s.wrecks.length >= D.maxWrecks ? null : -1;
+}
+/** Lays a Scrap drop at a point, if the cap leaves room for one. */
+function layDrop(s, x, y, scrap, maxEvict = Infinity) {
+  const slot = dropSlot(s, maxEvict);
+  if (slot === null || pillar(s, x, y)) return;
+  if (slot >= 0) s.wrecks.splice(slot, 1);
+  s.wrecks.push({ id: s.nextId++, x, y, scrap, drop: true, dead: undefined });
 }
 
 const isSolar = s => s.phase === 'day' && (s.solar || s.eclipse === 'solar_flare');
-const scrapMult = (s, T) => (T.goldrush > 0 ? POWERUPS.goldrush.mult : 1) * (isSolar(s) ? ECLIPSES.solar_flare.scrapMult : 1) * (s.campaign ? campaignScrap(s, T) : 1);
+const scrapMult = (s, T) => (T.goldrush > 0 ? POWERUPS.goldrush.mult : 1) * (isSolar(s) ? ECLIPSES.solar_flare.scrapMult : 1)
+  * (s.eclipse === 'tide_surge' ? ECLIPSES.tide_surge.scrapMult : 1) * (s.campaign ? campaignScrap(s, T) : 1);
 
 function rewardKill(s, team, owner, bounty, rival) {
   if (team < 0) return;
@@ -793,6 +917,8 @@ function rewardKill(s, team, owner, bounty, rival) {
       if (hasRelic(h, 'adrenaline')) h.adrenaline = stat(h, 'adrenaline', 'killSpeedTime');
       h.qCd = Math.max(0, h.qCd - stat(h, 'chrono_shard', 'killQCut'));
       if (hasRelic(h, 'vampiric')) heal(s, h, h, relicFlat(h, 'vampiric', rival ? 24 : 4), false);
+      const more = h.tempo > 0 && aspectExtra(h).tempoOnKill; // a Harpoonist's kill keeps its Dash tempo going, up to twice a Dash's
+      if (more) h.tempo = Math.min(5, h.tempo + more);
       h.streak++;
       h.streakTtl = 5.5;
       if (h.streak % (h.streak <= 20 ? 5 : 10) === 0) {
@@ -807,10 +933,12 @@ function rewardKill(s, team, owner, bounty, rival) {
 function hurtEnemy(s, e, dmg, team, owner, source) {
   if (e.dead) return 0;
   if (e.turrets) dmg *= bossPhaseConfig(e.type, { turretsAlive: e.turrets.length }).taken;
-  dmg = damageTo(s.heroes[owner], e, dmg);
+  dmg = damageTo(s.heroes[owner], e, dmg, source, s);
   if (e.shred > 0) dmg *= 1 + STRUCTS.spikes.shred;
   if (e.deepBrittle > 0) dmg *= 1.25;
   else if (e.brittle > 0) dmg *= 1.15;
+  if (e.marked > 0 && team >= 0) dmg *= HEROES.kestrel.q.mark.taken; // shortcut: a mark serves every team, not only the one that laid it; record the team if rivals share marks in play
+  if (e.stance === 'anvil') dmg *= ENEMIES.chorus.stanceRules.anvil.taken;
   const soaked = Math.min(e.shield ?? 0, dmg); // an Ash Storm's shield goes first
   const dealt = Math.min(dmg, e.hp + soaked);
   credit(s, owner, dealt, team, source);
@@ -818,9 +946,11 @@ function hurtEnemy(s, e, dmg, team, owner, source) {
   e.hp -= dmg - soaked;
   if (e.hp > 0) {
     if (e.type === 'void_weaver' && !e.splitDone && !e.mirage) splitWeaver(s, e);
+    if (source === 'ability') brand(s, e, owner);
     return dealt;
   }
   e.dead = true;
+  if (e.tetherSlot !== undefined) s.heroes[e.tetherSlot].tethered = undefined;
   if (e.type === 'sapper') explodeSapper(s, e);
   if (e.mirage) return dealt;
   if (s.campaign) campaignEvent(s, 'kill', { type: e.type, elite: e.elite, id: e.id, team, owner });
@@ -829,7 +959,15 @@ function hurtEnemy(s, e, dmg, team, owner, source) {
   const isBoss = ENEMIES[e.type].boss && !e.mini;
   const prize = isBoss ? 'bossScrap' : elite ? 'eliteScrap' : null;
   const bonus = prize ? Math.round(stat(h, 'bounty_hunter', prize)) : 0;
-  const bounty = bonus + ENEMIES[e.type].bounty + (elite?.scrapBonus ?? 0) + (chain.length ? 0 : eclipsed(s, 'scrap', 0));
+  let bounty = bonus + ENEMIES[e.type].bounty + (elite?.scrapBonus ?? 0) + (chain.length ? 0 : eclipsed(s, 'scrap', 0));
+  const press = team >= 0 && cache(s).presses.find((st) => st.team === team && st.wait <= 0 && dist2(st.x, st.y, e.x, e.y) <= STRUCTS.press.radius ** 2);
+  if (press) { // the Press keeps the fraction, so kills worth one Scrap add up
+    press.accrued = (press.accrued ?? 0) + bounty * STRUCTS.press.scrapBonus;
+    const whole = Math.floor(press.accrued + 1e-9);
+    press.accrued -= whole;
+    bounty += whole;
+  }
+  if (h && (e.stun > 0 || e.root > 0 || e.frost > 0) && hasDuo(h, 'apex_hunter')) h.ult = Math.min(100, h.ult + SYNERGIES.apex_hunter.effect.apexUlt);
   rewardKill(s, team, owner, bounty, false);
   addFx(s, 'pop', e.x, e.y, ENEMIES[e.type].r * 2, -1);
   hook(s, 'death', e, team);
@@ -867,10 +1005,14 @@ function burst(s, e, team) {
 
 function hurtHero(s, h, dmg, team, owner, chill = 0, source) {
   if (!h.alive || h.godmode || team >= 0 && s.pvp === false) return;
-  dmg = damageTo(s.heroes[owner], h, dmg) * (h.damageTakenMult ?? 1);
+  dmg = damageTo(s.heroes[owner], h, dmg, source, s) * (h.damageTakenMult ?? 1);
+  if (h.marked > 0 && team >= 0) dmg *= HEROES.kestrel.q.mark.taken;
   const raw = dmg;
   if (h.sprint > 0 && SPRINT.dur - h.sprint < stat(h, 'phase_cloak', 'cloakTime'))
     dmg *= 1 - stat(h, 'phase_cloak', 'sprintReduction');
+  if (h.stationTime > 0) dmg *= 1 - stat(h, 'barge_anchor', 'anchorDR');
+  // Skyline Raider: the landing from a Jump Pad is the first seconds of its cooldown.
+  if (h.jumpCd > STRUCTS.jumppad.cd - SYNERGIES.skyline_raider.effect.landingTime && hasDuo(h, 'skyline_raider')) dmg *= 1 - SYNERGIES.skyline_raider.effect.landingDR;
   if (s.teams[h.team].unity > 0) dmg *= UNITY_BUFF.taken;
   else if (chill) h.chill = chill;
   if (h.fortify > 0) dmg *= HEROES.anvil.r.taken;
@@ -880,12 +1022,16 @@ function hurtHero(s, h, dmg, team, owner, chill = 0, source) {
   if (h.shieldMax) h.shieldCd = shieldOf(h).delay; // any hit, absorbed or not, restarts the wait
   const soaked = Math.min(h.shield, dmg);
   h.shield -= soaked;
-  if (h.phoenix && (h.phoenix -= soaked) <= 0) h.phoenix = undefined;
+  if (h.phoenix && (h.phoenix -= soaked) <= 0) h.phoenix = h.phoenixTtl = undefined;
   h.hp -= dmg - soaked;
-  if (h.hp > 0) return;
+  if (h.hp > 0) {
+    if (source === 'ability') brand(s, h, owner);
+    return;
+  }
   Object.assign(h, { hp: 0, alive: false, respawn: RESPAWN, fieldShield: 0, fieldTtl: 0, fortify: 0, overdrive: 0, rush: 0, fury: 0, sprint: 0, sprintCd: 0, stun: 0, scav: 0, scavId: 0, chill: 0, streak: 0, streakTtl: 0 });
   h.tempo = h.haste = undefined;
-  for (const key of ['burn', 'root', 'snared', 'weave', 'phoenix', 'adrenaline', 'warp', 'jumpCd', 'drift']) h[key] = undefined;
+  for (const key of ['burn', 'root', 'snared', 'weave', 'phoenix', 'adrenaline', 'warp', 'jumpCd', 'drift',
+    'soaked', 'marked', 'pollen', 'tethered', 'slipstream', 'highGround', 'stationTime', 'pollenTtl', 'phoenixTtl', 'soakSlow']) h[key] = undefined;
   if (hasDuo(h, 'phoenix_protocol')) h.respawn -= SYNERGIES.phoenix_protocol.effect.respawnCut;
   h.stats.deaths++;
   const deaths = s.matchStats.deaths;
@@ -908,6 +1054,7 @@ function hurtStruct(s, st, dmg, owner, team = s.heroes[owner]?.team ?? -1, sourc
         hasDuo(h, 'iron_fortress'))) dmg *= 1 - wallReduction;
   }
   if (st.temper > 0) dmg *= 0.8;
+  if (st.tier === 3 && s.heroes.some((h) => h.team === st.team && h.alive && trio(h, s).tier3Taken)) dmg *= TRIO_RESONANCES.bastion.effect.tier3Taken;
   if (st.type !== 'spikes' && s.teams[st.team].aegis > 0) dmg *= HEROES.forge.r.structTaken;
   s.matchStats.teams[st.team].mitigated += raw - dmg;
   credit(s, owner, Math.min(dmg, st.hp), team, source);
@@ -950,11 +1097,19 @@ const fieldStrength = (source) => source ? STRUCTS.shield.absorb * tier(source) 
 const baseShield = (s, h) => (heroDef(h).shield?.max ?? 0) + capacitor(h) + (s.teams[h.team].unity > 0 ? UNITY_BUFF.shield : 0);
 
 function heal(s, src, o, amount, charges) {
-  const a = Math.min(amount, o.max - o.hp);
+  const a = Math.min(amount * (trio(src, s).shieldHealMult ?? 1), o.max - o.hp);
   o.hp += a;
   src.stats.heal += a;
   s.matchStats.teams[src.team].heal += a;
   if (charges) charge(src, a * ULT_PER_HEAL);
+}
+
+/** A hero's repair of a structure, counted beside its healing as Forge's is. */
+function mend(s, h, st, amount) {
+  const a = Math.min(amount, st.max - st.hp);
+  st.hp += a;
+  h.stats.heal += a;
+  s.matchStats.teams[h.team].heal += a;
 }
 
 function revive(s, h, atEmber) {
@@ -987,7 +1142,13 @@ function shoot(s, x, y, angle, speed, range, dmg, team, owner) {
 /** Heroes walk through their own team's structures; a rival's blocking structure stops them. */
 export function moveHero(s, h, dx, dy, dt = 1 / 60) {
   // Retain a small share of velocity while skating (4x faster decay than raw map friction keeps Glacier classic balance tight). A blink is displacement, never momentum.
-  if (dt > 0 && s.map === 'glacier' && onIce(mapTerrain(s), h.x, h.y)) {
+  if (dt > 0 && s.map === 'barge') { // a belt carries whoever stands on it
+    const belt = conveyorForce(mapTerrain(s), h.x, h.y);
+    dx += belt.vx * dt;
+    dy += belt.vy * dt;
+  }
+  // Kestrel keeps its footing on ice.
+  if (dt > 0 && s.map === 'glacier' && h.kind !== 'kestrel' && onIce(mapTerrain(s), h.x, h.y)) {
     const keep = h.drift ? (1 - MAPS.glacier.iceFriction) ** (dt * 240) : 0;
     dx += ((h.drift?.x ?? 0) * dt - dx) * keep;
     dy += ((h.drift?.y ?? 0) * dt - dy) * keep;
@@ -1022,6 +1183,10 @@ const hostileInCell = (s, team, cx, cy) =>
   s.enemies.some((e) => !e.dead && cellOf(e.x) === cx && cellOf(e.y) === cy) ||
   s.heroes.some((h) => h.alive && h.team !== team && cellOf(h.x) === cx && cellOf(h.y) === cy);
 
+/** A finished Lamp lets its team build near it, wherever the builder stands. */
+const lampReach = (s, team, x, y) =>
+  cache(s).lamps.some((st) => st.team === team && st.wait <= 0 && dist2(st.x, st.y, x, y) <= STRUCTS.lamp.buildRadiusBonus ** 2);
+
 /** Why hero i may not build this here, or null if they may. */
 export function canBuild(s, i, type, cx, cy) {
   const h = s.heroes[i];
@@ -1030,12 +1195,14 @@ export function canBuild(s, i, type, cx, cy) {
   if (!Number.isInteger(cx) || !Number.isInteger(cy) || !onLand(cx, cy)) return 'bounds';
   if (cache(s).wall[cy * COLS + cx] === 2) return 'terrain';
   const x = cx * CELL + CELL / 2, y = cy * CELL + CELL / 2;
-  if (dist2(h.x, h.y, x, y) > BUILD_RANGE * BUILD_RANGE) return 'range';
+  if (dist2(h.x, h.y, x, y) > BUILD_RANGE * BUILD_RANGE && !lampReach(s, h.team, x, y)) return 'range';
   const st = structAt(s, cx, cy);
   if (st) { // the same again on our own finished structure is an upgrade: it stands already, so only the Scrap can stop it
     if (st.team !== h.team || st.type !== type || st.tier >= 3 || st.ttl > 0 || st.wait > 0) return 'occupied';
     return s.teams[h.team].scrap < upgradeCost(h.kind, type, (st.tier ?? 1) + 1, h) ? 'scrap' : null;
   }
+  const cap = STRUCTS[type].maxPerTeam;
+  if (cap && s.structs.reduce((n, o) => n + (o.type === type && o.team === h.team ? 1 : 0), 0) >= cap) return 'limit';
   if (nearLivingEmber(s, x, y, 60, -1)) return 'ember';
   if (nearLivingEmber(s, x, y, NO_BUILD_NEAR_RIVAL, h.team)) return 'rival';
   if (STRUCTS[type].blocks && hostileInCell(s, h.team, cx, cy)) return 'unit';
@@ -1062,12 +1229,12 @@ function tryBuild(s, h, b) {
     st.cost = paid;
   }
   // A fortified build retains its bonus through an upgrade, but cannot earn it twice.
-  st.hp = st.max = Math.max(baseHp, base * relicBonus(h, 'fortifier', 1.2)) * tier(st);
+  st.hp = st.max = Math.max(baseHp, base * relicBonus(h, 'fortifier', 1.2)) * tier(st) * (st.tier === 3 ? trio(h, s).tier3HpMult ?? 1 : 1);
 }
 
 function tryRemove(s, h, r) {
   const st = structAt(s, r.cx, r.cy);
-  if (!st || st.team !== h.team || st.ttl > 0 || dist2(h.x, h.y, st.x, st.y) > BUILD_RANGE * BUILD_RANGE) return;
+  if (!st || st.team !== h.team || st.ttl > 0 || (dist2(h.x, h.y, st.x, st.y) > BUILD_RANGE * BUILD_RANGE && !lampReach(s, h.team, st.x, st.y))) return;
   s.teams[h.team].scrap += refundAmount(st, s.t);
   removeStruct(s, st);
 }
@@ -1078,7 +1245,7 @@ export function dash(s, h, mx, my) {
 }
 
 export function vanguardLunge(s, h, mx, my) {
-  lunge(s, h, mx, my, h.aspect === 1 ? alternate.anvil.q.lunge : HEROES.anvil.q.lunge);
+  lunge(s, h, mx, my, heroDef(h).q.lunge);
 }
 
 function lunge(s, h, mx, my, distance) {
@@ -1101,22 +1268,27 @@ export const heroFireMult = (h, s) => (h.overdrive > 0 ? HEROES.dart.r.mult : 1)
  */
 export function triage(s, h, mx, my) {
   if (h.kind !== 'patch' || !(mx || my)) return false;
-  const T = HEROES.patch.triage, len = Math.hypot(mx, my);
+  const T = HEROES.patch.triage, len = Math.hypot(mx, my), below = aspectExtra(h).triage?.below ?? T.below;
   // Injured: a living teammate under `below` of their health, wherever they are. One who is down is no patient: there is nothing to Mend.
   // Towards: within the cone, about 45 degrees either side of the straight line to them, so that circling a fight is not a rush to it.
   return s.heroes.some((o) => {
-    if (o.team !== h.team || o.i === h.i || !o.alive || o.hp >= o.max * T.below) return false; // by slot: the client asks with a copy of the hero
+    if (o.team !== h.team || o.i === h.i || !o.alive || o.hp >= o.max * below) return false; // by slot: the client asks with a copy of the hero
     const dx = o.x - h.x, dy = o.y - h.y;
     return mx * dx + my * dy > T.cone * len * Math.hypot(dx, dy);
   });
 }
+/** Hearth Compass: is its holder out of building reach of its own Ember? */
+const roaming = (s, h) => hasRelic(h, 'hearth_compass') && s.teams[h.team] !== undefined &&
+  dist2(h.x, h.y, s.teams[h.team].ember.x, s.teams[h.team].ember.y) > BUILD_RANGE * BUILD_RANGE;
 /** World units a second. Pass the match for the Core blessing and movement direction for Triage. */
 export const heroSpeed = (h, s, mx = 0, my = 0) =>
   heroDef(h).speed * (h.rush > 0 ? POWERUPS.rush.speed : 1) * (s && triage(s, h, mx, my) ? HEROES.patch.triage.speed : 1)
   * (h.adrenaline > 0 ? 1 + stat(h, 'adrenaline', 'killSpeed') : 1)
   * (h.warp > 0 ? 1 + SYNERGIES.time_warp.effect.haste : 1)
-  * (h.sprint > 0 ? SPRINT.mult : 1) * (s && s.teams[h.team]?.coreBuff > 0 ? CORE_BUFF.speed : 1)
-  * (h.tempo > 0 ? 1.15 : 1) * (h.haste > 0 ? 1.2 : 1)
+  * (h.sprint > 0 && !(h.tethered > 0) ? SPRINT.mult * (aspectExtra(h).sprintMult ?? 1) : 1) * (s && s.teams[h.team]?.coreBuff > 0 ? CORE_BUFF.speed : 1)
+  * (h.tempo > 0 ? 1.15 : 1) * (h.haste > 0 ? 1.2 : 1) * (h.slipstream > 0 ? HEROES.loom.undertow.speed : 1)
+  * Math.min(h.soaked > 0 ? 1 - (h.soakSlow ?? RELICS.tidestone.stats.soakSlow) : 1, s ? wade(s, h) : 1) // the deeper water counts, not both
+  * (s && roaming(s, h) ? 1 + stat(h, 'hearth_compass', 'roamBonus') : 1)
   * (s?.teams[h.team]?.unity > 0 ? UNITY_BUFF.speed : h.chill > 0 ? 0.8 : 1) * relicBonus(h, 'swiftstep', 1.14);
 
 /**
@@ -1127,22 +1299,23 @@ export function canCast(s, h, key) {
   if (!h.alive || h.stun > 0) return false;
   if (key === 'r') return h.ult >= 100;
   const q = heroDef(h).q;
-  if (h.root > 0 && ['anvil', 'dart', 'prism'].includes(h.kind)) return false;
+  if ((h.root > 0 || h.tethered > 0) && ['anvil', 'dart', 'prism', 'kestrel'].includes(h.kind)) return false; // a Q that moves its hero
   if (h.kind === 'cog' && s.disabledStructs?.includes('turret')) return false;
   return h.qCd <= 0 && (h.kind !== 'forge' || s.structs.some((st) => st.team === h.team && st.hp < st.max && dist2(h.x, h.y, st.x, st.y) <= q.r * q.r));
 }
 
 /** Q, once canCast allows it. Returns false if nothing happened, so the cooldown is not spent. */
 function ability(s, h, mx, my) {
-  const q = heroDef(h).q;
+  const def = heroDef(h), q = def.q, extra = aspectExtra(h);
   if (h.kind === 'anvil') {
     vanguardLunge(s, h, mx, my);
+    const facing = (o) => !extra.barrierCone || inCone(h, o, extra.barrierCone); // a Gatekeeper's slam goes the way it aims
     const blast = (o) => {
       o.stun = o.i === undefined ? q.stun : q.stun / 2;
       nudge(s, o, ...push(h, o, q.push));
     };
     for (const e of s.enemies) {
-      if (e.dead || dist2(h.x, h.y, e.x, e.y) > q.r * q.r) continue;
+      if (e.dead || dist2(h.x, h.y, e.x, e.y) > q.r * q.r || !facing(e)) continue;
       hurtEnemy(s, e, q.dmg, h.team, h.i, 'ability');
       blast(e);
       e.frost = Math.max(e.frost ?? 0, 2);
@@ -1150,11 +1323,12 @@ function ability(s, h, mx, my) {
       e.tauntTtl = q.taunt;
     }
     for (const o of s.heroes) {
-      if (s.pvp === false || !o.alive || o.team === h.team || dist2(h.x, h.y, o.x, o.y) > q.r * q.r) continue;
+      if (s.pvp === false || !o.alive || o.team === h.team || dist2(h.x, h.y, o.x, o.y) > q.r * q.r || !facing(o)) continue;
       hurtHero(s, o, q.dmg, h.team, h.i, 0, 'ability');
       if (o.alive) blast(o);
     }
     addFx(s, 'ring', h.x, h.y, q.r, h.team, h.i);
+    if (extra.barrierTime) overshield(h, 60 * (trio(h, s).shieldHealMult ?? 1), extra.barrierTime);
   } else if (h.kind === 'dart') {
     addFx(s, 'dash', h.x, h.y, 22, h.team, h.i);
     dash(s, h, mx, my);
@@ -1167,17 +1341,30 @@ function ability(s, h, mx, my) {
       o.haste = 2.5;
     }
     addFx(s, 'heal', h.x, h.y, q.r, h.team, h.i);
+    if (extra.blossom) zone(s, 'blossom', h, h.x, h.y, extra.blossom.time, { r: BLOSSOM_R });
   } else if (h.kind === 'forge') {
     let fixed = 0;
+    const mended = [];
     for (const st of s.structs) {
       if (st.team !== h.team || st.hp >= st.max || dist2(h.x, h.y, st.x, st.y) > q.r * q.r) continue;
       const a = Math.min(q.repair, st.max - st.hp);
       st.hp += a;
       st.temper = 5;
       fixed += a;
+      mended.push(st);
     }
+    // A Ringmaster's repair arcs on, once, to what stands beside each piece it mended.
+    if (extra.reforgeArc) for (const st of [...mended]) for (const [dx, dy] of DIRS) {
+      const o = structAt(s, st.cx + dx, st.cy + dy);
+      if (!o || o.team !== h.team || o.hp >= o.max || mended.includes(o)) continue;
+      const a = Math.min(q.repair * extra.reforgeArc, o.max - o.hp);
+      o.hp += a;
+      fixed += a;
+      mended.push(o);
+    }
+    const shield = 25 * (trio(h, s).shieldHealMult ?? 1);
     for (const o of s.heroes) if (o.alive && o.team === h.team && dist2(h.x, h.y, o.x, o.y) <= q.r * q.r) {
-      o.shield = Math.min(o.shieldMax, o.shield + 25);
+      o.shield = Math.min(o.shieldMax, o.shield + shield);
     }
     charge(h, fixed * ULT_PER_HEAL);
     s.matchStats.teams[h.team].heal += fixed;
@@ -1188,12 +1375,47 @@ function ability(s, h, mx, my) {
     lunge(s, h, mx, my, q.dist);
   } else if (h.kind === 'cinder' || h.kind === 'bramble') {
     // Inputs carry a bearing, so centre the cast on the nearest foe along it.
-    const target = aimedTarget(s, h, q.range);
-    const range = target ? Math.hypot(target.x - h.x, target.y - h.y) : q.range;
+    const range = aimedRange(s, h, q.range);
     const x = h.x + Math.cos(h.aim) * range, y = h.y + Math.sin(h.aim) * range;
     if (pillar(s, x, y)) return false;
     if (h.kind === 'cinder') zone(s, 'flameWall', h, x, y, q.time, { aim: h.aim, w: q.width });
     else zone(s, 'mine', h, x, y, q.ttl);
+  } else if (h.kind === 'loom') { // Breakwater Surge: a wave down its aim
+    foesIn(s, h.team, h, q.range, (o) => {
+      if (!inCone(h, o, q.arc)) return;
+      hitUnit(s, o, q.dmg, h.team, h.i, 'ability');
+      if (!ENEMIES[o.type]?.boss) nudge(s, o, ...push(h, o, q.push));
+    });
+    // It washes out what other teams and the night have laid on the ground in its path.
+    if (s.zones) for (const z of s.zones) {
+      if (z.team !== h.team && (z.team < 0 || s.pvp !== false) && WASHED.includes(z.kind) &&
+          dist2(h.x, h.y, z.x, z.y) <= q.range ** 2 && inCone(h, z, q.arc)) z.ttl = 0;
+    }
+    const shield = q.shield * (trio(h, s).shieldHealMult ?? 1);
+    for (const o of s.heroes) if (o.alive && o.team === h.team && dist2(h.x, h.y, o.x, o.y) <= def.undertow.r ** 2) {
+      overshield(o, shield, q.shieldTime);
+      o.slipstream = def.undertow.time;
+    }
+    zone(s, 'breakwater', h, h.x, h.y, 0.45, { aim: h.aim, r: q.range });
+    addFx(s, 'breakwater', h.x, h.y, q.range, h.team, h.i).aim = h.aim;
+  } else if (h.kind === 'vesper') { // Seedling Pod
+    const range = aimedRange(s, h, q.range);
+    const x = h.x + Math.cos(h.aim) * range, y = h.y + Math.sin(h.aim) * range;
+    if (pillar(s, x, y)) return false;
+    const pods = s.zones?.filter((z) => z.kind === 'rootling' && z.owner === h.i) ?? [];
+    if (pods.length >= q.max) burstRootling(s, pods[0]); // the oldest makes room
+    zone(s, 'rootling', h, x, y, q.ttl, { hp: q.hp, max: q.hp, cd: 0 });
+  } else if (h.kind === 'kestrel') { // Harpoon Tether: to the first thing down its aim that will hold a hook
+    const { reach, hooked } = harpoonReach(s, h, q.range);
+    if (!reach) return false;
+    addFx(s, 'harpoon', h.x, h.y, reach, h.team, h.i).aim = h.aim;
+    if (hooked) {
+      hitUnit(s, hooked, q.dmg, h.team, h.i, 'ability');
+      if (!hooked.dead && hooked.alive !== false) hooked.marked = q.mark.time;
+    }
+    // shortcut: the pull is one blink, so q.pullSpeed is not read; walk it over several ticks if the flight should be seen
+    lunge(s, h, 0, 0, Math.max(0, reach - (hooked ? HERO_R + 16 : 0)));
+    h.highGround = def.highGround.time;
   } else {
     const cx = cellOf(h.x), cy = cellOf(h.y);
     const spot = [[0, 0], ...DIRS].find(([dx, dy]) => {
@@ -1203,6 +1425,7 @@ function ability(s, h, mx, my) {
     if (!spot) return false;
     const st = addStruct(s, 'turret', h.team, cx + spot[0], cy + spot[1], q.ttl);
     st.hp = st.max = q.hp * relicBonus(h, 'fortifier', 1.2);
+    if (extra.sentryAdjacency) st.linked = true; // a Bargewright's Sentry takes its place in Adjacency Synergies
   }
   return true;
 }
@@ -1229,8 +1452,25 @@ function ultimate(s, h) {
       if (!o.alive) revive(s, o, false);
       heal(s, h, o, o.max, false); // no charge from its own healing, or it would refill itself
     }
-  } else if (h.kind === 'forge') s.teams[h.team].aegis = r.time;
-  else if (h.kind === 'cinder') zone(s, 'nova', h, h.x, h.y, 0.6, { radius: 0 });
+  } else if (h.kind === 'forge') {
+    const T = s.teams[h.team];
+    T.aegis = r.time;
+    if (T.ember.hp > 0) T.ember.hp = Math.min(T.ember.max, T.ember.hp + (aspectExtra(h).aegisEmberHeal ?? 0));
+  } else if (h.kind === 'loom') { // Maelstrom Well
+    const range = aimedRange(s, h, r.range), x = h.x + Math.cos(h.aim) * range, y = h.y + Math.sin(h.aim) * range;
+    zone(s, 'maelstrom', h, x, y, r.time, { r: r.r });
+    addFx(s, 'maelstrom', x, y, r.r, h.team, h.i);
+  } else if (h.kind === 'vesper') { // Canopy Bloom
+    zone(s, 'canopy', h, h.x, h.y, r.time, { r: r.r, hits: [] });
+    addFx(s, 'canopy', h.x, h.y, r.r, h.team, h.i);
+  } else if (h.kind === 'kestrel') { // Provident Salvo: shells walked out along its aim, each a little later
+    const mid = clamp(aimedRange(s, h, r.range), r.spacing, r.range - r.spacing);
+    for (let k = 0; k < r.shells; k++) {
+      const d = mid + (k - (r.shells - 1) / 2) * r.spacing, fuse = r.windup + k * r.interval;
+      zone(s, 'salvo', h, h.x + Math.cos(h.aim) * d, h.y + Math.sin(h.aim) * d, fuse,
+        { r: r.r, aim: h.aim, windup: fuse, scrap: k === r.shells - 1 ? r.crateScrap : undefined });
+    }
+  } else if (h.kind === 'cinder') zone(s, 'nova', h, h.x, h.y, 0.6, { radius: 0 });
   else if (h.kind === 'prism') zone(s, 'orbital', h, h.x, h.y, r.windup, { aim: h.aim, w: r.width, windup: r.windup });
   else if (h.kind === 'bramble') zone(s, 'dome', h, h.x, h.y, r.time, { r: r.r });
   else {
@@ -1246,10 +1486,34 @@ function decay(unit, dt, keys) {
 }
 
 function zone(s, kind, h, x, y, ttl, extra) {
-  const z = { id: s.nextId++, kind, x, y, ttl, team: h.team, owner: h.i, ...extra };
+  // One layout for every area. A kind leaves what it does not use undefined, and JSON leaves that out.
+  const z = { id: s.nextId++, kind, x, y, ttl, team: h.team, owner: h.i, r: undefined, aim: undefined, windup: undefined, hp: undefined, max: undefined,
+    w: undefined, radius: undefined, dmg: undefined, hot: undefined, fromX: undefined, fromY: undefined, cd: undefined, scrap: undefined, hits: undefined };
+  if (extra) for (const key in extra) z[key] = extra[key];
   keepIn(z, 1);
   (s.zones ??= []).push(z);
   return z;
+}
+
+const BLOSSOM_R = 80;
+/** What a Breakwater Surge washes off the ground. */
+const WASHED = ['flameWall', 'mine', 'embers', 'obelisk', 'blossom', 'canopy', 'maelstrom'];
+/** Is `o` within `arc` radians of the way `from` aims, at any distance? */
+const inCone = (from, o, arc) =>
+  (o.x - from.x) * Math.cos(from.aim) + (o.y - from.y) * Math.sin(from.aim) >= Math.hypot(o.x - from.x, o.y - from.y) * Math.cos(arc / 2);
+
+/** A Rootling at its end, whichever way that came: it bursts into a mist that mends. */
+function burstRootling(s, z) {
+  const mist = heroDef(s.heroes[z.owner]).q.mist;
+  addFx(s, 'rootling', z.x, z.y, mist.r, z.team, z.owner);
+  Object.assign(z, { kind: 'blossom', ttl: mist.time, r: mist.r, hp: undefined, max: undefined, cd: undefined });
+}
+
+/** Damage to an area that has health: a Decoy and an Obelisk go when it is gone, a Rootling bursts. */
+function hitZone(s, z, dmg) {
+  if ((z.hp -= dmg) > 0) return;
+  if (z.kind === 'rootling') burstRootling(s, z);
+  else z.ttl = 0;
 }
 
 function foesIn(s, team, point, radius, apply) {
@@ -1268,12 +1532,16 @@ function hitUnit(s, o, dmg, team, owner, source) {
 }
 
 function ignite(o, h) {
-  if (!o.dead && o.hp > 0) o.burn = { owner: h.i, ttl: heroDef(h).gun.burn.time };
+  if (!o.dead && o.hp > 0) o.burn = { owner: h.i, ttl: heroDef(h).gun.burn.time, dps: undefined };
 }
 
 function tickBurn(s, o, dt) {
   const burn = o.burn, h = s.heroes[burn.owner];
-  hitUnit(s, o, Math.min(dt, burn.ttl) * heroDef(h).gun.burn.dps, h.team, h.i, 'gun');
+  // A Pyre Brand's burn carries its own rate; Cinder's is its gun's.
+  const mult = trio(h, s).abilityDmgMult ?? 1;
+  const ult = h.ult;
+  hitUnit(s, o, Math.min(dt, burn.ttl) * (burn.dps ?? heroDef(h).gun.burn.dps) * mult, h.team, h.i, burn.dps ? 'relic' : 'gun');
+  if (burn.dps !== undefined) h.ult = ult;
   if ((burn.ttl -= dt) <= 0) o.burn = undefined;
   return o.dead || o.alive === false;
 }
@@ -1288,6 +1556,26 @@ function inLane(origin, o, range, width, back = 0) {
   const x = o.x - origin.x, y = o.y - origin.y, c = Math.cos(origin.aim), t = Math.sin(origin.aim);
   const along = x * c + y * t;
   return along >= -back && along <= range && Math.abs(y * c - x * t) <= width / 2;
+}
+
+/** How far along its aim a hero's cast lands: on the nearest foe that way, or at full range. An input carries a bearing, not a point. */
+function aimedRange(s, h, range) {
+  const target = aimedTarget(s, h, range);
+  return target ? Math.hypot(target.x - h.x, target.y - h.y) : range;
+}
+
+/** Where Kestrel's Harpoon Tether ends along h.aim: the first foe, or a blocking pillar or friendly wall in front of it. */
+export function harpoonReach(s, h, range = heroDef(h).q.range) {
+  const foe = aimedTarget(s, h, range), c = Math.cos(h.aim), t = Math.sin(h.aim);
+  let reach = foe ? Math.hypot(foe.x - h.x, foe.y - h.y) : 0, hooked = foe;
+  for (let d = CELL; d <= (foe ? reach : range); d += CELL / 2) {
+    const x = h.x + c * d, y = h.y + t * d, st = structAt(s, cellOf(x), cellOf(y));
+    if (!pillar(s, x, y) && !(blocks(st) && st.team === h.team)) continue;
+    reach = d;
+    hooked = null;
+    break;
+  }
+  return { reach, hooked };
 }
 
 function aimedTarget(s, h, range) {
@@ -1305,6 +1593,7 @@ function aimedTarget(s, h, range) {
 function updateZones(s, dt) {
   if (!s.zones) return;
   for (const z of s.zones) {
+    if (z.ttl <= 0) continue; // ended from outside this tick: washed away, or shot down
     const h = s.heroes[z.owner], def = h && heroDef(h);
     const slice = Math.min(dt, z.ttl);
     z.ttl -= dt;
@@ -1359,6 +1648,58 @@ function updateZones(s, dt) {
       const { r, dmg } = ECLIPSES.solar_flare;
       for (const o of s.heroes) if (dist2(o.x, o.y, z.x, z.y) <= r ** 2) hurtHero(s, o, dmg, -1, -1);
       addFx(s, 'eruption', z.x, z.y, r, -1);
+    } else if (z.kind === 'maelstrom') {
+      const r = def.r, ult = h.ult;
+      foesIn(s, z.team, z, z.r, o => {
+        hitUnit(s, o, r.dps * slice, z.team, z.owner, 'ability');
+        const d = Math.hypot(z.x - o.x, z.y - o.y), pull = Math.min(d, r.pull * slice);
+        if (d > 1 && !ENEMIES[o.type]?.boss) nudge(s, o, (z.x - o.x) / d * pull, (z.y - o.y) / d * pull);
+      });
+      h.ult = ult; // as with Supernova
+    } else if (z.kind === 'rootling') {
+      const q = def.q;
+      if (z.ttl <= 0) {
+        burstRootling(s, z);
+        continue;
+      }
+      if (h.alive && def.symbiosis && dist2(h.x, h.y, z.x, z.y) <= def.symbiosis.r ** 2) z.hp = Math.min(z.max, z.hp + def.symbiosis.hps * slice);
+      const foe = nearestHostile(s, z.team, z.x, z.y, q.range);
+      if (!foe) continue;
+      const d = Math.hypot(foe.x - z.x, foe.y - z.y), reach = (foe.i === undefined ? enemyRadius(foe) : HERO_R) + 12;
+      if (d > reach) {
+        const hop = Math.min(d - reach, q.speed * slice), x = z.x + (foe.x - z.x) / d * hop, y = z.y + (foe.y - z.y) / d * hop;
+        if (!pillar(s, x, y)) {
+          z.x = x;
+          z.y = y;
+        }
+      } else if ((z.cd -= slice) <= 0) {
+        z.cd = 1 / q.rate;
+        hitUnit(s, foe, q.dmg, z.team, z.owner, 'ability');
+      }
+    } else if (z.kind === 'blossom') { // a Rootling's mist, or a Botanist's bloom
+      const hps = h.kind === 'vesper' ? def.q.mist.heal / def.q.mist.time : aspectExtra(h).blossom.hps;
+      for (const o of s.heroes) if (o.alive && o.team === z.team && o.hp < o.max && dist2(o.x, o.y, z.x, z.y) <= z.r ** 2) heal(s, h, o, hps * slice, true);
+    } else if (z.kind === 'canopy') {
+      const r = def.r, inside = [];
+      for (const o of s.heroes) if (o.alive && o.team === z.team && o.hp < o.max && dist2(o.x, o.y, z.x, z.y) <= z.r ** 2) heal(s, h, o, r.hps * slice, false);
+      foesIn(s, z.team, z, z.r, o => { // roots a foe as it comes in, and again if it leaves and comes back
+        const key = hitKey(o);
+        inside.push(key);
+        if (!z.hits.includes(key)) o.root = Math.max(o.root ?? 0, r.root);
+      });
+      z.hits = inside;
+    } else if (z.kind === 'salvo' && z.ttl <= 0) {
+      const r = def.r, ult = h.ult;
+      foesIn(s, z.team, z, z.r, o => hitUnit(s, o, r.dmg, z.team, z.owner, 'ability'));
+      h.ult = ult; // as with Supernova
+      addFx(s, 'salvo', z.x, z.y, z.r, z.team, z.owner);
+      if (z.scrap) layDrop(s, z.x, z.y, z.scrap);
+    } else if (z.kind === 'obelisk') {
+      for (const e of s.enemies) if (!e.dead && dist2(e.x, e.y, z.x, z.y) <= z.r ** 2) e.haste = 0.25; // a short timer renewed each tick, as a Frost Pylon's slow is
+    } else if (z.kind === 'shroud_meteor' && z.ttl <= 0) shroudImpact(s, z);
+    else if (z.kind === 'living_grove') {
+      const mend = SHRINES.root_shrine.healPerSec * slice;
+      for (const o of s.heroes) if (o.alive && o.team === z.team && dist2(o.x, o.y, z.x, z.y) <= z.r ** 2) o.hp = Math.min(o.max, o.hp + mend);
     }
   }
   compact(s.zones, hasTtl);
@@ -1366,7 +1707,7 @@ function updateZones(s, dt) {
 }
 
 function rollRelics(s, h, previous = []) {
-  const allowed = s.campaign?.canonLock ? RELIC_IDS.filter((id) => !(id in EXTRA_RELICS)) : RELIC_IDS;
+  const allowed = s.campaign?.canonLock ? RELIC_IDS.filter((id) => !(id in EXTRA_RELICS) && !(id in THAW_RELICS)) : RELIC_IDS;
   const unowned = allowed.filter((id) => !hasRelic(h, id));
   const fresh = unowned.filter((id) => !previous.includes(id));
   const pool = fresh.length >= 3 ? fresh : unowned;
@@ -1469,14 +1810,29 @@ function updateHero(s, h, raw, dt) {
     return;
   }
   if (h.burn && tickBurn(s, h, dt)) return;
-  if (h.root || h.snared || h.weave || h.adrenaline || h.warp || h.jumpCd)
-    decay(h, dt, ['root', 'snared', 'weave', 'adrenaline', 'warp', 'jumpCd']);
+  if (h.root || h.snared || h.weave || h.adrenaline || h.warp || h.jumpCd || h.soaked || h.marked || h.tethered || h.slipstream || h.highGround)
+    decay(h, dt, ['root', 'snared', 'weave', 'adrenaline', 'warp', 'jumpCd', 'soaked', 'marked', 'tethered', 'slipstream', 'highGround']);
+  if (!h.soaked && h.soakSlow !== undefined) h.soakSlow = undefined;
+  if (h.pollenTtl !== undefined && (h.pollenTtl -= dt) <= 0) h.pollen = h.pollenTtl = undefined;
+  if (h.phoenixTtl !== undefined && (h.phoenixTtl -= dt) <= 0) h.phoenix = h.phoenixTtl = undefined; // a lent barrier runs out, and shieldMax below drops with it
+  if (h.hp < h.max && hasRelic(h, 'graft_sap')) {
+    const r = stat(h, 'graft_sap', 'nearStructRadius');
+    if (s.structs.some((st) => st.team === h.team && dist2(h.x, h.y, st.x, st.y) <= r * r)) heal(s, h, h, stat(h, 'graft_sap', 'nearStructRegen') * dt, false);
+  }
   if (h.hp < h.max && hasRelic(h, 'ember_heart')) {
     const em = s.teams[h.team].ember;
     if (dist2(h.x, h.y, em.x, em.y) <= stat(h, 'ember_heart', 'emberRadius') ** 2)
       heal(s, h, h, stat(h, 'ember_heart', 'emberRegen') * dt, false);
   }
   const def = heroDef(h);
+  // Vesper's Symbiosis and the Living Bastion duo mend the team's structures near their hero.
+  const tend = def.symbiosis, graft = hasDuo(h, 'living_bastion') ? SYNERGIES.living_bastion.effect : null;
+  if (tend || graft) for (const st of s.structs) {
+    if (st.team !== h.team || st.hp >= st.max) continue;
+    const d = dist2(h.x, h.y, st.x, st.y);
+    const rate = (tend && d <= tend.r ** 2 ? tend.hps : 0) + (graft && d <= graft.structRegenRadius ** 2 ? graft.structRegen : 0);
+    if (rate) mend(s, h, st, rate * dt);
+  }
   h.fireCd = Math.max(-dt, h.fireCd - dt); // may sit one tick below zero so the average fire rate is exact
   h.qCd = Math.max(0, h.qCd - dt);
   h.fortify = Math.max(0, h.fortify - dt);
@@ -1509,7 +1865,7 @@ function updateHero(s, h, raw, dt) {
     h.fieldShield = 0;
   }
   const retained = h.fieldTtl > 0 ? h.fieldShield : 0;
-  h.shieldMax = baseMax + Math.max(field, retained) + (h.phoenix ?? 0) + (h.weave ? stat(h, 'aegis_weave', 'qShield') : 0);
+  h.shieldMax = baseMax + Math.max(field, retained) + (h.phoenix ?? 0) + (h.weave ? weaveShield(h, s) : 0);
   const refillCap = baseMax + field;
   if (h.shieldCd === 0 && h.shield < refillCap) {
     const rate = shieldOf(h).rate * (source ? structRate(s, source) : 1);
@@ -1522,7 +1878,7 @@ function updateHero(s, h, raw, dt) {
     return;
   }
 
-  if (inp.sprint === true && h.sprintCd <= 0) {
+  if (inp.sprint === true && h.sprintCd <= 0 && !(h.tethered > 0)) {
     h.sprint = SPRINT.dur;
     h.sprintCd = SPRINT.cd;
     addFx(s, 'sprint', h.x, h.y, 26, h.team, h.i);
@@ -1534,15 +1890,20 @@ function updateHero(s, h, raw, dt) {
     mx /= len;
     my /= len;
   }
+  // Barge Anchor: how long its holder has stood still. Capped, so it does not go on changing on the wire.
+  if (hasRelic(h, 'barge_anchor') && !(mx || my)) h.stationTime = Math.min(9, (h.stationTime ?? 0) + dt);
+  else if (h.stationTime !== undefined) h.stationTime = undefined;
   const speed = heroSpeed(h, s, mx, my);
   if (!(h.root > 0)) moveHero(s, h, mx * speed * dt, my * speed * dt, dt);
+  if ((s.tideLevel === 1 || s.eclipse === 'tide_surge') && wade(s, h) < 1) soak(h, 0.5);
 
   const under = structAt(s, cellOf(h.x), cellOf(h.y));
   if (under?.type === 'jumppad' && under.team === h.team && under.wait <= 0 && !h.jumpCd && !h.root &&
       dist2(h.x, h.y, under.x, under.y) <= STRUCTS.jumppad.triggerR ** 2) {
     addFx(s, 'jump', h.x, h.y, 32, h.team);
-    lunge(s, h, 0, 0, STRUCTS.jumppad.launchDist);
+    lunge(s, h, 0, 0, STRUCTS.jumppad.launchDist * (hasDuo(h, 'skyline_raider') ? 1 + SYNERGIES.skyline_raider.effect.launchBonus : 1));
     h.jumpCd = STRUCTS.jumppad.cd;
+    if (def.highGround) h.highGround = def.highGround.time;
   }
   if (s.pvp !== false && under && under.type === 'spikes' && under.team !== h.team) {
     const d = Math.min(STRUCTS.spikes.dps * tier(under) * structRate(s, under) * dt, under.hp / STRUCTS.spikes.wearMult);
@@ -1556,14 +1917,15 @@ function updateHero(s, h, raw, dt) {
     h.fireCd += 1 / (g.rate * heroFireMult(h, s));
     h.shotsFired++;
     const speed = g.speed * relicBonus(h, 'rapidbolt', 1.12);
-    const dmg = g.dmg * (h.tempo > 0 ? 1.25 : 1) * (s.teams[h.team].coreBuff > 0 ? CORE_BUFF.dmg : 1) * (h.fury > 0 ? POWERUPS.fury.mult : 1) * relicBonus(h, 'hollowpoint', 1.16);
+    const dmg = g.dmg * (h.tempo > 0 ? 1.25 : 1) * (s.teams[h.team].coreBuff > 0 ? CORE_BUFF.dmg : 1) * (h.fury > 0 ? POWERUPS.fury.mult : 1) * relicBonus(h, 'hollowpoint', 1.16) * (h.highGround > 0 ? def.highGround.dmg : 1);
     const arcVolley = h.shotsFired % 4 === 0 && hasRelic(h, 'arc_coil');
+    const rail = g.pierce ?? aspectExtra(h).pierce; // a Harpoonist's bolt goes through one
     let centre = null, closest = Infinity;
     if (g.cone) fireCone(s, h, g, dmg, arcVolley);
     else for (let p = 0; p < g.pellets; p++) {
       const offset = (rand(s) - 0.5) * g.spread;
       const sh = shoot(s, h.x, h.y, h.aim + offset, speed, g.range, dmg, h.team, h.i);
-      if (g.pierce) sh.rail = g.pierce;
+      if (rail) sh.rail = rail;
       if (g.bounces) sh.bounces = g.bounces;
       if (hasRelic(h, 'ricochet')) sh.ricochet = true;
       if (hasRelic(h, 'pierce')) sh.pierce = relicFlat(h, 'pierce', hasDuo(h, 'gatling') ? 0.8 : 0.65);
@@ -1574,10 +1936,13 @@ function updateHero(s, h, raw, dt) {
     }
     if (centre) centre.arc = true; // one arc per volley, even with the scattergun
   }
+  const before = h.stats.dmg + h.stats.heal;
   if (inp.q && canCast(s, h, 'q') && ability(s, h, mx, my)) {
-    h.qCd = def.q.cd * relicBonus(h, 'overcharge', 0.82);
+    h.qCd = def.q.cd * relicBonus(h, 'overcharge', 0.82) * (trio(h, s).qHasteMult ?? 1);
+    // shortcut: Echo Chime hears only a Q that hits or heals as it is cast, not one that lands later (a flame wall, a mine); follow the zone's first hit if those should count
+    if (h.stats.dmg + h.stats.heal > before) h.qCd *= 1 - stat(h, 'echo_chime', 'echoRefund');
     if (hasRelic(h, 'aegis_weave')) {
-      const extra = stat(h, 'aegis_weave', 'qShield');
+      const extra = weaveShield(h, s);
       if (!h.weave) h.shieldMax += extra;
       h.shield = Math.min(h.shieldMax, h.shield + extra);
       h.weave = stat(h, 'aegis_weave', 'qShieldTime');
@@ -1596,6 +1961,10 @@ function updateHero(s, h, raw, dt) {
       const scrap = Math.round(wreck.scrap * (wreck.drop && hasDuo(h, 'greed_engine') ? 1 + SYNERGIES.greed_engine.effect.dropBonus : 1) * relicBonus(h, 'salvager', 1.25) * scrapMult(s, s.teams[h.team]));
       s.teams[h.team].scrap += scrap;
       h.stats.scrap += scrap;
+      if (hasRelic(h, 'slag_capacitor')) {
+        overshield(h, stat(h, 'slag_capacitor', 'scavShield') * (trio(h, s).shieldHealMult ?? 1));
+        h.ult = Math.min(100, h.ult + stat(h, 'slag_capacitor', 'scavUlt'));
+      }
       h.scav = h.scavId = 0;
       addFx(s, 'scrap', wreck.x, wreck.y, 30, h.team);
       const chance = wreck.drop ? LORE_FRAGMENT_DEF.dropChance : LORE_FRAGMENT_DEF.wreckChance;
@@ -1616,8 +1985,79 @@ function structRate(s, st) {
   const T = s.teams[st.team];
   const tinker = st.type && st.type !== 'spikes' && s.heroes.some(cog =>
     cog.kind === 'cog' && cog.team === st.team && cog.alive && dist2(cog.x, cog.y, st.x, st.y) <= 180 ** 2);
-  return (T.overclock > 0 ? HEROES.cog.r.mult : 1) * (T.unity > 0 ? UNITY_BUFF.structRate : 1) * (tinker ? 1.15 : 1);
+  return (T.overclock > 0 ? HEROES.cog.r.mult : 1) * (T.unity > 0 ? UNITY_BUFF.structRate : 1) * (tinker ? 1.15 : 1) * bargeBoost(s, st);
 }
+
+/** A Bargewright's Overclock drives the Mortars and Relays near that Cog harder still. */
+function bargeBoost(s, st) {
+  if (!(s.teams[st.team].overclock > 0)) return 1;
+  const cog = s.heroes.find((c) => c.kind === 'cog' && c.team === st.team && c.alive && aspectExtra(c).overclockTypes?.includes(st.type) &&
+    dist2(c.x, c.y, st.x, st.y) <= 180 ** 2);
+  return cog ? aspectExtra(cog).overclockMult : 1;
+}
+
+/** A tier-three Lamp warms its own team's heroes. */
+function lampWarmth(s, st, dt) {
+  const L = STRUCTS.lamp;
+  if (st.tier !== 3) return;
+  for (const h of s.heroes) {
+    if (h.alive && h.team === st.team && h.hp < h.max && dist2(h.x, h.y, st.x, st.y) <= L.warmthRadius ** 2) h.hp = Math.min(h.max, h.hp + L.tier3WarmthHps * dt);
+  }
+}
+
+/** A Press mends the eight pieces round it, and at tier three throws a spark to the worst hurt piece in reach. Its Scrap bonus is paid in hurtEnemy. */
+function pressWork(s, st, dt) {
+  const P = STRUCTS.press, looped = structureAdjacencies(s).byId[st.id]?.counts.foundry_loop > 0;
+  const repair = P.repairHps * (looped ? ADJACENCY_SYNERGIES.foundry_loop.effect.pressRepairMult : 1) * dt;
+  for (const [dx, dy] of DIRS) {
+    const o = structAt(s, st.cx + dx, st.cy + dy);
+    if (o && o.team === st.team && o.hp < o.max) o.hp = Math.min(o.max, o.hp + repair);
+  }
+  if (st.tier !== 3 || (st.cd -= dt) > 0) return;
+  st.cd = P.sparkEvery;
+  let worst = null;
+  for (const o of s.structs) {
+    if (o.team !== st.team || o.hp >= o.max || dist2(o.x, o.y, st.x, st.y) > P.radius ** 2) continue;
+    const gap = worst ? o.hp / o.max - worst.hp / worst.max : -1;
+    if (gap < 0 || gap === 0 && nearerMid(o, worst)) worst = o;
+  }
+  if (!worst) return;
+  worst.hp = Math.min(worst.max, worst.hp + P.sparkHeal);
+  addFx(s, 'repair_spark', worst.x, worst.y, 30, st.team);
+}
+
+/** An Arc Beacon's bolt jumps down the nearest foes it can see, hitting hardest what is shielded or soaked. */
+function fireBeacon(s, st, dt) {
+  const B = STRUCTS.arc_beacon, effect = structureAdjacencies(s).byId[st.id]?.effects;
+  if ((st.cd -= dt * structRate(s, st)) > 0) return;
+  const sight = B.range * eclipsed(s, 'turretRange'), targets = [];
+  foesIn(s, st.team, st, sight, (o) => {
+    if (visible(s, st, o, sight)) targets.push(o);
+  });
+  if (!targets.length) {
+    st.cd = 0.1; // look again shortly rather than every tick
+    return;
+  }
+  const far = (o) => dist2(st.x, st.y, o.x, o.y);
+  targets.sort((a, b) => far(a) - far(b) || (nearerMid(a, b) ? -1 : nearerMid(b, a) ? 1 : 0));
+  st.cd = 1 / B.rate;
+  st.aim = Math.atan2(targets[0].y - st.y, targets[0].x - st.x);
+  // At tier three every fourth volley stuns: `accrued` counts the volleys.
+  const stun = st.tier === 3 && (st.accrued = ((st.accrued ?? 0) + 1) % B.stunEvery) === 0;
+  let x = st.x, y = st.y;
+  for (const o of targets.slice(0, B.chains + (effect?.extraChain ?? 0))) {
+    addFx(s, 'arc_chain', x, y, Math.hypot(o.x - x, o.y - y), st.team).aim = Math.atan2(o.y - y, o.x - x);
+    x = o.x;
+    y = o.y;
+    let dmg = B.dmg * tier(st);
+    if (o.shield > 0 || o.soaked > 0) dmg *= Math.max(o.shield > 0 ? B.shieldMult : 1, o.soaked > 0 ? B.soakMult : 1);
+    if (effect?.brittleArcDmg && (o.brittle > 0 || o.deepBrittle > 0)) dmg *= effect.brittleArcDmg;
+    if (stun && !ENEMIES[o.type]?.boss) o.stun = Math.max(o.stun ?? 0, B.stunTime);
+    hitUnit(s, o, dmg, st.team, -1, 'struct');
+    if (st.dead) return; // a Volatile chain can take the Beacon with it
+  }
+}
+const STRUCT_WORK = { lamp: lampWarmth, press: pressWork, arc_beacon: fireBeacon };
 
 function mortarTarget(s, st, range) {
   let target = null, best = Infinity;
@@ -1664,16 +2104,19 @@ function updateStructs(s, dt) {
     }
     if (st.type === 'relay' && s.phase === 'day') {
       const effect = structureAdjacencies(s).byId[st.id]?.effects;
-      st.accrued = (st.accrued ?? 0) + dt * STRUCTS.relay.scrapPerSec * (effect?.output ?? 1) * tier(st);
+      st.accrued = (st.accrued ?? 0) + dt * STRUCTS.relay.scrapPerSec * (effect?.output ?? 1) * (effect?.foundryScrap ?? 1) * bargeBoost(s, st) * tier(st);
       const amount = Math.floor(st.accrued + 1e-9);
       s.teams[st.team].scrap += amount;
       st.accrued -= amount;
     }
-    if (st.type !== 'turret' && st.type !== 'mortar') continue;
+    if (st.type !== 'turret' && st.type !== 'mortar') {
+      STRUCT_WORK[st.type]?.(s, st, dt);
+      continue;
+    }
     const mortar = st.type === 'mortar', def = STRUCTS[st.type];
     const effect = structureAdjacencies(s).byId[st.id]?.effects;
     const boosted = s.heroes.some((h) => h.alive && h.team === st.team && dist2(h.x, h.y, st.x, st.y) <= 220 ** 2 && hasDuo(h, 'architect'));
-    st.cd -= dt * structRate(s, st) * (boosted ? 1.15 : 1) * (effect?.output ?? 1);
+    st.cd -= dt * structRate(s, st) * (boosted ? 1.15 : 1) * (effect?.output ?? 1) * (effect?.bastionRate ?? 1);
     if (st.cd > 0) continue;
     const range = (def.range + (!mortar && st.tier === 3 ? 40 : 0)) * (effect?.range ?? 1);
     const sight = range * eclipsed(s, 'turretRange');
@@ -1685,7 +2128,7 @@ function updateStructs(s, dt) {
     st.aim = Math.atan2(target.y - st.y, target.x - st.x);
     st.cd = 1 / def.rate;
     if (mortar) {
-      zone(s, 'mortar', st, target.x, target.y, def.arc.flightTime, {
+      zone(s, 'mortar', st, target.x, target.y, def.arc.flightTime * (effect?.flightMult ?? 1), {
         fromX: st.x, fromY: st.y, dmg: def.dmg * tier(st), hot: st.tier >= def.burn.tier || undefined,
       });
     } else {
@@ -1715,13 +2158,13 @@ function updateStructs(s, dt) {
       e.frost = Math.max(e.frost ?? 0, 0.25);
       if (st.tier >= 2) e.brittle = 0.25;
       if (st.tier === 3) e.deepBrittle = 0.25;
-      hurtEnemy(s, e, dmg, st.team, -1);
+      hurtEnemy(s, e, e.soaked > 0 ? dmg * SOAK.taken : dmg, st.team, -1);
       if (st.dead) break; // a Volatile chain can destroy the pylon
     }
     if (st.dead) continue;
     for (const h of s.heroes) {
       if (h.alive && h.team !== st.team && dist2(st.x, st.y, h.x, h.y) <= radius ** 2) {
-        hurtHero(s, h, dmg, st.team, -1, Math.max(h.chill, 0.3));
+        hurtHero(s, h, h.soaked > 0 ? dmg * SOAK.taken : dmg, st.team, -1, Math.max(h.chill, 0.3));
       }
     }
   }
@@ -1762,7 +2205,9 @@ export function spawnEnemy(s, type, team, x, y, elite = null) {
     slam: undefined, brood: undefined, blink: undefined, shield: undefined, elite: undefined, frost: undefined, brittle: undefined, deepBrittle: undefined,
     shred: undefined, burn: undefined, root: undefined, snared: undefined, fuse: undefined, channel: undefined, hex: undefined, tunnel: undefined,
     turrets: undefined, beam: undefined, mirage: undefined, mini: undefined, escort: undefined, dummy: undefined,
-    beamCd: undefined, hexCd: undefined, digCd: undefined, taunt: undefined, tauntTtl: undefined, splitDone: undefined, empoweredElite: undefined, dead: undefined };
+    aim: undefined, spin: undefined, stance: undefined, rings: undefined, tetherTarget: undefined, soaked: undefined, marked: undefined, pollen: undefined,
+    beamCd: undefined, hexCd: undefined, digCd: undefined, taunt: undefined, tauntTtl: undefined, splitDone: undefined, empoweredElite: undefined,
+    pollenTtl: undefined, soakSlow: undefined, haste: undefined, age: undefined, tetherSlot: undefined, dead: undefined };
   keepIn(e, ENEMIES[type].r + 4); // a spawn point out over the water comes ashore at the edge
   if (pillar(s, e.x, e.y)) {
     // Sandbox and scripted spawns can land on a Ruin pillar. Find open ground toward mid.
@@ -1778,6 +2223,15 @@ export function spawnEnemy(s, type, team, x, y, elite = null) {
   if (def.slam) e.slam = def.slam.every;
   if (def.brood) e.brood = def.brood.every;
   if (def.blink) e.blink = def.blink.every;
+  if (def.rings) {
+    e.rings = Array.from({ length: def.rings.count }, () => def.rings.hp * hp / def.hp);
+    e.spin = 0;
+  }
+  if (def.stances) {
+    e.age = 0;
+    e.stance = def.stances[0];
+  }
+  if (def.plantEvery) e.hexCd = def.plantEvery / 2; // the first Obelisk goes up part of the way in, not at the shore
   hook(s, 'spawn', e);
   if (armored) e.shield = (e.shield ?? 0) + Math.round(hp * 0.25);
   if (elite !== null) e.elite = elite;
@@ -1789,7 +2243,9 @@ export function spawnEnemy(s, type, team, x, y, elite = null) {
 /** The hero an AI enemy chases: the nearest in aggro range, with a Fortified Anvil seeming closer. */
 function pickPrey(s, e) {
   if (s.zones) {
-    const decoy = nearest(s.zones, e.x, e.y, HEROES.prism.q.taunt, z => z.kind === 'decoy' && z.hp > 0);
+    // A Decoy draws from far off; a Rootling only what is nearly on it.
+    const decoy = nearest(s.zones, e.x, e.y, HEROES.prism.q.taunt, z => z.hp > 0 &&
+      (z.kind === 'decoy' || z.kind === 'rootling' && dist2(e.x, e.y, z.x, z.y) <= HEROES.vesper.q.mist.r ** 2));
     if (decoy) return decoy;
   }
   const forced = e.tauntTtl > 0 && s.heroes[e.taunt];
@@ -1861,8 +2317,96 @@ function bossBurst(s, e, dmg, power) {
   addFx(s, power.drain ? 'blink' : 'ring', e.x, e.y, power.r, -1);
 }
 
-function hitDecoy(z, dmg) {
-  if ((z.hp -= dmg) <= 0) z.ttl = 0;
+/** An area an AI enemy goes for as it would a hero. */
+const lure = (o) => o?.kind === 'decoy' || o?.kind === 'rootling';
+/** Under a Canopy Bloom of its own team, a structure is not torn at as a Breaker tears. */
+const canopied = (s, st) => s.zones !== undefined && s.zones.some((z) => z.kind === 'canopy' && z.team === st.team && dist2(z.x, z.y, st.x, st.y) <= z.r ** 2);
+
+/** The Chorus takes each hero's part in turn: slow and hard to hurt, then quick, then mending itself and the pack round it. */
+function chorusStance(s, e, def, dt) {
+  e.age += dt;
+  const stance = chorusStanceAt(e.age);
+  if (stance !== e.stance) {
+    e.stance = stance;
+    addFx(s, 'stance_shift', e.x, e.y, def.r * 3, -1);
+  }
+  const rule = def.stanceRules[stance];
+  if (!rule.regen) return;
+  e.hp = Math.min(e.max, e.hp + rule.regen * dt);
+  for (const o of s.enemies) {
+    if (o !== e && !o.dead && o.hp < o.max && dist2(o.x, o.y, e.x, e.y) <= rule.healR ** 2) o.hp = Math.min(o.max, o.hp + rule.regen * dt);
+  }
+}
+
+/** A shot that meets a standing ring of the Hollow Star is spent on that ring. One that breaks the ring goes on with what damage is left. */
+function ringSoak(s, e, sh) {
+  const R = ENEMIES[e.type].rings, angle = Math.atan2(sh.y - e.y, sh.x - e.x), turn = 2 * Math.PI;
+  if (!hollowStarRingBlocked(e, e.rings, angle, e.spin / R.spinSpeed)) return false;
+  const i = e.rings.findIndex((hp, k) => { // which ring: the same sum as hollowStarRingBlocked
+    const off = angle - k * turn / R.count - e.spin;
+    return hp > 0 && Math.abs(off - turn * Math.round(off / turn)) <= R.arcWidth / 2;
+  });
+  if (i < 0) return false;
+  if ((e.rings[i] -= sh.dmg) > 0) return true;
+  sh.dmg = -e.rings[i];
+  e.rings[i] = 0;
+  addFx(s, 'ring_break', e.x, e.y, ENEMIES[e.type].r * 2, -1);
+  return false;
+}
+
+/** Does this shot meet an Aegis-Husk on its plate, the arc ahead of the way it walks? */
+const plated = (e, sh) => ENEMIES[e.type].frontArc !== undefined &&
+  -(Math.cos(e.aim) * sh.vx + Math.sin(e.aim) * sh.vy) > Math.hypot(sh.vx, sh.vy) * Math.cos(ENEMIES[e.type].frontArc / 2);
+
+/** A Cinder-Spire stops to raise an Obelisk, which hastens the AI enemies round it until it is shot down or burns out. */
+function plantObelisk(s, e, def, dt) {
+  if (e.hexCd > 0) {
+    e.hexCd -= dt;
+    return false;
+  }
+  if (!e.channel) {
+    e.channel = def.plantTime;
+    addFx(s, 'obelisk', e.x, e.y, def.obelisk.r, -1).ttl = def.plantTime;
+  }
+  if ((e.channel -= dt) > 0) return true;
+  e.channel = undefined;
+  e.hexCd = def.plantEvery;
+  zone(s, 'obelisk', { team: -1 }, e.x, e.y, def.obelisk.ttl, { r: def.obelisk.r, hp: def.obelisk.hp, max: def.obelisk.hp });
+  return true;
+}
+
+/** A Mire-Dragger's line: after a wind-up it holds the nearest hero it can see and hauls them in. It goes on walking and biting meanwhile. */
+function dragHero(s, e, T, dt) {
+  if (e.tetherSlot !== undefined) {
+    const h = s.heroes[e.tetherSlot];
+    if (!h.alive || !(h.tethered > 0)) {
+      e.tetherSlot = e.tetherTarget = undefined;
+      return false;
+    }
+    e.tetherTarget.x = h.x;
+    e.tetherTarget.y = h.y;
+    if (dist2(e.x, e.y, h.x, h.y) > (enemyRadius(e) + HERO_R + 8) ** 2) nudge(s, h, ...push(h, e, T.pull * dt));
+    return false;
+  }
+  if (e.hexCd > 0) {
+    e.hexCd -= dt;
+    return false;
+  }
+  const seen = (h) => h.alive && visible(s, e, h, T.range);
+  if (!e.channel) {
+    if (!nearest(s.heroes, e.x, e.y, T.range, seen)) return false;
+    e.channel = T.windup;
+  }
+  if ((e.channel -= dt) > 0) return true;
+  e.channel = undefined;
+  e.hexCd = T.every;
+  const h = nearest(s.heroes, e.x, e.y, T.range, seen);
+  if (!h) return true; // it got away in the wind-up
+  h.tethered = T.time;
+  e.tetherSlot = h.i;
+  e.tetherTarget = { x: h.x, y: h.y };
+  addFx(s, 'tether', e.x, e.y, Math.hypot(h.x - e.x, h.y - e.y), -1).aim = Math.atan2(h.y - e.y, h.x - e.x);
+  return true;
 }
 
 function explodeSapper(s, e) {
@@ -1959,7 +2503,7 @@ function fireFlanks(s, e, config, dt) {
 }
 
 function hurtFlank(s, { turret, boss }, dmg, team, owner) {
-  dmg = damageTo(s.heroes[owner], boss, dmg);
+  dmg = damageTo(s.heroes[owner], boss, dmg, undefined, s);
   credit(s, owner, Math.min(turret.hp, dmg), team);
   if ((turret.hp -= dmg) <= 0) {
     boss.turrets.splice(boss.turrets.indexOf(turret), 1);
@@ -2013,7 +2557,9 @@ function updateEnemy(s, e, dt) {
     e.dead = true;
     return;
   }
-  if (e.hex || e.root || e.snared) decay(e, dt, ['hex', 'root', 'snared']);
+  if (e.hex || e.root || e.snared || e.soaked || e.marked || e.haste) decay(e, dt, ['hex', 'root', 'snared', 'soaked', 'marked', 'haste']);
+  if (!e.soaked && e.soakSlow !== undefined) e.soakSlow = undefined;
+  if (e.pollenTtl !== undefined && (e.pollenTtl -= dt) <= 0) e.pollen = e.pollenTtl = undefined;
   if (e.shred !== undefined && (e.shred -= dt) <= 0) e.shred = undefined;
   if (e.tauntTtl !== undefined && (e.tauntTtl -= dt) <= 0) {
     e.taunt = undefined;
@@ -2037,6 +2583,13 @@ function updateEnemy(s, e, dt) {
     return;
   }
   e.cd = Math.max(0, e.cd - dt);
+  if (def.stances) chorusStance(s, e, def, dt);
+  if (def.rings) { // the rings turn, and one still standing mends
+    e.spin = (e.spin + def.rings.spinSpeed * dt) % (2 * Math.PI);
+    const whole = def.rings.hp * e.max / def.hp;
+    for (let i = 0; i < e.rings.length; i++) if (e.rings[i] > 0) e.rings[i] = Math.min(whole, e.rings[i] + def.rings.regen * dt);
+  }
+  const stance = def.stanceRules?.[e.stance];
   if (!s.teams[e.team].alive) {
     const k = nearestEmber(s, e.x, e.y);
     if (k < 0) return;
@@ -2048,16 +2601,18 @@ function updateEnemy(s, e, dt) {
   const emberD = Math.hypot(em.x - e.x, em.y - e.y);
   const strike = (hit) => {
     if (e.cd > 0) return;
-    e.cd = 1 / def.rate;
+    e.cd = 1 / (def.rate * (stance?.rate ?? 1));
     hit();
   };
 
   if (e.turrets) fireFlanks(s, e, def.turrets, dt);
   if (def.beam && !e.mirage) {
-    if (!e.splitDone) splitWeaver(s, e);
+    if (def.split && !e.splitDone) splitWeaver(s, e);
     if (sweepBeam(s, e, def.beam, dt)) return;
   }
   if (def.aura && channelHex(s, e, def.aura, dt)) return;
+  if (def.plantEvery && plantObelisk(s, e, def, dt)) return;
+  if (def.tether && dragHero(s, e, def.tether, dt)) return;
   if (def.tunnel && !e.root && burrow(s, e, em, def.tunnel, dt)) return;
   let objective = null;
   if (def.fuse) {
@@ -2097,7 +2652,7 @@ function updateEnemy(s, e, dt) {
   const prey = objective ? null : pickPrey(s, e), radius = enemyRadius(e);
   const taunted = e.tauntTtl > 0 && prey?.i === e.taunt;
   if (def.range) {
-    const target = taunted || prey?.kind === 'decoy' || prey?.kind === 'cradle' ? (dist2(e.x, e.y, prey.x, prey.y) < def.range ** 2 ? prey : null) :
+    const target = taunted || lure(prey) || prey?.kind === 'cradle' ? (dist2(e.x, e.y, prey.x, prey.y) < def.range ** 2 ? prey : null) :
       nearest(s.heroes, e.x, e.y, def.range, (h) => h.alive && visible(s, e, h, def.range)) ||
       nearest(s.structs, e.x, e.y, def.range, (st) => (st.type === 'turret' || st.type === 'mortar') && visible(s, e, st, def.range)) ||
       (emberD < def.range + EMBER_R && visible(s, e, em, def.range + EMBER_R) ? em : null);
@@ -2111,12 +2666,13 @@ function updateEnemy(s, e, dt) {
     }
   } else if (prey && dist2(e.x, e.y, prey.x, prey.y) < (radius + (prey.kind === 'cradle' ? EMBER_R : HERO_R) + 8) ** 2) { // a cradle may stand on an Ember, which keeps foes off its middle
     strike(() => {
-      if (prey.kind === 'decoy') return hitDecoy(prey, dmg);
+      if (lure(prey)) return hitZone(s, prey, dmg);
       if (prey.kind === 'cradle') return campaignHurtCradle(s, dmg);
       if (def.drain) drainShield(s, e, prey, def.drain.heroShield);
       hurtHero(s, prey, dmg, -1, -1, elite?.chill);
-      if (hasRelic(prey, 'thorns')) {
-        const reflected = hurtEnemy(s, e, relicFlat(prey, 'thorns', 12), prey.team, prey.i, 'relic');
+      const thorns = (hasRelic(prey, 'thorns') ? relicFlat(prey, 'thorns', 12) : 0) + (aspectExtra(prey).thorns ?? 0); // the Relic's, and a Gatekeeper's own
+      if (thorns) {
+        const reflected = hurtEnemy(s, e, thorns, prey.team, prey.i, 'relic');
         if (prey.alive && hasDuo(prey, 'bloodforged')) heal(s, prey, prey, reflected, false);
       }
     });
@@ -2138,16 +2694,27 @@ function updateEnemy(s, e, dt) {
   const ahead = structAt(s, cellOf(e.x + ux * (radius + 4)), cellOf(e.y + uy * (radius + 4)));
   if (blocks(ahead)) {
     strike(() => {
-      hurtStruct(s, ahead, dmg * (def.structMult || 1) * eclipsed(s, 'structDmg'), -1);
+      hurtStruct(s, ahead, dmg * (canopied(s, ahead) ? 1 : def.structMult || 1) * eclipsed(s, 'structDmg'), -1);
       if (ahead.type === 'wall' && ahead.tier === 3) hurtEnemy(s, e, STRUCTS.wall.thorns, ahead.team, -1);
     });
     return;
   }
   const slow = e.deepBrittle > 0 ? 0.35 : e.brittle > 0 ? 0.4 : e.frost > 0 ? 1 - STRUCTS.frost.slow : 1;
   const fortified = s.heroes.some((h) => h.fortify > 0 && h.alive && dist2(e.x, e.y, h.x, h.y) <= 150 ** 2);
-  const speed = def.speed * (e.hex ? ENEMIES.hexer.aura.speed : 1) * (fortified ? 0.8 : 1) * eclipsed(s, 'speed') * (elite?.speedMult ?? 1) * (s.stake >= 5 ? 1.1 : 1) * slow;
+  const water = wade(s, e);
+  if (water < 1) soak(e, 0.5);
+  const speed = def.speed * (e.hex ? ENEMIES.hexer.aura.speed : 1) * (fortified ? 0.8 : 1) * eclipsed(s, 'speed') * (elite?.speedMult ?? 1) * (s.stake >= 5 ? 1.1 : 1) * slow
+    * (e.haste > 0 ? ENEMIES.obelisk_bearer.obelisk.haste : 1) * (stance?.speed ?? 1) * Math.min(water, e.soaked > 0 ? 1 - (e.soakSlow ?? RELICS.tidestone.stats.soakSlow) : 1);
   if (!pillar(s, e.x + ux * speed * dt, e.y)) e.x += ux * speed * dt;
   if (!pillar(s, e.x, e.y + uy * speed * dt)) e.y += uy * speed * dt;
+  if (def.frontArc) e.aim = Math.atan2(uy, ux); // an Aegis-Husk's plate faces the way it walks
+  if (s.map === 'barge') { // a belt carries an AI enemy at no more than half its own pace, or one walking against it would never arrive and the night never end
+    const belt = conveyorForce(mapTerrain(s), e.x, e.y), pace = Math.hypot(belt.vx, belt.vy);
+    if (pace) {
+      const k = Math.min(1, speed / (2 * pace)) * dt;
+      nudge(s, e, belt.vx * k, belt.vy * k);
+    }
+  }
   keepIn(e, radius);
 }
 
@@ -2184,8 +2751,9 @@ function separate(s) {
 export function shotHit(s, sh) {
   if (pillar(s, sh.x, sh.y)) return { terrain: true };
   if (sh.team >= 0 && s.convoy && dist2(sh.x, sh.y, s.convoy.x, s.convoy.y) < 32 ** 2) return { convoy: s.convoy };
-  if (sh.team < 0 && s.zones) {
-    const decoy = nearest(s.zones, sh.x, sh.y, HERO_R + 3, z => z.kind === 'decoy' && z.hp > 0);
+  if (s.zones) { // an area that can be shot down: a Decoy by AI shots, a Rootling by any foe's, an Obelisk by any hero's
+    const decoy = nearest(s.zones, sh.x, sh.y, HERO_R + 3, z => z.hp > 0 && z.team !== sh.team &&
+      (z.kind === 'decoy' ? sh.team < 0 : sh.team < 0 || z.team < 0 || s.pvp !== false));
     if (decoy) return { decoy };
   }
   const pvp = sh.team < 0 || s.pvp !== false;
@@ -2219,6 +2787,11 @@ export function shotHit(s, sh) {
 }
 
 function arcHit(s, target, h, dmg) {
+  if (target.soaked > 0) { // water carries the spark
+    const surge = hasDuo(h, 'tempest_surge');
+    dmg *= SOAK.taken * (surge ? 1 + SYNERGIES.tempest_surge.effect.soakedArcDmg : 1);
+    if (surge) soak(target, stat(h, 'tidestone', 'soakTime'), stat(h, 'tidestone', 'soakSlow'));
+  }
   hitUnit(s, target, dmg, h.team, h.i, 'relic');
   addFx(s, 'arc', target.x, target.y, 55, h.team);
 }
@@ -2256,7 +2829,27 @@ function nextBounce(s, origin, team, range, hits) {
   return target;
 }
 
+/** What a Thaw hero's own shot leaves on what it hits: Loom's lance soaks and shoves, Vesper's darts lay pollen that bursts at the third. */
+function gunRider(s, h, o, sh) {
+  const g = heroDef(h).gun;
+  if (g.soak) {
+    soak(o, g.soak.time);
+    const v = Math.hypot(sh.vx, sh.vy);
+    if (v && !ENEMIES[o.type]?.boss) nudge(s, o, sh.vx / v * g.push, sh.vy / v * g.push);
+  }
+  const P = g.pollen;
+  if (!P) return;
+  o.pollenTtl = P.time;
+  if ((o.pollen = (o.pollen ?? 0) + 1) < P.stacks) return;
+  o.pollen = o.pollenTtl = undefined;
+  addFx(s, 'heal', o.x, o.y, P.r, h.team);
+  for (const ally of s.heroes) if (ally.alive && ally.team === h.team && dist2(ally.x, ally.y, o.x, o.y) <= P.r ** 2) heal(s, h, ally, P.heal, true);
+  foesIn(s, h.team, o, P.r, (foe) => hitUnit(s, foe, P.dmg, h.team, h.i, 'gun'));
+}
+
+/** What a Relic on the gun leaves on what the gun hits. */
 function chillGun(h, o) {
+  if (hasRelic(h, 'tidestone')) soak(o, stat(h, 'tidestone', 'soakTime'), stat(h, 'tidestone', 'soakSlow'));
   if (!hasRelic(h, 'cryo_core')) return;
   const key = o.i == null ? 'frost' : 'chill';
   o[key] = Math.max(o[key] ?? 0, stat(h, 'cryo_core', 'chillTime'));
@@ -2303,6 +2896,7 @@ function fireCone(s, h, g, dmg, arcVolley) {
     if (hit.ember != null) hurtEmber(s, hit.ember, dmg * EMBER_ARMOR, h.team, h.i);
     if (hit.convoy) hurtConvoy(s, dmg, h.team, h.i);
     if (hit.turret) hurtFlank(s, hit, dmg, h.team, h.i);
+    if (hit.decoy) hitZone(s, hit.decoy, dmg);
     break;
   }
 }
@@ -2313,7 +2907,7 @@ function continueShot(s, sh, struck, h) {
   if (sh.hitId != null) (sh.hits ??= []).push(sh.hitId);
   sh.hitId = hitKey(struck);
   if (sh.rail) {
-    sh.dmg *= heroDef(h).gun.pierceMult;
+    sh.dmg *= heroDef(h).gun.pierceMult ?? 1; // a Harpoonist's bolt loses nothing
     if (!--sh.rail) sh.rail = undefined;
     return true;
   }
@@ -2381,14 +2975,20 @@ function updateShots(s, dt) {
     if (hit.st) hurtStruct(s, hit.st, sh.dmg * (sh.team < 0 ? eclipsed(s, 'structDmg') : 1), sh.owner, sh.team, sh.source);
     else if (hit.turret) hurtFlank(s, hit, sh.dmg, sh.team, sh.owner);
     else if (hit.convoy) hurtConvoy(s, sh.dmg, sh.team, sh.owner);
-    else if (hit.decoy) hitDecoy(hit.decoy, sh.dmg);
+    else if (hit.decoy) hitZone(s, hit.decoy, sh.dmg);
     else if (hit.ember != null) hurtEmber(s, hit.ember, sh.dmg * (sh.team >= 0 ? EMBER_ARMOR : 1), sh.team, sh.owner, sh.source);
     else if (hit.e || hit.h) {
       const o = hit.e ?? hit.h;
+      if (o.rings && ringSoak(s, o, sh)) {
+        sh.dead = true;
+        continue;
+      }
       if (!sh.source) chillGun(h, o);
-      const dmg = sh.shatter && (o.frost || o.chill) ? sh.dmg * sh.shatter : sh.dmg;
+      let dmg = sh.shatter && (o.frost || o.chill) ? sh.dmg * sh.shatter : sh.dmg;
+      if (hit.e && o.aim !== undefined && plated(o, sh)) dmg *= 1 - ENEMIES[o.type].frontalDR;
       if (hit.e) hurtEnemy(s, o, dmg, sh.team, sh.owner, sh.source);
       else hurtHero(s, o, dmg, sh.team, sh.owner, sh.chill, sh.source);
+      if (h && !sh.source && !o.dead && o.alive !== false) gunRider(s, h, o, sh);
       if (sh.arc) {
         arc(s, sh, o);
         sh.arc = undefined;
@@ -2461,7 +3061,7 @@ function upcomingEclipse(s, wave) {
   if (!due) return null;
   if (ECLIPSE_IDS.includes(s.onlyEclipse)) return s.onlyEclipse;
   // The same independent draw at dawn and dusk lets Solar Flare affect its preceding day.
-  const ids = ECLIPSE_IDS.filter(id => id !== s.lastEclipse);
+  const ids = ECLIPSE_IDS.filter(id => id !== s.lastEclipse && !(s.campaign?.canonLock && id in THAW_ECLIPSES));
   const rng = { seed: Math.imul(s.mapSeed, 0x9e3779b9) ^ wave };
   return ids[Math.floor(rand(rng) * ids.length)];
 }
@@ -2476,6 +3076,42 @@ function solarPulse(s, elapsed, dt) {
   }
 }
 
+/** Shroud Fall: every so often at night a piece of the Shroud comes down near one hero of each standing team, with a warning on the ground first. */
+function shroudFall(s, dt) {
+  const E = ECLIPSES.shroud_fall, elapsed = s.t - s.dusk;
+  if (elapsed < E.every || Math.floor(elapsed / E.every) === Math.floor((elapsed - dt) / E.every)) return;
+  s.teams.forEach((T, team) => {
+    const squad = s.heroes.filter((h) => h.alive && h.team === team);
+    if (!T.alive || !squad.length) return;
+    const h = squad[Math.floor(rand(s) * squad.length)], a = rand(s) * 2 * Math.PI, d = Math.sqrt(rand(s)) * SHROUD_SCATTER;
+    zone(s, 'shroud_meteor', { team: -1 }, h.x + Math.cos(a) * d, h.y + Math.sin(a) * d, E.windup, { r: E.r, windup: E.windup });
+  });
+}
+const SHROUD_SCATTER = 120; // how far from the hero it is aimed at a piece may land
+
+function shroudImpact(s, z) {
+  const E = ECLIPSES.shroud_fall;
+  for (const o of s.heroes) if (o.alive && dist2(o.x, o.y, z.x, z.y) <= z.r ** 2) hurtHero(s, o, E.dmg, -1, -1);
+  for (let k = s.structs.length - 1; k >= 0; k--) {
+    const st = s.structs[k];
+    if (dist2(st.x, st.y, z.x, z.y) <= z.r ** 2) hurtStruct(s, st, E.dmg * eclipsed(s, 'structDmg'), -1);
+  }
+  addFx(s, 'shroud_meteor', z.x, z.y, z.r, -1);
+  layDrop(s, z.x, z.y, E.scrapDrop);
+  if (rand(s) < E.tearChance) tear(s, z.x, z.y);
+}
+
+/** A Tear: a gem left where the Shroud or the barge opened the ground. */
+function tear(s, x, y) {
+  s.pickups.push({ id: s.nextId++, kind: COMMON_PICKUPS[Math.floor(rand(s) * COMMON_PICKUPS.length)], x, y, ttl: PICKUP_TTL });
+}
+
+/** King Tide: the water's edge shown coming in, a roller every few seconds. Its rules are numbers, which wade() and scrapMult() read. */
+function tideRoll(s, dt) {
+  const elapsed = s.t - s.dusk;
+  if (Math.floor(elapsed / 6) !== Math.floor((elapsed - dt) / 6)) addFx(s, 'tide_surge', ARENA.x, ARENA.y, ARENA.r, -1).ttl = 1.5;
+}
+
 function pack(wave, boss, breakers = 1, size = 1, night = wave, classicOnly = false) {
   const list = [];
   const add = (type, n) => {
@@ -2485,8 +3121,9 @@ function pack(wave, boss, breakers = 1, size = 1, night = wave, classicOnly = fa
   add('spitter', Math.round(Math.max(0, 3 * (wave - 1))));
   add('breaker', Math.round(Math.max(0, 2 * (wave - 2))) * breakers);
   // Trade a few light slots for specialists. Preserve Iron Tide's Breaker count and wave cadence.
-  const specials = ['leech', 'sapper', 'hexer', 'burrower'];
-  const types = classicOnly ? 0 : night >= 4 ? 4 : night >= 3 ? 3 : night >= 2 ? 1 : 0;
+  // The Thaw's three join the four from the night each first walks (its minWave).
+  const specials = ['leech', 'sapper', 'hexer', 'burrower', ...THAW_SPECIALISTS.filter((id) => night >= ENEMIES[id].minWave)];
+  const types = classicOnly ? 0 : night >= 4 ? specials.length : night >= 3 ? 3 : night >= 2 ? 1 : 0;
   const light = list.indexOf('breaker') < 0 ? list.length : list.indexOf('breaker');
   const count = Math.min(light, Math.round(types * size));
   for (let i = 0; i < count; i++) list[Math.floor((i + 0.5) * light / count)] = specials[i % types];
@@ -2509,7 +3146,7 @@ export function startNight(s) {
   const eclipse = upcomingEclipse(s, s.wave);
   if (eclipse) s.eclipse = s.lastEclipse = eclipse;
   if (s.eclipse === 'phantom_fog') spawnAmbientLore(s, 'fog', 2);
-  if (s.map === 'caldera') s.dusk = s.t;
+  s.dusk = s.t;
   const boss = s.wave % 5 === 0 ? bossForWave(s.wave) : null;
   const list = pack(level(s), boss, eclipsed(s, 'breakers'), (s.citadel ? 1.3 : 1) * s.waveScale, s.wave, Boolean(s.campaign?.canonLock));
   hook(s, 'pack', list);
@@ -2547,6 +3184,7 @@ export function startDay(s) {
   if (upcomingEclipse(s, s.wave + 1) === 'solar_flare') s.solar = true;
   else s.solar = undefined;
   s.eclipse = null;
+  if (s.zones) for (const z of s.zones) if (z.kind === 'living_grove') z.ttl = 0; // a grove lasts the day and the night it was grown in
   s.coreSpawned = false;
   s.shrineSpawned = false;
   if (s.wave >= 1) {
@@ -2621,6 +3259,8 @@ function updateCore(s, dt) {
   if (k !== undefined && s.core.prog >= CORE_DEF.captureTime) payCore(s, k);
 }
 
+const GROVE_TTL = 3600; // a Living Grove is ended by the next dawn (startDay), not by its clock
+
 function updateShrine(s, dt) {
   const sh = s.shrine, D = SHRINE_DEF, ring = contestants(s, sh, D.radius);
   if (ring.teams > 1) return; // only an uncontested team may channel a shrine
@@ -2644,6 +3284,25 @@ function updateShrine(s, dt) {
     T.scrap += D.scrapReward;
     for (const o of s.heroes) if (o.alive && o.team === k) o.ult = Math.min(100, o.ult + D.ultGrant);
     dealDraft(s, h, 8);
+  } else if (sh.kind === 'root_shrine') {
+    const R = SHRINES.root_shrine;
+    if (T.scrap < R.cost) { // as with the Merchant's Anvil: hold, and ask again when the team can pay
+      sh.prog = D.channelTime;
+      return;
+    }
+    T.scrap -= R.cost;
+    zone(s, 'living_grove', { team: k }, T.ember.x, T.ember.y, GROVE_TTL, { r: R.groveR });
+    if (!empowerRelic(s, h)) dealDraft(s, h, 8);
+    addFx(s, 'grove_bloom', T.ember.x, T.ember.y, R.groveR, k);
+  } else if (sh.kind === 'barge_beacon') {
+    const B = SHRINES.barge_beacon;
+    for (let i = 0; i < B.drops; i++) {
+      const a = FACING[k] + i * 2 * Math.PI / B.drops;
+      layDrop(s, sh.x + Math.cos(a) * 70, sh.y + Math.sin(a) * 70, SCRAP_DROP.maxScrap);
+    }
+    tear(s, sh.x, sh.y);
+    spawnRing(s, sh, k, 'skitter', 5, 110, true); // the foghorn is heard
+    addFx(s, 'foghorn', sh.x, sh.y, ARENA.r, k);
   } else {
     spawnRing(s, sh, k, 'breaker', 3, 140, true);
     if (!empowerRelic(s, h)) dealDraft(s, h, 8);
@@ -2712,8 +3371,7 @@ function updateConvoy(s, dt) {
 function updateTerrain(s, dt) {
   const map = mapTerrain(s);
   // Recover elapsed night time from one timestamp, including after JSON replay.
-  if (s.phase === 'night' && s.map === 'caldera') {
-    s.dusk ??= s.t - dt;
+  if (s.phase === 'night' && (s.map === 'caldera' || s.map === 'barge')) {
     const elapsed = s.t - s.dusk - dt;
     if (elapsed <= 1e-8) delete map.hazards.elapsed;
     else map.hazards.elapsed = elapsed;
@@ -2723,12 +3381,32 @@ function updateTerrain(s, dt) {
     onGroveHealHero: (h, amount) => heal(s, h, h, amount, false),
     onHazardDamageHero: (h, dmg) => hurtHero(s, h, dmg, -1, -1),
     onHazardDamageEnemy: (e, dmg) => hurtEnemy(s, e, dmg, -1, -1),
+    onCraneCrate: (pad) => layDrop(s, pad.x, pad.y, MAPS.barge.craneScrap, MAPS.barge.craneScrap),
+    onFissureHealHero: (h, amount) => heal(s, h, h, amount, false),
+    onCrystalPulse: (crystal) => crystalPulse(s, crystal, dt),
     onFx: (kind, x, y, r, ttl) => {
       addFx(s, kind === 'ventEruption' ? 'eruption' : kind, x, y, r, -1).ttl = ttl;
     },
   });
   if (view.hazards) s.hazards = view.hazards;
   else if (s.hazards) s.hazards = undefined;
+  if (view.tideLevel !== undefined) s.tideLevel = view.tideLevel;
+}
+
+const CRYSTAL = { every: 8, shield: 15, shieldTime: 8, heal: 10 };
+/** A Hearthvein crystal answers a finished structure built beside it: at night it pulses, mending and shielding that team's heroes near it. */
+function crystalPulse(s, crystal, dt) {
+  const elapsed = s.t - s.dusk, range = MAPS.hearthvein.crystalRange;
+  if (s.phase !== 'night' || elapsed < CRYSTAL.every || Math.floor(elapsed / CRYSTAL.every) === Math.floor((elapsed - dt) / CRYSTAL.every)) return;
+  const near = (o) => dist2(o.x, o.y, crystal.x, crystal.y) <= range * range;
+  s.teams.forEach((T, team) => {
+    if (!T.alive || !s.structs.some((st) => st.team === team && !(st.wait > 0) && !(st.ttl > 0) && near(st))) return;
+    for (const h of s.heroes) if (h.alive && h.team === team && near(h)) {
+      overshield(h, CRYSTAL.shield, CRYSTAL.shieldTime);
+      h.hp = Math.min(h.max, h.hp + CRYSTAL.heal);
+    }
+    addFx(s, 'crystal_pulse', crystal.x, crystal.y, range, team);
+  });
 }
 
 function dropScrap(s) {
@@ -2845,11 +3523,14 @@ export function step(s, inputs, dt = 1 / 60) {
       s.core = { ...objective(s), team: -1, prog: 0 };
       s.coreSpawned = true;
     } else if (s.wave >= 2 && s.wave % 2 === 0 && !s.shrineSpawned && s.dayLength - s.timer + 1e-9 >= SHRINE_DEF.spawnDelay) {
-      const kind = SHRINE_IDS[Math.floor(rand(s) * SHRINE_IDS.length)];
+      const kinds = s.campaign?.canonLock ? SHRINE_IDS.filter((id) => !(id in THAW_SHRINES)) : SHRINE_IDS;
+      const kind = kinds[Math.floor(rand(s) * kinds.length)];
       s.shrine = { kind, ...objective(s), team: -1, prog: 0 };
       s.shrineSpawned = true;
     }
   } else {
+    s.dusk ??= s.t - dt; // a night that began outside startNight (a test, a scenario) still has a clock
+    hook(s, 'night', dt);
     while (s.spawn.length && s.spawn[0].at <= s.t) {
       const sp = s.spawn.shift(), pt = spawnPoint(s, sp.team, sp.type, sp.angle ?? null);
       const e = spawnEnemy(s, sp.type, sp.team, pt.x, pt.y, sp.elite);
@@ -2872,7 +3553,7 @@ export function step(s, inputs, dt = 1 / 60) {
     if (s.wave >= CONVOY_DEF.minWave && !s.convoySpawned && convoyWindow(s.wave, elapsed)?.active) spawnConvoy(s);
   }
   if (s.convoy) updateConvoy(s, dt);
-  if (s.map === 'caldera' || s.map === 'spire') updateTerrain(s, dt);
+  if (s.map !== 'glacier' && s.map !== 'ruin') updateTerrain(s, dt);
   s.dropTimer -= dt;
   if (s.dropTimer <= 0) {
     s.dropTimer = s.phase === 'day' ? SCRAP_DROP.dayEvery : SCRAP_DROP.nightEvery;

@@ -71,7 +71,7 @@ function fortresses(state) {
 function bossNights(summary, state) {
   const nights = list(summary?.waves).filter((w) => w?.boss).length;
   if (nights) return nights;
-  return list(state?.enemies).some((e) => e && /^(colossus|matriarch|sovereign|leviathan|void_weaver)$/.test(e.type)) ? 1 : 0;
+  return list(state?.enemies).some((e) => e && /^(colossus|matriarch|sovereign|leviathan|void_weaver|chorus|hollow_star)$/.test(e.type)) ? 1 : 0;
 }
 
 const relicScore = (h) => list(h.relics).length + 0.5 * list(h.empowered).length + 2 * heroSynergies({ relics: list(h.relics) }).length;
@@ -132,8 +132,8 @@ export function computeMatchAwards(state, telemetrySummary) {
 /**
  * Per-role benchmarks for a minute of play: a benchmark scores two thirds of the marks on its measure, and CAP of them all. `w` weighs each
  * measure (damage, healing, Scrap, takedowns), `metric` names the one the grade leads with. The benchmarks are
- * the bots' own averages (12 mixed-roster balance matches, seeds 500 to 511), so playing as well as a bot scores
- * about 67 before downs and the share bonus: a B to an A.
+ * the bots' own averages (12 mixed-roster balance matches, seeds 500 to 511; the Thaw roles from the same seeds
+ * with the Thaw squads), so playing as well as a bot scores about 67 before downs and the share bonus: a B to an A.
  */
 const ROLE_PROFILES = {
   Vanguard: { metric: 'takedowns', label: 'Takedowns a minute', bench: { dmg: 1080, heal: 30, scrap: 2, take: 3.5 }, w: { dmg: 2, heal: 0, scrap: 0, take: 3 } },
@@ -144,6 +144,8 @@ const ROLE_PROFILES = {
   Pyromancer: { metric: 'dmg', label: 'Damage a minute', bench: { dmg: 1550, heal: 10, scrap: 47, take: 4.7 }, w: { dmg: 4, heal: 0, scrap: 0.5, take: 1.5 } },
   Marksman: { metric: 'dmg', label: 'Damage a minute', bench: { dmg: 1220, heal: 10, scrap: 32, take: 6 }, w: { dmg: 3.5, heal: 0, scrap: 0.5, take: 2 } },
   Controller: { metric: 'takedowns', label: 'Takedowns a minute', bench: { dmg: 1220, heal: 10, scrap: 39, take: 3.6 }, w: { dmg: 2, heal: 0, scrap: 0.5, take: 2.5 } },
+  'Bio-Alchemist': { metric: 'heal', label: 'Healing a minute', bench: { dmg: 1480, heal: 270, scrap: 27, take: 5.6 }, w: { dmg: 2, heal: 3, scrap: 0.5, take: 1 } },
+  'Aerial Skirmisher': { metric: 'dmg', label: 'Damage a minute', bench: { dmg: 1650, heal: 20, scrap: 35, take: 6.6 }, w: { dmg: 3, heal: 0, scrap: 0.5, take: 2.5 } },
 };
 const CAP = 1.5; // past one and a half benchmarks a measure stops adding, so one stat cannot carry a grade
 const GRADES = [['S', 85], ['A', 65], ['B', 45], ['C', -Infinity]];
