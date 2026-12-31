@@ -2180,7 +2180,6 @@ const enemyScale = (s, growth, late) => 1 + growth * Math.max(0, level(s) - 1) +
 /** Damage per hit before elite or target modifiers. */
 export const enemyDmg = (s, type) => ENEMIES[type].dmg * enemyScale(s, 0.1, 0.38) * (s.stake >= 4 ? 1.1 : 1) * (s.campaign ? campaignEnemyDmg(s) : 1);
 
-/** A random on-land point around a team's Ember (outside the base ring, avoiding blocking structures). */
 const SPAWN_NEAR = 430, SPAWN_FAR = 760; // how far from its Ember the Tide rises
 const TIDE_SECTORS = 24;
 
@@ -2204,6 +2203,7 @@ export function tideArcs(s, team, seen = () => true) {
   return [[mid - half, mid + half]];
 }
 
+/** A random on-land point around a team's Ember (outside the base ring, avoiding blocking structures). */
 function spawnPoint(s, team, type, fixedAngle = null) {
   const T = TEAMS[team], pad = ENEMIES[type].r + 8, R = ARENA.r - pad;
   const ox = T.x - ARENA.x, oy = T.y - ARENA.y, c = ox * ox + oy * oy - R * R;
