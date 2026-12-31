@@ -167,7 +167,6 @@ export const EMBER_R = 44;
 const EMBER_R2 = EMBER_R * EMBER_R;
 const EMBER_ARMOR = 0.3; // share of hero and Turret shot damage an Ember takes; AI enemies hit it in full
 export const HERO_R = 14;
-const HERO_HIT_R2 = (HERO_R + 3) ** 2;
 export const BUILD_RANGE = 360;
 export const NO_BUILD_NEAR_RIVAL = 400;
 export const SCAV_RANGE = 50;
@@ -419,6 +418,7 @@ export function createGame(seed = 1, opts = {}) {
     sandbox: undefined, scenario: undefined, scenarioProgress: undefined, disabledStructs: undefined, campaign: undefined,
     hazards: undefined, zones: undefined, convoy: undefined, solar: undefined, lore: undefined, loreSpawned: undefined, dusk: undefined, convoySpawned: undefined,
     onlyEclipse: undefined, tideLevel: undefined, march: opts.march === true || rules.march ? createMarch(citadel) : undefined,
+    trail: rules.lagComp ? [] : undefined, // where the heroes stood in the last few ticks, for lag compensation (recordPositions); it stays off the wire
   };
   if (s.march) Object.assign(s, { endless: false, daily: '' });
   if (opts.scenario === 'tutorial') s.scenario = 'tutorial';
@@ -475,7 +475,7 @@ function rounded(value) {
 }
 const timer = value => value > 0 ? r2(value) : undefined;
 
-/** What the server sends each client: the state minus the spawn queue, numbers rounded. */
+/** What the server sends each client: the state minus the spawn queue and the heroes' trail, numbers rounded. */
 export function snapshot(s) {
   // shortcut: whole state as JSON every time, which leans on the socket's stream compression (see server.js); send deltas if that stops being enough.
   // Rounding into a plain monomorphic object lets JSON.stringify take V8's fast C++ path instead of invoking a JS replacer per field.
@@ -529,7 +529,7 @@ export function snapshot(s) {
     shots: s.shots.map((sh) => ({
       id: sh.id, x: r2(sh.x), y: r2(sh.y), vx: r2(sh.vx), vy: r2(sh.vy), ttl: r2(sh.ttl), dmg: r2(sh.dmg), team: sh.team, owner: sh.owner,
       rail: sh.rail, bounces: sh.bounces, ricochet: sh.ricochet, pierce: sh.pierce === undefined ? undefined : r2(sh.pierce), arc: sh.arc,
-      shatter: sh.shatter, chill: sh.chill, hitId: sh.hitId, hits: sh.hits, source: sh.source, scenarioScaled: sh.scenarioScaled, dead: sh.dead,
+      shatter: sh.shatter, chill: sh.chill, hitId: sh.hitId, hits: sh.hits, source: sh.source, rewind: sh.rewind, scenarioScaled: sh.scenarioScaled, dead: sh.dead,
     })),
     structs: s.structs.map((st) => ({
       id: st.id, type: st.type, team: st.team, cx: st.cx, cy: st.cy, x: st.x, y: st.y, hp: r2(st.hp), max: r2(st.max),
@@ -646,36 +646,47 @@ function lamplit(s, team, target) {
   return false;
 }
 
-// Each row holds the living hero centres immediately before a tick. Tick zero
-// is always the current world. History survives wall rebuilds and never ships.
-const history = new WeakMap();
+// s.trail holds the hero centres immediately before each of the last ticks, newest last, as x, y by slot. It cannot be
+// worked out again, so it is part of the state: a replay that seeks to a checkpoint then judges the next shots as the match did.
 const HISTORY_TICKS = 12;
+/** The furthest back, in ticks, a gun is judged. A slower line than that leads its targets for the rest. */
+export const REWIND_TICKS = 10;
+const REWIND_STEP = 8; // the most a hero covers in a tick on foot, a Rush and a Sprint together
+const AWAY = -1e6; // where a hero who was down is put: out of reach of anything
 function recordPositions(s) {
-  let ring = history.get(s);
-  if (!ring) {
-    ring = { rows: Array.from({ length: HISTORY_TICKS }, () => new Float64Array(SLOTS * 2)), n: 0 };
-    history.set(s, ring);
-  }
-  const row = ring.rows[ring.n++ % HISTORY_TICKS];
+  const row = s.trail.length < HISTORY_TICKS ? new Array(SLOTS * 2).fill(AWAY) : s.trail.shift();
   for (const h of s.heroes) {
-    row[h.i * 2] = h.alive ? h.x : NaN;
+    row[h.i * 2] = h.alive ? h.x : AWAY;
     row[h.i * 2 + 1] = h.y;
   }
+  s.trail.push(row);
 }
 
-/** Return the current rival hero whose historical hit circle overlaps, or null. Never move or damage a hero. */
-export function rewindHitCheck(s, ticksAgo, x, y, r, team) {
+/**
+ * Where hero o stood n ticks ago: where a player on a slow line saw it. A hero who has gone further since than legs can
+ * take it (a Dash, a lunge, a Jump Pad, a hook) or was down then is judged where it is now. It has escaped, or has only
+ * just come back, and a hit on the spot it left or fell at would look absurd to its player. A dead hero is never hit.
+ */
+function seenAt(s, o, n) {
+  if (!n) return o;
+  const row = s.trail[s.trail.length - n], x = row[o.i * 2], y = row[o.i * 2 + 1];
+  return dist2(x, y, o.x, o.y) <= (REWIND_STEP * n) ** 2 ? { x, y } : o;
+}
+
+/**
+ * The rival hero whose hit circle, ticksAgo ticks ago, overlaps this one, or null. Never moves or damages a hero.
+ * sh: a shot in flight, which passes by what it has hit already. heroes: the picture to look in, if not the match's own.
+ */
+export function rewindHitCheck(s, ticksAgo, x, y, r, team, sh = IDLE, heroes = s.heroes) {
   if (!Number.isInteger(ticksAgo) || ticksAgo < 0 || ticksAgo > HISTORY_TICKS || s.pvp === false && team >= 0 ||
       !Number.isFinite(x + y + r) || r < 0) return null;
-  const ring = history.get(s);
-  if (ticksAgo && (!s.lagComp || !ring || ticksAgo > ring.n)) return null;
-  const row = ticksAgo && ring.rows[(ring.n - ticksAgo) % HISTORY_TICKS];
+  if (ticksAgo && !(ticksAgo <= s.trail?.length)) return null;
   let hit = null, best = (r + HERO_R) ** 2, point = null;
-  for (const h of s.heroes) {
-    if (!h.alive || h.team === team) continue;
-    const p = row ? { x: row[2 * h.i], y: row[2 * h.i + 1] } : h;
+  for (const h of heroes) {
+    if (!h.alive || h.team === team || sh.hits?.includes(-1 - h.i) || sh.hitId === -1 - h.i) continue;
+    const p = seenAt(s, h, ticksAgo);
     const d = dist2(x, y, p.x, p.y);
-    if (d < best || d === best && (!point || nearerMid(p, point))) {
+    if (d < best || d === best && point && nearerMid(p, point)) {
       hit = h;
       point = p;
       best = d;
@@ -1141,7 +1152,7 @@ function eliminate(s, k) {
 function shoot(s, x, y, angle, speed, range, dmg, team, owner) {
   const sh = { id: s.nextId++, x, y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, ttl: range / speed, dmg, team, owner,
     rail: undefined, bounces: undefined, ricochet: undefined, pierce: undefined, arc: undefined, shatter: undefined, chill: undefined,
-    hitId: undefined, hits: undefined, source: undefined, scenarioScaled: undefined, dead: undefined };
+    hitId: undefined, hits: undefined, source: undefined, rewind: undefined, scenarioScaled: undefined, dead: undefined };
   s.shots.push(sh);
   return sh;
 }
@@ -1525,13 +1536,15 @@ function hitZone(s, z, dmg) {
   else z.ttl = 0;
 }
 
-function foesIn(s, team, point, radius, apply) {
+function foesIn(s, team, point, radius, apply, rewind) {
   const rr = radius * radius;
   for (const e of s.enemies) {
     if (!e.dead && dist2(e.x, e.y, point.x, point.y) <= rr) apply(e);
   }
   if (s.pvp !== false) for (const h of s.heroes) {
-    if (h.alive && h.team !== team && dist2(h.x, h.y, point.x, point.y) <= rr) apply(h);
+    if (!h.alive || h.team === team) continue;
+    const at = seenAt(s, h, rewind);
+    if (dist2(at.x, at.y, point.x, point.y) <= rr) apply(h, at);
   }
 }
 
@@ -1931,10 +1944,13 @@ function updateHero(s, h, raw, dt) {
     const arcVolley = h.shotsFired % 4 === 0 && hasRelic(h, 'arc_coil');
     const rail = g.pierce ?? aspectExtra(h).pierce; // a Harpoonist's bolt goes through one
     let centre = null, closest = Infinity;
-    if (g.cone) fireCone(s, h, g, dmg, arcVolley);
+    // Only a player on a slow line sends an aimTick. A campaign mission keeps to the present, as it always has.
+    const rewind = Number.isInteger(inp.aimTick) && inp.aimTick > 0 && s.trail && !s.campaign ? Math.min(inp.aimTick, REWIND_TICKS, s.trail.length) : undefined;
+    if (g.cone) fireCone(s, h, g, dmg, arcVolley, rewind);
     else for (let p = 0; p < g.pellets; p++) {
       const offset = (rand(s) - 0.5) * g.spread;
       const sh = shoot(s, h.x, h.y, h.aim + offset, speed, g.range, dmg, h.team, h.i);
+      sh.rewind = rewind;
       if (rail) sh.rail = rail;
       if (g.bounces) sh.bounces = g.bounces;
       if (hasRelic(h, 'ricochet')) sh.ricochet = true;
@@ -2783,9 +2799,11 @@ function separate(s) {
  * What a shot has run into where it now is, or null: a rival's blocking structure (st), a rival
  * Ember (ember: its team), an AI enemy (e) or a rival hero (h), tried in that order. A shot is
  * hostile to everything not on its own team; AI shots (team -1) are hostile to all. The client
- * asks the same of the shots it predicts, so they stop where the server's will.
+ * asks the same of the shots it predicts, so they stop where the server's will. A shot with a `rewind`
+ * meets rival heroes where they were that many ticks ago, and everything else, cover above all, as it
+ * stands now. heroes: the client's drawn heroes, which is what the server rewinds to.
  */
-export function shotHit(s, sh) {
+export function shotHit(s, sh, heroes) {
   if (pillar(s, sh.x, sh.y)) return { terrain: true };
   if (sh.team >= 0 && s.convoy && dist2(sh.x, sh.y, s.convoy.x, s.convoy.y) < 32 ** 2) return { convoy: s.convoy };
   if (s.zones) { // an area that can be shot down: a Decoy by AI shots, a Rootling by any foe's, an Obelisk by any hero's
@@ -2813,16 +2831,8 @@ export function shotHit(s, sh) {
     }
   }
   if (!pvp) return null;
-  let target = null, best = HERO_HIT_R2;
-  for (const o of s.heroes) {
-    if (!o.alive || o.team === sh.team || sh.hits?.includes(-1 - o.i) || sh.hitId === -1 - o.i) continue;
-    const d = dist2(sh.x, sh.y, o.x, o.y);
-    if (d < best || d === best && target && nearerMid(o, target)) {
-      best = d;
-      target = o;
-    }
-  }
-  return target ? { h: target } : null;
+  const h = rewindHitCheck(s, sh.rewind ?? 0, sh.x, sh.y, 3, sh.team, sh, heroes);
+  return h ? { h } : null;
 }
 
 function arcHit(s, target, h, dmg) {
@@ -2894,7 +2904,7 @@ function chillGun(h, o) {
   o[key] = Math.max(o[key] ?? 0, stat(h, 'cryo_core', 'chillTime'));
 }
 
-function fireCone(s, h, g, dmg, arcVolley) {
+function fireCone(s, h, g, dmg, arcVolley, rewind) {
   const c = Math.cos(h.aim), t = Math.sin(h.aim);
   const inside = o => {
     const dx = o.x - h.x, dy = o.y - h.y;
@@ -2906,11 +2916,11 @@ function fireCone(s, h, g, dmg, arcVolley) {
   effect.ttl = 0.18;
   // Sweep the cone against units. The centre ray also scorches the first solid object.
   let centre, closest = Infinity;
-  foesIn(s, h.team, h, g.range, o => {
-    if (!inside(o)) return;
-    const steps = Math.ceil(Math.hypot(o.x - h.x, o.y - h.y) / 12);
+  foesIn(s, h.team, h, g.range, (o, at = o) => {
+    if (!inside(at)) return;
+    const steps = Math.ceil(Math.hypot(at.x - h.x, at.y - h.y) / 12);
     for (let i = 1; i <= steps; i++) {
-      const x = h.x + (o.x - h.x) * i / steps, y = h.y + (o.y - h.y) * i / steps;
+      const x = h.x + (at.x - h.x) * i / steps, y = h.y + (at.y - h.y) * i / steps;
       const st = structAt(s, cellOf(x), cellOf(y));
       if (pillar(s, x, y) || blocks(st) && st.team !== h.team) return;
     }
@@ -2922,7 +2932,7 @@ function fireCone(s, h, g, dmg, arcVolley) {
       closest = d;
       centre = o;
     }
-  });
+  }, rewind);
   if (centre && arcVolley) arc(s, { owner: h.i, team: h.team, dmg }, centre);
   if (centre && hasRelic(h, 'ricochet')) {
     const target = nextBounce(s, centre, h.team, stat(h, 'ricochet', 'bounceRange'), [hitKey(centre)]);
@@ -2963,6 +2973,7 @@ function continueShot(s, sh, struck, h) {
   sh.vx = speed * Math.cos(aim);
   sh.vy = speed * Math.sin(aim);
   sh.ttl = (range + 40) / speed;
+  sh.rewind = undefined; // the shot picked this target itself, from where things stand now: nobody aimed it
   if (sh.bounces) {
     sh.dmg *= g.bounceMult;
     if (!--sh.bounces) sh.bounces = undefined;
@@ -2984,6 +2995,7 @@ function reflect(s, sh, x, y) {
     sh.team = z.team;
     sh.owner = z.owner;
     sh.source = 'ability';
+    sh.rewind = undefined; // it is the dome's shot now
     sh.ttl = Math.max(sh.ttl, 0.8);
     sh.arc = undefined;
     sh.rail = undefined;
@@ -3555,11 +3567,12 @@ export function step(s, inputs, dt = 1 / 60) {
   if (s.phase === 'over') return s;
   inputs ||= IDLE;
   if (s.campaign && campaignBegin(s, inputs, dt)) return s; // a cutscene: the match stands still
-  if (s.lagComp) recordPositions(s);
+  if (s.trail) recordPositions(s);
   s.t += dt;
   if (s.phase === 'day') {
     s.timer -= dt;
-    if (s.timer <= 0) startNight(s);
+    // skipDay: the players voted the day away. The server alone sets it, on every seated hero's input.
+    if (s.timer <= 0 || s.heroes.some((h) => inputs[h.i]?.skipDay === true)) startNight(s);
     else if (s.march) { /* the Cradle is the day's prize: no Core and no shrine */ }
     else if (s.wave >= 1 && s.wave % 2 === 1 && !s.coreSpawned && s.dayLength - s.timer >= CORE_DEF.spawnDelay) {
       s.core = { ...objective(s), team: -1, prog: 0 };

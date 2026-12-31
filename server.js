@@ -9,7 +9,7 @@ import { isIP } from 'node:net';
 import { createDeflateRaw, constants } from 'node:zlib';
 import { WebSocketServer } from 'ws';
 import {
-  createGame, dailySeed, startNight, step, snapshot, applySandboxCommand, STRUCTS, TEAMS, TEAM_SIZE, PINGS, STAKES,
+  createGame, dailySeed, step, REWIND_TICKS, snapshot, applySandboxCommand, STRUCTS, TEAMS, TEAM_SIZE, PINGS, STAKES,
   ALL_HERO_IDS, HERO_ASPECTS, HERO_IDS, MAP_IDS, SCENARIO_IDS, ENEMIES, WORLD, teamOf, clamp, num,
 } from './public/sim.js';
 import { botInput, RESERVE } from './public/bots.js';
@@ -41,7 +41,7 @@ const SLOTS = TEAMS.length * TEAM_SIZE;
 const VOLLEYS = 3; // shoot orders a seat may have waiting: enough for a jittery line to bunch a fast gun's, no more
 const FLOOD = 1000; // messages one connection may send per heartbeat; a real client sends about 150
 const MAIN = 'MAIN'; // the room of every client that never asks for another
-const LAG_TICKS = 12; // how far behind the server a shot's aimTick may be: the sim keeps that much position history
+const LAG_TICKS = 60; // an aimTick further behind the server than this is no picture a player is looking at (a hidden tab draws none)
 const REPLAY_TICKS = 60 * 60 * 30; // half an hour of a room's match is kept for its replay
 const PASS_TRIES = 5; // wrong passcodes per room, or missing room codes, per address in one passWindow
 // An aim of 2^52 or more is the same bearing, but the gun's spread is too small to change it there: wrap it first.
@@ -444,7 +444,7 @@ export async function startServer({
     }
     rt.game = newGame(gameSeed, opts);
     if (plan.mode) Object.assign(rt.game, plan.mode);
-    // shortcut: skipDay and sandbox commands change the match outside step(), so a replay drifts after one; record them as inputs if that matters.
+    // Sandbox commands change the match outside step(), so a sandbox is not recorded.
     if (rt.game.sandbox !== true) {
       try {
         rt.recorder = createReplayRecorder({ seed: gameSeed, opts, header: { room: rt.code, scenario: rt.scenarioId }, maxTicks: REPLAY_TICKS });
@@ -466,7 +466,6 @@ export async function startServer({
     ws.slot = -1;
   }
 
-  /** A skipped day can also start a wave, trigger an Eclipse or pay a partial Core capture. */
   function markEvents(recorder, tick, game, wave, eclipse, nextId) {
     if (game.wave > wave) recorder.recordEvent(tick, 'wave', { wave: game.wave });
     if (game.eclipse && game.eclipse !== eclipse) recorder.recordEvent(tick, 'eclipse', { eclipse: game.eclipse, wave: game.wave });
@@ -481,20 +480,11 @@ export async function startServer({
   }
 
   const maySkip = (game) => game?.phase === 'day' && game.campaign?.clock !== 'held'; // a mission that holds the day waits for its objective
-  /** With one fewer voter, the votes left may now be everyone's. */
-  function resolveVotes(rt) {
-    if (rt.seats.size && !rt.paused && maySkip(rt.game) && rt.skipVotes.size >= rt.seats.size) {
-      const { wave, eclipse, nextId } = rt.game;
-      startNight(rt.game);
-      if (rt.recorder) markEvents(rt.recorder, rt.recorder.tickCount(), rt.game, wave, eclipse, nextId);
-      rt.skipVotes.clear();
-    }
-  }
 
   /** Leaving on purpose: a bot takes the hero over, and a match with nobody left in it ends at once. */
   function leaveMatch(rt, ws) {
     unseat(rt, ws);
-    if (rt.seats.size) return resolveVotes(rt);
+    if (rt.seats.size) return;
     clearTimeout(rt.idle);
     for (const o of rt.clients) if (rt.draft) send(o, { t: 'draft', view: null }); // nobody is left to draft
     endGame(rt);
@@ -882,7 +872,6 @@ export async function startServer({
     } else if (m.t === 'skipDay' && !rt.paused && maySkip(game)) {
       if (rt.skipVotes.has(ws.slot)) rt.skipVotes.delete(ws.slot);
       else rt.skipVotes.add(ws.slot);
-      resolveVotes(rt);
     } else if (m.t === 'leave') {
       leaveMatch(rt, ws);
       send(ws, { t: 'left' });
@@ -933,7 +922,6 @@ export async function startServer({
       if (seated) {
         unseat(rt, ws); // a bot takes the hero over (or a draft stops waiting for them)
         if (!rt.seats.size) rt.paused = false;
-        else resolveVotes(rt);
         changed = true;
       }
       if (changed) tellRoom(rt);
@@ -961,6 +949,7 @@ export async function startServer({
    */
   function tick(rt) {
     const { game, seats } = rt;
+    const skip = seats.size > 0 && maySkip(game) && rt.skipVotes.size >= seats.size; // counted each tick, so a voter who leaves may settle it
     let crewed = 0; // bitmask of teams with a human on them
     for (const [i, seat] of seats) {
       crewed |= 1 << teamOf(i);
@@ -973,9 +962,10 @@ export async function startServer({
       const inp = { ...seat.held, fire: seat.shots > 0, sprint: seat.sprint, q: seat.q, r: seat.r, ping: seat.ping, pick: seat.pick, reroll: seat.reroll, ...seat.orders.shift() };
       if (seat.pingPos) inp.pingPos = seat.pingPos;
       if (seat.words.length && !inp.ping) inp.ping = seat.words.shift(); // a call of the player's own goes first, a tick ahead
-      // The sim's history is counted in ticks ago (rewindHitCheck), and an aim held over goes stale a tick at a time.
-      const ago = seat.aimTick === null ? -1 : rt.tickCount - seat.aimTick;
-      if (ago >= 0 && ago <= LAG_TICKS) inp.aimTick = ago;
+      // The sim counts in ticks ago (rewindHitCheck), and an aim held over goes stale a tick at a time. Only a gun is judged in the past.
+      const ago = seat.aimTick === null ? 0 : rt.tickCount - seat.aimTick;
+      if (inp.fire && ago > 0 && ago <= LAG_TICKS) inp.aimTick = Math.min(ago, REWIND_TICKS);
+      if (skip) inp.skipDay = true;
       seat.pick = null;
       seat.reroll = false;
       seat.sprint = seat.q = seat.r = false;
@@ -1041,13 +1031,13 @@ export async function startServer({
     const { game } = rt;
     if (!game) return void (rt.owed = 0);
     if (game.phase === 'over') rt.paused = false;
-    if (game.phase !== 'day' && rt.skipVotes.size > 0) rt.skipVotes.clear();
     if (rt.paused) rt.owed = 0;
     let send30 = rt.paused && now - rt.lastBroadcast >= 250;
     for (; rt.owed >= TICK; rt.owed -= TICK) {
       tick(rt);
       if (++rt.tickCount % 2 === 0) send30 = true;
     }
+    if (game.phase !== 'day') rt.skipVotes.clear();
     if (game.phase === 'over' && !rt.matchRecorded) finish(rt);
     if (!send30 || !rt.clients.size) return;
     rt.lastBroadcast = now;

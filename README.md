@@ -111,7 +111,10 @@ then build as above. Three fingers down show the scoreboard.
 The game is built to play over the internet: each player uses about 40 KB/s, your own hero
 answers your keys at once whatever the lag, your shots, the structures you place or remove, Cog's
 Sentry and Dart's Dash happen on screen at once too, with Auto-fire on your gun keeps firing in a hidden tab, and a dropped connection reconnects by itself and gives you your hero back (an empty
-match is kept for 60 seconds). Hits still land when the server hears them.
+match is kept for 60 seconds). A shot at a rival hero is judged by where you saw them when you aimed,
+up to a sixth of a second back, so on a slow line you aim at what you see. It never reaches past
+cover, a rival who has dashed away is safe, and Ultimates and shots at anything else land when the
+server hears them. A room's host can turn this off (lag compensation).
 
 The server has to run somewhere the other players can reach. Start it with `npm run lan`,
 which listens on every network interface, on the port in the `PORT` environment variable or
@@ -639,11 +642,19 @@ are kept on that computer.
 ## Replay Theater
 
 Every match but a sandbox's is recorded on the server as its inputs, so a replay is small and plays
-back exactly (up to the moment a day was skipped with N, after which it drifts). **Replay Theater** keeps replays in your browser (twelve at most, within about 1.5 MB) and imports and
-exports `.ehrep` files. Play, pause, seek, change speed (half, 1, 2 or 4 times) or step a tick at a
+back exactly, skipped days included. **Replay Theater** keeps replays in your browser (twelve at most, within about 1.5 MB) and imports and
+exports `.ehrep` files. A file too big to keep, as a whole match often is, plays when you import it. Play, pause, seek, change speed (half, 1, 2 or 4 times) or step a tick at a
 time, with markers for waves, bosses, fallen Embers, captures and Eclipses, and a camera that
 directs itself, follows one hero, or flies free. Watching plays the match in your browser; nothing
-is sent to the server meanwhile. A replay plays from the hero select screen (leave a match first).
+is sent to the server meanwhile.
+
+The theater also looks through the match for its best moments, up to twelve: an Ember saved when nearly
+out, a Core taken from a rival's progress, three or more kills in four seconds, a Tyrant's fall, an
+Ember's fall, and a hero left alone at night who lives. They are marked under the timeline and listed.
+**Next highlight** (N) jumps to the next one, and **Watch highlights** (H) plays them one after another,
+each from five seconds before to three after.
+
+A replay plays from the hero select screen (leave a match first).
 While one plays, Space plays and pauses, the left and right arrows skip five seconds (one tick with
 Shift), comma and full stop step a tick, WASD flies the free camera, and Escape closes the theater.
 

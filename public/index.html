@@ -521,23 +521,26 @@
   .th-transport button, .th-camera button { padding: var(--s2) var(--s8); }
   .th-timecode { margin-left: auto; color: var(--gold); font-variant-numeric: tabular-nums; }
   .th-follow-label { color: var(--text); min-width: 120px; text-align: center; }
-  .th-scrubber { position: relative; padding: var(--s8) 0 var(--s4); }
+  .th-scrubber { position: relative; padding: var(--s8) 0; }
   .th-markers { position: absolute; inset: 0 0 auto; height: 8px; pointer-events: none; }
   .th-marker { position: absolute; top: 0; width: 4px; height: 8px; margin-left: -2px; background: var(--dim); }
+  .th-bookmarks { top: auto; bottom: 0; }
+  .th-bookmarks .th-marker { width: 8px; margin-left: -4px; padding: 0; border: 0; pointer-events: auto; }
   .th-marker-wave { --mark: var(--dim); } .th-marker-boss { --mark: var(--bad); } .th-marker-ember { --mark: var(--ember); }
   .th-marker-capture { --mark: var(--gold); } .th-marker-eclipse { --mark: var(--arcane); } .th-marker-end { --mark: var(--text); }
   .th-marker[class*="th-marker-"] { background: var(--mark); }
   .th-panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--s8); }
   .th-stats { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s2) var(--s8); }
   .th-stats dt { color: var(--dim); } .th-stats dd { color: var(--text); font-variant-numeric: tabular-nums; }
-  .th-sparks { display: grid; gap: var(--s2); }
+  .th-sparks { display: grid; gap: var(--s2); } .th-sparks:empty { display: none; }
   .th-spark { display: grid; grid-template-columns: 72px 96px auto; gap: var(--s4); align-items: center; }
   .th-spark-label { color: var(--dim); } .th-spark-value { color: var(--text); font-variant-numeric: tabular-nums; }
   .th-spark-canvas { width: 96px; height: 24px; background: var(--map); image-rendering: pixelated; }
   .th-highlight-box, .th-library, .th-import { display: grid; gap: var(--s4); }
   .th-highlights, .th-library-list { display: grid; gap: var(--s2); max-height: 160px; overflow: auto; }
   .th-highlight { border-left: var(--out) solid var(--mark, var(--dim)); padding-left: var(--s8); }
-  .th-highlight button { padding: var(--s2) var(--s4); }
+  .th-highlight button { padding: var(--s2) var(--s4); white-space: normal; text-align: left; }
+  .th-highlight-box { align-content: start; } .th-highlight-box .th-row button { flex: 1; }
   .th-library-row { display: grid; gap: var(--s2); background: var(--well); border: var(--in) solid var(--edge); padding: var(--s4) var(--s8); }
   .th-library-title { color: var(--text); } .th-library-meta { color: var(--dim); font: 400 var(--s)/1.35 var(--plain); }
   #tutorialPanel { position: fixed; left: var(--s8); top: 50%; transform: translateY(-50%); width: min(240px, calc(100% - 16px)); max-height: 60vh; overflow: auto; padding: var(--s4) var(--s8); }

@@ -16,7 +16,7 @@ import { PING_WHEEL, BUILD_WHEEL, sliceById, sliceFromVector, createPingTracker,
 import { generateMap, groveStatus } from './maps.js';
 import { MARCH, emberOf, marchEnd, openAnchors, trackPoint } from './march.js';
 import { captureBlueprint, previewBlueprint, createBlueprintQueue, createBlueprintStore } from './blueprints.js';
-import { parseReplay, createReplayPlayer, createReplayLibrary } from './replay.js';
+import { parseReplay, createReplayPlayer, createHighlightReel, createReplayLibrary } from './replay.js';
 import { SCENARIO_IDS, evaluateTutorial, evaluateScenarioMedal, createScenarioStore } from './scenarios.js';
 import { createForgeStore, encodeForge } from './challenge-forge.js';
 import { createForgeUI } from './forge-ui.js';
@@ -1293,7 +1293,7 @@ function sendInput(extra) {
     else if (mx || my) me.aim = Math.atan2(my, mx); // nothing to shoot: face the way we walk
   }
   firing = fire && ws.readyState === 1; // nothing fires on screen while the connection is down
-  send({ t: 'input', seq, mx, my, aim: me.aim, use, ...extra });
+  send({ t: 'input', seq, mx, my, aim: me.aim, use, aimTick: timeline.aimTick(), ...extra }); // aimTick: the tick we were drawing as we aimed, for the server's lag compensation
 }
 
 /**
@@ -2395,14 +2395,16 @@ function openTheater() {
   theaterUI.renderLibrary(replays.list());
   $('theater').hidden = false;
 }
-async function openReplay(id) {
+async function openReplay(id, replay = replays.get(id)) {
   if (slot >= 0) return void badge('Leave the match to watch a replay');
-  const replay = replays.get(id);
   if (replay?.opts?.campaign) await campaignPacks(); // a mission is replayed through its own pack
   let player = null;
   try { player = replay && createReplayPlayer(replay, { createGameFn: createGame, stepFn: step }); } catch { player = null; }
   if (!player) return void badge('That replay cannot be played');
-  theater = { id, replay, player, camera: 'director', follow: 0, overview: replayOverview(replay) };
+  theater = {
+    id, replay, player, camera: 'director', follow: 0, overview: replayOverview(replay),
+    reel: createHighlightReel(player, replay.tickRate), search: player.findHighlights(), finding: 0, highlights: [],
+  };
   $('select').hidden = true;
   player.play();
   award(trophies.recordExternal('replay_watch'));
@@ -2413,6 +2415,26 @@ function closeTheater() {
   $('theater').hidden = true;
   $('select').hidden = slot >= 0;
 }
+/** Look for the replay's highlights a few milliseconds a frame, so a long match does not hold up the picture. */
+function findSome() {
+  const until = performance.now() + 6;
+  try {
+    while (theater.search && performance.now() < until) {
+      const { done, value } = theater.search.next();
+      if (!done) theater.finding = value;
+      else {
+        Object.assign(theater, { search: null, finding: null, highlights: value });
+        theater.reel.load(value);
+      }
+    }
+  } catch { Object.assign(theater, { search: null, finding: null }); } // a file whose match cannot be played to the end has none
+}
+/** Going somewhere by hand ends the highlights being watched. */
+function theaterSeek(tick) {
+  if (!theater) return;
+  theater.reel.stop();
+  theater.player.seek(tick);
+}
 /** The theater's controls, from what is playing. */
 function theaterView() {
   if (!theater) return;
@@ -2420,15 +2442,17 @@ function theaterView() {
   theaterUI.update({
     playing: p.isPlaying(), speed: p.getSpeed(), tick: p.getTick(), totalTicks: p.getTotalTicks(), tickRate: theater.replay.tickRate,
     cameraMode: theater.camera, followLabel: h ? `${TEAMS[h.team].name} ${heroDef(h).name}` : '',
-    markers: theater.overview.markers, highlights: theater.overview.highlights, stats: theater.overview.stats,
+    markers: theater.overview.markers, highlights: theater.highlights, finding: theater.finding, watching: theater.reel.watching(), stats: theater.overview.stats,
   });
 }
-/** A replay playing has the keys: space plays and pauses, the arrows step and skip, Escape closes, WASD flies the free camera. */
+/** A replay playing has the keys: space plays and pauses, the arrows step and skip, N and H go through the highlights, Escape closes, WASD flies the free camera. */
 function theaterKey(e) {
   const p = theater.player, rate = theater.replay.tickRate;
   if (e.code === 'Escape') closeTheater();
   else if (e.code === 'Space') p.toggle();
-  else if (e.code === 'ArrowRight' || e.code === 'ArrowLeft') p.seek(p.getTick() + (e.code === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? 1 : 5 * rate));
+  else if (e.code === 'ArrowRight' || e.code === 'ArrowLeft') theaterSeek(p.getTick() + (e.code === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? 1 : 5 * rate));
+  else if (e.code === 'KeyN') theater.reel.next();
+  else if (e.code === 'KeyH') theater.reel.watch(!theater.reel.watching());
   else if (e.code === 'Period' || e.code === 'Comma') p.stepFrame(e.code === 'Period' ? 1 : -1);
   else return void keys.add(e.code);
   e.preventDefault();
@@ -2653,7 +2677,9 @@ const theaterUI = createReplayTheaterUI({
   container: $('theaterBox'),
   callbacks: {
     onPlayPause: (play) => theater && (play ? theater.player.play() : theater.player.pause()),
-    onSeek: (tick) => theater?.player.seek(tick),
+    onSeek: (tick) => theaterSeek(tick),
+    onNextHighlight: () => theater?.reel.next(),
+    onWatchHighlights: (on) => theater?.reel.watch(on),
     onStepFrame: (d) => theater?.player.stepFrame(d),
     onSetSpeed: (v) => theater?.player.setSpeed(v),
     onSetCamera: (mode) => theater && (theater.camera = mode),
@@ -2665,7 +2691,11 @@ const theaterUI = createReplayTheaterUI({
     onImportReplay: (replay) => {
       const r = replays.save(replay);
       theaterUI.renderLibrary(replays.list());
-      if (!r.ok) theaterUI.showImportError(r.error);
+      // A whole match is often more than the browser's storage takes: it is played all the same, and not kept.
+      if (r.error === 'too_large' || r.error === 'storage_full') {
+        badge('Too big to keep in the library, so it plays from the file', 5000);
+        openReplay(null, replay);
+      } else if (!r.ok) theaterUI.showImportError(r.error);
     },
     onExportReplay: (id) => {
       const replay = id ? replays.get(id) : theater?.replay;
@@ -3107,7 +3137,10 @@ function frame(now) {
     $('scores').hidden = !scores;
   }
   if (theater) { // a replay plays here through the sim itself: its own camera, nothing predicted
-    const s = theater.player.advance(dt), t = theater.player.cameraTarget(s, theater.camera, theater.follow);
+    theater.player.advance(dt);
+    theater.reel.step();
+    findSome();
+    const s = theater.player.getState(), t = theater.player.cameraTarget(s, theater.camera, theater.follow);
     if (t) [cam.x, cam.y] = [t.x, t.y];
     else { const [mx, my] = moveVec(); cam.x += mx * 700 * dt; cam.y += my * 700 * dt; } // the free camera: WASD
     return draw(s, now);
@@ -3134,7 +3167,8 @@ function frame(now) {
     const canPierce = hasRelic(h, 'pierce'), ricochet = hasRelic(h, 'ricochet');
     const blocked = (sh) => {
       if (!inArena(sh.x, sh.y)) return true;
-      const hit = shotHit(latest, sh);
+      // The server judges our shot against rivals as we see them drawn. Once it has bounced, in a mission, and with the house rule off, against where they are.
+      const hit = shotHit(latest, sh, latest.lagComp && !latest.campaign && !sh.bounced ? shown.heroes : latest.heroes);
       if (!hit) return false;
       const unit = hit.e || hit.h;
       if (!unit) return true;
@@ -3162,7 +3196,7 @@ function frame(now) {
     if (gun.step(dt, now, from, gunDef, fireMult, blocked)) {
       sound.play(def.gun.name);
       muzzles.push({ slot, aim: me.aim, until: now + 70 });
-      sendInput({ shoot: true, aimTick: timeline.aimTick() }); // the tick we were drawing, for the server's lag compensation
+      sendInput({ shoot: true });
     }
   }
   spells.step(pace);
@@ -3234,5 +3268,5 @@ setInterval(() => {
   if (!document.hidden || !h) return void hiddenFire.reset();
   hiddenFire.setRate(heroDef(h).gun.rate);
   const held = firing && h.alive && !(h.stun > 0) && !paused && latest.phase !== 'over';
-  for (let n = hiddenFire.tick(ms, held, fireMult); n > 0; n--) sendInput({ shoot: true, aimTick: timeline.aimTick() });
+  for (let n = hiddenFire.tick(ms, held, fireMult); n > 0; n--) sendInput({ shoot: true });
 }, 250);

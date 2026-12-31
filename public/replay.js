@@ -2,9 +2,11 @@
 // Tick n is the input that advances state n to state n + 1. A missing slot
 // keeps its last input. A present slot supplies a complete sample ({} stops).
 // Feed the same quantized samples to the original sim for bit-exact playback.
-import { ARENA, BOSS_IDS, CORE_DEF, SHRINE_DEF, reshape } from './sim.js';
+import { ARENA, BOSS_IDS, CORE_DEF, ENEMIES, REWIND_TICKS, SHRINE_DEF, TEAMS, heroDef, reshape } from './sim.js';
 
-export const REPLAY_VERSION = 1;
+// Version 2 adds a skipped day and a shot's aimTick to the inputs. A file that holds neither is still
+// written as version 1, so an older browser can play it, and a version 1 file plays as it always did.
+export const REPLAY_VERSION = 2;
 export const REPLAY_SPEEDS = Object.freeze([0.5, 1, 2, 4]);
 export const CAMERA_MODES = Object.freeze(['director', 'follow', 'free']);
 
@@ -72,10 +74,11 @@ function checksum(json) {
 // bit order below. Movement and aim are fixed-point integers. Flag orders
 // need only a bit, while held booleans need a value to encode releases.
 const HELD = ['mx', 'my', 'aim', 'fire', 'use'];
-const FLAGS = ['q', 'r', 'sprint', 'reroll'];
-const ORDERS = ['build', 'remove', 'pick', 'ping', 'pingPos'];
-const FIELDS = [...HELD, ...FLAGS, ...ORDERS];
-const MAX_MASK = (1 << FIELDS.length) - 1;
+const FLAGS = ['q', 'r', 'sprint', 'reroll', 'skipDay'];
+const ORDERS = ['build', 'remove', 'pick', 'ping', 'pingPos', 'aimTick'];
+const FIELDS_V1 = [...HELD, 'q', 'r', 'sprint', 'reroll', 'build', 'remove', 'pick', 'ping', 'pingPos'];
+const FIELDS = [...FIELDS_V1, 'aimTick', 'skipDay']; // a bit's place is the format: add new ones at the end
+const maxMask = version => (1 << (version === 1 ? FIELDS_V1 : FIELDS).length) - 1;
 const idle = () => ({ mx: 0, my: 0, aim: 0, fire: false, use: false });
 const identifier = v => typeof v === 'string' && /^[a-z][a-z0-9_]{0,47}$/.test(v) && !unsafe.has(v);
 const coordinate = n => Number.isFinite(n) && Math.abs(n) <= 65536;
@@ -98,6 +101,9 @@ function orderValue(key, v) {
       return;
     case 'pingPos':
       if (object(v) && coordinate(v.x) && coordinate(v.y)) return { x: v.x, y: v.y };
+      return;
+    case 'aimTick':
+      if (integer(v, 1, REWIND_TICKS)) return v;
   }
 }
 
@@ -124,13 +130,11 @@ function sample(slot, input, previous) {
     }
     bit <<= 1;
   }
-  for (const key of FLAGS) {
-    if (input[key] === true) values[1] |= bit;
-    bit <<= 1;
-  }
-  for (const key of ORDERS) {
-    const value = orderValue(key, input[key]);
-    if (value !== undefined) {
+  for (const key of FIELDS.slice(HELD.length)) {
+    const value = FLAGS.includes(key) ? undefined : orderValue(key, input[key]);
+    if (FLAGS.includes(key)) {
+      if (input[key] === true) values[1] |= bit;
+    } else if (value !== undefined) {
       values[1] |= bit;
       values.push(value);
     }
@@ -139,10 +143,10 @@ function sample(slot, input, previous) {
   return { next, values };
 }
 
-function validateSample(row) {
+function validateSample(row, limitMask) {
   requireValid(Array.isArray(row) && integer(row[0], 0, MAX_SLOTS - 1), 'invalid_slot');
   const mask = row[1];
-  requireValid(integer(mask, 1, MAX_MASK), 'invalid_mask');
+  requireValid(integer(mask, 1, limitMask), 'invalid_mask');
   let index = 2;
   const copy = [row[0], mask];
   for (let i = 0; i < FIELDS.length; i++) {
@@ -164,7 +168,7 @@ function validateSample(row) {
   return copy;
 }
 
-function validateDeltas(deltas, totalTicks) {
+function validateDeltas(deltas, totalTicks, version) {
   requireValid(Array.isArray(deltas) && deltas.length <= totalTicks, 'invalid_deltas');
   let last = -1;
   return deltas.map(delta => {
@@ -175,7 +179,7 @@ function validateDeltas(deltas, totalTicks) {
     const result = [tick];
     let slot = -1;
     for (let i = 1; i < delta.length; i++) {
-      const row = validateSample(delta[i]);
+      const row = validateSample(delta[i], maxMask(version));
       requireValid(row[0] > slot, 'invalid_slot_order');
       result.push(row);
       slot = row[0];
@@ -195,12 +199,12 @@ function validateMarkers(markers, totalTicks) {
   });
 }
 
-function validateBase({ seed, header, opts, tickRate }) {
+function validateBase({ version, seed, header, opts, tickRate }) {
   requireValid(integer(seed, -2147483648, 4294967295), 'invalid_seed');
   requireValid(integer(tickRate, 1, 240), 'invalid_tick_rate');
   requireValid(object(header) && object(opts), 'invalid_header');
   return {
-    version: REPLAY_VERSION,
+    version,
     magic: MAGIC,
     header: metadata(header),
     seed,
@@ -219,7 +223,7 @@ function validateSummary(summary, totalTicks) {
 }
 
 // Check the envelope before expanding compressed controls. Only metadata
-// allows extensions in v1. Misspelled or unexpected fields elsewhere can
+// allows extensions. Misspelled or unexpected fields elsewhere can
 // otherwise make an edited file look as if it passed the integrity check.
 const FILE_KEYS = new Set([
   'version', 'magic', 'header', 'seed', 'opts', 'tickRate',
@@ -232,7 +236,7 @@ function readEnvelope(raw) {
   requireValid(bytes(json) <= MAX_FILE, 'invalid_size');
   const source = JSON.parse(json);
   requireValid(object(source) && source.magic === MAGIC, 'invalid_magic');
-  requireValid(source.version === REPLAY_VERSION, 'unsupported_version');
+  requireValid(integer(source.version, 1, REPLAY_VERSION), 'unsupported_version');
   requireValid(Object.keys(source).every(k => FILE_KEYS.has(k) || unsafe.has(k)), 'invalid_field');
   return source;
 }
@@ -270,7 +274,7 @@ export function createReplayRecorder({
   tickRate = 60,
   maxTicks = 60 * 60 * 60,
 } = {}) {
-  const base = validateBase({ seed, header, opts, tickRate });
+  const base = validateBase({ version: 1, seed, header, opts, tickRate });
   requireValid(integer(maxTicks, 0, MAX_TICKS), 'invalid_max_ticks');
   const deltas = []; // each as its JSON text: as arrays a match takes about 15 times the memory
   const markers = [];
@@ -293,6 +297,7 @@ export function createReplayRecorder({
       if (input == null && !previous[slot]) continue;
       const { next, values } = sample(slot, input ?? {}, previous[slot]);
       previous[slot] = next;
+      if (values[1] > maxMask(1)) base.version = REPLAY_VERSION;
       if (values[1]) delta.push(values);
     }
     lastDelta = delta.length > 1 ? delta : null;
@@ -379,7 +384,7 @@ export function parseReplay(raw) {
     const body = {
       ...validateBase(source),
       totalTicks,
-      deltas: validateDeltas(source.deltas, totalTicks),
+      deltas: validateDeltas(source.deltas, totalTicks, source.version),
       markers: validateMarkers(source.markers, totalTicks),
       summary: validateSummary(summary, totalTicks),
     };
@@ -526,19 +531,22 @@ export function createReplayPlayer(replay, {
   let cursor = { index: 0, held: [] };
   let state = createGameFn(seed, clone(opts));
 
-  function checkpoint() {
-    if (tick % checkpointEvery !== 0 || cache.has(tick)) return;
+  /** Keep the world at tick n for later seeks. When full, the one that leaves the smallest gap goes, so the rest still span the match. */
+  function checkpoint(n, state, cursor) {
+    if (n % checkpointEvery !== 0 || cache.has(n)) return;
     // Serialized storage protects checkpoints against in-place sim changes,
     // and lets us bound their cost even for unusually large late waves.
     const json = JSON.stringify({ state, cursor });
     const size = json.length * 2;
     if (size > MAX_CACHE) return;
     while (cacheBytes + size > MAX_CACHE || cache.size >= MAX_CHECKPOINTS) {
-      const oldest = cache.keys().next().value;
-      cacheBytes -= cache.get(oldest).length * 2;
-      cache.delete(oldest);
+      const kept = [...cache.keys()].sort((a, b) => a - b);
+      const gap = i => (kept[i + 1] ?? totalTicks) - (kept[i - 1] ?? 0);
+      const spare = kept[kept.reduce((best, _, i) => gap(i) < gap(best) ? i : best, 0)];
+      cacheBytes -= cache.get(spare).length * 2;
+      cache.delete(spare);
     }
-    cache.set(tick, json);
+    cache.set(n, json);
     cacheBytes += size;
   }
 
@@ -573,7 +581,7 @@ export function createReplayPlayer(replay, {
       if (object(next)) state = next;
       simulatedTicks++;
       tick++;
-      checkpoint();
+      checkpoint(tick, state, cursor);
     }
     if (tick >= totalTicks) {
       fraction = 0;
@@ -670,6 +678,7 @@ export function createReplayPlayer(replay, {
     getProgress: () => totalTicks ? tick / totalTicks : 0,
     getMarkers: () => clone(markers),
     getInputsAt,
+    findHighlights: () => findHighlights(parsed.replay, { createGameFn, stepFn, visit: checkpoint }), // its walk fills the checkpoints, so a jump to a highlight is quick
     directorFocus: (world = state) => directorFocus(world),
     cameraTarget,
     reset,
@@ -920,7 +929,7 @@ export function computeInputStats(replay, slot = null) {
       stats.changes++;
       for (const key of Object.keys(orders)) {
         stats[key]++;
-        if (key !== 'pingPos') stats.actions++;
+        if (key !== 'pingPos' && key !== 'aimTick') stats.actions++; // each is part of another order
       }
     }
   }
@@ -932,23 +941,158 @@ export function computeInputStats(replay, slot = null) {
   return slot === null ? { ...total, bySlot } : total;
 }
 
-/** Prefer decisive moments, leave room between clips, then play in order. */
-export function findReplayHighlights(replay, { limit = 10, spacing = 3, before = 5, after = 3 } = {}) {
-  const priority = { end: 6, ember: 5, boss: 4, capture: 3, eclipse: 2, wave: 1 };
-  const { markers, tickRate, totalTicks } = replay;
-  const candidates = [...markers].sort((a, b) => priority[b.type] - priority[a.type] || a.tick - b.tick);
-  const selected = [];
-  for (const marker of candidates) {
-    if (selected.length >= limit) break;
-    const { tick } = marker;
-    if (selected.some(m => Math.abs(m.tick - tick) < spacing * tickRate)) continue;
-    selected.push({
-      ...clone(marker),
-      startTick: Math.max(0, tick - Math.round(before * tickRate)),
-      endTick: Math.min(totalTicks, tick + Math.round(after * tickRate)),
-      time: formatReplayTime(tick, tickRate),
+const HIGHLIGHTS = 12;
+export const HIGHLIGHT_CLIP = { before: 5, after: 3 }; // seconds of play either side of a moment
+const LOW_EMBER = 0.15;
+const STREAK = { kills: 3, seconds: 4 };
+
+/**
+ * Watches a match one tick at a time and notes its moments, each with a score. Call it with the world after every
+ * step; `moments` holds what it has found.
+ */
+function createMomentWatcher(world, tickRate) {
+  const moments = [];
+  const note = (score, tick, kind, label, team, slot = null) => moments.push({ score, tick, kind, label, team, slot });
+  const heroName = h => `${TEAMS[h.team].name} ${heroDef(h).name}`;
+  const downed = h => h.stats.kills + h.stats.pvp;
+  const hearts = world.teams.map(T => ({ alive: T.alive, hp: T.ember.hp, low: null, standing: 5, stand: null }));
+  const hands = world.heroes.map(h => ({ kills: h.stats.kills, pvp: h.stats.pvp, recent: [], best: null }));
+  let phase = world.phase, bosses = [], core = null;
+
+  /** A run of kills is noted once, at its height, when it dies out. */
+  function streaks(s, tick, over) {
+    s.heroes.forEach((h, i) => {
+      const hand = hands[i], rivals = h.stats.pvp - hand.pvp, fresh = downed(h) - hand.kills - hand.pvp;
+      for (let n = 0; n < fresh; n++) hand.recent.push({ tick, rival: n < rivals });
+      [hand.kills, hand.pvp] = [h.stats.kills, h.stats.pvp];
+      while (hand.recent.length && tick - hand.recent[0].tick > STREAK.seconds * tickRate) hand.recent.shift();
+      const n = hand.recent.length;
+      if (fresh && n >= STREAK.kills) {
+        const down = hand.recent.filter(k => k.rival).length;
+        // A rival hero is worth far more than the night's small fry, which fall by the dozen.
+        const score = Math.min(95, down * 28 + (n - down) * 2);
+        if (!hand.best || score > hand.best.score) hand.best = { score, tick, n, down };
+      }
+      if (hand.best && (n < STREAK.kills || over)) {
+        const { score, tick: at, n: most, down } = hand.best;
+        note(score, at, 'streak', `${heroName(h)}: ${most} kills in ${STREAK.seconds} s${down ? `, ${down} of them heroes` : ''}`, h.team, i);
+        hand.best = null;
+      }
     });
   }
-  return selected.sort((a, b) => a.tick - b.tick);
+
+  /** An Ember that falls, one brought low that is still there when the day or night turns, and a hero left alone who lives. */
+  function teams(s, tick, turned) {
+    s.teams.forEach((T, k) => {
+      const E = hearts[k], up = s.heroes.filter(h => h.team === k && h.alive), share = T.ember.hp / T.ember.max;
+      if (E.alive && !T.alive) note(100, tick, 'ember', `${TEAMS[k].name} Ember fell`, k);
+      if (T.alive && share < LOW_EMBER && T.ember.hp < E.hp && !(E.low?.share <= share)) E.low = { tick, share };
+      if (E.low && turned) {
+        if (T.alive) note(60 + 30 * (1 - E.low.share / LOW_EMBER), E.low.tick, 'save', `${TEAMS[k].name} Ember saved at ${Math.max(1, Math.round(E.low.share * 100))}%`, k);
+        E.low = null;
+      }
+      if (s.phase === 'night' && up.length === 1 && E.standing > 1) E.stand = { tick, h: up[0] };
+      else if (E.stand && (up.length !== 1 || turned)) {
+        const { h, tick: from } = E.stand, seconds = (tick - from) / tickRate;
+        if (h.alive && seconds >= 1) note(40 + Math.min(40, seconds * 2), tick, 'stand', `${heroName(h)} stood alone for ${Math.round(seconds)} s`, k, h.i);
+        E.stand = null;
+      }
+      Object.assign(E, { alive: T.alive, hp: T.ember.hp, standing: up.length });
+    });
+  }
+
+  function tyrants(s, tick, before) {
+    for (const e of bosses) {
+      if (!e.dead) continue;
+      const h = s.heroes.find((o, i) => downed(o) > before[i]);
+      note(80, tick, 'boss', `${ENEMIES[e.type].name} fell${h ? ` to ${heroName(h)}` : ''}`, h?.team ?? e.team, h?.i ?? null);
+    }
+    bosses = s.enemies.filter(e => ENEMIES[e.type].boss && !e.mini && !e.mirage && !e.dead);
+  }
+
+  /** A Core one team was filling and another took whole. One cut short by the dusk is not taken. */
+  function cores(s, tick) {
+    if (core && !s.core && s.phase === 'day') {
+      const taker = s.teams.findIndex((T, k) => T.coreBuff && !core.buffs[k]);
+      const [peak, rival] = core.most.reduce((top, prog, k) => k !== taker && prog > top[0] ? [prog, k] : top, [0, -1]);
+      const share = peak / CORE_DEF.captureTime;
+      if (taker >= 0 && share >= 0.25) note(45 + share * 35, tick, 'steal', `${TEAMS[taker].name} took the Core from ${TEAMS[rival].name}`, taker);
+    }
+    if (!s.core) return void (core = null);
+    core ??= { most: s.teams.map(() => 0), buffs: [] };
+    core.buffs = s.teams.map(T => T.coreBuff);
+    if (s.core.team >= 0) core.most[s.core.team] = Math.max(core.most[s.core.team], s.core.prog);
+  }
+
+  return {
+    moments,
+    see(s, tick, last) {
+      const turned = s.phase !== phase || last;
+      tyrants(s, tick, hands.map(hand => hand.kills + hand.pvp));
+      cores(s, tick);
+      teams(s, tick, turned);
+      streaks(s, tick, last);
+      phase = s.phase;
+    },
+  };
 }
 
+/**
+ * Plays a replay through once and picks its best moments: up to twelve bookmarks { tick, kind, label, team, slot } in
+ * time order, far enough apart that no two clips overlap. A generator, so that a long match does not freeze the page:
+ * each next() runs a few ticks and gives the share done, and the last returns the list. `visit` is shown the world on the way.
+ */
+export function* findHighlights(replay, { createGameFn, stepFn, visit = () => {}, slice = 10 }) {
+  const { seed, opts, tickRate, totalTicks, deltas } = replay;
+  const cursor = { index: 0, held: [] };
+  let world = createGameFn(seed, clone(opts));
+  const watcher = createMomentWatcher(world, tickRate);
+  for (let tick = 1; tick <= totalTicks; tick++) {
+    const next = stepFn(world, inputsAt(deltas, cursor, tick - 1), 1 / tickRate);
+    if (object(next)) world = next;
+    watcher.see(world, tick, tick === totalTicks);
+    visit(tick, world, cursor);
+    if (tick % slice === 0) yield tick / totalTicks;
+  }
+  const picked = [];
+  for (const m of watcher.moments.sort((a, b) => b.score - a.score || a.tick - b.tick)) {
+    if (picked.length >= HIGHLIGHTS) break;
+    if (picked.every(p => Math.abs(p.tick - m.tick) >= (HIGHLIGHT_CLIP.before + HIGHLIGHT_CLIP.after) * tickRate)) picked.push(m);
+  }
+  return picked.sort((a, b) => a.tick - b.tick).map(({ score, ...bookmark }) => bookmark);
+}
+
+/** Jumps a player between highlights. While it is watching, `step` (called after each advance) moves on when a clip ends. */
+export function createHighlightReel(player, tickRate) {
+  let clips = [];
+  let at = -1; // the clip being watched
+  const start = i => {
+    player.seek(clips[i].start);
+    player.play();
+  };
+  const stop = () => { at = -1; };
+  return {
+    load(highlights) {
+      clips = highlights.map(h => ({ start: Math.max(0, h.tick - HIGHLIGHT_CLIP.before * tickRate), end: Math.min(player.getTotalTicks(), h.tick + HIGHLIGHT_CLIP.after * tickRate) }));
+    },
+    /** To the start of the clip after this moment, or round to the first. */
+    next() {
+      if (!clips.length) return;
+      const i = Math.max(0, clips.findIndex(c => c.start > player.getTick()));
+      if (at >= 0) at = i;
+      start(i);
+    },
+    watch(on) {
+      if (!on || !clips.length) return stop();
+      start(at = 0);
+    },
+    step() {
+      if (at < 0 || player.getTick() < clips[at].end) return;
+      if (at + 1 < clips.length) return start(++at);
+      stop();
+      player.pause();
+    },
+    stop,
+    watching: () => at >= 0,
+  };
+}
