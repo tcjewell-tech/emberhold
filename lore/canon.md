@@ -554,8 +554,8 @@ While the fire is whole there is one set of the Five, as in every Citadel.
 - **The cutting** is the pear's own side shoot, with a hand's length of root and the piece of
   hearthstone the root had split, and a flame the size of a pear standing in it. A splinter dies
   off its slag, as Idris Cael's did, because a splinter is a cut thing with nothing under it.
-  The cutting takes its slag along. It is bound at the join with a collar of Ember-brass that
-  Maren Holt casts.
+  The cutting takes its slag along. It is bound at the join with a collar of Ember-brass, to
+  Maren Holt's design, cast on Day 33 by six of Cael's Keepers.
 - **One tree, two doors.** A graft is the same tree. The Five are not doubled, as they were when
   the fire was struck. There is still one of each, and each of them can step out at either
   fire. Go down on the barge's deck, and eight breaths later stand up on the Rise.
@@ -666,8 +666,9 @@ whole count anyone has made: two thousand, two hundred and six.
 
 ### After
 
-- **The sky.** The unburnt band burns slowly, both ways from where it was lit. A strip of blue
-  opens over the island and passes over once a day, as the ring turns. It is wider each week.
+- **The sky.** Unlit, the band came round every twelve days. Lit, it burns slowly, both ways round
+  the ring from where it caught, so some of it passes over every day. A strip of blue opens over
+  the island and passes over once a day, as the ring turns. It is wider each week.
 - **The Tide.** Nothing out there has a will now. It still rises at dusk, from habit, and it is
   less each month. Each body broken lets its crumb go home to the tree.
 - **The Thaw Vigils.** A cutting is seated at each old seat. Fed as those seats were always fed,

@@ -93,8 +93,8 @@ export const tales2Scripts = say => ({
     },
     debriefing: [
       say('traveler', 'easy', 'So that is the captain. Never once on the ground.'),
-      say('boatman', 'wary', 'You said white hair. Which boat says white hair?'),
-      say('traveler', 'sly', 'One with a woman on it who takes her tea at night and will not be asked.'),
+      say('boatman', 'wary', 'You said there was a lamp. Which boat has seen the lamp?'),
+      say('traveler', 'sly', 'All of them. No two on the same night.'),
     ],
   },
 
@@ -185,7 +185,6 @@ export const TALES2_JOURNAL = {
       'Kestrel calls the drops. On bad nights the captain comes down a harpoon line without a rope on, puts three rivets in a neat row in whatever is chasing you, and goes back up before you can say thank you.',
       'If you look up at the right moment you can see a lamp.',
       "The barge's own log has had nobody aboard for seventy-five years. Tell a boat hand that and you will be asked who is calling the drops, then.",
-      'Since Night 48 the captain in the story has white hair on some boats, and takes tea.',
     ],
     caveat: 'Sworn to by nobody. The log is the log, and nobody on it answers to Kestrel.',
   },

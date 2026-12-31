@@ -28,7 +28,7 @@ Can't see 4. Not building this. Put away.
 
 **Day 33.** Weight: 40 lb with the stone. Fault 1 mended. It only took having the right fire.
 
-**Day 34.** Collar cast. Fault 2 mended. My collar, Cael's brass, and Lir held the lamp. Never thought I'd write that.
+Collar cast. Fault 2 mended. My collar, Cael's brass, and Lir held the lamp. Never thought I'd write that.
 
 **Day 40.** Six coils in. Three pairs hold the ship up. The fourth pair ought to hold the basket and there's no fourth pair, so it stands on the deck. It'll do.
 

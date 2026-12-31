@@ -1,4 +1,5 @@
-// Travelers' Tales: four stories told at a fire on the Ringwater. No Keeper will swear to any of them, and none of it is canon.
+// Travelers' Tales: four stories told at a fire on the Ringwater. No Keeper will swear to any of them: the
+// tales are hearsay, and of what is in them only what section 18 of lore/canon.md names is canon.
 // They are where the expansion lives: Cinder, Prism and Bramble, the later works and the later Tide, the four countries and
 // their weather. Contract: .audit/campaign-spec.md, section 5. Everything a tale must remember is in ctx.vars, so a checkpoint
 // and a replay bring it back. A bot's directive is also asked by the client, on a snapshot with no ctx.vars: it reads only
