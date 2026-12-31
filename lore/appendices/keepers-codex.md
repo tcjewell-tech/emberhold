@@ -168,6 +168,16 @@ players with bots for the rest. Every night's wave is 30% larger and comes from 
 nights climb as in Endless, the Core and shrines stand in front of the Ember, and the match ends,
 with no winner, when the Ember falls. Citadel and Endless are one or the other.
 
+### The Thaw Vigil
+
+*(Spoilers for Book II.)* The sixteenth Citadel did not fall. Since then a cutting of the one tree
+is seated at each old seat, and burns amber, blue or green as those seats always did. The Tide
+still gets up at dusk, from habit, and there is less of it each month. The holds keep their matches,
+as drill and as remembrance. A fire that falls is lit again from the tree in the morning, and nobody
+strikes anything. The youngest Keeper waters the pear.
+
+*In play:* any match. It is why there is still one to play.
+
 ### The Almanac
 
 The Shroud turns like clockwork, and from its bands a Keeper can read a whole day before it
@@ -257,4 +267,8 @@ Endless or Citadel match on it with your Ember standing. The match's Stake shows
 | Endless mode | The Long Vigil |
 | Citadel | The Citadel |
 | Daily Run | The Almanac |
+| Hearth Lamp | A lamp lit from the whole fire |
+| The Pear Sapling | The pear whip Wren carried ashore |
+| The Chorus | The eighty-six, called home |
+| The Hollow Star | The wanting, with nobody in it |
 | Ember Stakes | Iron stakes round the hearth, each a vow |

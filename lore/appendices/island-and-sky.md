@@ -52,6 +52,26 @@ enemies, shots, wrecks and building all stay inside it.
 | **The Slagfields** | The open ground between the holds, where crates fall, wrecks wash up and rivals meet. | Open ground: three rich wrecks lie mid-map each dawn, and the richest Scrap drops land furthest from the Embers |
 | **The Ringwater** | The shore. Nobody builds there. | The arena's edge; nothing can be built or walked past it |
 
+### Places of the Long Thaw
+
+*(Spoilers for Book II.)*
+
+- **The *Provident*'s deck.** A long iron yard, half of it cut away. The belts still run, and the
+  cranes still put crates down on yellow squares, whoever is standing there.
+- **Candle Quay, in the Sunk Marches.** Sixty miles east by air. Maren Holt's town. When the water
+  had covered the streets, people put a candle in the top window, so that the ferry would know there
+  was a house there. It can be walked at low water. The viaducts stay dry.
+- **The Hearthvein and its Rift.** A seam of black glass and amber crystal under the slag, from the
+  Hearthwell to Brazier Rise. The pear's roots hang in it. The crystal hums back at whatever is
+  built beside it.
+- **The unburnt band.** The lowest edge of the Shroud, ember-dust that never caught. It passes over
+  every twelfth night, low enough to blister paint.
+
+*In play:* three maps. On the Provident Deck belts carry whoever stands on them and cranes drop
+crates on marked pads. In the Sunk Marches the flats flood at night and slow anyone who wades. In
+the Hearthvein Rift crystals pulse shield and warmth round structures built close by, and root
+fissures slowly mend a hero.
+
 ### The three seasons
 
 The island has three seasons, and a vigil is kept in one of them. **Frostfall** is pale and blue.
@@ -202,6 +222,15 @@ and shoot like the hearth-crew did when the fire was whole and they were alive.
 *In play:* until the next dawn the capturing team has 15% more gun damage, 15% faster fire and 12%
 more speed. A blessed hero wears gold motes and a gold diamond beside its health bar, and a gold
 **Blessed** badge shows under your own health.
+
+### The Pear Sapling
+
+A pear whip off the old wall tree at Low Terrace, carried ashore by Wren Odell in a crate and bedded
+in a crack of the first hearthstone. It flowered on the twenty-eighth night of the sixteenth
+Citadel. Light comes up along its roots, and the Tide cannot rise where that shines.
+
+*In play:* a shrine. For 30 Scrap it grows a grove that heals your team 8 health a second within
+240 units and reforges one Relic.
 
 ### The Blood Altar
 

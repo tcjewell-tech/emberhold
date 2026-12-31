@@ -1,5 +1,5 @@
-// The story campaign's screens: the War Table (save slots, the island map, the acts and their missions, the
-// mission briefing, the Hold's upgrades, the Relic Vault, the Salvage Record and the films), the strip a mission
+// The story campaign's screens: the War Table (save slots, the island map, the two books, the acts and their missions,
+// the mission briefing, the choice of a doctrine, the Hold's upgrades, the Relic Vault, the Salvage Record and the films), the strip a mission
 // shows over the match (phase, objectives, the comms box, the horn), and the debrief when it ends.
 //
 // As in hud.js, every node is built with createElement, textContent and replaceChildren: no markup strings, so a
@@ -13,14 +13,14 @@
 
 import { el, clear, btn, copyText, formatDuration, heroAspectLabel, buildShareUrl } from './hud.js';
 import {
-  CAMPAIGN_ACTS, CAMPAIGN_FILMS, DIFFICULTIES, HOLD_UPGRADES, MEDALS, RECORD_IDS, TALE_IDS, SAVE_SLOTS,
-  getMission, nextMissionId, vaultSize,
+  CAMPAIGN_ACTS, CAMPAIGN_FILMS, DIFFICULTIES, DOCTRINES, HOLD_UPGRADES, MEDALS, RECORD_IDS, TALE_IDS, SAVE_SLOTS,
+  getMission, missionHeroes, nextMissionId, usesDoctrine, vaultSize,
 } from './campaign.js';
 import {
   SPEAKERS, MISSION_SCRIPTS, SALVAGE_RECORDS, REMEMBRANCE_LORE, TRAVELER_JOURNAL, ISLAND_REGIONS, getDialogue,
 } from './campaign-lore.js';
 import { drawPortrait, drawIslandWarTable, hitTestWarTable } from './campaign-art.js';
-import { EXTRA_HERO_IDS, HEROES, HERO_ASPECTS, HERO_IDS, RELICS, STRUCTS } from './sim.js';
+import { HEROES, HERO_ASPECTS, HERO_IDS, RELICS, STRUCTS } from './sim.js';
 
 // ---- Small shared pieces ------------------------------------------------------------------------
 
@@ -76,7 +76,10 @@ const call = (fn, ...args) => (typeof fn === 'function' ? fn(...args) : undefine
 
 // ---- Words --------------------------------------------------------------------------------------
 
-export const ERA_LABELS = Object.freeze({ '187D': '187 D.', '262D': '262 D.', tales: "Travelers' Tales" });
+export const ERA_LABELS = Object.freeze({ '187D': '187 D.', '262D': '262 D.', '263D': '263 D.', tales: "Travelers' Tales" });
+/** The two books of the story. The tales are told beside both. */
+export const BOOKS = Object.freeze({ 1: 'Book I', 2: 'Book II: The Long Thaw' });
+const BOOK_ONE_END = 'c12_citadel', BOOK_TWO_START = 'c13_pear_whip';
 const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI'];
 const MEDAL_NAMES = Object.freeze({ none: 'No medal', bronze: 'Bronze', silver: 'Silver', gold: 'Gold' });
 export const medalLabel = (medal) => own(MEDAL_NAMES, medal) ?? MEDAL_NAMES.none;
@@ -113,6 +116,7 @@ export const CAMPAIGN_NOTES = Object.freeze({
   no_checkpoint: 'No checkpoint is kept yet.',
   not_won: 'Win this mission first.',
   last_mission: 'That was the last mission.',
+  doctrine: 'The next mission needs a doctrine, and this browser has no save to choose one in. Go back to the War Table.',
   over: 'The mission is over.',
   no_such_call: 'The horn has no such call here.',
   cooling: 'The horn-blower needs a breath.',
@@ -139,13 +143,22 @@ function dialogueLine(raw) {
   return { speaker: who, portrait: typeof raw?.portrait === 'string' ? raw.portrait : who.id, tone: typeof raw?.tone === 'string' ? raw.tone : '', text: plain(raw?.text, 600) };
 }
 
-/** The act tabs: Prologue (187 D.), Acts I to IV (262 D.) and the Travelers' Tales expansion pack. */
+/** The act tabs: Prologue (187 D.), Acts I to IV (262 D.), Acts V and VI (263 D.) and the Travelers' Tales. book: 1, 2, or null for the tales, which both books show. */
 export function campaignActTabs() {
   return CAMPAIGN_ACTS.map((a, k) => {
     const tales = a.era === 'tales';
     const label = tales ? "Travelers' Tales" : k === 0 ? 'Prologue' : `Act ${ROMAN[a.number ?? k] ?? k}`;
-    return { id: a.id, label, era: ERA_LABELS[a.era] ?? '', title: a.title, pack: tales, missions: [...a.missions] };
+    return { id: a.id, label, era: ERA_LABELS[a.era] ?? '', title: a.title, pack: tales, book: tales ? null : a.book, missions: [...a.missions] };
   });
+}
+
+const isDone = (store, id) => Boolean(store?.active?.()?.missions?.[id]);
+/** The line under the two books: what opens the second, or that it is open and not begun. '' once it is under way. */
+export function bookNote(store, book) {
+  const end = getMission(BOOK_ONE_END).title;
+  if (!isDone(store, BOOK_ONE_END)) return book === 2 ? `Book II opens when ${end} is done.` : '';
+  if (isDone(store, BOOK_TWO_START)) return '';
+  return book === 2 ? 'The Citadel stands, and its fire has not been struck. The story goes on here, on the twenty-eighth night.' : 'The story goes on. Book II, The Long Thaw, is open.';
 }
 
 /** Why a mission cannot be played from this save, in words, or '' when it can. */
@@ -156,10 +169,11 @@ export function lockHint(store, missionId) {
   if (store.isUnlocked(missionId)) return '';
   if (m.act === 'tales') {
     if (!slot.travelerPack) return 'Turn on the Traveler\'s Pack to hear this tale.';
-    return `Told after ${getMission(m.after)?.title ?? 'its chapter'}.`;
+    return isDone(store, m.after) ? 'Choose a doctrine first.' : `Told after ${getMission(m.after)?.title ?? 'its chapter'}.`;
   }
   const act = CAMPAIGN_ACTS.find((a) => a.id === m.act), all = CAMPAIGN_ACTS.filter((a) => a.era !== 'tales').flatMap((a) => a.missions);
   const before = getMission(all[all.indexOf(m.id) - 1]);
+  if (usesDoctrine(m) && before && slot.missions?.[before.id]) return 'Choose a doctrine first.';
   return before ? `Finish ${before.title} first.` : `Finish ${act?.title ?? 'the act before'} first.`;
 }
 
@@ -179,14 +193,14 @@ export function missionRows(store, actId) {
 /** The state drawIslandWarTable and hitTestWarTable read, from the active save. */
 export function warTableState(store, view = {}) {
   const slot = store?.active?.() ?? null, next = store?.nextMission?.() ?? null;
-  const act = CAMPAIGN_ACTS.find((a) => a.id === view.actId);
+  const act = CAMPAIGN_ACTS.find((a) => a.id === view.actId), book = act?.era === 'tales' ? (view.book === 2 ? 2 : 1) : act?.book ?? 1;
   const missions = CAMPAIGN_ACTS.flatMap((a) => a.missions).map((id) => {
     const medal = medalOf(slot?.missions?.[id]?.medal);
     return { id, medal, done: medal !== 'none', locked: !slot || !store.isUnlocked(id), active: id === next };
   });
   return {
     missions, selected: typeof view.selected === 'string' ? view.selected : null, hover: view.hover ?? null,
-    era: act?.era === '187D' ? '187D' : '262D', dock: { locked: !slot?.travelerPack },
+    book, era: act?.era === '187D' ? '187D' : book === 2 ? '263D' : '262D', dock: { locked: !slot?.travelerPack },
   };
 }
 
@@ -231,6 +245,15 @@ export function upgradeRows(store) {
   });
 }
 
+/** The three doctrines for the active save: whose each is, what they want, what it does, and whether it may be chosen now. */
+export function doctrineRows(store) {
+  const chosen = store?.active?.()?.doctrine ?? null;
+  return DOCTRINES.map((d) => {
+    const error = typeof store?.doctrineError === 'function' ? store.doctrineError(d.id) : 'empty';
+    return { id: d.id, name: d.name, captain: speakerView(d.speaker), want: d.want, desc: d.desc, chosen: d.id === chosen, canChoose: error === null && d.id !== chosen, error };
+  });
+}
+
 const holdName = (hold) => (typeof hold === 'string' ? hold : typeof hold?.name === 'string' ? hold.name : '');
 /** A Remembrance (a Relic and whose it was) as the Vault and the Codex show it. */
 function remembrance(id) {
@@ -256,7 +279,7 @@ export function toggleEquip(equipped, id, shelves) {
 }
 
 /**
- * Everything the Salvage Record Codex holds, in three shelves: the 12 Salvage Records, the Remembrances and the
+ * Everything the Salvage Record Codex holds, in three shelves: the Salvage Records, the Remembrances and the
  * Traveler's Journal. An entry the save has not earned is listed sealed, with how it is opened.
  */
 export function codexEntries(store) {
@@ -317,10 +340,10 @@ export function slotRows(store) {
 export function briefingView(store, missionId) {
   const m = getMission(missionId), script = own(MISSION_SCRIPTS, missionId), slot = store?.active?.() ?? null;
   if (!m) return null;
-  const region = own(ISLAND_REGIONS, script?.region), era = m.era === '187D' ? '187D' : '262D';
+  const region = own(ISLAND_REGIONS, script?.region), eras = region?.eras ?? {}, era = m.era === 'tales' ? '262D' : m.era;
   return {
     id: m.id, title: m.title, subtitle: script?.subtitle ?? '', era: ERA_LABELS[m.era] ?? '', summary: m.summary ?? script?.summary ?? '',
-    region: region ? { name: region.name, tooltip: region.tooltip ?? '', lore: region.eras?.[era] ?? '' } : null,
+    region: region ? { name: region.name, tooltip: region.tooltip ?? '', lore: eras[era] ?? eras['262D'] ?? eras['263D'] ?? '' } : null,
     lines: list(script?.briefing).map(dialogueLine), bonus: list(m.bonus).map((o) => plain(o?.label, 80)).filter(Boolean),
     hero: Number.isInteger(m.hero) && m.hero >= 0 && m.hero < HERO_IDS.length ? m.hero : 0,
     ready: list(m.phases).length > 0, locked: !slot || !store.isUnlocked(missionId), hint: lockHint(store, missionId),
@@ -328,17 +351,28 @@ export function briefingView(store, missionId) {
   };
 }
 
-/** The heroes a seat may be given: the five of the story, and the three travelers with the Traveler's Pack on. */
-export function mantleChoices(travelerPack) {
-  return [...HERO_IDS, ...(travelerPack ? EXTRA_HERO_IDS : [])].map((kind) => ({
+const LATE_TRAVELERS = ['kestrel', 'loom', 'vesper'];
+/**
+ * The heroes a seat may be given in a mission: the five of the story, and with the Traveler's Pack on its travelers.
+ * The three of Book II come only where the mission lets them in and once a tale has put them in the save's `pack`.
+ */
+export function mantleChoices(travelerPack, mission = null, pack = []) {
+  return missionHeroes(mission, travelerPack).filter((kind) => !LATE_TRAVELERS.includes(kind) || pack.includes(kind)).map((kind) => ({
     kind, name: HEROES[kind].name, role: HEROES[kind].role ?? '', traveler: !HERO_IDS.includes(kind),
-    // campaign.js takes Aspect 0 or 1 only, so a classic hero's Thaw third is not offered
-    aspects: list(own(HERO_ASPECTS, kind)).slice(0, 2).map((a, index) => ({ index, name: a.name, label: heroAspectLabel(kind, index) })),
+    // campaign.js takes a classic hero's Thaw third only in a mission with the Thaw's kit
+    aspects: list(own(HERO_ASPECTS, kind)).slice(0, mission?.thawKit ? 3 : 2).map((a, index) => ({ index, name: a.name, label: heroAspectLabel(kind, index) })),
   }));
 }
 
 const REWARD_NAMES = (id) => own(HEROES, id)?.name ?? own(STRUCTS, id)?.name ?? id;
 const recordTitle = (id) => own(SALVAGE_RECORDS, id)?.title ?? Object.values(TRAVELER_JOURNAL).find((j) => j.id === id)?.title ?? id;
+
+/** What a win opens beyond the next mission: the second book, the captains' question, or the end of it. */
+const INVITES = Object.freeze({
+  [BOOK_ONE_END]: 'The story does not end here. Book II, The Long Thaw, goes on from the twenty-eighth night.',
+  c16_three_weights: 'Three captains, three answers. The next mission begins with a choice between them.',
+  c20_first_thaw: 'The Long Thaw is told. From now on you can change your doctrine at the War Table whenever you like.',
+});
 
 /**
  * A finished mission as the debrief shows it. outcome: the server's campaignOutcome. gains: what the save took from
@@ -369,7 +403,7 @@ export function debriefView(outcome, gains = null) {
       ['Time', formatDuration(count(st.seconds))], ['Kills', String(count(st.kills))], ['Falls', String(count(st.deaths))],
       ['Ember', `${Math.min(100, count(st.ember))}%`], ['Retries', String(count(st.retries))],
     ],
-    canNext: won && Boolean(m && nextMissionId(m.id)), canRetry: !won,
+    canNext: won && Boolean(m && nextMissionId(m.id)), canRetry: !won, invite: won ? own(INVITES, m?.id) ?? '' : '',
   };
 }
 
@@ -433,12 +467,30 @@ function difficultyPicker(current, onPick) {
   return wrap;
 }
 
+/** The three doctrines side by side: whose each is, what they want, what it does, and one button. onChosen() is called after a choice is saved. */
+function doctrineCards(store, onChosen) {
+  const wrap = el('div', 'campDoctrines');
+  for (const d of doctrineRows(store)) {
+    const card = el('section', `campDoctrine${d.chosen ? ' chosen' : ''}`), who = el('div', 'campDoctrineWho'), names = el('div', 'campWords');
+    card.style.setProperty('--speaker', `var(${d.captain.token})`);
+    names.append(el('b', 'campName', d.captain.name), el('em', 'campTitle', d.captain.title));
+    who.append(portraitCanvas(d.captain.id, 64), names);
+    const pick = btn(d.chosen ? 'Chosen' : 'Choose', () => { if (store.chooseDoctrine(d.id).ok) onChosen(d); }, d.canChoose ? 'primary campChoose' : 'campChoose');
+    pick.setAttribute('aria-label', `${d.chosen ? 'Chosen' : 'Choose'}: ${d.name}`);
+    pick.disabled = !d.canChoose;
+    card.append(who, el('h3', '', d.name), el('p', 'campText', `“${d.want}”`), el('p', 'campDoctrineDoes', d.desc), pick);
+    wrap.append(card);
+  }
+  return wrap;
+}
+const DOCTRINE_NOTE = 'The cutting goes up whichever you choose. What changes is how your hold fights: in every mission of Act VI and the two tales beside it. Your choice stands until First Thaw is done.';
+
 // ---- The Salvage Record Codex -------------------------------------------------------------------
 
 const CODEX_SHELVES = Object.freeze([['salvage', 'The Salvage Record'], ['remembrances', 'Remembrances'], ['journal', "The Traveler's Journal"]]);
 
 /**
- * The Codex: the 12 Salvage Records with their archival headers and margin notes, the Remembrances (whose each
+ * The Codex: the Salvage Records with their archival headers and margin notes, the Remembrances (whose each
  * Relic was) and the Traveler's Journal, read from the active save.
  * createSalvageCodexUI({ container, store }) -> { root, update(), destroy() }
  */
@@ -508,7 +560,7 @@ const PASSCODE_MAX = 24;
  */
 export function createWarTableUI({ container, store, art, callbacks = {} } = {}) {
   const root = el('div', 'campHub ui');
-  let tab = 'table', actId = CAMPAIGN_ACTS[0].id, selected = null, hover = null, pinned = '', now = 0, room = null, baseUrl = null;
+  let tab = 'table', book = 1, choosing = false, actId = CAMPAIGN_ACTS[0].id, selected = null, hover = null, pinned = '', now = 0, room = null, baseUrl = null;
   let armed = -1, editing = -1, renaming = false;
   const draft = { name: '', difficulty: 'veteran', travelerPack: false };
   const pick = { seat: 0, kind: HERO_IDS[0], aspect: 0, coop: false, players: 2, passcode: '', open: false };
@@ -532,17 +584,20 @@ export function createWarTableUI({ container, store, art, callbacks = {} } = {})
   const tip = el('p', 'campTip');
   const mapBox = el('div', 'campMap');
   mapBox.append(canvas, tip);
+  const bookTabs = el('div', 'tabs campBooks'), bookLine = el('p', 'campBookNote');
+  bookTabs.setAttribute('role', 'tablist');
   const actTabs = el('div', 'tabs campActs'), actTitle = el('p', 'campActTitle'), missions = el('ol', 'campMissions'), drawer = el('div', 'campBriefing');
   actTabs.setAttribute('role', 'tablist');
   const side = el('div', 'campSide');
-  side.append(actTabs, actTitle, missions, drawer);
+  side.append(bookTabs, bookLine, actTabs, actTitle, missions, drawer);
   const tablePane = el('section', 'campPane campTable');
   tablePane.append(mapBox, side);
 
+  const doctrinePane = el('section', 'campPane'); // stands in the table's place while the captains wait for an answer
   const holdPane = el('section', 'campPane campHold'), vaultPane = el('section', 'campPane campVault'), filmsPane = el('section', 'campPane campFilms');
   const codexPane = el('section', 'campPane'), codex = createSalvageCodexUI({ container: codexPane, store });
   const panes = { table: tablePane, hold: holdPane, vault: vaultPane, codex: codexPane, films: filmsPane };
-  body.append(...Object.values(panes));
+  body.append(...Object.values(panes), doctrinePane);
 
   function say(text, kind = '') {
     setText(status, text);
@@ -615,7 +670,8 @@ export function createWarTableUI({ container, store, art, callbacks = {} } = {})
       b.setAttribute('aria-selected', String(id === tab));
       tabs.append(pressed(b, id === tab));
     }
-    for (const [id, pane] of Object.entries(panes)) show(pane, id === tab);
+    for (const [id, pane] of Object.entries(panes)) show(pane, id === tab && !(id === 'table' && choosing));
+    show(doctrinePane, tab === 'table' && choosing);
     setText(salvage, slot() ? `Salvage ${slot().salvage}` : '');
   }
 
@@ -624,21 +680,39 @@ export function createWarTableUI({ container, store, art, callbacks = {} } = {})
     selected = null;
     const next = store?.nextMission?.();
     actId = getMission(next)?.act ?? actId;
+    book = isDone(store, BOOK_ONE_END) ? 2 : 1;
+    choosing = store?.needsDoctrine?.() === true;
+  }
+  /** The act shown, and the book it is in; the tales are in whichever book is open. */
+  function openAct(id) {
+    actId = id;
+    book = campaignActTabs().find((a) => a.id === id)?.book ?? book;
+    selected = null;
   }
   function choose(id) {
     const m = getMission(id);
     if (!m) return;
+    openAct(m.act);
     selected = id;
-    actId = m.act;
     tab = 'table';
     Object.assign(pick, { seat: Number.isInteger(m.hero) ? m.hero : 0, aspect: 0 });
     pick.kind = HERO_IDS[pick.seat] ?? HERO_IDS[0];
   }
 
   function renderActs() {
+    clear(bookTabs);
+    for (const n of [1, 2]) {
+      const b = btn(BOOKS[n], does(() => { if (n !== book) { const all = campaignActTabs().filter((a) => a.book === n); openAct((all.find((a) => a.missions.includes(store?.nextMission?.())) ?? all[0]).id); } }), 'tab');
+      b.setAttribute('role', 'tab');
+      b.setAttribute('aria-selected', String(n === book));
+      bookTabs.append(pressed(b, n === book));
+    }
+    const note = bookNote(store, book);
+    setText(bookLine, note);
+    show(bookLine, Boolean(note));
     clear(actTabs);
-    for (const a of campaignActTabs()) {
-      const b = btn(a.label, does(() => { actId = a.id; selected = null; }), a.pack ? 'tab pack' : 'tab');
+    for (const a of campaignActTabs().filter((v) => (v.book ?? book) === book)) {
+      const b = btn(a.label, does(() => openAct(a.id)), a.pack ? 'tab pack' : 'tab');
       b.setAttribute('role', 'tab');
       b.setAttribute('aria-selected', String(a.id === actId));
       b.setAttribute('title', a.pack ? `${a.title} · Expansion Pack` : `${a.title} · ${a.era}`);
@@ -657,6 +731,13 @@ export function createWarTableUI({ container, store, art, callbacks = {} } = {})
       li.append(packSwitch());
       missions.append(li);
     }
+    if (actId === 'act6_skyward' && isDone(store, 'c16_three_weights')) {
+      const li = el('li', 'campMission'), line = el('div', 'row ends'), now = doctrineRows(store).find((d) => d.chosen);
+      line.append(el('span', '', now ? `Doctrine: ${now.name}` : 'The captains are waiting for an answer.'), openDoctrines(now ? 'The three doctrines' : 'Choose a doctrine', !now));
+      li.append(line);
+      if (now) li.append(el('p', 'campMissionSum', now.desc));
+      missions.append(li);
+    }
     for (const r of missionRows(store, actId)) {
       const li = el('li', `campMission${r.locked ? ' locked' : ''}${r.done ? ' done' : ''}${r.next ? ' next' : ''}`);
       const open = btn(`${r.number}. ${r.title}`, does(() => choose(r.id)), 'campMissionBtn');
@@ -669,10 +750,25 @@ export function createWarTableUI({ container, store, art, callbacks = {} } = {})
     }
   }
 
+  // -- the choice of a doctrine
+  const openDoctrines = (label, first) => btn(label, does(() => { choosing = true; }), first ? 'primary campDoctrineBtn' : 'campDoctrineBtn');
+  function renderDoctrines() {
+    clear(doctrinePane);
+    if (!choosing) return;
+    const top = el('div', 'row ends');
+    top.append(el('h3', 'campBriefTitle', 'Three captains, three answers'), btn('Back to missions', does(() => { choosing = false; }), 'campBack'));
+    const free = isDone(store, 'c20_first_thaw');
+    doctrinePane.append(top, el('p', 'note', free ? 'The Long Thaw is told, so you can change this whenever you like.' : DOCTRINE_NOTE), doctrineCards(store, (d) => {
+      choosing = false;
+      say(`Chosen: ${d.name}.`, 'good');
+      does(() => {})();
+    }));
+  }
+
   // -- the briefing drawer
   function mantlePicker(v) {
     const box = el('div', 'campMantle'), seats = el('div', 'row'), pack = Boolean(slot()?.travelerPack) || v.tale;
-    const choices = mantleChoices(pack);
+    const choices = mantleChoices(pack, getMission(v.id), slot()?.pack);
     if (!choices.some((c) => c.kind === pick.kind)) pick.kind = HERO_IDS[pick.seat] ?? HERO_IDS[0]; // the pack went off under a traveler
     HERO_IDS.forEach((kind, seat) => {
       const b = btn(seat === v.hero ? `${HEROES[kind].name} · Story` : HEROES[kind].name, does(() => Object.assign(pick, { seat, kind, aspect: 0 })), 'campSeat');
@@ -731,7 +827,7 @@ export function createWarTableUI({ container, store, art, callbacks = {} } = {})
     const pack = tickBox('Traveler\'s Pack: let the travelers\' heroes and works onto the island', on, (yes) => { armed = -1; store.configure({ travelerPack: yes }); refresh(); });
     pack.box.disabled = fixed;
     box.append(el('h4', '', 'Travelers\' Tales'), pack.wrap, el('p', 'note', on
-      ? 'Told as the boats tell it. Cinder, Prism and Bramble may take a mantle, and the Record marks the run as a tale.'
+      ? 'Told as the boats tell it. Cinder, Prism and Bramble may take a mantle, and in Book II so may Kestrel, Loom and Vesper once their tales are told. The Record marks the run as a tale.'
       : 'Off: the vigil as the Salvage Record has it. The five of the story, and nothing the Record does not name.'));
     return box;
   }
@@ -753,6 +849,7 @@ export function createWarTableUI({ container, store, art, callbacks = {} } = {})
     if (v.locked) {
       drawer.append(el('p', 'empty', v.hint));
       if (v.tale && slot()) drawer.append(packSwitch());
+      if (store?.needsDoctrine?.() && usesDoctrine(getMission(v.id))) drawer.append(openDoctrines('Choose a doctrine', true));
       return;
     }
     const talk = el('div', 'campDialogue');
@@ -845,9 +942,9 @@ export function createWarTableUI({ container, store, art, callbacks = {} } = {})
   }
 
   // -- the island
-  const mapState = () => warTableState(store, { selected, hover, actId });
+  const mapState = () => warTableState(store, { selected, hover, actId, book });
   function drawMap() {
-    if (tab !== 'table' || root.hidden) return;
+    if (tab !== 'table' || choosing || root.hidden) return;
     if (kit?.warTable) kit.warTable(MAP_SIZE, MAP_SIZE, mapState(), now);
     else drawIslandWarTable(ctx, MAP_SIZE, MAP_SIZE, mapState(), now);
   }
@@ -886,7 +983,7 @@ export function createWarTableUI({ container, store, art, callbacks = {} } = {})
     if (!hit) return;
     armed = -1;
     if (hit.kind === 'mission') choose(hit.id);
-    else if (hit.kind === 'dock') { actId = CAMPAIGN_ACTS.find((a) => a.era === 'tales')?.id ?? actId; selected = null; }
+    else if (hit.kind === 'dock') openAct('tales');
     pinned = hit.kind === 'mission' ? '' : tipFor(hit);
     refresh();
   });
@@ -895,7 +992,7 @@ export function createWarTableUI({ container, store, art, callbacks = {} } = {})
     renderSlots();
     renderTabs();
     renderRoom();
-    if (tab === 'table') { renderActs(); renderMissions(); renderBriefing(); setText(tip, tipFor(hover)); }
+    if (tab === 'table') { renderActs(); renderMissions(); renderBriefing(); renderDoctrines(); setText(tip, tipFor(hover)); }
     else if (tab === 'hold') renderHold();
     else if (tab === 'vault') renderVault();
     else if (tab === 'codex') codex.update();
@@ -911,7 +1008,7 @@ export function createWarTableUI({ container, store, art, callbacks = {} } = {})
     if (state.refresh || code !== room?.code) {
       if (state.room !== undefined) room = state.room;
       armed = -1;
-      if (state.refresh && !selected) resetView();
+      if (state.refresh && (!selected || store?.needsDoctrine?.())) resetView();
       refresh();
     } else drawMap();
   }
@@ -1025,24 +1122,36 @@ export function createCampaignHudUI({ container, callbacks = {} } = {}) {
 
 /**
  * The sheet a mission ends on: Victory or Defeat, the medal, the objectives, what was gained, and what its people say.
- * createDebriefUI({ container, callbacks }) -> { root, update(outcome, gains, { isHost }), destroy() }
+ * createDebriefUI({ container, store, callbacks }) -> { root, update(outcome, gains, { isHost, doctrine }), destroy() }
+ *   store      optional, createCampaignStore's: when its save must choose a doctrine before the next mission, Next Mission
+ *              shows the three here and goes on once one is chosen, so a co-op crew stays together in its room.
  *   callbacks  onAction('requestNext' | 'retryCheckpoint'): the host's. onLeave(): back to the War Table.
  *   update     outcome: the server's campaignOutcome (nothing hides the sheet). gains: store.recordResult's answer,
- *              or null for a guest, who is shown what was earned and that it was not saved.
+ *              or null for a guest, who is shown what was earned and that it was not saved. doctrine: the match's own, if it has one.
  */
-export function createDebriefUI({ container, callbacks = {} } = {}) {
+export function createDebriefUI({ container, store = null, callbacks = {} } = {}) {
   const root = el('div', 'campDebrief ui');
   root.hidden = true;
   container?.append(root);
   let shown = '';
 
-  function update(outcome, gains = null, { isHost = false } = {}) {
+  function update(outcome, gains = null, { isHost = false, doctrine = null } = {}) {
     const v = debriefView(outcome, gains);
     show(root, Boolean(v));
     if (!v) return void (shown = '');
-    const key = JSON.stringify([outcome, gains, isHost]);
+    const key = JSON.stringify([outcome, gains, isHost, doctrine]);
     if (key === shown) return;
     shown = key;
+    const next = () => {
+      if (!store?.needsDoctrine?.() || !usesDoctrine(getMission(nextMissionId(v.missionId)))) return void call(callbacks.onAction, 'requestNext');
+      const top = el('div', 'row ends');
+      const back = () => { shown = ''; update(outcome, gains, { isHost, doctrine }); };
+      top.append(el('h3', 'campBriefTitle', 'Three captains, three answers'), btn('Back', back, 'campBack'));
+      clear(root);
+      const cards = doctrineCards(store, () => { back(); call(callbacks.onAction, 'requestNext'); });
+      root.append(top, el('p', 'note', DOCTRINE_NOTE), cards);
+      cards.querySelector('button').focus(); // the button that was pressed is gone
+    };
     clear(root);
     toggleClass(root, 'won', v.won);
     toggleClass(root, 'lost', !v.won);
@@ -1082,12 +1191,16 @@ export function createDebriefUI({ container, callbacks = {} } = {}) {
       root.append(talk);
     }
 
+    if (v.invite) root.append(el('p', 'campBookNote', v.invite));
     const row = el('div', 'row campDebriefActs');
-    if (isHost && v.canNext) row.append(btn('Next Mission', () => call(callbacks.onAction, 'requestNext'), 'primary'));
+    // A tale's next tale may still be shut behind its chapter and a doctrine, and then there is nowhere to go on to. A crew whose match has a doctrine goes on with that one.
+    const after = nextMissionId(v.missionId), shut = !doctrine && usesDoctrine(getMission(after)) && Boolean(store?.active?.()) && !store.isUnlocked(after) && !(store.needsDoctrine() && store.nextMission() === after);
+    if (isHost && v.canNext && !shut) row.append(btn('Next Mission', next, 'primary'));
     if (isHost && v.canRetry) row.append(btn('Retry Checkpoint', () => call(callbacks.onAction, 'retryCheckpoint'), 'primary'));
     row.append(btn('War Table', () => call(callbacks.onLeave)));
     root.append(row);
     if (v.canRetry) root.append(el('p', 'note', 'Each retry mends the fire, and the Tide comes back weaker.'));
+    if (isHost && v.canNext && shut) root.append(el('p', 'note', 'The next mission is still shut in your save. A host who has come further can start it.'));
     if (!isHost) root.append(el('p', 'note', 'The host chooses what comes next.'));
   }
 

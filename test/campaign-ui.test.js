@@ -65,6 +65,8 @@ class FakeNode {
   addEventListener(type, fn) { (this.listeners[type] ??= []).push(fn); }
   dispatch(type, extra = {}) { for (const fn of this.listeners[type] ?? []) fn({ type, target: this, ...extra }); }
   click() { if (!this.disabled) this.dispatch('click'); }
+  querySelector(tag) { return elements(this).find((n) => n.tagName === tag.toUpperCase()) ?? null; }
+  focus() { document.activeElement = this; }
   getContext() { return (this.ctx ??= fakeContext()); }
 }
 globalThis.document = { createElement: (tag) => new FakeNode(tag), activeElement: null };
@@ -129,12 +131,14 @@ test('the module exports its four builders and the summary formatter', () => {
 
 // ---- Pure view-models ----------------------------------------------------------------------------
 
-test('act tabs: the Prologue in 187 D., four acts in 262 D., and the Travelers\' Tales pack', () => {
+test('act tabs: the Prologue in 187 D., four acts in 262 D., two in 263 D., and the Travelers\' Tales pack', () => {
   const tabs = ui.campaignActTabs();
-  assert.deepEqual(tabs.map((t) => t.label), ['Prologue', 'Act I', 'Act II', 'Act III', 'Act IV', "Travelers' Tales"]);
+  assert.deepEqual(tabs.map((t) => t.label), ['Prologue', 'Act I', 'Act II', 'Act III', 'Act IV', 'Act V', 'Act VI', "Travelers' Tales"]);
   assert.equal(tabs[0].era, '187 D.');
   assert.ok(tabs.slice(1, 5).every((t) => t.era === '262 D.'));
-  assert.deepEqual(tabs.map((t) => t.pack), [false, false, false, false, false, true]);
+  assert.deepEqual(tabs.map((t) => t.pack), [false, false, false, false, false, false, false, true]);
+  assert.ok(tabs.slice(5, 7).every((t) => t.era === '263 D.'));
+  assert.deepEqual(tabs.map((t) => t.book), [1, 1, 1, 1, 1, 2, 2, null]);
   assert.deepEqual(tabs.map((t) => t.id), CAMPAIGN_ACTS.map((a) => a.id));
 });
 
@@ -169,6 +173,8 @@ test('warTableState gives the map every mission, the era of the act and the dock
   assert.equal(state.missions[1].active, true, 'the next mission is the one that beats');
   assert.deepEqual([state.era, state.selected, state.dock.locked], ['187D', 'p2_first_night', true]);
   assert.equal(ui.warTableState(store, { actId: 'act1_landfall' }).era, '262D');
+  const seen = (view) => { const s = ui.warTableState(store, view); return [s.book, s.era]; };
+  assert.deepEqual([seen({ actId: 'act6_skyward' }), seen({ actId: 'tales' }), seen({ actId: 'tales', book: 2 }), seen({})], [[2, '263D'], [1, '262D'], [2, '263D'], [1, '262D']]);
   store.configure({ travelerPack: true });
   assert.equal(ui.warTableState(store).dock.locked, false);
 });
@@ -219,10 +225,10 @@ test('the Vault: its shelves, and a press that fills, empties or turns over a sh
   assert.deepEqual(ui.toggleEquip(['pierce'], 'hollowpoint', 2), ['pierce', 'hollowpoint']);
 });
 
-test('the Codex lists all 12 Salvage Records, the Remembrances and the Journal, sealed until earned', () => {
+test('the Codex lists all 22 Salvage Records, the Remembrances and the Journal, sealed until earned', () => {
   const store = storeWith();
   let codex = ui.codexEntries(store);
-  assert.deepEqual([codex.salvage.length, codex.journal.length, codex.found, codex.total], [12, 4, 0, 12]);
+  assert.deepEqual([codex.salvage.length, codex.journal.length, codex.found, codex.total], [22, 6, 0, 22]);
   assert.ok(codex.remembrances.length >= 12);
   assert.ok(codex.salvage.every((e) => !e.unlocked && e.paragraphs.length === 0 && /^Sealed/.test(e.hint)), 'a sealed record gives nothing away');
   store.recordResult(won('p1_cradle', { recordsUnlocked: [RECORD_IDS[0]], relicRewards: ['hollowpoint'] }));
@@ -276,13 +282,15 @@ test('debriefView and formatCampaignSummary', () => {
   const lost = ui.debriefView({ ...outcome, outcome: 'defeat', medal: 'none', failure: 'The cradle broke' });
   assert.deepEqual([lost.heading, lost.medal, lost.canNext, lost.canRetry, lost.rewards.length, lost.failure], ['Defeat', 'none', false, true, 0, 'The cradle broke']);
   assert.equal(ui.formatCampaignSummary({ ...outcome, outcome: 'defeat', failure: 'The cradle broke' }).split('\n')[2], 'The cradle broke');
-  assert.equal(ui.debriefView(won('c12_citadel')).canNext, false, 'nothing follows the last mission');
+  const end = ui.debriefView(won('c12_citadel'));
+  assert.deepEqual([end.canNext, /Book II, The Long Thaw/.test(end.invite)], [true, true], 'the first book leads into the second');
+  assert.deepEqual([ui.debriefView(won('c20_first_thaw')).canNext, v.invite], [false, ''], 'nothing follows the last mission');
   assert.equal(ui.formatCampaignSummary(null), '');
   assert.equal(ui.debriefView('x'), null);
 });
 
 test('campaignNote puts the server\'s refusals in words', () => {
-  for (const code of ['bad', 'canon', 'not_host', 'cooling', 'no_checkpoint', 'last_mission', 'tales_need_it']) assert.ok(ui.campaignNote(code).length > 8, code);
+  for (const code of ['bad', 'canon', 'not_host', 'cooling', 'no_checkpoint', 'last_mission', 'tales_need_it', 'doctrine']) assert.ok(ui.campaignNote(code).length > 8, code);
   assert.equal(ui.campaignNote('constructor'), 'The server said no.');
 });
 
@@ -354,6 +362,85 @@ test('War Table: act tabs, the mission list, medals and lock hints', () => {
   assert.ok(byClass(root, 'campMission').every((r) => r.classList.contains('locked') && /Traveler's Pack/.test(text(r))));
   tabBtn(root, 'Act I').click();
   assert.match(text(byClass(root, 'campActTitle')[0]), /262 D\./);
+});
+
+const BOOK_ONE = CAMPAIGN_ACTS.filter((a) => a.book === 1 && a.era !== 'tales').flatMap((a) => a.missions);
+const upTo16 = () => storeWith(...BOOK_ONE, ...CAMPAIGN_ACTS.find((a) => a.id === 'act5_thaw').missions);
+
+test('War Table: two books, the second shut until the first is done and then open by itself', () => {
+  const books = (root) => byClass(root, 'campBooks')[0].children.map((b) => [b.textContent, b.getAttribute('aria-selected')]);
+  const acts = (root) => byClass(root, 'campActs')[0].children.map((b) => b.textContent), note = (root) => byClass(root, 'campBookNote').map(text).join('');
+  const early = table(storeWith('p1_cradle')).root;
+  assert.deepEqual(books(early), [['Book I', 'true'], ['Book II: The Long Thaw', 'false']]);
+  assert.equal(note(early), '');
+  button(early, 'Book II: The Long Thaw').click();
+  assert.deepEqual(acts(early), ['Act V', 'Act VI', "Travelers' Tales"]);
+  assert.equal(note(early), `Book II opens when ${getMission('c12_citadel').title} is done.`);
+  assert.ok(byClass(early, 'campMission').every((r) => r.classList.contains('locked')));
+  tabBtn(early, "Travelers' Tales").click();
+  assert.equal(books(early)[1][1], 'true', 'the tales are in both books');
+
+  const { root } = table(storeWith(...BOOK_ONE));
+  assert.equal(books(root)[1][1], 'true');
+  assert.match(text(byClass(root, 'campActTitle')[0]), /^Act V · .+ · 263 D\./);
+  assert.match(note(root), /The story goes on here/);
+  button(root, 'Book I').click();
+  assert.match(note(root), /Book II, The Long Thaw, is open/);
+  assert.deepEqual(acts(root), ['Prologue', 'Act I', 'Act II', 'Act III', 'Act IV', "Travelers' Tales"]);
+});
+
+test('War Table: the three captains ask before Act VI, and one press answers them', () => {
+  const store = upTo16(), { root } = table(store), next = getMission('c17_sunk_marches');
+  assert.equal(ui.lockHint(store, next.id), 'Choose a doctrine first.');
+  assert.equal(ui.lockHint(store, 'c18_unburnt_band'), `Finish ${next.title} first.`);
+  const cards = () => byClass(root, 'campDoctrine');
+  assert.equal(cards().length, 3, 'the choice has the table by itself');
+  assert.deepEqual(cards().map((c) => byTag(c, 'canvas').length), [1, 1, 1], 'a portrait each');
+  for (const d of ui.doctrineRows(store)) assert.ok(d.captain.known && d.want && d.desc && d.canChoose, d.id);
+  button(root, 'Back to missions').click();
+  assert.equal(cards().length, 0);
+  button(root, `1. ${next.title}`).click();
+  assert.equal(byClass(root, 'campLaunch').length, 0);
+  byClass(root, 'campDoctrineBtn')[0].click();
+  byTag(cards()[1], 'button')[0].click();
+  assert.equal(store.active().doctrine, 'seawall');
+  assert.equal(cards().length, 0);
+  assert.equal(byClass(root, 'campLaunch').length, 1, 'and the chapter behind it is open');
+  button(root, 'Back to missions').click();
+  assert.match(text(byClass(root, 'campMissions')[0]), /Doctrine: Tidewarden Seawall/);
+  button(root, 'The three doctrines').click();
+  assert.deepEqual(cards().map((c) => [byTag(c, 'button')[0].textContent, byTag(c, 'button')[0].disabled]), [['Choose', true], ['Chosen', true], ['Choose', true]], 'it stands');
+});
+
+test('debrief: after chapter 16 Next Mission asks for the doctrine and then goes on', () => {
+  const store = upTo16(), onAction = spy(), debrief = ui.createDebriefUI({ container: new FakeNode('div'), store, callbacks: { onAction } }), root = debrief.root;
+  debrief.update(won('c16_three_weights'), null, { isHost: true });
+  button(root, 'Next Mission').click();
+  assert.equal(byClass(root, 'campDoctrine').length, 3);
+  assert.equal(document.activeElement, byTag(byClass(root, 'campDoctrine')[0], 'button')[0], 'the keyboard is on the first of them');
+  button(root, 'Back').click();
+  assert.equal(byTag(root, 'h2')[0].textContent, 'Victory');
+  assert.equal(onAction.calls.length, 0);
+  button(root, 'Next Mission').click();
+  byTag(byClass(root, 'campDoctrine')[2], 'button')[0].click();
+  assert.deepEqual([store.active().doctrine, onAction.calls], ['graft', [['requestNext']]]);
+  button(root, 'Next Mission').click();
+  assert.equal(onAction.calls.length, 2, 'asked once');
+  debrief.update(won('t04_iron_and_void'), null, { isHost: true });
+  assert.equal(button(root, 'Next Mission'), undefined, 'the tale after it is told later');
+  assert.match(text(root), /still shut in your save/);
+  debrief.update(won('t04_iron_and_void'), null, { isHost: true, doctrine: 'alloy' });
+  assert.ok(button(root, 'Next Mission'), 'a crew that has a doctrine goes on under a host whose own save is behind');
+});
+
+test('War Table: Book II offers the third Aspect with its kit, and a traveler once a tale has given them', () => {
+  const kinds = (id, pack, on = true) => ui.mantleChoices(on, getMission(id), pack).map((c) => c.kind).slice(5);
+  assert.deepEqual(kinds('c13_pear_whip', []), ['cinder', 'prism', 'bramble']);
+  assert.deepEqual(kinds('c13_pear_whip', ['kestrel']), ['cinder', 'prism', 'bramble', 'kestrel']);
+  assert.deepEqual(kinds('c12_citadel', ['kestrel']), ['cinder', 'prism', 'bramble']);
+  assert.deepEqual(kinds('c13_pear_whip', ['kestrel'], false), []);
+  assert.deepEqual(['c15_the_eighty_six', 'c17_sunk_marches'].map((id) => ui.mantleChoices(false, getMission(id))[0].aspects.length), [2, 3]);
+  assert.equal(ui.debriefView(won('t05_barge_ghost', { packUnlocks: ['kestrel', 'arc_beacon'] })).rewards.filter((r) => r.kind === 'pack').map((r) => r.text).join(), 'Kestrel,Arc Beacon');
 });
 
 test('War Table: the island is drawn, hovered and clicked through the art module\'s own layout', () => {
@@ -558,7 +645,7 @@ test('War Table: the Codex tab and the films gallery', () => {
   store.recordResult(won('p1_cradle', { recordsUnlocked: [RECORD_IDS[0]] }));
   const { root, callbacks } = table(store);
   tabBtn(root, 'Salvage Record').click();
-  assert.equal(byClass(root, 'campEntry').length, 12 + ui.codexEntries(store).remembrances.length + 4);
+  assert.equal(byClass(root, 'campEntry').length, 22 + ui.codexEntries(store).remembrances.length + 6);
   assert.match(text(byClass(root, 'campReader')[0]), /In the margin/);
   assert.equal(byClass(root, 'campArchive').length, 1, 'the archival header');
   byClass(root, 'campEntry')[1].click();
@@ -580,10 +667,10 @@ test('createSalvageCodexUI stands by itself and reads the save again on update',
   const store = storeWith(), container = new FakeNode('div');
   const codex = ui.createSalvageCodexUI({ container, store });
   assert.equal(container.children[0], codex.root);
-  assert.match(text(codex.root), /0 of 12 Salvage Records recovered\./);
+  assert.match(text(codex.root), /0 of 22 Salvage Records recovered\./);
   store.recordResult(won('p1_cradle', { recordsUnlocked: [RECORD_IDS[0]] }));
   codex.update();
-  assert.match(text(codex.root), /1 of 12 Salvage Records recovered\./);
+  assert.match(text(codex.root), /1 of 22 Salvage Records recovered\./);
   codex.destroy();
   assert.equal(container.children.length, 0);
 });

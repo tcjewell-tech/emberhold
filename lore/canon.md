@@ -446,4 +446,288 @@ this canon deliberately left open, and where the chapters answer them:
    (Chapter 11 and Salvage Record 11: *come home*, in the voices of the eighty-six, and it
    is speaking to the fire.)
 3. Is there a way off the wheel that is neither the hammer nor the Citadel?
-   (Chapter 12: a Citadel held by the people the fire is for. Whether it stands is not told.)
+   (Chapter 12: a Citadel held by the people the fire is for. Whether it stands is not told
+   there. Section 18 tells it.)
+
+## 18. The Long Thaw
+
+*(Book II, chapters 13 to 20 and Salvage Records 13 to 22. Spoilers from here to the end. The
+places the maps show: the *Provident*, the Sunk Marches, the Hearthvein. The Hearth Lamp, the
+Pear Sapling, the Cinder-Spire, the Mire-Dragger, the Chorus and the Hollow Star.)*
+
+Until this section the expansion's people, places and creatures were hearsay from the boats.
+What is named here is canon now. Anything of the expansion that is not named here is still
+hearsay.
+
+### In one page
+
+Ninety-four people hold a whole fire on Brazier Rise. On the twenty-eighth night they pass the
+record, and the pear whip Wren bedded in the hearthstone flowers. Its root has gone down through
+the slag to the **Hearthvein**, the seam where the star's heat ran out into the ground, and the
+fire has gone down after it. It has rooted, on Amber's hill, in the crack Jade's seedling made.
+
+At dawn the sky-barge comes down. Nell Wick once told it to fetch the crew if the fire ever
+burned a moon in one place. Nobody else ever knew.
+
+A whole fire that sails takes the Tide with it. A whole fire that stays is a siege with no end.
+Patch and Wren find a third thing: do not strike it, **graft** it. Cut a living piece, root and
+stone and all, carry it up in the barge to the lowest edge of the Shroud, where the band of
+ember that never caught hangs in the high air, and light it. The rooted fire stays where it is.
+
+It works. It costs Corin Marrow his life. The first blue sky in 263 years opens over the island.
+
+### The timeline
+
+Citadel nights are counted from the night the fire was seated on the Rise. Day 1 of the Citadel
+was Day 16 of the 312th vigil, and day *n* comes before night *n*. The year turned from 262 D.
+to 263 D. on the twentieth night.
+
+| When | What happened |
+|---|---|
+| 187 D., the Crossing | Maren Holt draws the **Sun-Cradle**, and leaves the sheet in the *Provident*'s hold. |
+| 187 D., Day 2 | Nell Wick sets three **Anchor Pylons** round the Hearthwell, to tie the barge to. They are never used. The slag closes over them. |
+| 187 D., Day 4 | Nell gives the barge a second order, half as a joke: if the fire burns a whole moon in one place, come and get us. The next night she dies. |
+| 239 D. | Ilsabet Rusk, a Keeper of the Point, is called by her home name, **Ilka**, by the Ash Sovereign. |
+| 241 D. | She answers it. She leaves the island the same week and takes an oar on the blue boat. |
+| 259 D. | The fifteenth Citadel falls after 27 nights. The barge had been one day from coming down. |
+| 262 D., Night 1 | The sixteenth Citadel. Ninety-four pairs of hands. |
+| Night 28 | **The record falls.** The pear flowers. The hearthstone cracks to the Hearthvein, and **Rootlight** comes up. |
+| Day and Night 29 | The *Provident* comes down through an ash squall and is moored over the Hearthwell. The first Cinder-Spires. |
+| Night 30 | The Sovereign's night, and it does not come. **The Chorus** does. |
+| Days 31 and 32 | The argument of the three captains. On Night 32, three Hearth Lamps, one on each old seat, lit in one breath. |
+| Day 33 | The graft is cut and bound. It takes in six days. |
+| Day and Night 39 | The Sunk Marches, under a red moon. Four ballast coils. The cutting is off its slag for a day and a night, and lives. |
+| Night 42 | A Level call takes everybody off the hearthstone at once, and the vigil stops for four breaths. Corin Marrow, alone at the cutting, is the only one who knows why. |
+| Night 44 | The barge climbs, with the cutting and eight people aboard. The first Mire-Draggers in numbers. |
+| Night 45 | The Hearthvein Rift. The Ash Sovereign asks to be finished. **The Hollow Star.** |
+| Nights 46 and 47 | Very little rises. The barge waits for the unburnt band to turn overhead. |
+| Night 48 | The band comes over. **The cutting is lit.** Corin Marrow dies. |
+| Dawn 49 | Blue sky. |
+| The Thaw of 263 D. | A cutting is seated at each of the three old seats, and the first **Thaw Vigil** is kept. |
+
+### Who holds the Rise
+
+The ninety-four are twenty-two Keepers (seven of Jade, six of Azure, nine of Amber), sixty-seven
+boat hands and the Five. Fifteen Citadels were held by people who stood their ground. This one is
+held by people who work boats, so everyone with a lamp has a line round the waist and two rowers
+on the far end of it. The Tide goes round whoever is not in its way, and a boat's crew knows how
+to get somebody out of the way. In forty-seven nights nobody is lost. Cog counts them every dawn.
+
+- **Joss Pellow.** The boatman of chapters 1 and 12, who would not put a foot on the island.
+  Fifty, wary, plain. He blows the green boat's horn, and lends it to Lir on Night 45.
+- **Ilsabet Rusk, called Ilka.** Steers the blue boat. Forty-six. A Keeper of Breakwater Point
+  until 241 D. She is the Keeper of 239 in Salvage Record 11. For twenty-one years she has rowed
+  out every vigil, stood off three hundred yards from the shore and told nobody why.
+- **Bess Varrow.** Bosun of the amber boat, and the loudest voice on the island after Dessa Cael.
+- **Corin Marrow** dies on Night 48, at eighty. See *What it cost*, below.
+
+While the fire is whole there is one set of the Five, as in every Citadel.
+
+### The *Provident*
+
+- It has circled above the **cloud** for seventy-five years, not above the Shroud. The Shroud is
+  a ring round the world and no barge can reach it. But the Shroud sheds. Its lowest edge trails
+  down into the top of the air, and that edge is the unburnt band. The barge's log has been
+  noting the drag of it since the first year.
+- **The recall.** The order of Day 4 is in the flight log and not in the supply ledger, because
+  it is not about supply. The condition is one fire, in one place, for twenty-eight days.
+- **It has been feeding them itself.** Its stores ran out in the third year. Since then it has
+  let lines down into the drift by night, and in bad weather it has cut up its own decks,
+  bulkheads and ballast coils and dropped those. Six of its eight coils have gone that way.
+  There is barge in every Wall on the island.
+- It did not touch the **ninety-one lockers**. They were entered as belongings and not as stores.
+- It speaks in Nell's voice, in pieces, because Nell is the only person who ever spoke to it.
+- Its oldest rule still holds. Nothing lands by the fire, so it moors over the Hearthwell, two
+  miles from the Rise, and comes no nearer.
+- On Night 48 Nell hands her authority to Corin Marrow and tells the barge that it did right and
+  may stop. It asks if there is a new order. She tells it to do as it likes. It goes on dropping
+  crates.
+
+### The graft
+
+- **Rooted.** The fire's heart is still on the hearthstone. What went down the crack is new. It
+  can no longer be carried whole without killing the tree, and after Day 33 it cannot be struck
+  at all. The hammer has nothing to divide.
+- **Rootlight** is firelight that comes up through the slag along the roots. Snow melts on it,
+  cuts close in it, and the Tide cannot rise where it shines. It reaches about sixty paces from
+  the hearthstone on Night 28 and a little more each day.
+- **The cutting** is the pear's own side shoot, with a hand's length of root and the piece of
+  hearthstone the root had split, and a flame the size of a pear standing in it. A splinter dies
+  off its slag, as Idris Cael's did, because a splinter is a cut thing with nothing under it.
+  The cutting takes its slag along. It is bound at the join with a collar of Ember-brass, to
+  Maren Holt's design, cast on Day 33 by six of Cael's Keepers.
+- **One tree, two doors.** A graft is the same tree. The Five are not doubled, as they were when
+  the fire was struck. There is still one of each, and each of them can step out at either
+  fire. Go down on the barge's deck, and eight breaths later stand up on the Rise.
+- **Why the Five.** Patch's answer, in Salvage Record 16. A graft takes when two living things
+  are cut and held together until they heal. The hearth-crew tended the fire with bare hands and
+  all five of them were burned doing it. They were the only people in the camp who had been
+  grafted. Whether the fire *chose* it is still not known.
+
+### The Sun-Cradle
+
+Maren's drawing of a frame to hold a fire in the high air, hung under a barge on four pairs of
+coils. In the end three pairs lift the ship, and the cradle stands on the deck. It is made at last
+out of the chain cradle that carried the Ember in 187 D. She drew it
+before anyone had seen the fire and gave it up when she learned the weight. The sheet has one
+fault and she wrote it down: somebody must stay with it to the end, and she could not see how
+they would come back. It cannot be one of the Five. With only them beside it the cutting goes down
+to a bead, because a fire cannot warm its hands on itself. It has to be a living person.
+
+### New places
+
+- **The Hearthvein, and its Rift.** The seam of black glass and amber crystal that runs under
+  the slag from the Hearthwell to the Rise. The crack in the hearthstone opens it. By Night 45
+  it is wide enough to walk down into. Pear roots hang in it. The crystal hums back at anything
+  built beside it.
+- **The *Provident*'s deck.** A long iron yard with belts that still run and cranes that still
+  set crates down on painted marks, whoever is standing there.
+- **The Sunk Marches, at Candle Quay.** Sixty miles east by air. Maren Holt's town: the top two
+  floors of it stayed dry until she was nineteen. At low water the streets can be walked, and
+  the viaducts stay dry at any tide. The barge-yard there was old before the Fall, and its
+  coils were stacked on what is now a reef.
+
+### New things in the dark
+
+The Tide learns. Each of these is something it learned from the sixteenth Citadel.
+
+| Name | What it learned |
+|---|---|
+| **Cinder-Spire** | Stakes. It stops, stoops and plants a black stone, as a Keeper drives a vow, and everything near the stone runs. First seen on Night 29. |
+| **Mire-Dragger** | Ropes. It throws a line of wet ash and hauls. It had watched the rowers haul people out of its way for four weeks. One is seen on Night 32, a pair at the reef, and dozens on Night 44. |
+| **The Chorus** | Nothing. It is the eighty-six. See below. |
+| **The Hollow Star** | Nothing. It is what was left of the Sovereign when the Sovereign had gone. |
+
+**The Chorus** (Night 30). The Ash Sovereign spoke in the voices of the eighty-six because the
+ash that covered them had kept them. When the barge's horn blew the recall for all hands, the
+dead heard it too, and the Sovereign let them go. They came to the barge to be taken home, in
+one body, and they fought anyone who stood between, because that is all an ash body can do. They
+stood as Anvil stands, ran as Dart runs and knelt as Patch kneels, for those were the only people
+they had ever seen the fire remember. It is quieted when Orrin Brask reads the manifest to it.
+He shook all ninety-one of those hands. Since then the barge has carried eighty-six tags as
+*aboard*, at no weight.
+
+**The Ash Sovereign, the last time** (Night 45). With the eighty-six gone it has one voice left,
+and it is a living woman's. Ilsabet Rusk is the only person who ever answered it. It says that
+the heart has a home, and that it cannot stop looking, and it asks to be finished. It stands in
+the Rootlight and lets go. This is not a fight.
+
+**The Hollow Star** (Night 45). The ring of dark the Sovereign wore, with nobody under it: the
+hole in the star where the heart was. It has three pieces of the Shroud turning round it. No gun
+breaks them for long. Three boats' horns do, one to a ring, all blown level.
+
+### The fourth call
+
+Hearth, Well, Raid, and **Level**: one long note, neither rising nor falling. Wren blew it first,
+to the boats, on Day 16. It means *all of you, together, now*.
+
+### The Hearth Lamps
+
+A lamp lit from the whole fire and set on slag carries that fire's light to where it stands. The
+Tide of a Citadel rises from the three old seats, and light on the slag stops it. On Night 32
+the three captains each light one, at the Greenstep, at Breakwater Point and at the foot of the
+Rise, in one breath, on a Level call. With one seat dark, all of it comes out of that one.
+
+### The three doctrines
+
+*(The choice the player makes after chapter 16.)*
+
+The three captains argue for two days about what to do with a rooted fire. Each has seen
+something the others have not. None of them is wrong. All three are used in the end, whichever
+is put first.
+
+| | Hearthwright Alloy | Tidewarden Seawall | Seedkeeper Graft |
+|---|---|---|---|
+| Who | Dessa Cael | Corin Marrow | Tamsin Lir, for Wren and Patch |
+| What they saw | A nineteenth cold hall, in a letter from home | Ash standing up in the Ringwater, off the island's own slag, faced out to sea | A thumb's width of blue sky over the pear |
+| What they want | Put the heat into metal, which travels. Pour it, ship it, warm the halls. | Wall it, light it, let nothing leave until it is known that nothing follows. | Take a living cutting up and light the sky. |
+| What it is right about | People are cold now, and Ember-brass does hold a heat for years. | The Tide need not follow a fire. Wherever the Shroud's ash has settled there is something to wake. | The fire wants to grow, and the Dusk is the reason for all of it. |
+| What it costs | Every pour is taken out of the fire. | The halls go on cooling, and the watch has no end. | Nobody has done it, and somebody must stay with a graft until it takes. |
+| Where it is used | The collar on the graft, and the Sun-Cradle | The ring of works that holds the Rise on Night 48 | The cutting |
+
+### What it cost
+
+A Keeper alone at a fire can hold its breath, and the whole vigil stops with one leg lifted
+(section 6). A grafted fire has two hearths, so for one Keeper to be alone at it everybody on the
+Rise must get up and step back from the stone.
+
+On Night 48 the other seven leave the barge by crate. Corin Marrow had seven crates rigged for
+eight people. He is alone at the cutting, and below him Dessa Cael orders everyone off the
+stone. He holds the breath of it for the better part of an hour, while the barge climbs with the
+Tide hanging still on its hull. Then he lets go in the middle of the unburnt band, and it
+catches.
+
+The fire remembers no more than the Five, so he does not come back. At the next dawn it offers
+the thing he carried, a tin cup. That is how they know.
+
+Living people can still move in a held breath. The Tide and the Five cannot, which is why Nell has
+to hand him the ship. While the island is stopped, Wren walks home through the Tide and counts it. It is the first
+whole count anyone has made: two thousand, two hundred and six.
+
+### After
+
+- **The sky.** Unlit, the band came round every twelve days. Lit, it burns slowly, both ways round
+  the ring from where it caught, so some of it passes over every day. A strip of blue opens over
+  the island and passes over once a day, as the ring turns. It is wider each week.
+- **The Tide.** Nothing out there has a will now. It still rises at dusk, from habit, and it is
+  less each month. Each body broken lets its crumb go home to the tree.
+- **The Thaw Vigils.** A cutting is seated at each old seat. Fed as those seats were always fed,
+  they burn amber, blue and green, and the Five stand in the light of each. The holds keep their
+  matches: as drill, because there is ash in more places than this one, and as remembrance,
+  because every body put down is a piece of the star put to rest. A fire that falls is banked,
+  and lit again from the tree the next morning. Nobody strikes anything. The youngest Keeper
+  waters the pear.
+- **The roll.** The sixteenth line has no number in the nights column. It says *still burning*.
+
+### What Book II answers, and what it leaves
+
+Of the three questions in section 17:
+
+1. *Is it alive, and does it choose?* It is alive: it has rooted and flowered. Why it kept the
+   Five is answered above. Whether it chose them is **open**, and Patch asks it every morning.
+2. *What does the Sovereign say?* **Answered.** *Come home* was what the eighty-six wanted to
+   hear. What the husk wanted, once it had a voice to say it in, was to stop.
+3. *Is there a way off the wheel?* **Answered.** The graft.
+
+New, and open:
+
+- There is ash in the Marches, and there may be ash wherever the Shroud has shed. Dessa Cael has
+  sailed for the Reach with a cutting for Hall Nineteen. What gets up to meet it is not told.
+- How far the band will burn, and what a world that has lived 263 years without a sky will do
+  with one.
+- Who built the *Provident*, and for what. It was old when Nell's people found it.
+
+### What people only believe
+
+- *Told on the boats, and sworn to by nobody.* **The Captain Who Never Landed.** The *Provident*
+  has a captain, the crews say. The name is Kestrel, born on the high rail and never once on the
+  ground. Kestrel calls the drops, and on bad nights comes down a harpoon line without a rope on,
+  puts three rivets in a neat row in whatever is chasing you, and goes back up before you can say
+  thank you. If you look up at the right moment you can see a lamp. The barge's own log has had
+  nobody aboard for seventy-five years. Since Night 48 the captain in the story has white hair on
+  some boats, and takes tea.
+- *The same.* **The Bell Beneath the Quay.** There is a bell under Candle Quay that rings at low
+  water with nobody near it. Two people keep it, the crews say. Loom was a lock-keeper on the
+  Sound, and is still holding a gate shut down there with the sea leaning on it. Vesper came from
+  the seed-vaults to see what would grow in the dark, and something did. If the bell stops, one
+  of them has fallen asleep, and you should row. Maren Holt says there was a bell, and that it
+  was for the ferry. It did ring on Day 39. Nobody went down to look.
+- Many of the boat hands believe the pear flowered *because* of the record. It flowered because
+  its root got to something warm.
+- Most of the Reach believes Amber lit the sky.
+
+### The chapters
+
+| # | Chapter | Nights | Where | What happens |
+|---|---|---|---|---|
+| 13 | The Pear Whip | 28 | Brazier Rise | The record falls. The pear flowers, the stone cracks, and a horn comes down through the cloud. |
+| 14 | The *Provident*'s Mooring | 29 | The Slagfields | Three Anchor Pylons walked round by hand in an ash squall. Cinder-Spires at the lines. Nell has to speak to it. |
+| 15 | The Unremembered | 30 | The Hearthwell, in the barge's shadow | Ninety-one lockers, a drawing, and the Chorus. Orrin reads the names. |
+| 16 | Three Captains' Weight | 31 to 32 | All three holds | Alloy, Seawall, Graft. Three lamps in one breath. |
+| 17 | The Sunk Marches | 39 | Candle Quay | Four coils off a reef before the night tide. Forge goes home. |
+| 18 | The Unburnt Band | 44 | The *Provident*'s deck | The climb, with Draggers on the hull and the sky coming down in pieces. |
+| 19 | Ilka's Voice | 45 | The Hearthvein Rift | The Sovereign asks. The Hollow Star, and three horns. |
+| 20 | First Thaw | 48, and the Thaw | The Rise and the barge | Two fronts. A held breath. A colour nobody living has seen. |
+
+The Salvage Record runs beside them: 13 to 16 after chapters 13 to 16, then 17 and 18 after
+chapter 17, 19 after 18, 20 and 21 after 19, and 22 after chapter 20.

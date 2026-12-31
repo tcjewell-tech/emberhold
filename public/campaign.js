@@ -35,14 +35,18 @@ export const MEDALS = freeze(['none', 'bronze', 'silver', 'gold']);
 export const RECORD_IDS = freeze([
   'rec_01_fall', 'rec_02_first_night', 'rec_03_provident_ledger', 'rec_04_field_bestiary', 'rec_05_assay_of_tears', 'rec_06_holts_forge_book',
   'rec_07_tyrant_night_orders', 'rec_08_captains_letters', 'rec_09_kit_list', 'rec_10_almanac_and_stakes', 'rec_11_sovereign_said', 'rec_12_citadel_roll',
+  'rec_13_flight_log', 'rec_14_manifest', 'rec_15_cold_halls', 'rec_16_notes_on_a_pear', 'rec_17_fourth_call', 'rec_18_candle_quay', 'rec_19_sun_cradle',
+  'rec_20_deckhands_letter', 'rec_21_what_it_asked', 'rec_22_the_roll',
 ]);
-export const TALE_RECORD_IDS = freeze(['journal_t01', 'journal_t02', 'journal_t03', 'journal_t04']);
+export const TALE_RECORD_IDS = freeze(['journal_t01', 'journal_t02', 'journal_t03', 'journal_t04', 'journal_t05', 'journal_t06']);
 const ALL_RECORDS = freeze([...RECORD_IDS, ...TALE_RECORD_IDS]);
 
 const CLASSIC_HEROES = freeze(['anvil', 'dart', 'patch', 'cog', 'forge']);
 const TRAVELER_HEROES = freeze(['cinder', 'prism', 'bramble']);
+const THAW_HEROES = freeze(['kestrel', 'loom', 'vesper']); // the second book's travelers
 const TRAVELER_STRUCTS = freeze(['mortar', 'relay', 'jumppad']);
 const THAW_STRUCTS = freeze(['arc_beacon', 'lamp', 'press']);
+const THAW_RELICS = freeze(['pyre_brand', 'graft_sap', 'tidestone', 'barge_anchor', 'shatter_lens', 'echo_chime', 'slag_capacitor', 'hearth_compass']);
 const CLASSIC_RELICS = freeze(['hollowpoint', 'rapidbolt', 'pierce', 'vampiric', 'overcharge', 'thorns', 'swiftstep', 'salvager', 'fortifier', 'executioner', 'capacitor', 'arc_coil']);
 
 // ---------------------------------------------------------------- difficulty
@@ -93,6 +97,14 @@ export const HOLD_UPGRADES = freeze([
   U('tempered_mail', 'Tempered Mail', 'Heroes take 8% less damage.', 'c09_matriarch', 130, 22, { taken: -0.08 }),
   U('deep_shelf', 'Deep Shelf', 'Carry a third Relic from the Vault.', 'c10_the_stakes', 150, 26, { vault: 1 }),
   U('whole_flame', 'Whole Flame', 'The Ember holds 300 more health and heroes start with 20% more Ultimate charge.', 'c11_sovereign', 180, 30, { emberHp: 300, ult: 20 }),
+  U('grafting_knife', 'Grafting Knife', 'Patch binds a cut as she binds a branch. Heroes have 10% more health.', 'c13_pear_whip', 190, 32, { heroHp: 0.1 }),
+  U('barge_beacon', 'Barge Beacon', 'The Provident lets a crate of 45 Scrap down beside the hold at each dawn.', 'c14_mooring', 200, 35, { crate: 45 }),
+  U('pylon_brass', 'Pylon Brass', 'Building and raising works costs 10% less Scrap.', 'c14_mooring', 210, 38, { works: -0.1 }),
+  U('capstone_shelf', 'Capstone Shelf', 'Carry one more Relic from the Vault.', 'c15_the_eighty_six', 220, 42, { vault: 1 }),
+  U('rowers_line', 'Rowers\' Line', 'Two rowers hold the other end. Fallen heroes are back a fifth sooner.', 'c16_three_weights', 230, 46, { rescue: 0.25 }),
+  U('tidal_charts', 'Tidal Charts', 'Heroes know where to step. Water slows them half as much.', 'c17_sunk_marches', 240, 50, { water: 0.5 }),
+  U('cradle_ribs', 'Cradle Ribs', 'The cradle has 30% more health.', 'c18_unburnt_band', 250, 55, { cradleHp: 0.3 }),
+  U('first_water', 'First Water', 'The Ember holds 300 more health and heroes start with 20% more Ultimate charge.', 'c19_ilkas_voice', 280, 60, { emberHp: 300, ult: 20 }),
 ]);
 export const HOLD_UPGRADE_IDS = freeze(HOLD_UPGRADES.map(u => u.id));
 /** The effects of a list of upgrades, added together: { [effect]: total }. */
@@ -101,7 +113,41 @@ export function holdEffects(ids) {
   for (const u of HOLD_UPGRADES) if (ids?.includes(u.id)) for (const [k, v] of Object.entries(u.effects)) total[k] = (total[k] ?? 0) + v;
   return total;
 }
+const holds = new WeakMap(); // a list of upgrades -> its effects, so the sim may ask every tick
+/** One number of the upgrades the campaign's crew holds; 0 for any other team, and in any other match. For the rules that act while the match runs. */
+export function holdEffect(s, team, key) {
+  const c = s.campaign;
+  if (!c || c.team !== team || !c.upgrades?.length) return 0;
+  let fx = holds.get(c.upgrades);
+  if (!fx) holds.set(c.upgrades, fx = holdEffects(c.upgrades));
+  return fx[key] ?? 0;
+}
 export const vaultSize = upgrades => 1 + (holdEffects(upgrades).vault ?? 0);
+
+/**
+ * Book II's one choice, made after c16: what the three captains want done with a rooted fire. effects are read as an
+ * upgrade's are, in Act VI and the two tales after it only. A mission reads ctx.doctrine for what people say.
+ */
+const D = (id, name, speaker, want, desc, effects) => freeze({ id, name, speaker, want, desc, effects: freeze(effects) });
+export const DOCTRINES = freeze([
+  D('alloy', 'Hearthwright Alloy', 'dessa', 'Put the heat into metal, which travels. Pour it, ship it, warm the cold halls.',
+    'Your works take 12% less damage, and burn what strikes them up close.', { structTaken: -0.12, structThorns: 6 }),
+  D('seawall', 'Tidewarden Seawall', 'corin', 'Wall it and light it. Nothing leaves until we know that nothing follows.',
+    'A Generator\'s shield stays on you 4 seconds longer, and Hearth Lamps let you build and see further.', { shieldLinger: 4, lampReach: 60 }),
+  D('graft', 'Seedkeeper Graft', 'tamsin', 'Take a living cutting up, and light the sky.',
+    'Works near the Ember mend by themselves, and each hero starts with one Relic empowered.', { rootMend: 3, empower: 1 }),
+]);
+export const DOCTRINE_IDS = freeze(DOCTRINES.map(d => d.id));
+const DOCTRINE_FX = freeze(Object.fromEntries(DOCTRINES.map(d => [d.id, d.effects])));
+/** One number of the doctrine the campaign's crew chose; 0 with none, for any other team, and in any other match. The client asks it too. */
+export function doctrineEffect(s, team, key) {
+  const c = s.campaign;
+  return c?.doctrine && c.team === team ? DOCTRINE_FX[c.doctrine]?.[key] ?? 0 : 0;
+}
+/** The choice opens after the first of these, and stands until the second is done. */
+const DOCTRINE_FROM = 'c16_three_weights', DOCTRINE_UNTIL = 'c20_first_thaw';
+/** The missions a doctrine is asked for and acts in. */
+export const usesDoctrine = m => m?.act === 'act6_skyward' || m?.id === 't05_barge_ghost' || m?.id === 't06_drowned_bell';
 
 // ---------------------------------------------------------------- missions: shorthand
 
@@ -122,10 +168,12 @@ const night = (label, objectives = [dawn()], more) => ({ id: 'night', label, beg
  * team: whose hold the players keep. rivals: the other teams that have an Ember. wave: nights already stood, so the
  * first night is wave + 1. level: how strong the Tide is, set apart from the night's number, since nobody arrives at
  * night 15 with fourteen nights of Relics; it climbs by `climb` each dawn. kit: Relics each hero starts with.
+ * What a mission opens under the canon lock: works, later structures; risen, the Thaw's creatures that walk in its nights;
+ * thawKit, the Thaw's Relics and the five's third Aspect. boss: the Tyrant of its fifth nights (null: none), if not the sim's own.
  */
 const M = (id, title, summary, more) => ({
   id, title, summary, map: 'glacier', team: TEAM_JADE, rivals: [], pvp: true, citadel: false, wave: 0, level: 1, climb: 0.5, kit: 0,
-  scrap: 120, dayLength: 60, waveScale: 1, hero: 1, eclipse: null, shrine: null, records: [], relics: [], pack: [], horns: ['hearth', 'well', 'raid'],
+  scrap: 120, dayLength: 60, waveScale: 1, hero: 1, eclipse: null, shrine: null, works: [], risen: [], thawKit: false, boss: undefined, records: [], relics: [], pack: [], horns: ['hearth', 'well', 'raid'],
   salvage: 40, film: null, triggers: [], bonus: [], hooks: {}, ...more,
 });
 
@@ -294,6 +342,87 @@ const ACT_4 = [
   }),
 ];
 
+// Book II, 263 D. (lore/canon.md, section 18). One whole fire on Brazier Rise, so every mission is a Citadel's: Amber's hold and no rivals.
+const B = (id, title, summary, more) => M(id, title, summary, { team: TEAM_AMBER, citadel: true, level: 4.25, climb: 0.25, kit: 5, scrap: 360, place: 'rise', horns: ['hearth', 'well', 'raid', 'level'], ...more });
+
+const ACT_5 = [
+  B('c13_pear_whip', 'The Pear Whip', 'Night 28. No Citadel has ever stood this long, and a stick in the hearthstone is about to flower.', {
+    hero: 2, wave: 27, salvage: 120, records: ['rec_13_flight_log'], relics: ['graft_sap'], chapter: 'lore/chapters/13-the-pear-whip.md',
+    bonus: [hearth(50), falls(10), kills('ash', 'Break 80 of the Tide', 80)],
+    phases: [
+      prep('The board says twenty-seven', [build(8)], { say: [say('corin', 'Twenty-seven is as far as I can take you.')] }),
+      night('The twenty-eighth night', [dawn()], { say: [say('wren', 'It is warm. The stone is warm.')] }),
+    ],
+  }),
+  B('c14_mooring', 'The Provident\'s Mooring', 'Day 29. The barge comes down through an ash squall with nothing to tie to, and Cog is running.', {
+    hero: 3, wave: 28, risen: ['obelisk_bearer'], salvage: 125, records: ['rec_14_manifest'], relics: ['barge_anchor'], chapter: 'lore/chapters/14-the-providents-mooring.md',
+    bonus: [hearth(45), falls(12), kills('spires', 'Break 4 Cinder-Spires', 4, { type: 'obelisk_bearer' })],
+    phases: [
+      { id: 'pylons', label: 'Three posts', clock: 'held', rally: 'well', beacons: [
+        { id: 'pylon_north', x: 1800, y: 1540, label: 'North pylon', kind: 'pylon' }, { id: 'pylon_east', x: 2040, y: 1950, label: 'East pylon', kind: 'pylon' }, { id: 'pylon_west', x: 1560, y: 1950, label: 'West pylon', kind: 'pylon' }],
+        objectives: [{ id: 'pylons', kind: 'beacon', label: 'Raise the Anchor Pylons', target: 3 }], waves: [{ at: 10, every: 14, types: { skitter: 4, obelisk_bearer: 1 }, near: 'team' }],
+        say: [say('cog', 'I set three posts. The second day we were here. There was never an evening.')] },
+      night('Tied to the well', [dawn()]),
+    ],
+  }),
+  B('c15_the_eighty_six', 'The Unremembered', 'Night 30. Ninety-one lockers, five of them answered for. The rest have heard the barge\'s horn too.', {
+    hero: 0, wave: 29, boss: 'chorus', salvage: 135, records: ['rec_15_cold_halls'], relics: ['echo_chime'], chapter: 'lore/chapters/15-the-unremembered.md',
+    bonus: [hearth(40), falls(12), kills('ash', 'Break 90 of the Tide', 90)],
+    phases: [
+      { id: 'lockers', label: 'Ninety-one lockers', clock: 'held', objectives: [{ id: 'hold', kind: 'hold', label: 'Search the barge\'s hold', target: 15, at: 'well', r: 170 }], say: [say('anvil', 'I have been wondering for seventy-five years what I was in the middle of.')] },
+      night('The Chorus', [dawn(), kills('chorus', 'Quiet the Chorus', 1, { type: 'chorus' })]),
+    ],
+  }),
+  B('c16_three_weights', 'Three Captains\' Weight', 'Day 32. Three captains, three answers, and three lamps that have to be lit in one breath.', {
+    hero: 4, wave: 31, works: ['lamp'], risen: ['tetherer'], thawKit: true, salvage: 140, records: ['rec_16_notes_on_a_pear'], relics: ['hearth_compass'], chapter: 'lore/chapters/16-three-captains-weight.md',
+    bonus: [hearth(40), falls(12), { id: 'level', kind: 'horn', label: 'Sound the level call', target: 1, call: 'level' }],
+    phases: [
+      { id: 'lamps', label: 'One lamp to a hold', clock: 'held', beacons: [
+        { id: 'lamp_rise', x: 1800, y: 1010, label: 'The Rise', kind: 'lamp' }, { id: 'lamp_point', x: 2560, y: 2230, label: 'Breakwater Point', kind: 'lamp' }, { id: 'lamp_step', x: 1040, y: 2230, label: 'The Greenstep', kind: 'lamp' }],
+        objectives: [{ id: 'lamps', kind: 'beacon', label: 'Light the three Hearth Lamps', target: 3 }], say: [say('dessa', 'I should be very grateful if you would all hear me to the end.')] },
+      night('In one breath', [dawn()]),
+    ],
+  }),
+];
+
+const ACT_6 = [
+  B('c17_sunk_marches', 'The Sunk Marches', 'Day 39. Sixty miles east by air, four ballast coils on a reef, and the tide is already turning.', {
+    map: 'marches', hero: 4, wave: 38, level: 4.5, works: ['lamp'], risen: ['obelisk_bearer', 'tetherer'], thawKit: true, eclipse: { id: 'blood_moon', night: 39 }, salvage: 145, place: 'marches', records: ['rec_17_fourth_call', 'rec_18_candle_quay'], relics: ['tidestone'], chapter: 'lore/chapters/17-the-sunk-marches.md',
+    bonus: [hearth(40), falls(12), { id: 'gather', kind: 'scrap', label: 'Gather 150 Scrap', target: 150 }],
+    phases: [
+      { id: 'coils', label: 'Low water', clock: 'held', beacons: [
+        { id: 'coil_1', x: 1500, y: 1500, label: 'First coil', kind: 'coil' }, { id: 'coil_2', x: 2100, y: 1500, label: 'Second coil', kind: 'coil' }, { id: 'coil_3', x: 2100, y: 2120, label: 'Third coil', kind: 'coil' }, { id: 'coil_4', x: 1500, y: 2120, label: 'Fourth coil', kind: 'coil' }],
+        objectives: [{ id: 'coils', kind: 'beacon', label: 'Take four coils off the reef', target: 4 }], waves: [{ at: 12, every: 14, types: { skitter: 4, tetherer: 1 }, near: 'team' }],
+        say: [say('forge', 'That was the church. We kept the top two floors dry until I was nineteen.')] },
+      night('High water', [dawn()]),
+    ],
+  }),
+  B('c18_unburnt_band', 'The Unburnt Band', 'Night 44. The barge climbs with a living fire on its deck, and the sky comes down in pieces to meet it.', {
+    map: 'barge', hero: 1, wave: 43, level: 4.5, works: ['lamp'], risen: ['tetherer'], thawKit: true, eclipse: { id: 'shroud_fall', night: 44 }, salvage: 155, place: 'barge', records: ['rec_19_sun_cradle'], relics: ['slag_capacitor'], chapter: 'lore/chapters/18-the-unburnt-band.md',
+    bonus: [hearth(35), falls(14), kills('draggers', 'Break 8 Mire-Draggers', 8, { type: 'tetherer' })],
+    phases: [
+      prep('Make the deck fast', [build(8)], { say: [say('joss', 'I said I was never going up in this thing again. I want it remembered that I said so.')] }),
+      night('The climb', [dawn()]),
+    ],
+  }),
+  B('c19_ilkas_voice', 'Ilka\'s Voice', 'Night 45. It has one voice left, and it does not want to fight.', {
+    map: 'hearthvein', hero: 0, wave: 44, level: 4.75, works: ['lamp'], risen: ['obelisk_bearer', 'tetherer'], boss: 'hollow_star', thawKit: true, salvage: 165, place: 'rift', records: ['rec_20_deckhands_letter', 'rec_21_what_it_asked'], relics: ['shatter_lens'], chapter: 'lore/chapters/19-ilkas-voice.md',
+    bonus: [hearth(35), falls(14), { id: 'horns', kind: 'horn', label: 'Sound the level call three times', target: 3, call: 'level' }],
+    phases: [
+      { id: 'asked', label: 'What it asks', clock: 'held', objectives: [{ id: 'hear', kind: 'hold', label: 'Stand and hear it', target: 10, at: 'well', r: 170 }], say: [say('sovereign', 'Ilka.'), say('ilka', 'I am here. I am listening. Say it.')] },
+      night('The Hollow Star', [dawn(), kills('hollow', 'Break the Hollow Star', 1, { type: 'hollow_star' })]),
+    ],
+  }),
+  B('c20_first_thaw', 'First Thaw', 'Night 48. The rooted fire below and the cutting above, and one old Keeper who rigged seven crates for eight people.', {
+    hero: 1, wave: 47, level: 5, kit: 6, scrap: 400, works: ['lamp'], risen: ['obelisk_bearer', 'tetherer'], thawKit: true, salvage: 200, records: ['rec_22_the_roll'], relics: ['pyre_brand'], chapter: 'lore/chapters/20-first-thaw.md',
+    bonus: [hearth(30), falls(16), { id: 'line', kind: 'cradle', label: 'Keep the mooring above 50%', target: 50 }],
+    phases: [
+      prep('Seven crates', [build(8)], { say: [say('corin', 'I have made the arrangements. There is no need to go over them.')] }),
+      { id: 'mooring', label: 'Hold the line and the fire', begin: 'night', surges: { count: 2, every: 20 }, cradle: { from: 'well', to: 'well', hp: 2400, speed: 0 }, emberSafe: false, objectives: [dawn(1, 'Hold until the band comes over')], waves: [{ at: 8, every: 16, types: { skitter: 5, tetherer: 1 }, near: 'cradle' }] },
+    ],
+  }),
+];
+
 const TALES = [
   M('t01_sunken_causeway', 'The Sunken Causeway', 'A boat crew hears knocking under the Ringwater, and a stranger with a rail-gun answers it.', {
     team: TEAM_AMBER, map: 'ruin', hero: 1, wave: 2, level: 3, kit: 1, scrap: 200, after: 'c03_the_mantle', salvage: 50, place: 'rise', records: ['journal_t01'], relics: ['swiftstep'], pack: ['prism', 'jumppad'],
@@ -331,31 +460,55 @@ const TALES = [
       night('The Void Weaver', [dawn(), kills('weaver', 'Break the Void Weaver', 1, { type: 'void_weaver' })], { waves: [{ at: 6, types: { void_weaver: 1 }, near: 'hold' }] }),
     ],
   }),
+  M('t05_barge_ghost', 'The Captain Who Never Landed', 'The Provident has a captain, the crews say. Born on the high rail, and never once on the ground.', {
+    team: TEAM_AMBER, map: 'barge', hero: 1, wave: 13, level: 4.5, climb: 0.25, kit: 4, scrap: 360, after: 'c18_unburnt_band', works: ['arc_beacon', 'lamp', 'press'], thawKit: true, salvage: 100, place: 'barge', records: ['journal_t05'], relics: ['barge_anchor'], pack: ['kestrel', 'arc_beacon'],
+    eclipse: { id: 'twin_moon', night: 14 }, bonus: [hearth(30), falls(14), { id: 'gather', kind: 'scrap', label: 'Gather 150 Scrap', target: 150 }],
+    phases: [
+      prep('Cargo nobody ordered', [build(6)], { say: [say('traveler', 'If you look up at the right moment you can see a lamp.')] }),
+      night('Two moons over the deck', [dawn()]),
+    ],
+  }),
+  M('t06_drowned_bell', 'The Bell Beneath the Quay', 'It rings at low water with nobody near it. If it stops, one of them has fallen asleep, and you should row.', {
+    team: TEAM_AMBER, map: 'marches', hero: 2, wave: 14, level: 4.5, climb: 0.25, kit: 4, scrap: 360, after: 'c17_sunk_marches', works: ['arc_beacon', 'lamp', 'press'], thawKit: true, salvage: 100, place: 'marches', records: ['journal_t06'], relics: ['tidestone'], pack: ['loom', 'vesper', 'lamp', 'press'],
+    eclipse: { id: 'tide_surge', night: 15 }, boss: 'leviathan', bonus: [hearth(30), falls(14), kills('ash', 'Break 80 of the Tide', 80)],
+    phases: [
+      { id: 'bell', label: 'Low water', clock: 'held', objectives: [{ id: 'ring', kind: 'hold', label: 'Stand by the bell', target: 15, at: 'well', r: 150 }], waves: [{ at: 6, every: 12, types: { skitter: 4 }, near: 'team' }], say: [say('traveler', 'There is a bell under Candle Quay. Two people keep it.')] },
+      night('King Tide', [dawn(), kills('leviathan', 'Break the Iron Leviathan', 1, { type: 'leviathan' })]),
+    ],
+  }),
 ];
 
-const act = (id, number, title, era, trophy, missions) => ({ id, number, title, era, trophy, missions });
+const act = (id, number, title, era, trophy, missions, book = 1) => ({ id, number, title, era, trophy, missions, book });
 const ACT_TABLE = [
   act('act0_prologue', 0, 'The Sundering', '187D', 'campaign_prologue', PROLOGUE),
   act('act1_landfall', 1, 'Spark on the Road', '262D', 'campaign_act1', ACT_1),
   act('act2_hearthwell', 2, 'Warden of the Well', '262D', 'campaign_act2', ACT_2),
   act('act3_thirds', 3, 'Through the Thirds', '262D', 'campaign_act3', ACT_3),
   act('act4_citadel', 4, 'The Sixteenth Citadel', '262D', 'campaign_complete', ACT_4),
-  act('tales', 5, 'Travelers\' Tales', 'tales', 'campaign_tales', TALES),
+  act('act5_thaw', 5, 'The Twenty-Eighth Night', '263D', undefined, ACT_5, 2),
+  act('act6_skyward', 6, 'The Skyward Crossing', '263D', undefined, ACT_6, 2),
+  act('tales', 7, 'Travelers\' Tales', 'tales', 'campaign_tales', TALES),
 ];
 const freezeMission = m => freeze({ ...m, phases: freeze([...m.phases]) });
 const built = ACT_TABLE.map(a => a.missions.map((m, index) => freezeMission({ ...m, act: a.id, era: a.era, index })));
 
 /** The acts in order, each with the ids of its missions. */
 export const CAMPAIGN_ACTS = freeze(ACT_TABLE.map(a => freeze({ ...a, missions: freeze(a.missions.map(m => m.id)) })));
-/** The 15 main missions in order. The array's entries are replaced when a pack registers. */
-export const CAMPAIGN_MISSIONS = built.slice(0, 5).flat();
-/** The 4 side expeditions. They need the Traveler's Pack and each opens after a main mission (`after`). */
-export const TRAVELER_TALES = built[5];
+/** The 23 main missions in order: 15 of Book I, 8 of Book II. The array's entries are replaced when a pack registers. */
+export const CAMPAIGN_MISSIONS = built.slice(0, -1).flat();
+/** The 6 side expeditions. They need the Traveler's Pack and each opens after a main mission (`after`). */
+export const TRAVELER_TALES = built.at(-1);
 export const MISSION_BY_ID = Object.fromEntries([...CAMPAIGN_MISSIONS, ...TRAVELER_TALES].map(m => [m.id, m]));
 export const MISSION_IDS = freeze(CAMPAIGN_MISSIONS.map(m => m.id));
 export const TALE_IDS = freeze(TRAVELER_TALES.map(m => m.id));
 
 export const getMission = id => (typeof id === 'string' && Object.hasOwn(MISSION_BY_ID, id) ? MISSION_BY_ID[id] : null);
+/**
+ * Who may be played in a mission: the five of the chronicle; with the Traveler's Pack its three; and in Book II and its two
+ * tales the Thaw's three as well. That a tale must have given one of those first is the save's own matter.
+ */
+export const missionHeroes = (mission, travelerPack) => (!travelerPack ? CLASSIC_HEROES
+  : [...CLASSIC_HEROES, ...TRAVELER_HEROES, ...(mission?.era === '263D' || usesDoctrine(mission) ? THAW_HEROES : [])]);
 export const listActMissions = actId => (CAMPAIGN_ACTS.find(a => a.id === actId)?.missions ?? []).map(id => MISSION_BY_ID[id]);
 /** The mission after this one in its own run (main story or tales), or null at the end. */
 export function nextMissionId(id) {
@@ -366,16 +519,16 @@ export function nextMissionId(id) {
 const done = missions => p => missions.filter(id => p.missions.includes(id)).length;
 /** The 8 campaign trophies: all fed by recordExternal('campaign_progress', store.progress()). value(progress) counts to target. */
 export const CAMPAIGN_ACHIEVEMENT_EVENTS = freeze([
-  ...ACT_TABLE.filter(a => a.id !== 'tales').map(a => ({ id: a.trophy, target: 1, value: p => +(done(a.missions.map(m => m.id))(p) === a.missions.length) })),
-  { id: 'campaign_records', target: RECORD_IDS.length, value: p => RECORD_IDS.filter(id => p.records.includes(id)).length },
+  ...ACT_TABLE.filter(a => a.id !== 'tales' && a.trophy).map(a => ({ id: a.trophy, target: 1, value: p => +(done(a.missions.map(m => m.id))(p) === a.missions.length) })),
+  { id: 'campaign_records', target: 12, value: p => RECORD_IDS.slice(0, 12).filter(id => p.records.includes(id)).length }, // Book I's, as they were earned before there was a second
   { id: 'campaign_iron_vow', target: 1, value: p => +p.ironVow.includes('c12_citadel') },
-  { id: 'campaign_tales', target: TALE_IDS.length, value: done(TALE_IDS) },
+  { id: 'campaign_tales', target: 4, value: done(TALE_IDS.slice(0, 4)) },
 ].map(e => freeze({ ...e, event: 'campaign_progress' })));
 
 // ---------------------------------------------------------------- mission packs
 
 /** The files later waves add beside this one. Each calls registerMissionPack as it loads. */
-export const MISSION_PACK_FILES = freeze(['campaign-prologue.js', 'campaign-act1.js', 'campaign-act2.js', 'campaign-act3.js', 'campaign-act4.js', 'campaign-tales.js']);
+export const MISSION_PACK_FILES = freeze(['campaign-prologue.js', 'campaign-act1.js', 'campaign-act2.js', 'campaign-act3.js', 'campaign-act4.js', 'campaign-act5.js', 'campaign-act6.js', 'campaign-tales.js', 'campaign-tales2.js']);
 const IDENTITY = ['id', 'act', 'index', 'era'];
 const HOOKS = ['onStart', 'onPhase', 'onStep', 'onEvent', 'onOutcome', 'directive', 'medal'];
 
@@ -546,6 +699,8 @@ function makeContext(s) {
     get team() { return s.campaign.team; },
     get difficulty() { return difficultyOf(s.campaign); },
     get ember() { return s.teams[s.campaign.team].ember; },
+    /** Book II's choice: 'alloy', 'seawall' or 'graft', or undefined. */
+    get doctrine() { return s.campaign.doctrine; },
     /** This crew's living heroes. */
     heroes: () => standing(s),
     place,
@@ -859,6 +1014,12 @@ export function campaignStepHook(s, dt = 1 / 60, helpers) {
 const ease = s => Math.max(0.5, 1 - 0.1 * (s.campaign.rt?.retries ?? 0));
 /** How hard tonight is, in place of the night's number. */
 export const campaignLevel = s => s.campaign.level;
+/** The mission's own Thaw creatures, for a night's pack. */
+export const campaignRisen = s => getMission(s.campaign.missionId)?.risen ?? [];
+/** The Tyrant of this fifth night: undefined leaves it to the sim, null is none. */
+export const campaignBoss = s => getMission(s.campaign.missionId)?.boss;
+/** True while only the kit of the first book is about: the canon lock is on and the mission does not open the Thaw's. */
+export const classicKit = s => !!s?.campaign?.canonLock && !getMission(s.campaign.missionId)?.thawKit;
 export const campaignEnemyDmg = s => difficultyOf(s.campaign).enemyDmg * ease(s);
 export const campaignScrap = (s, T) => (s.teams[s.campaign.team] === T ? difficultyOf(s.campaign).scrap : 1);
 
@@ -922,7 +1083,7 @@ export function campaignSnapshot(s) {
     comms: c.comms && { ...c.comms, ttl: r2(c.comms.ttl), maxTtl: r2(c.comms.maxTtl) },
     cutscene: x && { ...x, ttl: r2(x.ttl) }, film: c.film, clock: c.clock,
     checkpointPhase: c.checkpointPhase, checkpointReady: c.checkpointReady, outcome: c.outcome, failure: c.failure, medal: c.medal,
-    unlockedRecords: c.unlockedRecords, travelerPack: c.travelerPack, upgrades: c.upgrades, canonLock: c.canonLock,
+    unlockedRecords: c.unlockedRecords, travelerPack: c.travelerPack, upgrades: c.upgrades, canonLock: c.canonLock, doctrine: c.doctrine,
   };
 }
 
@@ -951,11 +1112,11 @@ export function createCampaignGame(seed = 1, opts = {}) {
   const launch = sanitizeCampaignLaunch(opts);
   if (!launch) throw new Error('unknown_mission');
   const mission = getMission(launch.missionId), d = DIFFICULTIES[launch.difficulty], fx = holdEffects(launch.upgrades);
-  const kinds = launch.travelerPack ? [...CLASSIC_HEROES, ...TRAVELER_HEROES] : CLASSIC_HEROES;
+  const kinds = missionHeroes(mission, launch.travelerPack);
   const choices = { [launch.slot]: launch.heroKind && { kind: launch.heroKind, aspect: launch.aspect }, ...opts.heroChoices }, heroChoices = {};
   for (let k = 0; k < TEAM_SIZE; k++) {
     const slot = mission.team * TEAM_SIZE + k, pick = own(choices, slot);
-    if (kinds.includes(pick?.kind)) heroChoices[slot] = { kind: pick.kind, aspect: pick.aspect === 1 ? 1 : 0 };
+    if (kinds.includes(pick?.kind)) heroChoices[slot] = { kind: pick.kind, aspect: aspectIn(mission, pick.kind, pick.aspect) };
   }
   const s = sim.createGame(seed, {
     map: mission.map, stake: Math.max(d.stake, mission.minStake ?? 0), citadel: mission.citadel, heroChoices,
@@ -965,14 +1126,14 @@ export function createCampaignGame(seed = 1, opts = {}) {
   for (let k = 0; k < s.teams.length; k++) if (k !== team && !mission.rivals.includes(k) && s.teams[k].alive) closeTeam(s, k);
   s.wave = mission.wave;
   s.onlyEclipse = mission.eclipse?.id ?? 'blood_moon'; // no draw may bring one that changes the pack; campaignStepHook says which nights have one
-  if (!launch.travelerPack) s.disabledStructs = [...TRAVELER_STRUCTS, ...THAW_STRUCTS];
+  if (!launch.travelerPack) s.disabledStructs = [...TRAVELER_STRUCTS, ...THAW_STRUCTS].filter(id => !mission.works.includes(id));
 
   s.campaign = {
     missionId: mission.id, act: mission.act, era: mission.era, team, difficulty: d.id, level: mission.level, phaseIndex: 0, phaseLabel: '',
     objectives: mission.bonus.map(o => ({ ...row(o), optional: true })),
     cradle: undefined, beacons: undefined, comms: undefined, cutscene: undefined, film: undefined, clock: undefined, // undefined while off, never deleted (sim.js)
     checkpointPhase: 0, checkpointReady: false, outcome: null, failure: undefined, medal: 'none', unlockedRecords: [],
-    travelerPack: launch.travelerPack, upgrades: launch.upgrades, canonLock: !launch.travelerPack,
+    travelerPack: launch.travelerPack, upgrades: launch.upgrades, canonLock: !launch.travelerPack, doctrine: launch.doctrine,
     rt: { vars: {}, clock: 0, time: 0, sky: 'day', events: [], queue: [], lines: 0, waves: [], fired: [], seen: {}, missed: {}, results: [], retries: 0, hornCd: 0, scrap0: 0, go: null, emberHp: 0 },
   };
   const ctx = contextFor(s), em = ctx.ember;
@@ -983,13 +1144,16 @@ export function createCampaignGame(seed = 1, opts = {}) {
     h.ult = fx.ult ?? 0;
     if (fx.damage) h.damageDealtMult = 1 + fx.damage;
     if (fx.taken) h.damageTakenMult = 1 + fx.taken;
+    if (fx.works) h.buildMult = 1 + fx.works;
   }
   for (const h of s.heroes) {
     if (h.out) continue;
-    const pool = CLASSIC_RELICS.filter(id => !h.relics.includes(id));
+    const pool = (mission.thawKit ? [...CLASSIC_RELICS, ...THAW_RELICS] : CLASSIC_RELICS).filter(id => !h.relics.includes(id));
     for (let n = 0; n < mission.kit; n++) ctx.helpers.grantRelic(h, pool.splice(Math.floor(ctx.random() * pool.length), 1)[0]);
   }
   for (const id of launch.relicVault) ctx.relic(id, s.heroes[launch.slot]);
+  // The Graft's: the last Relic each carries, so a hero's own from the Vault before one of the kit. No draw, so the seed's match is as it was.
+  if (doctrineEffect(s, team, 'empower')) for (const h of crew(s)) if (h.relics.length) ctx.helpers.grantRelic(h, h.relics.at(-1), true);
   mission.hooks.onStart?.(ctx);
   if (!s.disabledStructs?.includes('wall')) raiseWalls(s, team, fx.walls ?? 0);
   enterPhase(ctx, 0);
@@ -1094,7 +1258,10 @@ export function campaignActionError(s, slot, raw, isHost = false) {
     case 'advanceComms': return c.comms ? null : 'nothing_said';
     case 'skipCutscene': return !c.cutscene ? 'no_cutscene' : c.cutscene.skippable ? null : 'not_skippable';
     case 'retryCheckpoint': return c.outcome === 'victory' ? 'won' : checkpoints.has(s) ? null : 'no_checkpoint';
-    case 'requestNext': return c.outcome !== 'victory' ? 'not_won' : nextMissionId(c.missionId) ? null : 'last_mission';
+    case 'requestNext': {
+      const next = getMission(nextMissionId(c.missionId));
+      return c.outcome !== 'victory' ? 'not_won' : !next ? 'last_mission' : usesDoctrine(next) && !c.doctrine ? 'doctrine' : null; // only a save can say which
+    }
     case 'triggerHorn': return c.outcome ? 'over' : !getMission(c.missionId).horns.includes(action.call) ? 'no_such_call' : c.rt.hornCd > 0 ? 'cooling' : null;
     default: return c.act === 'tales' ? 'tales_need_it' : null; // toggleTravelerPack
   }
@@ -1159,6 +1326,9 @@ export function evaluateCampaignOutcome(s) {
 
 // ---------------------------------------------------------------- launches
 
+/** The third Aspect belongs to the classic five, and to the missions that open the Thaw's kit. */
+const aspectIn = (mission, kind, aspect) => (aspect === 1 || (aspect === 2 && mission.thawKit && CLASSIC_HEROES.includes(kind)) ? aspect : 0);
+
 /**
  * A startCampaign message (or a launch already clean), rebuilt from scratch, or null when it names no mission. What a
  * player has bought or unlocked is kept in the browser, so it is taken on trust as an Ember Stake is, but only known ids,
@@ -1171,11 +1341,12 @@ export function sanitizeCampaignLaunch(raw) {
   const upgrades = known(read('upgrades'), HOLD_UPGRADE_IDS, HOLD_UPGRADE_IDS.length), kind = read('heroKind');
   const maxPlayers = whole(read('maxPlayers'), 1, TEAM_SIZE), first = mission.team * TEAM_SIZE;
   const slot = Number.isInteger(read('slot')) && read('slot') >= 0 && read('slot') < 3 * TEAM_SIZE ? first + read('slot') % TEAM_SIZE : first + mission.hero;
-  const allowed = CLASSIC_HEROES.includes(kind) || (travelerPack && TRAVELER_HEROES.includes(kind));
+  const allowed = missionHeroes(mission, travelerPack).includes(kind);
   return {
     missionId: mission.id, difficulty: difficultyId(read('difficulty')), slotIndex: whole(read('slotIndex'), 0, 2),
-    upgrades, relicVault: known(read('relicVault'), travelerPack ? sim.RELIC_IDS : CLASSIC_RELICS, vaultSize(upgrades)), travelerPack,
-    slot, heroKind: allowed ? kind : null, aspect: allowed && read('aspect') === 1 ? 1 : 0, maxPlayers, public: maxPlayers > 1 && read('public') === true,
+    upgrades, relicVault: known(read('relicVault'), travelerPack ? sim.RELIC_IDS : mission.thawKit ? [...CLASSIC_RELICS, ...THAW_RELICS] : CLASSIC_RELICS, vaultSize(upgrades)), travelerPack,
+    doctrine: usesDoctrine(mission) && DOCTRINE_IDS.includes(read('doctrine')) ? read('doctrine') : undefined,
+    slot, heroKind: allowed ? kind : null, aspect: allowed ? aspectIn(mission, kind, read('aspect')) : 0, maxPlayers, public: maxPlayers > 1 && read('public') === true,
   };
 }
 
@@ -1185,7 +1356,7 @@ export const CAMPAIGN_KEY = 'emberhold-campaign-v1';
 export const SAVE_SLOTS = 3;
 const SAVE_VERSION = 1;
 const SAVE_MAX = 65536;
-const PACK_IDS = freeze([...TRAVELER_HEROES, ...TRAVELER_STRUCTS]);
+const PACK_IDS = freeze([...TRAVELER_HEROES, ...TRAVELER_STRUCTS, ...THAW_HEROES, ...THAW_STRUCTS]);
 const better = (a, b) => (MEDALS.indexOf(a) >= MEDALS.indexOf(b) ? a : b);
 const count = v => whole(v, 0, 1e9);
 
@@ -1203,6 +1374,7 @@ function cleanSlot(raw) {
     name: line(raw.name, 24) || 'Keeper', difficulty: difficultyId(raw.difficulty),
     travelerPack: raw.travelerPack === true, salvage: count(raw.salvage), missions, records: known(raw.records, ALL_RECORDS), upgrades, vault,
     equipped: known(raw.equipped, vault, vaultSize(upgrades)), pack: known(raw.pack, PACK_IDS),
+    doctrine: missions[DOCTRINE_FROM] && DOCTRINE_IDS.includes(raw.doctrine) ? raw.doctrine : null,
   };
 }
 
@@ -1219,7 +1391,7 @@ function mergeSlots(a, b) {
     const mine = missions[id];
     missions[id] = !mine ? m : { medal: better(mine.medal, m.medal), clears: Math.max(mine.clears, m.clears), best: Math.min(mine.best || m.best, m.best || mine.best), ironVow: mine.ironVow || m.ironVow, paid: Math.max(mine.paid, m.paid) };
   }
-  return cleanSlot({ ...a, missions, salvage: Math.max(a.salvage, b.salvage), travelerPack: a.travelerPack || b.travelerPack,
+  return cleanSlot({ ...a, missions, salvage: Math.max(a.salvage, b.salvage), travelerPack: a.travelerPack || b.travelerPack, doctrine: a.doctrine ?? b.doctrine,
     ...Object.fromEntries(['records', 'upgrades', 'vault', 'pack'].map(k => [k, [...a[k], ...b[k]]])) });
 }
 
@@ -1240,10 +1412,10 @@ export function createCampaignStore(storage) {
   const points = o => Object.values(o.missions).reduce((n, m) => n + MEDALS.indexOf(m.medal), 0);
   const isDone = id => !!slot()?.missions[id];
 
-  /** The first mission is always open, each main one opens the next, and a tale opens after its own main mission with the pack on. */
+  /** The first mission is always open, each main one opens the next, and a tale opens after its own main mission with the pack on. Act VI and its tales want a doctrine too. */
   function isUnlocked(id) {
     const m = getMission(id);
-    if (!m || !slot()) return false;
+    if (!m || !slot() || (usesDoctrine(m) && !slot().doctrine)) return false;
     if (m.act === 'tales') return slot().travelerPack && isDone(m.after);
     const at = MISSION_IDS.indexOf(id);
     return at === 0 || isDone(MISSION_IDS[at - 1]);
@@ -1257,6 +1429,14 @@ export function createCampaignStore(storage) {
     if (!isDone(u.needs.mission)) return 'mission';
     if (points(o) < u.needs.medals) return 'medals';
     return o.salvage < u.cost ? 'salvage' : null;
+  }
+  /** Why this doctrine cannot be chosen, or null if it can: 'empty', 'unknown', 'mission' (too early) or 'stands' (another one does, until the story is told). */
+  function doctrineError(id) {
+    const o = slot();
+    if (!o) return 'empty';
+    if (!DOCTRINE_IDS.includes(id)) return 'unknown';
+    if (!isDone(DOCTRINE_FROM)) return 'mission';
+    return o.doctrine && o.doctrine !== id && !isDone(DOCTRINE_UNTIL) ? 'stands' : null;
   }
   /** All slots together, as the trophies count them. */
   function progress() {
@@ -1308,6 +1488,16 @@ export function createCampaignStore(storage) {
       save();
       return { ok: true, salvage: slot().salvage };
     },
+    doctrineError,
+    /** Whether the story waits for the choice: the captains have been heard, and none of them is chosen. */
+    needsDoctrine: () => !!slot() && isDone(DOCTRINE_FROM) && !slot().doctrine,
+    chooseDoctrine(id) {
+      const error = doctrineError(id);
+      if (error) return { ok: false, error };
+      slot().doctrine = id;
+      save();
+      return { ok: true };
+    },
     /** The Relics of the Vault to carry, as many as there are shelves. Returns what was taken. */
     equip(ids) {
       if (!slot()) return [];
@@ -1338,7 +1528,7 @@ export function createCampaignStore(storage) {
     launch(missionId, choice = {}) {
       const o = slot();
       if (!isUnlocked(missionId)) return null;
-      return { t: 'startCampaign', ...sanitizeCampaignLaunch({ ...choice, missionId, difficulty: o.difficulty, slotIndex: data.active, upgrades: o.upgrades, relicVault: o.equipped, travelerPack: o.travelerPack }) };
+      return { t: 'startCampaign', ...sanitizeCampaignLaunch({ ...choice, missionId, difficulty: o.difficulty, slotIndex: data.active, upgrades: o.upgrades, relicVault: o.equipped, travelerPack: o.travelerPack, doctrine: o.doctrine }) };
     },
     /** The `campaign` block of an EHP1 profile, or null with nothing to carry. */
     exportCampaignBlock: () => (data.slots.some(Boolean) ? copy(data) : null),

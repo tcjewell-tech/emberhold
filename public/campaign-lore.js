@@ -1,7 +1,11 @@
 // Emberhold campaign lore: speakers, mission scripts, the Salvage Record and the War Table text.
 // Plain data and lookups only. lore/canon.md wins wherever this file and a chapter differ.
-// The fifteen core missions keep to classic canon. Everything from the expansion lives in the
-// four Travelers' Tales, TRAVELER_JOURNAL and the 'traveler_echo' Remembrances.
+// The fifteen missions of Book I keep to classic canon, and Book II (campaign-lore-act5.js, -act6.js) to section 18 of it.
+// Everything else from the expansion lives in the Travelers' Tales, TRAVELER_JOURNAL and the 'traveler_echo' Remembrances.
+
+import { act5Scripts, act5Records } from './campaign-lore-act5.js';
+import { act6Scripts, act6Records } from './campaign-lore-act6.js';
+import { tales2Scripts, TALES2_JOURNAL } from './campaign-lore-tales2.js';
 
 const who = (id, name, title, role, faction, era, tone, colorToken, portrait = id) =>
   ({ id, name, title, role, faction, era, portrait, tone, colorToken });
@@ -32,6 +36,17 @@ export const SPEAKERS = {
   amber_dart: who('amber_dart', 'Sael Venn of Amber', 'Dart', 'Rival Striker', 'amber', '262D', 'grinning, reckless', '--ember', 'dart'),
   azure_anvil: who('azure_anvil', 'Orrin Brask of Azure', 'Anvil', 'Rival Vanguard', 'azure', '262D', 'spare, formal', '--accent', 'anvil'),
   amber_anvil: who('amber_anvil', 'Orrin Brask of Amber', 'Anvil', 'Rival Vanguard', 'amber', '262D', 'hearty, grave', '--ember', 'anvil'),
+
+  // Book II, 263 D.
+  joss: who('joss', 'Joss Pellow', 'Boatman', 'Rows the green boat, and blows its horn', 'travelers', '263D', 'wary, plain', '--good'),
+  ilka: who('ilka', 'Ilsabet Rusk', 'Ilka', 'Steers the blue boat. A Keeper once', 'azure', '263D', 'level, private', '--accent'),
+  bess: who('bess', 'Bess Varrow', 'Bosun', 'Bosun of the amber boat', 'amber', '263D', 'very loud, kind', '--ember'),
+  provident: who('provident', 'The Provident', 'Sky-barge', 'It speaks in Nell Wick\'s voice, in pieces', 'compact', '263D', 'flat, patient', '--gold'),
+  chorus: who('chorus', 'The Chorus', 'The eighty-six', 'Everyone the fire did not remember', 'tide', '263D', 'all at once', '--arcane'),
+  hollow_star: who('hollow_star', 'The Hollow Star', 'Apex Tyrant', 'The hole where the heart was', 'tide', '263D', 'wordless', '--bad'),
+  kestrel: who('kestrel', 'Kestrel', 'Skirmisher', "Travelers' tale hero", 'travelers', 'tales', 'brisk, airy', '--accent'),
+  loom: who('loom', 'Loom', 'Lock-keeper', "Travelers' tale hero", 'travelers', 'tales', 'slow, steady', '--accent'),
+  vesper: who('vesper', 'Vesper', 'Bio-alchemist', "Travelers' tale hero", 'travelers', 'tales', 'soft, curious', '--good'),
 
   // The Tide.
   sovereign: who('sovereign', 'The Ash Sovereign', 'Third Tyrant', 'The only thing in the Tide with a will', 'tide', 'both', 'many voices, gentle', '--arcane'),
@@ -1219,6 +1234,9 @@ export const MISSION_SCRIPTS = {
     ],
   },
 
+  ...act5Scripts(say),
+  ...act6Scripts(say),
+
   // ----------------------------------------------------------------------------------------
   // Travelers' Tales. Expansion side-expeditions, told by the boat crews and sworn to by nobody.
   // ----------------------------------------------------------------------------------------
@@ -1520,6 +1538,8 @@ export const MISSION_SCRIPTS = {
       say('traveler', 'sly', "I said it isn't written. Bank the fire. We stand off at dawn."),
     ],
   },
+
+  ...tales2Scripts(say),
 };
 
 // ------------------------------------------------------------------------------------------
@@ -1755,6 +1775,9 @@ export const SALVAGE_RECORDS = {
     ],
     marginNote: 'Ninety Keepers lit the 259 D. fire. Eleven walked off the Rise. T. Lir. A copyist adds: the last line is in a new hand, and a young one.',
   }),
+
+  ...act5Records(record),
+  ...act6Records(record),
 };
 
 // ------------------------------------------------------------------------------------------
@@ -1901,6 +1924,8 @@ export const TRAVELER_JOURNAL = {
     ],
     caveat: 'Strictly hearsay. The Keepers count three Tyrants and no more.',
   },
+
+  ...TALES2_JOURNAL,
 };
 
 // ------------------------------------------------------------------------------------------
@@ -1913,6 +1938,7 @@ export const ISLAND_REGIONS = {
     eras: {
       '187D': "Where the fire was found. Maren Holt's forge stands here for the heat.",
       '262D': 'The Wellfire, the Blood Altar and the Cursed Forge come up by day and are gone by dusk.',
+      '263D': 'Three Anchor Pylons stand up out of the slag, with a sky-barge tied to them.',
     },
   },
   brazier_rise: {
@@ -1921,6 +1947,7 @@ export const ISLAND_REGIONS = {
     eras: {
       '187D': 'The first camp. A trench, then slag-glass blocks, then the hill that broke.',
       '262D': 'The Hearthwrights of the Amber Reach. The Citadel roll hangs beside a stone three times too big for a third.',
+      '263D': 'The whole fire has gone down through its own hearthstone and rooted. The pear whip in the crack is in flower.',
     },
   },
   breakwater_point: {
@@ -1929,6 +1956,7 @@ export const ISLAND_REGIONS = {
     eras: {
       '187D': "Open slag until the fifth night, when Thessa Marrow's party carried a third up it.",
       '262D': 'The Tidewardens of Azure Sound. A blue lamp, and the beacon relay that reads the barge.',
+      '263D': 'The seat is cold and the relay is still manned. A Hearth Lamp stands where the third burned.',
     },
   },
   greenstep: {
@@ -1937,6 +1965,7 @@ export const ISLAND_REGIONS = {
     eras: {
       '187D': "Bare rise until Onwe Lir's party laid soil and set down a third of the fire.",
       '262D': 'The Seedkeepers. Seven terraces, a seat cut too large, and nine seedlings in a crate.',
+      '263D': 'Soil on the terraces and no fire above them. A Hearth Lamp stands where the third burned.',
     },
   },
   slagfields: {
@@ -1955,11 +1984,33 @@ export const ISLAND_REGIONS = {
       '262D': 'Three boats stand off till the vigil is done, to take the news home.',
     },
   },
+  // The second book's places. The barge is drawn west of the well it is moored over, so that both can be read.
+  provident: {
+    id: 'provident', name: 'The Provident', nx: 0.34, ny: 0.42,
+    tooltip: 'The sky-barge, down through the cloud for the first time in seventy-five years and moored over the Hearthwell.',
+    eras: {
+      '263D': 'Two coils left of eight, half its decks cut up and dropped for Scrap, and ninety-one lockers it never touched.',
+    },
+  },
+  hearthvein: {
+    id: 'hearthvein', name: 'The Hearthvein', nx: 0.32, ny: 0.27,
+    tooltip: "The seam under the island where the star's heat ran out into the ground.",
+    eras: {
+      '263D': 'The fire on the Rise has rooted in it. Under the rift something waits that is only the shape of a hole.',
+    },
+  },
+  sunk_marches: {
+    id: 'sunk_marches', name: 'The Sunk Marches', nx: 0.93, ny: 0.36,
+    tooltip: 'Sixty miles east by air. The country the sea took when the Hearthstar fell.',
+    eras: {
+      '263D': 'Candle Quay, at low water: the streets can be walked, and old ballast coils stand on what is now a reef.',
+    },
+  },
   travelers_dock: {
     id: 'travelers_dock', name: "The Travelers' Dock", nx: 0.5, ny: 0.93,
     tooltip: 'Where the skiffs tie up and the boat crews tell what they cannot prove.',
     eras: {
-      tales: "Four tales, none of them in the Record. Sit, bring your own cup, and don't ask for dates.",
+      tales: "Six tales, none of them in the Record. Sit, bring your own cup, and don't ask for dates.",
     },
   },
 };
@@ -1976,15 +2027,31 @@ export const CANON_TIMELINE = [
   mark('day_one', 187, 'The Cradle', 'The Ember is carried whole from the Hearthwell to the north hearthstone. It takes all of them and the whole day.'),
   mark('first_night', 187, 'The First Night', 'The Tide rises. Nine dead. The fire gives one of them back.'),
   mark('first_eclipse', 187, 'The First Blood Moon', 'On the third night the Expedition sees its first Eclipse, and the first of the Crowned walk in.'),
+  mark('sun_cradle', 187, 'The Sun-Cradle', "Maren Holt draws a cradle to carry fire upwards, and leaves the sheet in the Provident's hold."),
+  mark('anchor_pylons', 187, 'The Anchor Pylons', 'Day 2. Nell Wick sets three posts round the Hearthwell to tie the barge to. They are never used, and the slag closes over them.'),
+  mark('recall', 187, 'The Recall', 'Day 4. Nell gives the barge a second order, half as a joke: if the fire burns a whole moon in one place, come and get us.'),
   mark('sundering', 187, 'The Sundering', 'On the fifth night the Colossus breaks the hold. Maren Holt strikes the Ember into three. The Five die at the well.'),
   mark('war_of_thirds', 187, 'The War of Thirds', 'At dawn three fires burn in three seats, with all five of the dead standing in each.'),
   mark('first_citadel', 196, 'The First Citadel', 'In the 38th vigil the whole fire is kept, not struck. It stands 4 nights.'),
   mark('marrow_citadel', 211, "The Grandmother's Citadel", "Corin Marrow's grandmother stands an eleven-night Citadel."),
   mark('assay', 224, 'The Assay', 'Jory Pask of Brazier Rise sees Ember Unity and cannot weigh it.'),
+  mark('ilka_called', 239, 'A Name Called', 'The Ash Sovereign calls Ilsabet Rusk, a Keeper of the Point, by her home name.'),
+  mark('ilka_leaves', 241, 'The Blue Boat', 'Ilsabet Rusk answers it. She leaves the island the same week and takes an oar on the blue boat.'),
   mark('record_recovered', 241, 'The Night Book', 'The Callow Hill night book comes up below the Greenstep, its tube still sealed.'),
   mark('last_citadel', 259, 'The Twenty-Seven Nights', 'Ninety Keepers light the fifteenth Citadel. Eleven walk off the Rise.'),
   mark('vigil_312', 262, 'The 312th Vigil', 'Frostfall. Wren Odell, sixteen, lands at the Greenstep with a crate of seedlings.'),
-  mark('citadel_16', 262, 'The Sixteenth Citadel', 'Wren does not strike the fire. Boat crews and Keepers, 94 pairs of hands, carry it north. Its nights are not yet written.'),
+  mark('citadel_16', 262, 'The Sixteenth Citadel', 'Wren does not strike the fire. Boat crews and Keepers, 94 pairs of hands, carry it north. The year turns on its twentieth night.'),
+  mark('night_28', 263, 'The Twenty-Eighth Night', 'The record falls. The pear flowers, the hearthstone cracks to the Hearthvein, and Rootlight comes up.'),
+  mark('mooring', 263, "The Provident's Mooring", 'Day 29. The sky-barge comes down through an ash squall and is tied over the Hearthwell. The first Cinder-Spires rise that night.'),
+  mark('chorus', 263, 'The Chorus', "Night 30. The Sovereign's night, and it does not come. The eighty-six do."),
+  mark('three_lamps', 263, 'Three Lamps', 'Night 32. Three captains argue for two days. Then three Hearth Lamps are lit in one breath, one on each old seat.'),
+  mark('graft_cut', 263, 'The Graft', 'Day 33. A living piece of the fire is cut, root and stone and all, and bound. It takes in six days.'),
+  mark('sunk_marches', 263, 'The Sunk Marches', 'Night 39. Four ballast coils come off a reef under a red moon. The cutting is off its slag for a day and a night, and lives.'),
+  mark('climb', 263, 'The Climb', 'Night 44. The barge goes up with the cutting and eight people aboard.'),
+  mark('hollow_star', 263, 'The Hollow Star', 'Night 45. At the Hearthvein Rift the Ash Sovereign asks to be finished.'),
+  mark('cutting_lit', 263, 'The Cutting Is Lit', 'Night 48. The unburnt band comes over and catches. Corin Marrow dies, at eighty.'),
+  mark('blue_sky', 263, 'Blue Sky', 'Dawn 49. The first blue sky in 263 years opens over the island.'),
+  mark('thaw', 263, 'The Thaw', 'A cutting is seated at each of the three old seats, and the first Thaw Vigil is kept.'),
 ];
 
 // ------------------------------------------------------------------------------------------

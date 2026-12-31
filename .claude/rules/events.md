@@ -64,6 +64,6 @@ paths:
 
 ## Lore Fragments
 - `s.lore` is `undefined` when there are none. A campaign mission lays none.
-- `lore/canon.md` wins over any entry. The expansion is outside that canon, so its entries are written as hearsay from the boats.
+- `lore/canon.md` wins over any entry. What its section 18 names of the expansion is canon. The rest is outside it, so those entries are written as hearsay from the boats.
 - Every place and chance is `loreHash(s.mapSeed, salt)`, never `rand(s)`, so fragments take nothing from the match RNG and a seeded match plays as it did without them.
 - A pickup's `lore` effect carries the taker's slot and a `tag` `<src>` or `<src>:<ref>`; the achievement store reads that tag.

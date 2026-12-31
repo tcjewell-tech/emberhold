@@ -9,6 +9,10 @@ up holding the hammer. Between the chapters sit the **Salvage Record**: found do
 the Fall and from the seventy-five years since the Crossing (a log, a ledger, letters, a
 drill sheet), which tell the history the living characters only half know.
 
+**Book II, The Long Thaw** (chapters 13 to 20) goes on from the last line of chapter 12. It is the
+sixteenth Citadel, forty-eight nights of it, with the same Wren and the same Five. The Salvage
+Record runs beside it.
+
 The story is told at story scale: a night's Tide is hundreds of bodies where the game draws
 tens. The *In play* lines in the appendices give the game's own numbers.
 
@@ -30,6 +34,21 @@ Each file links to the next at its foot. Start at chapter 1 and follow the links
 | 10 | [The Stakes](chapters/10-the-stakes.md) | [A page of the Almanac, and the vows](record/10-almanac-and-stakes.md) | Ember Stakes, trophies and titles, the Daily Run, Endless, Citadel, the pause |
 | 11 | [The Sovereign](chapters/11-the-sovereign.md) | [What the Sovereign said](record/11-what-the-sovereign-said.md) | The third boss, what the Tide is, the last Ember standing |
 | 12 | [The Hammer](chapters/12-the-hammer.md) | [The Citadel roll](record/12-the-citadel-roll.md) | Why every match starts again from three fires, and the one that did not |
+
+### Book II: The Long Thaw
+
+Three of these chapters have two records after them. Read them in the order given.
+
+| # | Chapter (Wren, 263 D.) | Then the Salvage Record | What it explains |
+|---|---|---|---|
+| 13 | [The Pear Whip](chapters/13-the-pear-whip.md) | [The *Provident*'s flight log](record/13-the-flight-log.md) | Night 28, the Rootlight, why nobody has been lost, why the barge comes down |
+| 14 | [The *Provident*'s Mooring](chapters/14-the-providents-mooring.md) | [The manifest of ninety-one](record/14-the-manifest.md) | Anchor Pylons, Cinder-Spires, who has been feeding the holds |
+| 15 | [The Unremembered](chapters/15-the-unremembered.md) | [A tally of cold halls](record/15-a-tally-of-cold-halls.md) | The Chorus, the lockers, the Sun-Cradle drawing |
+| 16 | [Three Captains' Weight](chapters/16-three-captains-weight.md) | [Notes on a pear](record/16-notes-on-a-pear.md) | The three doctrines, Hearth Lamps, the first Mire-Dragger, what a graft is and why it kept the Five |
+| 17 | [The Sunk Marches](chapters/17-the-sunk-marches.md) | [The fourth call](record/17-the-fourth-call.md), then [Tides at Candle Quay](record/18-tides-at-candle-quay.md) | Forge's town, one tree with two doors, the Level call, when the band comes over |
+| 18 | [The Unburnt Band](chapters/18-the-unburnt-band.md) | [The Sun-Cradle](record/19-the-sun-cradle.md) | The barge's deck, the Shroud from close to, the one fault in the drawing |
+| 19 | [Ilka's Voice](chapters/19-ilkas-voice.md) | [A deckhand's letter](record/20-a-deckhands-letter.md), then [What it asked](record/21-what-it-asked.md) | The Hearthvein, the end of the Sovereign, the Hollow Star |
+| 20 | [First Thaw](chapters/20-first-thaw.md) | [The roll](record/22-the-roll.md) | What it cost, the blue, and why there are still vigils |
 
 ## Reference
 
@@ -60,3 +79,9 @@ numbers. Where the two ever disagree with the game, `public/sim.js` is right.
 | Eclipses | The four moons of the Shroud |
 | A match | A vigil |
 | Normal, Endless, Citadel, Daily Run, Ember Stakes | The War of Thirds, the Long Vigil, the Citadel, the Almanac, the iron vows |
+| Cinder-Spire; Mire-Dragger | The Tide that learned stakes; the Tide that learned ropes |
+| The Chorus; the Hollow Star | The eighty-six, called home by a horn; the ring the Sovereign wore, with nobody under it |
+| Hearth Lamp | A lamp lit from the whole fire and set on slag |
+| The Pear Sapling | The pear whip Wren carried ashore, and what it grew into |
+| The Provident Deck, the Sunk Marches, the Hearthvein Rift | The sky-barge, Maren Holt's drowned town, the seam under the Rise |
+| A vigil after Book II | A Thaw Vigil: drill, and remembrance |

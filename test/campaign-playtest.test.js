@@ -1,6 +1,6 @@
-// Playtest gate for the whole campaign: all nineteen missions (Prologue, Acts I to IV, Travelers' Tales) by bots alone,
+// Playtest gate for the whole campaign: every mission of both books and the Travelers' Tales by bots alone,
 // headless and over the real server, and the saves, the EHP2. profile and the campaign trophies they feed.
-// The headless runs go on worker threads (this file is its own worker), each mission played twice from one seed.
+// The headless runs go on worker threads (this file is its own worker), each mission played twice from one seed, side by side.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Worker, isMainThread, workerData, parentPort } from 'node:worker_threads';
@@ -16,22 +16,22 @@ import { campaignCues } from '../public/campaign-sound.js';
 import { createAchievementStore } from '../public/achievements.js';
 import * as campaign from '../public/campaign.js';
 
-const { getMission, loadMissionPacks, createCampaignGame, evaluateCampaignOutcome, restoreCheckpoint, campaignSnapshot, createCampaignStore, CAMPAIGN_FILMS, MISSION_IDS, TALE_IDS, RECORD_IDS } = campaign;
+const { getMission, loadMissionPacks, createCampaignGame, evaluateCampaignOutcome, restoreCheckpoint, campaignSnapshot, createCampaignStore, CAMPAIGN_FILMS, MISSION_IDS, TALE_IDS, RECORD_IDS, TALE_RECORD_IDS, DOCTRINE_IDS } = campaign;
 const LATE = ['c05_wellfire', 'c06_the_anvil', 'c07_colossus', 'c08_the_raid', 'c09_matriarch', 'c10_the_stakes']; // Acts II and III
 const ACT4 = ['c11_sovereign', 'c12_citadel'];
-const TALES = ['t01_sunken_causeway', 't02_caldera_vents', 't03_overgrown_terraces', 't04_iron_and_void'];
-const MISSIONS = ['p1_cradle', 'p2_first_night', 'p3_sundering', 'c01_landfall', 'c02_the_count', 'c03_the_mantle', 'c04_blood_moon', ...LATE, ...ACT4, ...TALES];
+const MISSIONS = [...MISSION_IDS, ...TALE_IDS];
 const CANON = ['p2_first_night', 'p3_sundering', 'c02_the_count', 'c04_blood_moon', ...LATE];
 const RETRY_AT = { c07_colossus: 2, c09_matriarch: 3, c12_citadel: 5, t04_iron_and_void: 4 }; // go back into the Tyrant fight itself, not only the first night
 const SPECIALISTS = ['leech', 'sapper', 'hexer', 'burrower'];
 const DIFFS = ['keeper', 'veteran'];
 const SEED = 101, DT = 1 / 60, MAX_TICKS = 60 * 60 * 20;
-const PACKS = ['campaign-prologue.js', 'campaign-act1.js', 'campaign-act2.js', 'campaign-act3.js', 'campaign-act4.js', 'campaign-tales.js'];
+const PACKS = ['campaign-prologue.js', 'campaign-act1.js', 'campaign-act2.js', 'campaign-act3.js', 'campaign-act4.js', 'campaign-tales.js', 'campaign-act5.js', 'campaign-act6.js', 'campaign-tales2.js'];
 
 const BARE = Object.fromEntries(MISSIONS.map((id) => [id, getMission(id)]));
 const LOAD = await loadMissionPacks();
 const tick = (s) => step(s, s.heroes.map((h) => botInput(s, h.i, true)), DT);
-const newGame = (id, difficulty) => createGame(SEED, { campaign: { missionId: id, difficulty } });
+/** Act VI and its tales take the three doctrines in turn, so that each is played. The engine drops it anywhere else. */
+const newGame = (id, difficulty) => createGame(SEED, { campaign: { missionId: id, difficulty, doctrine: DOCTRINE_IDS[MISSIONS.indexOf(id) % 3] } });
 
 /** One whole mission by bots, and everything the tests ask about it. Plain data, so it crosses from a worker. */
 function play(id, difficulty) {
@@ -121,7 +121,7 @@ function memory() {
 
 if (!isMainThread) {
   const { kind, id, difficulty } = workerData;
-  parentPort.postMessage(kind === 'retry' ? retry(id) : [play(id, difficulty), play(id, difficulty)]);
+  parentPort.postMessage(kind === 'retry' ? retry(id) : play(id, difficulty));
 } else {
   suite();
 }
@@ -144,7 +144,7 @@ function suite() {
   const runs = new Map(), retries = new Map();
   const start = () => {
     if (runs.size) return;
-    for (const difficulty of DIFFS) for (const id of MISSIONS) runs.set(`${id}/${difficulty}`, job({ id, difficulty }));
+    for (const difficulty of DIFFS) for (const id of MISSIONS) runs.set(`${id}/${difficulty}`, Promise.all([job({ id, difficulty }), job({ id, difficulty })]));
     for (const id of MISSIONS) retries.set(id, job({ kind: 'retry', id }));
   };
 
@@ -173,10 +173,9 @@ function suite() {
     t.diagnostic(`SERVER c12_citadel keeper co-op: ${outcome.outcome} ${outcome.medal} ${outcome.stats.seconds}s ember ${outcome.stats.ember}% deaths ${outcome.stats.deaths} kills ${outcome.stats.kills}`);
   });
 
-  test('loadMissionPacks loaded all six packs, none missing, and they cover all nineteen missions', () => {
+  test('loadMissionPacks loaded all nine packs, none missing, and they cover every mission', () => {
     for (const f of PACKS) assert.ok(LOAD.loaded.includes(f), `${f} not loaded (missing: ${LOAD.missing})`);
     assert.equal(LOAD.missing.length, 0, String(LOAD.missing));
-    assert.deepEqual(MISSIONS, [...MISSION_IDS, ...TALE_IDS]);
     for (const id of MISSIONS) {
       const shape = (m) => JSON.stringify([m.phases.map((p) => p.id), m.phases.flatMap((p) => p.triggers ?? []), m.triggers, Object.keys(m.hooks)]);
       assert.notEqual(shape(getMission(id)), shape(BARE[id]), `${id} is still the bare mission`);
@@ -258,6 +257,8 @@ function suite() {
     t02_caldera_vents: { map: 'caldera', pack: ['cinder', 'mortar'], shrines: ['merchant_anvil'], enemies: ['burrower', 'leech', 'colossus'], works: ['mortar'] },
     t03_overgrown_terraces: { map: 'spire', pack: ['bramble'], enemies: ['hexer', 'sapper', 'leech', 'burrower'], eclipses: ['phantom_fog', 'twin_moon'] },
     t04_iron_and_void: { map: 'glacier', pack: ['cinder', 'prism', 'bramble', 'mortar', 'relay', 'jumppad'], convoy: true, enemies: ['leviathan', 'void_weaver'], works: ['mortar', 'relay'], eclipses: ['twin_moon'] },
+    t05_barge_ghost: { map: 'barge', pack: ['kestrel', 'arc_beacon'], kinds: ['kestrel'], eclipses: ['twin_moon'] },
+    t06_drowned_bell: { map: 'marches', pack: ['loom', 'vesper', 'lamp', 'press'], kinds: ['loom', 'vesper'], enemies: ['leviathan'], eclipses: ['tide_surge'] },
   };
   for (const difficulty of DIFFS) {
     test(`tales on ${difficulty}: each on its own country, with its travelers, expansion mechanics and pack unlocks`, async () => {
@@ -265,7 +266,7 @@ function suite() {
       for (const [id, want] of Object.entries(TALE_SHAPE)) {
         const a = (await runs.get(`${id}/${difficulty}`))[0];
         assert.deepEqual([a.map, a.pack, a.canonLock], [want.map, true, false], id);
-        for (const kind of ['cinder', 'prism', 'bramble']) assert.ok(a.kinds.includes(kind), `${id}: no ${kind} among ${a.kinds}`);
+        for (const kind of want.kinds ?? ['cinder', 'prism', 'bramble']) assert.ok(a.kinds.includes(kind), `${id}: no ${kind} among ${a.kinds}`);
         for (const key of ['enemies', 'works', 'shrines', 'eclipses']) {
           for (const v of want[key] ?? []) assert.ok(a.saw[key].includes(v), `${id}: ${key} never had ${v} (${a.saw[key]})`);
         }
@@ -339,7 +340,7 @@ function suite() {
     assert.deepEqual(createCampaignStore(disk).list().map((r) => r.empty), [false, true, false]);
   });
 
-  test('the whole story and all four tales: store, EHP2. export, import into a fresh browser, all 8 campaign trophies', async (t) => {
+  test('the whole story and every tale: store, EHP2. export, import into a fresh browser, all 8 campaign trophies', async (t) => {
     start();
     const store = createCampaignStore(memory());
     store.create(0, { name: 'Wren', difficulty: 'veteran', travelerPack: true });
@@ -351,7 +352,7 @@ function suite() {
     assert.deepEqual(progress.missions, MISSIONS);
     assert.deepEqual(progress.records, RECORD_IDS);
     assert.deepEqual(progress.ironVow, ['c12_citadel']);
-    for (const r of ['journal_t01', 'journal_t02', 'journal_t03', 'journal_t04']) assert.ok(store.active().records.includes(r), r);
+    for (const r of TALE_RECORD_IDS) assert.ok(store.active().records.includes(r), r);
 
     // the exporting browser never told its trophies, so every unlock below comes from the imported saves
     const text = createAchievementStore(memory()).exportProfile({ campaign: store.exportCampaignBlock() });
