@@ -440,7 +440,7 @@ const c18 = {
       onStep(ctx) {
         if (!ctx.vars.once.say_phase_3) { // the last of the noise goes down with the crates
           if (!quiet(ctx)) return;
-          ctx.cutscene({ id: 'unburnt_band', at: 'rise', title: 'Above the Shroud', subtitle: 'There are the stars. Along the bottom of the black, a long way off, there is a dull red line.', speaker: 'corin', ttl: 8 });
+          ctx.cutscene({ id: 'unburnt_band', at: 'rise', title: 'Above the Cloud', subtitle: 'There are the stars. Along the bottom of the black, a long way off, there is a dull red line.', speaker: 'corin', ttl: 8 });
           tell(ctx, C18, 'phase_3');
           if (isDone(ctx, 'kept')) tell(ctx, C18, 'secondary_done');
         }

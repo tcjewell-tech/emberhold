@@ -639,7 +639,7 @@ export const act6Records = record => ({
   rec_18_candle_quay: record(18, 'rec_18_candle_quay', 'c17_sunk_marches', 'lore/record/18-tides-at-candle-quay.md', {
     title: 'Tides at Candle Quay',
     archivalHeader: 'CANDLE QUAY FERRY. O. PERRIN, FERRYMAN. Low water by the church steps. Lights: how many candles in top windows, last crossing.',
-    sourceDate: 'Winter of 136 D.',
+    sourceDate: 'Winter of 132 D.',
     author: 'O. Perrin, with pencil notes by J. Pellow',
     summary: 'A tide table from a biscuit tin. Every twelve days the water drops, the night is warm, and nobody asks why.',
     paragraphs: [
@@ -650,7 +650,7 @@ export const act6Records = record => ({
       'Day 37. 13 steps. Lights, 4. Warm. Paint on the masthead has blistered. Only the masthead.',
       'Day 43. 6 steps. Lights, 3. The company has written to say there is no call for a ferry. I have written to say there are three.',
       "In pencil: Twelve days between the warm nights. Something goes over, and it's heavy, and it's hot. If you wanted to put a light to it, you'd not go and look for it. You'd wait, and it'd come round to you like a tram.",
-      "She said Marrow had asked her the same thing last week, and had wanted to know as well how the brakes worked on a crate. J.P.",
+      "She said Marrow had asked her the same thing last week. J.P.",
     ],
     marginNote: "The summer after. Stood off at dusk and counted, since there's a column for it. The tower. The smith's window, and that candle would have been out by morning. Two more, down by the lock. Lights: 4. I rang our bell. After a bit something rang back. J. Pellow",
   }),
@@ -663,8 +663,7 @@ export const act6Records = record => ({
     summary: 'Four faults in an old drawing, and how each of them was mended, except one.',
     paragraphs: [
       "The old ink. Purpose: to put it where everybody can see it. Faults. 1, weight. 2, wind. 3, somebody must stay with it to the end. 4, how do they get back? Can't see 4. Not building this. Put away.",
-      'The new ink. Day 33. Weight: 40 lb with the stone. Fault 1 mended. It only took having the right fire.',
-      "Day 34. Fault 2 mended. My collar, Cael's brass, and Lir held the lamp. Never thought I'd write that.",
+      "The new ink. Day 33. Weight: 40 lb with the stone. Fault 1 mended. It only took having the right fire. Collar cast. Fault 2 mended. My collar, Cael's brass, and Lir held the lamp. Never thought I'd write that.",
       "Day 41. Sat by it by myself for a quarter of an hour, and it went down to a bead. Tried Brask. A bead. Tried all of us. You can't warm your hands on yourself. It has to be a person with a pulse. Fault 3 stands.",
       "Day 42. Fault 4. Crates. Whoever's with it lights it, and then gets in a crate, and goes. About ten paces. I make it about nine breaths. Eight up, eight crates. Fault 4 mended. I think.",
       'Day 43. Marrow read it right through, faults and all. He wanted to know if there would be somewhere to put a cup. He asked if the nine breaths were for a person of my age or a person of Wren\'s. I said, of Wren\'s.',

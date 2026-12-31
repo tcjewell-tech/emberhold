@@ -1,5 +1,5 @@
 # Salvage Record 18: Tides at Candle Quay
-*A ferryman's tide table for the winter of 136 D., kept in his own hand; found in a biscuit tin on a high shelf in the quay office on Day 39 of the sixteenth Citadel by Joss Pellow, who went in for rope.*
+*A ferryman's tide table for the winter of 132 D., kept in his own hand; found in a biscuit tin on a high shelf in the quay office on Day 39 of the sixteenth Citadel by Joss Pellow, who went in for rope.*
 
 **CANDLE QUAY FERRY. O. PERRIN, FERRYMAN.**
 *Low water by the church steps. Lights: how many candles in top windows, last crossing.*
@@ -11,8 +11,8 @@
 | 7 | 9 | 13 | The Tolleys gone inland |
 | 10 | 8 | 13 | Grey moon, and it snowed. Swept the deck. It is not snow |
 | 13 | **14** | 13 | Warm night. Stars all wrong, red, and low down. Ice on the awning melted. Never saw so many steps |
-| 16 | 8 | 11 | |
-| 19 | 8 | 9 | Red moon |
+| 16 | 8 | 11 | Red moon |
+| 19 | 8 | 9 | |
 | 22 | 8 | 9 | The smith's girl shouted down that there was a new hinge on the shutter and I was not to look at it. Looked at it |
 | 25 | **13** | 8 | Warm again. You could put your hand up and feel it. Rang the bell for low water and it sounded like a different bell |
 | 28 | 7 | 6 | |
@@ -42,7 +42,7 @@ I'll show Wick when we're down. She'll say she knew. If you had it in mind to pu
 
 *(Later, a different pencil.)* She did say she knew. She'd got it down to the hour. She said, "It's one night's climb, if nobody hangs on to us, and then three days sitting still." I said who has to do the sitting. She said it was mostly the fire that had to do it, and one person with it.
 
-She said Marrow had asked her the same thing last week, and had wanted to know as well how the brakes worked on a crate.
+She said Marrow had asked her the same thing last week.
 
 ---
 

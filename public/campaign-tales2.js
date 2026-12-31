@@ -334,7 +334,7 @@ const t05BargeGhost = {
     },
 
     lastWord('Never once on the ground', ctx => {
-      ctx.say([{ speaker: 'kestrel', text: 'Tell them I came down once. No. Tell them I nearly did.' }, { speaker: 'traveler', text: 'On some boats the captain has white hair now, and takes tea. I only carry it.' }]);
+      ctx.say([{ speaker: 'kestrel', text: 'Tell them I came down once. No. Tell them I nearly did.' }, { speaker: 'traveler', text: 'I will tell them both. I only carry it.' }]);
     }),
   ],
 

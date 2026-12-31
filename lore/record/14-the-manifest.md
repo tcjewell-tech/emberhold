@@ -19,7 +19,7 @@
 | 32 | Orrel, Tam | Spiker | A letter to P. Loam, not given | |
 | 38 | Dray, Hob | Wreck-diver | Spare boots for Venn, who loses hers | |
 | 39 | Venn, Sael | Pilot | Nothing. "I'm wearing it" | PRESENT |
-| 44 | Kell, Yusta | Mason | A stone from her mother's step | |
+| 44 | Kell, Yusta | Mason | A stone from his mother's step | |
 | 52 | Tallow, Imre | Graft-doctor | A pear, in paper | PRESENT |
 | 53 | Aldous, Bryn | Thorn-warden | Bandages | |
 | 60 | Ostrow, Fen | Relay-keeper | A cell he was told to leave ashore | |

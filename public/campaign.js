@@ -401,7 +401,7 @@ const ACT_6 = [
     map: 'barge', hero: 1, wave: 43, level: 4.5, works: ['lamp'], risen: ['tetherer'], thawKit: true, eclipse: { id: 'shroud_fall', night: 44 }, salvage: 155, place: 'barge', records: ['rec_19_sun_cradle'], relics: ['slag_capacitor'], chapter: 'lore/chapters/18-the-unburnt-band.md',
     bonus: [hearth(35), falls(14), kills('draggers', 'Break 8 Mire-Draggers', 8, { type: 'tetherer' })],
     phases: [
-      prep('Make the deck fast', [build(8)], { say: [say('ilka', 'I have stood off that island for twenty-one years. I did not think I would leave it upwards.')] }),
+      prep('Make the deck fast', [build(8)], { say: [say('joss', 'I said I was never going up in this thing again. I want it remembered that I said so.')] }),
       night('The climb', [dawn()]),
     ],
   }),
