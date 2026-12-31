@@ -274,6 +274,11 @@ test('three lamps lit in one breath stay lit, and two of them gutter and bring t
   assert.equal(objective(s, 'first').done, false, 'that was the second call');
 });
 
+test('Cog goes to the lamp of a hero whose player has walked away', () => {
+  const s = reach(launch('c16_three_weights'), 'breath'), patch = s.heroes.find(h => h.i % 5 === 2);
+  until(s, () => phase(s) !== 'breath', 240, v => step(v, v.heroes.map(h => (h === patch ? { mx: 0, my: 0, aim: h.aim } : botInput(v, h.i, true))), DT));
+});
+
 test('the seats are equal: each captain has as many lines, and the same share of the morning', () => {
   const { commsByTrigger: c } = MISSION_SCRIPTS.c16_three_weights, by = who => c.morning.filter(l => l.speaker === who).length;
   assert.equal(new Set(['seat_rise', 'seat_point', 'seat_step'].map(t => c[t].length)).size, 1);

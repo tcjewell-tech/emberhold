@@ -213,7 +213,8 @@ be all the *same*."
 
 "I'll be as quiet as a mouse," says Bess Varrow.
 
-There is the horn from the green boat, which Lir has had round her neck since the sixteenth day.
+There is the horn from the green boat. Joss put it round Lir's neck before she went down, and said
+that he'd only come in flat.
 There is the amber one. The third one's lying on the glass. Rusk looks at it. She was a Keeper once.
 She's been a long time out of breath.
 

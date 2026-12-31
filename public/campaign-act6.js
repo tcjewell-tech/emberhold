@@ -593,6 +593,7 @@ const POSTS = [
 ];
 const ROOTS = [marker('root_1', { x: 1500, y: 1130 }, 'A thread of root', 'root', { hold: 5 }), marker('root_2', { x: 2080, y: 1300 }, 'A thread of root', 'root', { hold: 5 }), marker('root_3', { x: 1760, y: 1540 }, 'The last of the light', 'root', { hold: 5 })];
 const HORN_R = 95, NOTE = 4.5;           // seconds of one level note to a ring
+const BREATH = 1;                        // seconds a post may stand empty before the note is lost: one falls, another steps up
 const MENDS = 3;                         // seconds a ring that a gun broke stays broken
 const SHUT = 0.3;                        // the share of it no gun can take while a ring is round it
 
@@ -688,7 +689,7 @@ const c19 = {
         vars.shut = [false, false, false];
         ctx.cutscene({ id: 'c19_wanting', at: star, title: 'The Hollow Star', subtitle: 'The black ring is still there. There is nothing under it and nothing in it, and it is not stopping.', speaker: 'hollow_star', ttl: 6 });
       }
-      if (phase.id === 'one_each') Object.assign(vars, { note: 0, dropped: false });
+      if (phase.id === 'one_each') Object.assign(vars, { note: 0, gasp: 0, dropped: false });
       if (phase.id === 'last_word') {
         stillNight(ctx);
         everybodyUp(ctx);
@@ -795,10 +796,12 @@ function level(ctx) {
   ringsMend(ctx, star);
   if (isDone(ctx, 'rings')) return;
   const manned = POSTS.map(o => near(ctx.heroes(), o.at, HORN_R).length > 0), carried = vars.carried > rt.time && manned.includes(true);
-  if (carried || !manned.includes(false)) {
+  const steady = carried || !manned.includes(false);
+  vars.gasp = steady ? 0 : vars.gasp + dt;
+  if (steady) {
     vars.note += dt;
     if (every(ctx, 1)) for (const o of POSTS) helpers.addFx(s, 'ring', o.at.x, o.at.y, 60 + 40 * (vars.note % NOTE), ctx.team);
-  } else if (vars.note > 0) {
+  } else if (vars.note > 0 && vars.gasp > BREATH) {
     if (vars.note % NOTE > 0.5) vars.dropped = true;
     const held = Math.floor(vars.note / NOTE) * NOTE; // a ring that is open stays open
     vars.note = Math.max(held, vars.note - dt * 1.5);
