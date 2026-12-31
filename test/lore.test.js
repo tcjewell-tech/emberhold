@@ -30,16 +30,16 @@ test('the sim shares the immutable fragment rules and source vocabulary with the
   assert.deepEqual(L.LORE_FRAGMENT_SOURCES, ['map', 'wreck', 'drop', 'convoy', 'boss', 'shrine', 'core', 'fog']);
 });
 
-test('99 unique, profile-safe entries are indexed in reading order, with one secret origin', () => {
-  assert.equal(L.LORE_ENTRIES.length, 99);
-  assert.equal(new Set(L.LORE_IDS).size, 99);
+test('104 unique, profile-safe entries are indexed in reading order, with one secret origin', () => {
+  assert.equal(L.LORE_ENTRIES.length, 104);
+  assert.equal(new Set(L.LORE_IDS).size, 104);
   assert.deepEqual(L.LORE_IDS, L.LORE_ENTRIES.map(e => e.id));
   assert.deepEqual([...L.LORE_BY_ID.values()], L.LORE_ENTRIES);
   for (const id of L.LORE_IDS) assert.match(id, /^[a-z0-9_]{1,64}$/);
   assert.deepEqual(Object.keys(L.LORE_CATEGORY_LABELS), L.LORE_CATEGORIES);
-  assert.deepEqual(L.LORE_CATEGORIES.map(cat => L.LORE_ENTRIES.filter(e => e.category === cat).length), [13, 11, 46, 14, 9, 6]);
+  assert.deepEqual(L.LORE_CATEGORIES.map(cat => L.LORE_ENTRIES.filter(e => e.category === cat).length), [13, 11, 46, 14, 9, 11]);
   const sizes = { maps: 7, shrines: 5, convoy: 1, heroes: 11, relics: 32, synergies: 14, bosses: 7,
-    specialists: 7, eclipses: 9, field_notes: 5, origin: 1, bestiary: 14 };
+    specialists: 7, eclipses: 9, field_notes: 5, thaw: 5, origin: 1, bestiary: 14 };
   for (const [group, count] of Object.entries(sizes)) {
     assert.equal(L.LORE_GROUPS[group].length, count);
     if (group !== 'bestiary') assert.deepEqual(L.LORE_GROUPS[group], L.LORE_ENTRIES.filter(e => e.group === group).map(e => e.id));

@@ -79,7 +79,7 @@ test('the engine and the lore file call the same things by the same names', () =
 
 test('Hold upgrades and trophies name things that exist', () => {
   for (const u of HOLD_UPGRADES) assert.ok(MISSION_IDS.includes(u.needs.mission) && u.cost > 0 && Object.keys(u.effects).length, u.id);
-  assert.deepEqual(CAMPAIGN_ACHIEVEMENT_EVENTS.map((e) => e.id).sort(), ['campaign_act1', 'campaign_act2', 'campaign_act3', 'campaign_complete', 'campaign_iron_vow', 'campaign_prologue', 'campaign_records', 'campaign_tales']);
+  assert.deepEqual(CAMPAIGN_ACHIEVEMENT_EVENTS.map((e) => e.id).sort(), ['campaign_act1', 'campaign_act2', 'campaign_act3', 'campaign_act5', 'campaign_complete', 'campaign_first_thaw', 'campaign_iron_vow', 'campaign_prologue', 'campaign_records', 'campaign_tales', 'campaign_thaw_records', 'campaign_thaw_tales', 'campaign_thaw_vow']);
   assert.equal(new Set(HOLD_UPGRADES.map((u) => u.id)).size, 20);
   const paid = HOLD_UPGRADES.slice(12);
   assert.deepEqual(paid.map((u) => [u.name, u.needs.mission.slice(0, 3)]), [['Grafting Knife', 'c13'], ['Barge Beacon', 'c14'], ['Pylon Brass', 'c14'], ['Capstone Shelf', 'c15'], ['Rowers\' Line', 'c16'], ['Tidal Charts', 'c17'], ['Cradle Ribs', 'c18'], ['First Water', 'c19']]);
@@ -640,7 +640,7 @@ test('the store\'s progress is what the trophies ask for', () => {
   store.recordResult(won('p3_sundering'));
   assert.deepEqual(trophies.recordExternal('campaign_progress', store.progress()), ['campaign_prologue']);
   for (const id of MISSION_IDS.slice(3)) store.recordResult(won(id, { difficulty: 'iron_vow' }));
-  assert.deepEqual(trophies.recordExternal('campaign_progress', store.progress()), ['campaign_act1', 'campaign_act2', 'campaign_act3', 'campaign_complete', 'campaign_records', 'campaign_iron_vow']);
+  assert.deepEqual(trophies.recordExternal('campaign_progress', store.progress()), ['campaign_act1', 'campaign_act2', 'campaign_act3', 'campaign_complete', 'campaign_records', 'campaign_iron_vow', 'campaign_act5', 'campaign_first_thaw', 'campaign_thaw_vow', 'campaign_thaw_records']);
 });
 
 test('a room list says which mission a campaign room is on, and nothing new of any other', () => {

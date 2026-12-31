@@ -8,7 +8,7 @@ import { PX, TILE, MOODS, GOLD, ALARM, PIPS, setPalette, ground, heroSprite, rel
 import { createSound, panFromWorld } from './sound.js';
 import { createTouch } from './touch.js';
 import { botInput, nextPiece } from './bots.js';
-import { ACHIEVEMENT_CATEGORIES, CATEGORY_LABELS, LORE_CATEGORIES, LORE_CATEGORY_LABELS, STAKE_THRESHOLDS, unlockedStakes, selectedTitle, createAchievementStore } from './achievements.js';
+import { ACHIEVEMENTS, ACHIEVEMENT_CATEGORIES, CATEGORY_LABELS, LORE_CATEGORIES, LORE_CATEGORY_LABELS, STAKE_THRESHOLDS, unlockedStakes, selectedTitle, createAchievementStore } from './achievements.js';
 import { createGamepad, createMenuNavigator } from './gamepad.js';
 import { createRunTelemetry } from './telemetry.js';
 import { buildMatchInsights } from './analytics.js';
@@ -129,7 +129,7 @@ let paused = false, frozen = false; // paused: our own match stands still (a pla
 let skipCount = 0, skipNeed = 0; // how many seated players voted to skip the rest of the day, and how many are needed
 // Trophies: the last snapshot the store was shown, whether we called the bots since, those unlocked in this match, and the toasts waiting their turn.
 const runUnlocks = [], toasts = [];
-let trophySnap = null, localPinged = false, codexTab = 'all', codexView = 'trophies', loreTab = 'all', toasting = false, eraseUntil = 0, eraseTimer = 0, toastHideTimer = 0, toastNextTimer = 0;
+let trophySnap = null, localPinged = false, localLevel = false, codexTab = 'all', codexView = 'trophies', loreTab = 'all', toasting = false, eraseUntil = 0, eraseTimer = 0, toastHideTimer = 0, toastNextTimer = 0;
 const heard = { id: 0, phase: '', hp: 0, hitAt: 0, aegis: [] }, strides = new Map();
 // The big moments throw sparks and jolt the camera. Both are for show only: they live here, not in the match.
 // n sparks start `spread` world units out from the point (lifted `lift`), fly at up to `speed`, rise at `up` and last `life` s;
@@ -301,7 +301,7 @@ function connect() {
           tutorialProgress = {};
         }
         telemetry.observe(trophySnap, m.s, slot);
-        award(trophies.observe(trophySnap, m.s, slot, { orders: builder.list(), pinged: localPinged }));
+        award(trophies.observe(trophySnap, m.s, slot, { orders: builder.list(), pinged: localPinged, level: localLevel, drafted: room?.mutators?.draftPick, weekly: Boolean(lobby?.expedition?.week) }));
         const discovered = trophies.consumeLore(); // Chronicles entries this snapshot opened: a badge each, and the Codex rewritten if it is open
         if (discovered.length) {
           for (const entry of discovered) badge(`Lore: ${entry.title}`, 4000);
@@ -309,7 +309,7 @@ function connect() {
           if (!hadLoreFx) sound.play('Lore', 0.75); // an entry found by watching, not by a fragment
           if (!$('achievements').hidden) showCodex(true);
         }
-        localPinged = false; // the store remembers a call for the rest of the match
+        localPinged = localLevel = false; // the store remembers a call for the rest of the match
         trophySnap = m.s;
       }
       hear(m.s);
@@ -386,7 +386,7 @@ function connect() {
       seen.phase = '';
       seen.wave = -1;
       trophySnap = null; // the trophies count from here: not what a bot did in this seat before us
-      localPinged = false;
+      localPinged = localLevel = false;
       pickAt = rerollAt = sprintAt = -1e9;
       me.known = false;
       $('select').hidden = true;
@@ -448,6 +448,7 @@ function connect() {
       else badge(m.error === 'rate_limited' ? 'Slow down: one replay a second' : 'The server refused that');
     } else if (m.t === 'campaignResult') {
       const horn = m.ok && m.action === 'triggerHorn' ? hornSound(m.call ?? hornAsked) : null;
+      if (m.ok && m.action === 'triggerHorn' && (m.call ?? hornAsked) === 'level') localLevel = true; // our own call: the server answers only whoever blew it
       if (!m.ok) badge(campaignNote(m.error));
       else if (horn) sound.play(horn, 0.8);
       else if (m.action === 'retryCheckpoint') showDebrief(null); // back at the checkpoint: the mission goes on
@@ -2067,9 +2068,10 @@ function newRun() {
   showRun();
 }
 
-/** list: what observe says this snapshot unlocked, nearly always nothing. */
+/** list: what observe says this snapshot unlocked, nearly always nothing; or the ids recordExternal gives. */
 function award(list) {
   if (!list.length) return;
+  list = list.map((a) => ACHIEVEMENTS.find((t) => t.id === (a.id ?? a)));
   runUnlocks.push(...list);
   toasts.push(...list);
   showTrophies();
@@ -2108,6 +2110,11 @@ const LORE_HOW = {
   specialists: 'Survive a night in which this enemy appears',
   eclipses: 'Survive this Eclipse night',
   field_notes: 'Recover Lore Fragments from wrecks, Scrap drops or the arena',
+  lore_thaw_hearth_lamp: 'Build a Hearth Lamp',
+  lore_thaw_sun_cradle: 'Open a Mooring Anchor in a Cradle March',
+  lore_thaw_lockers: 'Clear a stage of an Expedition',
+  lore_thaw_graft: 'Complete a Trio Resonance during a match',
+  lore_thaw_vigil: 'Win a match',
 };
 
 function showCodex(open) {
@@ -2178,7 +2185,7 @@ function showCodex(open) {
       box.append(trophyIcon(e.icon), el('b', '', e.title));
       if (e.unlocked) box.append(el('p', 'loreBody', e.body), el('em', '', e.source));
       else if (e.hidden) box.append(el('small', '', e.body), el('em', '', 'Secret'));
-      else box.append(el('em', '', LORE_HOW[e.group] ?? 'Explore matches to uncover'));
+      else box.append(el('em', '', LORE_HOW[e.id] ?? LORE_HOW[e.group] ?? 'Explore matches to uncover'));
       return box;
     };
     const shelf = (id, label, entries) => button(`${label} ${entries.filter((e) => e.unlocked).length}/${entries.length}`, loreTab === id ? 'on' : '', () => {
@@ -2381,7 +2388,7 @@ function scenarioMedal(s) {
   scenarioUI.refresh(scenarioStore);
   const won = r.medal && r.medal !== 'none'; // a failed run's medal is the word 'none'
   if (won) {
-    award(trophies.recordExternal('scenario_medal', { medal: r.medal }));
+    award(trophies.recordExternal('scenario_medal', { medal: r.medal, golds: scenarioStore.list().filter((o) => o.bestMedal === 'gold').map((o) => o.id) }));
     sound.play('Medal');
   }
   badge(r.summary || (won ? `${r.medal} medal` : 'No medal this time'), 5000);
@@ -2552,7 +2559,11 @@ function rosterPick(i, kind, aspect) {
 let draft = null; // the server's view of the draft running, or null
 const loadouts = createLoadoutStore(localStorage);
 const loadoutUI = createLoadoutUI({
-  store: loadouts,
+  store: { ...loadouts, save(preset) {
+    const res = loadouts.save(preset);
+    if (res.ok) award(trophies.recordExternal('loadout_save'));
+    return res;
+  } },
   blueprints: () => blueprints.list(),
   current: () => {
     const pick = (draft && (draft.picks[draft.you] ?? draft.choice)) || choiceOf(rosterUI.slot);
