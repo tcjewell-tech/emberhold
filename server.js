@@ -18,6 +18,7 @@ import {
 } from './public/rooms.js';
 import { createReplayRecorder, exportReplay } from './public/replay.js';
 import { evaluateScenarioMedal } from './public/scenarios.js';
+import { decodeForge, forgeOpts } from './public/challenge-forge.js';
 import {
   applyCampaignAction, campaignActionError, campaignOrderWord, evaluateCampaignOutcome, getMission, loadMissionPacks, readAction, sanitizeCampaignLaunch,
 } from './public/campaign.js';
@@ -510,10 +511,12 @@ export async function startServer({
     tellRoom(rt);
   }
 
-  /** A solo room of its own: a challenge from scenarios.js, the tutorial (a Citadel), or the sandbox. */
+  /** A solo room of its own: a challenge from scenarios.js, a player's own (`forge`), the tutorial (a Citadel), or the sandbox. */
   function startScenario(ws, m) {
     const id = m.id;
-    if (id !== 'tutorial' && id !== 'sandbox' && !SCENARIO_IDS.includes(id)) return deny(ws, 'bad');
+    if (id !== 'tutorial' && id !== 'sandbox' && id !== 'forge' && !SCENARIO_IDS.includes(id)) return deny(ws, 'bad');
+    const forge = id === 'forge' ? decodeForge(m.code) : null; // the server reads the code itself: a client's idea of it counts for nothing
+    if (forge && !forge.ok) return deny(ws, 'bad');
     if (!goodKey(m.key)) return deny(ws, 'key');
     if (!roomFor(ws)) return deny(ws, 'rooms');
     const rec = manager.createRoom({ name: id, public: false, hostKey: m.key, mutators: { maxPlayers: 1 } }); // unlisted, and nobody else fits
@@ -531,9 +534,10 @@ export async function startServer({
           if (pick) rt.heroChoices.set(i, pick);
         }
       }
-    } else opts = id === 'tutorial' ? { citadel: true, scenario: 'tutorial' } : { scenario: id };
+    } else if (forge) opts = forgeOpts(forge.def, record(m.pick) && heroPick(m.pick.kind, m.pick.aspect));
+    else opts = id === 'tutorial' ? { citadel: true, scenario: 'tutorial' } : { scenario: id };
     // A challenge is ranked, so its seed is the server's: a seed of the player's choosing could be tried until one was easy.
-    begin(rt, { opts, mode: null, seed: !SCENARIO_IDS.includes(id) && Number.isInteger(m.seed) && m.seed >= 0 && m.seed <= 0x7fffffff ? m.seed : null });
+    begin(rt, { opts, mode: null, seed: !forge && !SCENARIO_IDS.includes(id) && Number.isInteger(m.seed) && m.seed >= 0 && m.seed <= 0x7fffffff ? m.seed : null });
     if (Number.isInteger(rt.game.scenarioProgress?.slot)) slot = rt.game.scenarioProgress.slot; // the challenge's own hero
     ws.slot = slot;
     rt.seats.set(slot, newSeat(ws, m.key, rec.members.get(m.key)?.playerName ?? 'Player'));

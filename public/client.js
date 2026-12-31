@@ -1,7 +1,7 @@
 // Emberhold browser client: sends this player's input and draws the snapshots the server
 // sends back. No rules live here: canBuild, moveHero and shotHit are the sim's own, imported
 // to colour the build ghost and to predict this player's own steps, shots and builds.
-import { WORLD, CELL, TEAMS, HEROES, HERO_IDS, HERO_R, EMBER_R, STRUCTS, ENEMIES, BOSS_IDS, BUILD_RANGE, NO_BUILD_NEAR_RIVAL, SCAV_TIME, scavRange, visible, enemyShieldMax, canBuild, buildCost, refundAmount, structAt, TIER2, TIER3, upgradeCost, SPRINT, CORE_BUFF, SCRAP_DROP, PICKUP_TTL, ECLIPSES, CORE_DEF, LORE_FRAGMENT_DEF, SHRINES, SHRINE_DEF, STAKES, coreContestants, sovereignStep, moveHero, dash, shotHit, heroFireMult, heroSpeed, canCast, harpoonReach, nearestHostile, inArena, ARENA, POWERUPS, RELICS, SYNERGIES, MASTERY_CHOICES, UNITY_BUFF, vanguardLunge, ELITES, heroSynergies, hasRelic, isEmpowered, TEAM_SIZE, teamOf, clamp, dist2, cellOf, ALL_HERO_IDS, heroDef, PINGS, MAP_IDS, MAPS, ECLIPSE_IDS, RELIC_IDS, SHRINE_IDS, HERO_ASPECTS, aspectExtra, computeAdjacencies, ADJACENCY_SYNERGIES, computeTrioResonances, TRIO_RESONANCES, createGame, step } from './sim.js';
+import { WORLD, CELL, TEAMS, HEROES, HERO_IDS, HERO_R, EMBER_R, STRUCTS, ENEMIES, BOSS_IDS, BUILD_RANGE, NO_BUILD_NEAR_RIVAL, SCAV_TIME, scavRange, visible, enemyShieldMax, canBuild, buildCost, refundAmount, structAt, TIER2, TIER3, upgradeCost, SPRINT, CORE_BUFF, SCRAP_DROP, PICKUP_TTL, ECLIPSES, CORE_DEF, LORE_FRAGMENT_DEF, SHRINES, SHRINE_DEF, STAKES, coreContestants, sovereignStep, moveHero, dash, shotHit, heroFireMult, heroSpeed, canCast, harpoonReach, nearestHostile, inArena, ARENA, POWERUPS, RELICS, SYNERGIES, MASTERY_CHOICES, UNITY_BUFF, vanguardLunge, ELITES, heroSynergies, hasRelic, isEmpowered, TEAM_SIZE, teamOf, clamp, dist2, cellOf, ALL_HERO_IDS, heroDef, PINGS, MAP_IDS, MAPS, ECLIPSE_IDS, RELIC_IDS, SHRINE_IDS, HERO_ASPECTS, aspectExtra, computeAdjacencies, ADJACENCY_SYNERGIES, computeTrioResonances, TRIO_RESONANCES, createGame, step, tideArcs } from './sim.js';
 import { interpolate } from './interp.js';
 import { createTimeline, createPredictor, createGunPredictor, createBuildPredictor, createFxPredictor, createRemovePredictor, createHiddenFireClock, createUnpacker } from './net.js';
 import { PX, TILE, MOODS, GOLD, ALARM, PIPS, setPalette, ground, heroSprite, relicIcon, trioCrestIcon, achievementIcon, createArt } from './art.js';
@@ -17,6 +17,8 @@ import { generateMap, groveStatus } from './maps.js';
 import { captureBlueprint, previewBlueprint, createBlueprintQueue, createBlueprintStore } from './blueprints.js';
 import { parseReplay, createReplayPlayer, createReplayLibrary } from './replay.js';
 import { SCENARIO_IDS, evaluateTutorial, evaluateScenarioMedal, createScenarioStore } from './scenarios.js';
+import { createForgeStore, encodeForge } from './challenge-forge.js';
+import { createForgeUI } from './forge-ui.js';
 import { createRoomLobbyUI, createLeaderboardUI, createRosterUI, createBlueprintUI, createKillFeedUI, createSpectatorUI, createPostMatchUI, createProfileTransferUI } from './hud.js';
 import { replayDownload, replayOverview, createReplayTheaterUI, createTutorialUI, createScenariosUI, createSandboxUI } from './theater.js';
 import { CAMPAIGN_FILMS, createCampaignStore, loadMissionPacks, nextMissionId } from './campaign.js';
@@ -94,6 +96,7 @@ const replays = createReplayLibrary(localStorage);
 let theater = null;
 // Scenarios: the medals won (kept in this browser), the tutorial's progress, and whether this match's medal has been counted.
 const scenarioStore = createScenarioStore(localStorage);
+const forgeStore = createForgeStore(localStorage);
 let tutorialProgress = {}, tutorialSig = '', medalDone = false;
 // The passcode of the room we are in (roomTried until the server lets us in), kept only to get back in after a dropped line; and the heroes picked on the open match's roster, which its lobby does not know until the join.
 let roomPass = '', roomTried = '', myPicks = {};
@@ -911,6 +914,7 @@ function onState(s) {
     postUI.update(report, { team, slot, won: s.winner === team, wave: s.wave, hero: latest.heroes[slot]?.kind, insights: buildMatchInsights(s, report, slot) }); // the grade, the awards and what happened, at the head of the Overview
     $('endBreakdown').hidden = true; // the Overview draws the waves and the damage by source: the older chart stays only as a fallback
     if (played && SCENARIO_IDS.includes(s.scenario) && !medalDone) scenarioMedal(s);
+    if (played && s.scenario === 'forge' && !medalDone) forgeMedal(s);
     if (played && s.winner === team && !s.campaign) setTimeout(() => slot >= 0 && latest?.phase === 'over' && firstFilm('last-ember'), 2500); // once the fanfare has rung out
     $('endScores').replaceChildren(scoreTable(s));
     setBuild(null);
@@ -1134,6 +1138,25 @@ function sightOf(s) {
   return see;
 }
 
+const TIDE_WARN = 8, TIDE_SHOW = 10; // seconds of the Tide's marks before the night falls, and after
+let tideFrom = { night: '', t: 0 };
+/** Arcs on the minimap's shore where the Tide rises for our Ember (the sim's tideArcs). */
+function tideMarks(s, see, k) {
+  if (slot < 0 || !s.teams[teamOf(slot)].alive) return;
+  const night = `${s.mapSeed}:${s.wave}`;
+  if (s.phase === 'night' && tideFrom.night !== night) tideFrom = { night, t: s.t };
+  if (s.phase === 'day' ? s.timer > TIDE_WARN : s.phase !== 'night' || s.t - tideFrom.t > TIDE_SHOW) return;
+  mini.save();
+  mini.strokeStyle = '#b79cff';
+  mini.lineWidth = 4;
+  for (const [from, to] of tideArcs(s, teamOf(slot), see?.radar)) {
+    mini.beginPath();
+    mini.arc(ARENA.x * k, ARENA.y * k, ARENA.r * k, from, to);
+    mini.stroke();
+  }
+  mini.restore();
+}
+
 function minimap() {
   const s = latest, see = sightOf(s), w = mini.canvas.width, k = w / WORLD.w; // the map is drawn to whatever size the page gave its canvas
   const dot = (o, size, color) => {
@@ -1145,6 +1168,7 @@ function minimap() {
   mini.beginPath();
   mini.arc(ARENA.x * k, ARENA.y * k, ARENA.r * k, 0, 7);
   mini.stroke();
+  tideMarks(s, see, k);
   for (const st of s.structs) dot(st, 2, `${TEAMS[st.team].color}99`);
   for (const w of s.wrecks) dot(w, w.drop ? 3 : 2, w.drop ? GOLD : '#a8744f'); // a Scrap drop shows larger, in gold
   for (const p of s.pickups) dot(p, 3, '#ffffff');
@@ -2244,6 +2268,15 @@ function scenarioMedal(s) {
   }
   badge(r.summary || (won ? `${r.medal} medal` : 'No medal this time'), 5000);
 }
+/** A player's own challenge is over: the best on its code, kept here. No trophy, since anyone can write an easy one. */
+function forgeMedal(s) {
+  medalDone = true;
+  const r = evaluateScenarioMedal('forge', s);
+  forgeStore.record(encodeForge(s.scenarioProgress.forge), r.value);
+  forgeUI.refresh();
+  if (r.medal !== 'none') sound.play('Medal');
+  badge(r.summary, 5000);
+}
 
 /** The leaderboards: open the sheet and ask the server for a board. */
 function openLeaderboard(board = lbUI.board) {
@@ -2494,6 +2527,17 @@ const scenarioUI = createScenariosUI({
     onClose: () => { $('scenarioSheet').hidden = true; },
   },
 });
+const forgeUI = createForgeUI({
+  container: scenarioUI.forgeBox,
+  store: forgeStore,
+  callbacks: { onPlay: (code, pick) => startScenario('forge', { code, ...(pick && { pick }) }) },
+});
+const sharedChallenge = new URLSearchParams(location.search).get('challenge'); // a shared link: its challenge, ready to play
+if (sharedChallenge) {
+  openScenarios();
+  scenarioUI.showTab('forge');
+  forgeUI.load(sharedChallenge);
+}
 const sandboxUI = createSandboxUI({
   container: $('sandboxDrawer'),
   callbacks: {

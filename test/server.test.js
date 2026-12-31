@@ -11,6 +11,7 @@ import { startServer } from '../server.js';
 import { createUnpacker } from '../public/net.js';
 import { createGame, step, dailySeed, canBuild, heroDef, CELL, HEROES, TEAM_SIZE, ARENA, WORLD, PINGS } from '../public/sim.js';
 import { parseReplay, createReplayPlayer } from '../public/replay.js';
+import { encodeForge } from '../public/challenge-forge.js';
 
 const AMBER_DART = 1, AZURE_DART = TEAM_SIZE + 1;
 
@@ -1325,6 +1326,26 @@ test('challenges and the sandbox get solo rooms; sandbox commands run only for t
   p1.send({ t: 'sandboxCmd', cmd: 'heal_all' });
   assert.equal((await p1.next((m) => m.t === 'sandboxResult')).ok, true, 'alone again, it may');
   await Promise.all([p1.close(), p2.close()]);
+});
+
+test('a forged challenge is read by the server from its code, played solo and never ranked', async (t) => {
+  let match;
+  const { port } = await withServer(t, { newGame: (seed, opts) => (match = createGame(seed, opts)) });
+  const a = await connect(port);
+  a.send({ t: 'startScenario', id: 'forge', key: 'a', code: 'EHSC1.nope.00000000' });
+  assert.equal((await a.next(isDenied)).reason, 'bad');
+  const code = encodeForge({ map: 'ruin', scrap: 123, goal: 'nights', target: 1 });
+  const replies = Promise.all([a.next(isRoomJoined), a.next(isJoined), a.next((m) => isState(m) && m.s.scenario === 'forge')]);
+  a.send({ t: 'startScenario', id: 'forge', key: 'a', code, pick: { kind: 'cog', aspect: 1 }, seed: 5, scrap: 999 });
+  const [, seat, { s }] = await replies;
+  assert.equal(seat.slot, 3);
+  assert.deepEqual([s.map, s.teams[0].scrap, s.heroes[3].kind, s.heroes[3].aspect], ['ruin', 123, 'cog', 1]);
+  match.wave = 9;
+  match.teams[0].ember.hp = 0;
+  await a.next((m) => isState(m) && m.s.phase === 'over');
+  a.send({ t: 'getLeaderboard', board: 'scenario:forge' });
+  assert.deepEqual((await a.next((m) => m.t === 'leaderboard')).entries, []);
+  await a.close();
 });
 
 test('getReplay refuses a backed-up socket before attempting a large export', async t => {

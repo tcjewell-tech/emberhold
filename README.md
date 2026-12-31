@@ -421,6 +421,12 @@ Scavenge it as you would a wreck. It holds 14 to 32 Scrap: the
 further from the nearest Ember, the more, so the richest land mid-map where rivals can reach
 them too. Drops are the larger gold dots on the minimap.
 
+## Where the Tide rises
+
+Just before night, the minimap draws a violet arc along the shore near your Ember, where the Tide
+can come ashore. The rest rise inland, from any side, and no one knows which until they do. In the
+first seconds of night the arcs move to the sides they are coming from.
+
 ## Shrines
 
 On the days between Cores, from day 3 (days 3, 5, 7 and so on), a shrine appears where the Core
@@ -569,7 +575,18 @@ are kept on that computer.
   light) in a Citadel, with a panel that says what to do next.
 - **Challenges**, each with a bronze, silver and gold medal kept on that computer and ranked on its
   leaderboard: Boss Rush, Zero Turrets, Last Medic, Glass Cannon, Core Blitz, Iron Siege, Volatile
-  Gauntlet and Relic Rush.
+  Gauntlet, Relic Rush and six more:
+  - **Tidal Siege**: every night the King Tide floods the Sunk Marches and wears down what stands in it.
+  - **Chorus Choir**: the Chorus from night 2, every night. Each one you fell fills your Ultimates.
+  - **Forward Outpost**: keep a Hearth Lamp burning far from home. A night counts only if it lasts.
+  - **Barge Blitz**: chase a Core that never stops, round the Provident Deck, against two rival teams.
+  - **No-Wall Bastion**: no Walls or Spikes. Your Ember flares at night instead.
+  - **Hollow Eclipse**: a new Eclipse every night, and the Hollow Star on night 8.
+- **Make your own** (a tab in Challenges): pick the map, Stake, Eclipse, hero, banned structures,
+  starting Scrap, day length, wave size and one goal. **Copy code** gives a short `EHSC1.` code. A
+  friend pastes it in the same tab, or opens your server with `?challenge=<code>` on the address.
+  Your best medal for each code is kept in your browser (50 codes). A challenge you made is never
+  ranked and gives no trophies.
 - **Sandbox**: any map and heroes, with a drawer of commands: endless Scrap, spawn any AI enemy or
   boss, clear them, jump to a wave, grant a Relic, heal everyone, swap day and night, set an Eclipse,
   call a Core, shrine or convoy, a training dummy, god mode and cooldown resets. The commands work

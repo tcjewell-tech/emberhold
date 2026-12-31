@@ -6,6 +6,8 @@ paths:
   - "public/theater.js"
   - "public/blueprints.js"
   - "public/scenarios.js"
+  - "public/challenge-forge.js"
+  - "public/forge-ui.js"
   - "public/rooms.js"
 ---
 
@@ -29,3 +31,9 @@ paths:
 
 ## Blueprints
 - A stamp queues pieces that hand out one build order a tick, so each goes through `readInput`, the build predictor and `canBuild` like a hand-placed piece.
+
+## Made challenges (`challenge-forge.js`)
+- The definition travels in the `EHSC1.` code. The server decodes and cleans it itself and takes no client seed.
+- Never ranked, no trophies: a player sets their own bar. `scenarioFor('forge')` needs a state, so the official medal store never takes it for a challenge.
+- The code stores banned structures as bits in `STRUCTS` order, so add new structures at the end only.
+- The Tide's direction is rolled as each enemy rises, so the minimap cannot show it sooner. Rolling it early would change every match's spawns, Book I included.
