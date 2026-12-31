@@ -4270,3 +4270,20 @@ test('Thaw edge rules: Pyre Brand/Resonance, fireCone decoys, Gatekeeper barrier
     assert.ok(res.reach < Math.hypot(foe.x - h.x, foe.y - h.y));
   }
 });
+
+test('the Tide is marked on the shore behind our Ember, then in the directions it has risen from', () => {
+  const g = S.createGame(1);
+  const bearing = (x, y) => Math.atan2(y - S.ARENA.y, x - S.ARENA.x);
+  const [shore, ...more] = S.tideArcs(g, 0);
+  assert.equal(more.length, 0);
+  assert.ok(shore[0] < bearing(S.TEAMS[0].x, S.TEAMS[0].y) && bearing(S.TEAMS[0].x, S.TEAMS[0].y) < shore[1]);
+  assert.ok(shore[1] - shore[0] < Math.PI / 2, 'only the near shore');
+  S.spawnEnemy(g, 'skitter', 1, S.TEAMS[1].x - 300, S.TEAMS[1].y);
+  assert.deepEqual(S.tideArcs(g, 0), [shore], 'another team\'s Tide is not ours');
+  S.spawnEnemy(g, 'skitter', 0, S.TEAMS[0].x + 300, S.TEAMS[0].y);
+  const [[from, to]] = S.tideArcs(g, 0);
+  assert.ok(to - from < 0.3);
+  assert.ok(Math.abs((from + to) / 2 - shore[0]) < Math.PI / 2, 'east of the Ember');
+  assert.ok((from + to) / 2 > bearing(S.TEAMS[0].x, S.TEAMS[0].y));
+  assert.deepEqual(S.tideArcs(g, 0, () => false), [shore], 'what we cannot see marks nothing');
+});

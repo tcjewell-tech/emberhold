@@ -41,7 +41,7 @@ function flag(value, fallback) {
 
 // Keep display text on one line and strip directional overrides. Slice by code
 // point so truncation never splits an emoji into two surrogate halves.
-function label(value, limit) {
+export function label(value, limit) {
   if (typeof value !== 'string') return '';
   const clean = value.slice(0, limit * 4).replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, ' ');
   return Array.from(clean.trim().replace(/\s+/g, ' ')).slice(0, limit).join('').trim();
@@ -479,12 +479,12 @@ export function fnv1a32(text) {
   return hash >>> 0;
 }
 
-function checksum(payload) {
+export function checksum(payload) {
   return fnv1a32(payload).toString(16).padStart(8, '0');
 }
 
 // Unpadded RFC 4648 URL alphabet. Only the residual bits survive each shift.
-function encodeBytes(bytes) {
+export function encodeBytes(bytes) {
   let result = '';
   let bits = 0;
   let pending = 0;
@@ -500,7 +500,7 @@ function encodeBytes(bytes) {
   return result;
 }
 
-function decodeBytes(payload) {
+export function decodeBytes(payload) {
   if (payload.length % 4 === 1) throw new Error('Invalid base64url length');
   const bytes = new Uint8Array(Math.floor(payload.length * 6 / 8));
   let written = 0;

@@ -457,7 +457,7 @@ export function drawSparkline(canvas, series, { token = '--gold', pad = 2, lineW
 
 // ---- DOM plumbing ----------------------------------------------------------
 
-function kit(container, callbacks) {
+export function kit(container, callbacks) {
   const doc = container?.ownerDocument ?? globalThis.document;
   if (!doc?.createElement || !container?.appendChild) throw new TypeError('theater_needs_container');
   const hooks = object(callbacks) ? callbacks : {};
@@ -846,7 +846,7 @@ export function createTutorialUI({ container, callbacks = {} } = {}) {
 
 // ---- Challenge browser -----------------------------------------------------
 
-/** Tutorial, Sandbox and the eight challenges, with medals from a scenario store. */
+/** Tutorial, Sandbox and the challenges, with medals from a scenario store; a second tab holds the forge (forge-ui.js). */
 export function createScenariosUI({ container, store = null, callbacks = {} } = {}) {
   const { el, button, call, select, field } = kit(container, callbacks);
   let current = store;
@@ -869,13 +869,26 @@ export function createScenariosUI({ container, store = null, callbacks = {} } = 
       call('onLaunchSandbox', { map, hero });
     }));
   const grid = el('div', { cls: 'th-card-grid' });
+  const official = el('div', { cls: 'th-scenarios', attrs: { role: 'tabpanel' } },
+    el('div', { cls: 'th-card-grid' }, tutorialCard, sandboxCard),
+    grid);
+  const forgeBox = el('div', { attrs: { role: 'tabpanel' } });
+  const tab = (text, name) => el('button', { type: 'button', cls: 'tab', text, attrs: { role: 'tab', 'data-act': `tab-${name}` }, on: { click: () => showTab(name) } });
+  const tabs = { official: tab('Official', 'official'), forge: tab('Make your own', 'forge') };
+  function showTab(name) {
+    official.hidden = name !== 'official';
+    forgeBox.hidden = name !== 'forge';
+    for (const [id, node] of Object.entries(tabs)) node.setAttribute('aria-selected', String(id === name));
+  }
+  showTab('official');
   const root = el('section', { cls: 'th-scenarios', attrs: { 'aria-label': 'Challenges' } },
     el('header', { cls: 'th-head' },
       el('h2', { text: 'Challenges' }),
       counter,
       button('Close', 'close', () => call('onClose'))),
-    el('div', { cls: 'th-card-grid' }, tutorialCard, sandboxCard),
-    grid);
+    el('div', { cls: 'tabs', attrs: { role: 'tablist' } }, tabs.official, tabs.forge),
+    official,
+    forgeBox);
   container.appendChild(root);
 
   function card(c) {
@@ -904,7 +917,7 @@ export function createScenariosUI({ container, store = null, callbacks = {} } = 
   }
 
   refresh();
-  return { root, refresh, setVisible: on => { root.hidden = !on; } };
+  return { root, refresh, forgeBox, showTab, setVisible: on => { root.hidden = !on; } };
 }
 
 // ---- Sandbox drawer --------------------------------------------------------

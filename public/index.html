@@ -482,6 +482,11 @@
   .th-medal-badge { font-weight: 700; } .th-medal-count { color: var(--gold); }
   .th-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4) var(--s8); }
   .th-field { display: inline-flex; align-items: center; gap: var(--s4); }
+  .forge { display: grid; gap: var(--s8); }
+  .forgeGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: var(--s4) var(--s16); }
+  .forgeGrid .th-field { justify-content: space-between; }
+  .forgeBans { display: flex; flex-wrap: wrap; gap: var(--s4) var(--s16); border: var(--in) solid var(--edge); padding: var(--s8); }
+  .forge input[data-act="forge-code"] { flex: 1; }
   .th-banner { border: var(--in) solid currentColor; padding: var(--s4) var(--s8); font-weight: 700; }
 
   /* the end screen's tabs (Overview, Heatmap, Export, Profile) and the Codex's profile transfer */

@@ -383,7 +383,7 @@ export function dailySeed(dateStr = '') {
 }
 
 export function createGame(seed = 1, opts = {}) {
-  if (SCENARIO_IDS.includes(opts.scenario)) {
+  if (SCENARIO_IDS.includes(opts.scenario) || opts.scenario === 'forge') { // forge: a player's own challenge (challenge-forge.js)
     const { scenario, ...rest } = opts;
     // The scenario owns the team layout, stakes and role required for its objective.
     return createScenarioGame(scenario, createGame, { ...rest, seed, mutators: undefined,
@@ -444,7 +444,7 @@ export function createGame(seed = 1, opts = {}) {
   return s;
 }
 
-const scenarioHelpers = { spawnEnemy, removeStruct, dealDraft, grantRelic, startDay, startNight, spawnConvoy, damageModifiers: true };
+const scenarioHelpers = { spawnEnemy, removeStruct, dealDraft, grantRelic, startDay, startNight, spawnConvoy, hurtEnemy, hurtStruct, addFx, damageModifiers: true };
 /** What a campaign mission's hooks may use of the rules (see .audit/campaign-spec.md). */
 export const campaignHelpers = {
   rand, nearest, visible, spawnEnemy, spawnRing, addStruct, removeStruct, addFx, dealDraft, grantRelic, startDay, startNight,
@@ -2181,6 +2181,29 @@ const enemyScale = (s, growth, late) => 1 + growth * Math.max(0, level(s) - 1) +
 export const enemyDmg = (s, type) => ENEMIES[type].dmg * enemyScale(s, 0.1, 0.38) * (s.stake >= 4 ? 1.1 : 1) * (s.campaign ? campaignEnemyDmg(s) : 1);
 
 /** A random on-land point around a team's Ember (outside the base ring, avoiding blocking structures). */
+const SPAWN_NEAR = 430, SPAWN_FAR = 760; // how far from its Ember the Tide rises
+const TIDE_SECTORS = 24;
+
+/**
+ * Where on the arena's edge to mark the Tide for a team, as [from, to] angles about mid-map. Which way each one comes
+ * is drawn as it rises, so nothing knows it sooner: with some risen (and `seen`), the shore in their directions from our
+ * Ember; before that, the stretch of shore near enough for it to rise on.
+ */
+export function tideArcs(s, team, seen = () => true) {
+  const T = TEAMS[team], ox = T.x - ARENA.x, oy = T.y - ARENA.y, d = Math.hypot(ox, oy), sectors = new Set();
+  for (const e of s.enemies) {
+    const dx = e.x - T.x, dy = e.y - T.y, l = Math.hypot(dx, dy);
+    if (e.team !== team || !l || !seen(e)) continue;
+    const ux = dx / l, uy = dy / l, b = ox * ux + oy * uy;
+    const t = -b + Math.sqrt(b * b - (d * d - ARENA.r ** 2)); // along the ray from our Ember to the edge
+    sectors.add(Math.round(Math.atan2(oy + uy * t, ox + ux * t) / (2 * Math.PI) * TIDE_SECTORS));
+  }
+  const step = 2 * Math.PI / TIDE_SECTORS;
+  if (sectors.size) return [...sectors].map(k => [(k - 0.5) * step, (k + 0.5) * step]);
+  const half = Math.acos(clamp((ARENA.r ** 2 + d * d - SPAWN_FAR ** 2) / (2 * ARENA.r * d), -1, 1)), mid = Math.atan2(oy, ox);
+  return [[mid - half, mid + half]];
+}
+
 function spawnPoint(s, team, type, fixedAngle = null) {
   const T = TEAMS[team], pad = ENEMIES[type].r + 8, R = ARENA.r - pad;
   const ox = T.x - ARENA.x, oy = T.y - ARENA.y, c = ox * ox + oy * oy - R * R;
@@ -2189,7 +2212,7 @@ function spawnPoint(s, team, type, fixedAngle = null) {
     const a = fixedAngle !== null && tries === 0 ? fixedAngle : rand(s) * Math.PI * 2;
     const ux = Math.cos(a), uy = Math.sin(a), b = ox * ux + oy * uy;
     const maxD = -b + Math.sqrt(Math.max(0, b * b - c));
-    const hi = Math.min(760, maxD), lo = Math.min(430, hi);
+    const hi = Math.min(SPAWN_FAR, maxD), lo = Math.min(SPAWN_NEAR, hi);
     const d = lo + rand(s) * (hi - lo);
     const x = T.x + ux * d, y = T.y + uy * d;
     fallback = { x, y };

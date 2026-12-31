@@ -275,11 +275,11 @@ test('tutorialViewModel follows evaluateTutorial step by step to the completion 
   assert.equal(mixed.stepPct, 100);
 });
 
-test('scenarioCardList shows all eight challenges with medals, targets and a medal tally out of 24', () => {
+test('scenarioCardList shows all fourteen challenges with medals, targets and a medal tally out of 42', () => {
   const none = scenarioCardList(null);
   assert.deepEqual(none.map(c => c.id), [...SCENARIO_IDS]);
   assert.ok(none.every(c => c.medal === 'none' && c.attempts === 0 && c.bestText === 'Not attempted'));
-  assert.deepEqual(medalTally(none), { earned: 0, total: 24, text: '0 / 24', bronze: 0, silver: 0, gold: 0 });
+  assert.deepEqual(medalTally(none), { earned: 0, total: 42, text: '0 / 42', bronze: 0, silver: 0, gold: 0 });
 
   const store = createScenarioStore(null);
   store.record('boss_rush', { value: 5 });
@@ -303,10 +303,10 @@ test('scenarioCardList shows all eight challenges with medals, targets and a med
   assert.equal(by.solo_medic.roleName, 'Patch');
   assert.equal(by.iron_siege.diffLabel, 'Expert');
   assert.equal(by.glass_cannon.rulesSummary, '60% starting HP · Double damage dealt and taken');
-  assert.deepEqual(medalTally(cards), { earned: 6, total: 24, text: '6 / 24', bronze: 1, silver: 1, gold: 1 });
+  assert.deepEqual(medalTally(cards), { earned: 6, total: 42, text: '6 / 42', bronze: 1, silver: 1, gold: 1 });
 
   // A store that throws or lies about medals cannot break or inflate the cards.
-  assert.equal(scenarioCardList({ list() { throw new Error('boom'); } }).length, 8);
+  assert.equal(scenarioCardList({ list() { throw new Error('boom'); } }).length, 14);
   const liar = scenarioCardList({ list: () => [{ id: 'boss_rush', attempts: 1, bestMetric: 0, bestMedal: 'gold' }] });
   assert.equal(liar[0].medal, 'none');
 });
@@ -655,7 +655,7 @@ test('tutorial checklist marks steps done, active and pending and shows the bann
 
 // ---- Challenges ----------------------------------------------------------------
 
-test('challenge browser lists tutorial, sandbox and all eight challenge cards with a medal counter', () => {
+test('challenge browser lists tutorial, sandbox and all fourteen challenge cards with a medal counter', () => {
   const container = fakeDom();
   const { calls, callbacks } = spy();
   const store = createScenarioStore(null);
@@ -664,7 +664,7 @@ test('challenge browser lists tutorial, sandbox and all eight challenge cards wi
   const ui = createScenariosUI({ container, store, callbacks });
   const cards = all(ui.root, n => n.tagName === 'ARTICLE' && n.getAttribute('data-id'));
   assert.deepEqual(cards.map(n => n.getAttribute('data-id')), [...SCENARIO_IDS]);
-  assert.equal(act(ui.root, 'medal-count').textContent, 'Medals 4 / 24');
+  assert.equal(act(ui.root, 'medal-count').textContent, 'Medals 4 / 42');
   const glass = cards[SCENARIO_IDS.indexOf('glass_cannon')];
   assert.equal(act(glass, 'medal').textContent, 'Gold');
   assert.ok(glass.textContent.includes('Hard'));
@@ -700,8 +700,8 @@ test('challenge browser lists tutorial, sandbox and all eight challenge cards wi
 
   store.record('boss_rush', { value: 3 });
   const { tally } = ui.refresh();
-  assert.equal(tally.text, '6 / 24');
-  assert.equal(act(ui.root, 'medal-count').textContent, 'Medals 6 / 24');
+  assert.equal(tally.text, '6 / 42');
+  assert.equal(act(ui.root, 'medal-count').textContent, 'Medals 6 / 42');
   assert.equal(ui.refresh(null).tally.earned, 0);
   act(ui.root, 'close').click();
   assert.equal(calls.onClose.length, 1);
