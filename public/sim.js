@@ -22,6 +22,7 @@ import { SCENARIO_IDS, createScenarioGame, scenarioStepHook, applySandboxCommand
 import {
   createCampaignGame, campaignBegin, campaignStepHook, campaignSnapshot, campaignEvent, campaignFx, campaignLevel,
   campaignEnemyHp, campaignEnemyDmg, campaignScrap, campaignPrey, campaignHurtCradle,
+  campaignRisen, campaignBoss, classicKit,
 } from './campaign.js'; // called only while a state has s.campaign, and only from inside functions: the two files import each other
 
 export { EXTRA_HERO_IDS, THAW_HERO_IDS, CONVOY_DEF, MAP_IDS, MAPS, SCENARIO_IDS };
@@ -125,7 +126,7 @@ export const heroSynergies = (h) => Object.keys(SYNERGIES).filter((id) => hasDuo
 const NONE = Object.freeze({});
 const trios = new WeakMap();
 function trio(h, s) {
-  if (s?.campaign?.canonLock) return NONE;
+  if (s && classicKit(s)) return NONE;
   const relics = h?.relics;
   if (!relics || relics.length < 3) return NONE;
   let known = trios.get(relics);
@@ -1707,7 +1708,7 @@ function updateZones(s, dt) {
 }
 
 function rollRelics(s, h, previous = []) {
-  const allowed = s.campaign?.canonLock ? RELIC_IDS.filter((id) => !(id in EXTRA_RELICS) && !(id in THAW_RELICS)) : RELIC_IDS;
+  const allowed = s.campaign?.canonLock ? RELIC_IDS.filter((id) => !(id in EXTRA_RELICS) && !(id in THAW_RELICS && classicKit(s))) : RELIC_IDS;
   const unowned = allowed.filter((id) => !hasRelic(h, id));
   const fresh = unowned.filter((id) => !previous.includes(id));
   const pool = fresh.length >= 3 ? fresh : unowned;
@@ -3135,7 +3136,8 @@ function tideRoll(s, dt) {
   if (Math.floor(elapsed / 6) !== Math.floor((elapsed - dt) / 6)) addFx(s, 'tide_surge', ARENA.x, ARENA.y, ARENA.r, -1).ttl = 1.5;
 }
 
-function pack(wave, boss, breakers = 1, size = 1, night = wave, classicOnly = false) {
+/** risen: a mission's own short list of specialists in place of all of them (none, for the first book). */
+function pack(wave, boss, breakers = 1, size = 1, night = wave, risen = undefined) {
   const list = [];
   const add = (type, n) => {
     for (let k = 0; k < Math.round(n * size); k++) list.push(type);
@@ -3145,8 +3147,8 @@ function pack(wave, boss, breakers = 1, size = 1, night = wave, classicOnly = fa
   add('breaker', Math.round(Math.max(0, 2 * (wave - 2))) * breakers);
   // Trade a few light slots for specialists. Preserve Iron Tide's Breaker count and wave cadence.
   // The Thaw's three join the four from the night each first walks (its minWave).
-  const specials = ['leech', 'sapper', 'hexer', 'burrower', ...THAW_SPECIALISTS.filter((id) => night >= ENEMIES[id].minWave)];
-  const types = classicOnly ? 0 : night >= 4 ? specials.length : night >= 3 ? 3 : night >= 2 ? 1 : 0;
+  const specials = risen ?? ['leech', 'sapper', 'hexer', 'burrower', ...THAW_SPECIALISTS.filter((id) => night >= ENEMIES[id].minWave)];
+  const types = risen ? risen.length : night >= 4 ? specials.length : night >= 3 ? 3 : night >= 2 ? 1 : 0;
   const light = list.indexOf('breaker') < 0 ? list.length : list.indexOf('breaker');
   const count = Math.min(light, Math.round(types * size));
   for (let i = 0; i < count; i++) list[Math.floor((i + 0.5) * light / count)] = specials[i % types];
@@ -3170,8 +3172,9 @@ export function startNight(s) {
   if (eclipse) s.eclipse = s.lastEclipse = eclipse;
   if (s.eclipse === 'phantom_fog') spawnAmbientLore(s, 'fog', 2);
   s.dusk = s.t;
-  const boss = s.wave % 5 === 0 ? bossForWave(s.wave) : null;
-  const list = pack(level(s), boss, eclipsed(s, 'breakers'), (s.citadel ? 1.3 : 1) * s.waveScale, s.wave, Boolean(s.campaign?.canonLock));
+  const told = s.campaign && campaignBoss(s);
+  const boss = s.wave % 5 === 0 ? (told === undefined ? bossForWave(s.wave) : told) : null;
+  const list = pack(level(s), boss, eclipsed(s, 'breakers'), (s.citadel ? 1.3 : 1) * s.waveScale, s.wave, s.campaign?.canonLock ? campaignRisen(s) : undefined);
   hook(s, 'pack', list);
   const gap = Math.min(0.45, 16 / list.length);
   const extra = s.stake >= 1 && s.wave >= 2;

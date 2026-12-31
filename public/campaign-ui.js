@@ -76,7 +76,7 @@ const call = (fn, ...args) => (typeof fn === 'function' ? fn(...args) : undefine
 
 // ---- Words --------------------------------------------------------------------------------------
 
-export const ERA_LABELS = Object.freeze({ '187D': '187 D.', '262D': '262 D.', tales: "Travelers' Tales" });
+export const ERA_LABELS = Object.freeze({ '187D': '187 D.', '262D': '262 D.', '263D': '263 D.', tales: "Travelers' Tales" });
 const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI'];
 const MEDAL_NAMES = Object.freeze({ none: 'No medal', bronze: 'Bronze', silver: 'Silver', gold: 'Gold' });
 export const medalLabel = (medal) => own(MEDAL_NAMES, medal) ?? MEDAL_NAMES.none;

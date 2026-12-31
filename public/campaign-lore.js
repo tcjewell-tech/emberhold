@@ -1,7 +1,11 @@
 // Emberhold campaign lore: speakers, mission scripts, the Salvage Record and the War Table text.
 // Plain data and lookups only. lore/canon.md wins wherever this file and a chapter differ.
-// The fifteen core missions keep to classic canon. Everything from the expansion lives in the
-// four Travelers' Tales, TRAVELER_JOURNAL and the 'traveler_echo' Remembrances.
+// The fifteen missions of Book I keep to classic canon, and Book II (campaign-lore-act5.js, -act6.js) to section 18 of it.
+// Everything else from the expansion lives in the Travelers' Tales, TRAVELER_JOURNAL and the 'traveler_echo' Remembrances.
+
+import { act5Scripts, act5Records } from './campaign-lore-act5.js';
+import { act6Scripts, act6Records } from './campaign-lore-act6.js';
+import { tales2Scripts, TALES2_JOURNAL } from './campaign-lore-tales2.js';
 
 const who = (id, name, title, role, faction, era, tone, colorToken, portrait = id) =>
   ({ id, name, title, role, faction, era, portrait, tone, colorToken });
@@ -32,6 +36,17 @@ export const SPEAKERS = {
   amber_dart: who('amber_dart', 'Sael Venn of Amber', 'Dart', 'Rival Striker', 'amber', '262D', 'grinning, reckless', '--ember', 'dart'),
   azure_anvil: who('azure_anvil', 'Orrin Brask of Azure', 'Anvil', 'Rival Vanguard', 'azure', '262D', 'spare, formal', '--accent', 'anvil'),
   amber_anvil: who('amber_anvil', 'Orrin Brask of Amber', 'Anvil', 'Rival Vanguard', 'amber', '262D', 'hearty, grave', '--ember', 'anvil'),
+
+  // Book II, 263 D.
+  joss: who('joss', 'Joss Pellow', 'Boatman', 'Rows the green boat, and blows its horn', 'travelers', '263D', 'wary, plain', '--good'),
+  ilka: who('ilka', 'Ilsabet Rusk', 'Ilka', 'Steers the blue boat. A Keeper once', 'azure', '263D', 'level, private', '--accent'),
+  bess: who('bess', 'Bess Varrow', 'Bosun', 'Bosun of the amber boat', 'amber', '263D', 'very loud, kind', '--ember'),
+  provident: who('provident', 'The Provident', 'Sky-barge', 'It speaks in Nell Wick\'s voice, in pieces', 'compact', '263D', 'flat, patient', '--gold'),
+  chorus: who('chorus', 'The Chorus', 'The eighty-six', 'Everyone the fire did not remember', 'tide', '263D', 'all at once', '--arcane'),
+  hollow_star: who('hollow_star', 'The Hollow Star', 'Apex Tyrant', 'The hole where the heart was', 'tide', '263D', 'wordless', '--bad'),
+  kestrel: who('kestrel', 'Kestrel', 'Skirmisher', "Travelers' tale hero", 'travelers', 'tales', 'brisk, airy', '--accent'),
+  loom: who('loom', 'Loom', 'Lock-keeper', "Travelers' tale hero", 'travelers', 'tales', 'slow, steady', '--accent'),
+  vesper: who('vesper', 'Vesper', 'Bio-alchemist', "Travelers' tale hero", 'travelers', 'tales', 'soft, curious', '--good'),
 
   // The Tide.
   sovereign: who('sovereign', 'The Ash Sovereign', 'Third Tyrant', 'The only thing in the Tide with a will', 'tide', 'both', 'many voices, gentle', '--arcane'),
@@ -1219,6 +1234,9 @@ export const MISSION_SCRIPTS = {
     ],
   },
 
+  ...act5Scripts(say),
+  ...act6Scripts(say),
+
   // ----------------------------------------------------------------------------------------
   // Travelers' Tales. Expansion side-expeditions, told by the boat crews and sworn to by nobody.
   // ----------------------------------------------------------------------------------------
@@ -1520,6 +1538,8 @@ export const MISSION_SCRIPTS = {
       say('traveler', 'sly', "I said it isn't written. Bank the fire. We stand off at dawn."),
     ],
   },
+
+  ...tales2Scripts(say),
 };
 
 // ------------------------------------------------------------------------------------------
@@ -1755,6 +1775,9 @@ export const SALVAGE_RECORDS = {
     ],
     marginNote: 'Ninety Keepers lit the 259 D. fire. Eleven walked off the Rise. T. Lir. A copyist adds: the last line is in a new hand, and a young one.',
   }),
+
+  ...act5Records(record),
+  ...act6Records(record),
 };
 
 // ------------------------------------------------------------------------------------------
@@ -1901,6 +1924,8 @@ export const TRAVELER_JOURNAL = {
     ],
     caveat: 'Strictly hearsay. The Keepers count three Tyrants and no more.',
   },
+
+  ...TALES2_JOURNAL,
 };
 
 // ------------------------------------------------------------------------------------------
