@@ -370,7 +370,7 @@ export async function startServer({
     endGame(rt);
     manager.clearRematchVotes(rt.code);
     const players = [...rt.seats].map(([slot, seat]) => ({ slot, name: seat.playerName, choice: rt.heroChoices.get(slot) }));
-    rt.draft = { d: createDraft({ seed: gameSeed, teams, players }), plan: { ...plan, seed: gameSeed }, keys: new Map([...rt.seats].map(([slot, seat]) => [seat.key, slot])), late: new Set(), sent: '' };
+    rt.draft = { d: createDraft({ seed: gameSeed, teams, players }), plan: { ...plan, seed: gameSeed }, keys: new Map([...rt.seats].map(([slot, seat]) => [seat.key, slot])), late: new Set([...rt.clients].filter((ws) => ws.slot < 0)), sent: '' };
   }
 
   /** What has changed of the draft goes to everyone in the room. */
@@ -381,7 +381,7 @@ export async function startServer({
     for (const ws of rt.clients) send(ws, { t: 'draft', view: draftView(d, ws.slot) });
   }
 
-  /** The draft is made: the match starts on the map voted, with the heroes picked, and those who came in the middle get a bot's seat. */
+  /** The draft is made: the match starts on the map voted, with the heroes picked, and whoever was in the room without a seat gets a bot's. */
   function drafted(rt) {
     const { d, plan, late } = rt.draft;
     rt.draft = null;
@@ -483,6 +483,7 @@ export async function startServer({
   }
 
   function endGame(rt) {
+    if (rt.draft) for (const ws of rt.clients) send(ws, { t: 'draft', view: null });
     Object.assign(rt, { game: null, match: null, paused: false, recorder: null, liveReplay: null, draft: null });
     rt.skipVotes.clear();
     if (rt === main) rt.heroChoices.clear(); // MAIN starts afresh, as it always has
@@ -516,7 +517,6 @@ export async function startServer({
     unseat(rt, ws);
     if (rt.seats.size) return resolveReady(rt);
     clearTimeout(rt.idle);
-    for (const o of rt.clients) if (rt.draft) send(o, { t: 'draft', view: null }); // nobody is left to draft
     endGame(rt);
   }
 
@@ -532,7 +532,6 @@ export async function startServer({
     rt.idle = setTimeout(() => {
       if (rt.seats.size) return;
       if (rt !== main && !rt.clients.size) return dropRoom(rt);
-      for (const ws of rt.clients) if (rt.draft) send(ws, { t: 'draft', view: null });
       endGame(rt);
       tellRoom(rt);
     }, grace * 1000);

@@ -20,6 +20,7 @@ export const FORGE_DEFAULTS = Object.freeze({
   scrap: 60, day: 50, waves: 100, tyrants: false, goal: 'nights', target: 3,
 });
 export const FORGE_LIMITS = Object.freeze({ title: 24, scrap: [0, 500], day: [15, 120], waves: [50, 200] });
+const CORE_DAY = 25; // the shortest day for Take Cores: a Core comes 12 s in and takes 6 s to fill, and dusk ends it
 
 const record = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const whole = (v, [low, high], fallback) => {
@@ -44,7 +45,7 @@ export function sanitizeForge(raw) {
     aspect: hero ? whole(read('aspect'), [0, sim.HERO_ASPECTS[hero].length - 1], 0) : 0,
     banned: Object.keys(sim.STRUCTS).filter(type => banned.includes(type)),
     scrap: whole(read('scrap'), L.scrap, d.scrap),
-    day: whole(read('day'), L.day, d.day),
+    day: whole(read('day'), goal === 'cores' ? [CORE_DAY, L.day[1]] : L.day, d.day),
     waves: whole(read('waves'), L.waves, d.waves),
     tyrants: read('tyrants') === true,
     goal,

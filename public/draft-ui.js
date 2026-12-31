@@ -5,14 +5,14 @@ import { el, btn } from './hud.js';
 
 /**
  * portrait(kind, team, aspect): a canvas of the hero. extra: a node kept at the foot (the loadouts).
- * callbacks: onVote(map), onChoose(kind, aspect), onLock(kind, aspect).
+ * callbacks: onVote(map), onChoose(kind, aspect), onLock(kind, aspect), onLeave().
  */
 export function createDraftUI({ container, portrait, extra = null, callbacks = {} }) {
   const root = el('section', 'draftScreen');
   const title = el('h2');
   const clock = el('b', 'draftClock');
   const head = el('div', 'draftHead');
-  head.append(title, clock);
+  head.append(title, clock, btn('Leave room', () => callbacks.onLeave?.())); // the sheet covers the room's own button, and Escape does not close it
   const note = el('p', 'note');
   note.setAttribute('role', 'status');
   const maps = el('div', 'draftMaps');

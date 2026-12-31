@@ -1753,6 +1753,33 @@ test('a drafting room: the host starts the draft, turns are kept, and the match 
   await Promise.all(socks.map((c) => c.close()));
 });
 
+test('whoever is in the room without a seat when a draft starts gets a bot\'s seat after it', async (t) => {
+  const { port } = await withServer(t);
+  const host = await connect(port), watcher = await connect(port), cut = await connect(port);
+  host.send({ t: 'createRoom', key: 'h', mutators: { draftPick: true } });
+  const { code } = (await host.next(isRoomJoined)).room;
+  for (const [c, key] of [[watcher, 'w'], [cut, 'c']]) {
+    c.send({ t: 'joinRoom', code, key });
+    await c.next(isRoomJoined);
+  }
+  for (const [c, slot] of [[host, 0], [cut, TEAM_SIZE]]) {
+    const told = c.next((m) => isLobby(m) && m.seat === slot, `seat ${slot}`);
+    c.send({ t: 'join', slot });
+    await told;
+  }
+  host.send({ t: 'roomConfig', mutators: { draftPick: true, teams: 1 } }); // Azure's player loses the seat
+  host.send({ t: 'startDraft' });
+  const view = (pred, what) => host.first((m) => m.t === 'draft' && m.view && pred(m.view), what);
+  await view((v) => v.phase === 'map', 'the vote');
+  host.send({ t: 'draft', action: 'vote', map: 0 });
+  await view((v) => v.turn?.slot === 0, 'the pick'); // one team alone bans nobody
+  host.send({ t: 'draft', action: 'lock', kind: 'cinder' });
+  const seats = [(await watcher.first(isJoined, 'the watcher\'s seat')).slot, (await cut.first((m) => isJoined(m) && m.slot < TEAM_SIZE, 'the cut player\'s seat')).slot];
+  assert.deepEqual(seats.map((slot) => slot > 0 && slot < TEAM_SIZE), [true, true], String(seats));
+  assert.notEqual(seats[0], seats[1]);
+  await Promise.all([host.close(), watcher.close(), cut.close()]);
+});
+
 test('a draft goes on past a dropped player, a late joiner gets a seat after it, and a rematch drafts again', async (t) => {
   const ends = firstOneEnds();
   const { port } = await withServer(t, { newGame: ends.newGame });

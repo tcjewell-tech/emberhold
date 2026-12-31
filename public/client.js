@@ -940,7 +940,7 @@ function onState(s) {
   seen.left = left;
   if (s.phase === 'over' && seen.phase !== 'over') {
     const nights = `${s.wave} ${s.wave === 1 ? 'night' : 'nights'}`, played = Boolean(seen.phase); // only a match we saw being played counts
-    $('result').textContent = s.citadel ? 'The Citadel has fallen' : s.winner < 0 ? 'No Ember survives' : `Team ${TEAMS[s.winner].name} ${s.endless ? 'held out longest' : 'wins'}`;
+    $('result').textContent = s.citadel ? (s.winner === team ? 'The Citadel stands' : 'The Citadel has fallen') : s.winner < 0 ? 'No Ember survives' : `Team ${TEAMS[s.winner].name} ${s.endless ? 'held out longest' : 'wins'}`;
     const sub = [s.citadel ? `Citadel: your Ember held for ${nights}` : s.endless ? `Endless mode: the last Ember fell after ${nights}` : s.winner === team ? 'Your Ember holds' : 'Your Ember is lost'];
     if (s.march) [$('result').textContent, sub[0]] = marchResult(s, nights);
     if (s.stake > 0) sub.push(STAKES[s.stake].name);
@@ -2570,6 +2570,7 @@ const draftUI = createDraftUI({
     onVote: (map) => send({ t: 'draft', action: 'vote', map }),
     onChoose: (kind, aspect) => send({ t: 'draft', action: 'choose', kind, aspect }),
     onLock: (kind, aspect) => send({ t: 'draft', action: 'lock', kind, aspect }),
+    onLeave: () => send({ t: 'leaveRoom' }),
   },
 });
 

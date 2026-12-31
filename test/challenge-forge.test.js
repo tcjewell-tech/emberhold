@@ -117,6 +117,18 @@ test('forged goals count Tyrants, Cores and Relics, and grant medals from the ma
   assert.equal(createScenarioStore(null).get('forge'), null, 'no scorecard of the official kind');
 });
 
+test('a challenge to take Cores has days long enough to take one', () => {
+  assert.equal(sanitizeForge({ goal: 'cores', day: 15 }).day, 25);
+  assert.equal(sanitizeForge({ goal: 'nights', day: 15 }).day, 15);
+  const s = forge({ goal: 'cores', target: 1, day: 15 });
+  Object.assign(s, { wave: 1, phase: 'day', timer: s.dayLength, coreSpawned: false });
+  for (let n = 0; n < s.dayLength * 60 && s.phase === 'day'; n++) {
+    if (s.core) for (const h of s.heroes) if (h.team === 0) Object.assign(h, { x: s.core.x + h.i * 8, y: s.core.y });
+    step(s, []);
+  }
+  assert.equal(evaluateScenarioMedal('forge', s).value, 1);
+});
+
 test('a forged match is the same from the same seed, and its replay plays back exactly', () => {
   const opts = forgeOpts({ ...FORGE_DEFAULTS, tyrants: true, eclipse: 'volatile', day: 15 }, { kind: 'dart' });
   const live = createGame(91, opts);
