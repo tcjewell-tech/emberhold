@@ -637,18 +637,21 @@ wave.
 
 ## Trophies, titles and the Codex
 
-There are 92 trophies, kept on that computer, in seven categories: First Steps, Combat, World +
-Siege, Heroes, Maps + Mastery (the maps, the new structures, scenario medals, Blueprints and
-replays, and eight for the campaign: one for each of Book I's five parts, the 12 Salvage
-Records of Book I, its last chapter on Iron Vow, and the first four Tales), Chronicles (the lore you have read), and Endless +
-Secrets. Seven of them are secret and show only a hint until they are unlocked. Emberlord, for every
-other trophy, needs the other 91. One unlocked slides in at the side of the screen, and the end screen lists the ones
-that match unlocked. **Trophies** (top right, or U, on hero select too) opens the Codex: how far
-along you are, the three trophies nearest to done, every trophy by category with its progress,
-and the Ember Stakes you have opened.
+There are 124 trophies, kept on that computer, in seven categories: First Steps, Combat, World +
+Siege, Heroes, Maps + Mastery (the maps, the new structures, Challenge medals, the Expedition,
+drafts, loadouts, Blueprints and replays, and 14 for the campaign: Book I's five parts, its 12
+Salvage Records, its last chapter on Iron Vow and the first four Tales; Book II's Act V, First Thaw,
+First Thaw on Iron Vow, its 10 Salvage Records and its two Tales; and a mission won after you blow
+Level), Chronicles (the lore you have read), and Endless + Secrets. Ten of them are secret and show
+only a hint until they are unlocked. Emberlord, for every other trophy, needs the other 123. One
+unlocked slides in at the side of the screen, and the end screen lists the ones that match unlocked.
+**Trophies** (top right, or U, on hero select too) opens the Codex: how far along you are, the three
+trophies nearest to done, every trophy by category with its progress, and the Ember Stakes you have
+opened.
 
-Trophies open titles, at 0, 1, 5, 10, 15, 20, 30, 48, 64 and all 92: Spark, Kindled, Ember Guard,
-Siegebreaker, Eclipse Walker, Warden of Ash, Ashen Sovereign, Flame Architect, Chronicler, Grand Emberlord. Pick any that is open in the
+Trophies open titles, at 0, 1, 5, 10, 15, 20, 30, 48, 64, 92, 95, 110 and all 124: Spark, Kindled, Ember Guard,
+Siegebreaker, Eclipse Walker, Warden of Ash, Ashen Sovereign, Flame Architect, Chronicler, Grand Emberlord,
+Thawbearer, Barge Captain, Hearthstar Sovereign. Pick any that is open in the
 Codex; it shows on hero select and beside your hero's name in a match (in full in its tooltip).
 **Reset progress** erases every trophy and Chronicle entry, on a second click within four seconds. **Export profile**
 writes your progress (trophies, Chronicles, title and Daily Run best) as one line of text to copy; **Import
@@ -656,7 +659,7 @@ profile** on another browser merges it in, keeping the earlier unlock and the hi
 An import cannot be undone.
 
 Only what your own hero does while you are in its seat counts: not what a bot did there before
-you joined, and nothing while the connection is down.
+you joined, and nothing while the connection is down. A Challenge a player made gives no trophies.
 
 ### Lore Fragments and the Chronicles
 
@@ -665,8 +668,10 @@ walk over it to read it. One lies somewhere on the map from 16 seconds into each
 by wrecks and Scrap drops you scavenge, a Convoy destroyed, a boss killed, a shrine's offering, a
 whole Core capture and a Phantom Fog night. Each lies for 75 seconds, at most four at once, and
 shows as a violet dot on the minimap. Other entries are found just by playing: a Relic or Duo
-Synergy taken, and the hero, the Eclipse, the bosses and the specialists of a night you survive.
-Each find shows a badge (`Lore: <title>`). The 99 entries, one of them secret, are kept with your
+Synergy taken, and the hero, the Eclipse, the bosses and the specialists of a night you survive. Five pages of the Long
+Thaw come from a Hearth Lamp you build, a Mooring Anchor your team opens, an Expedition stage cleared,
+a Trio Resonance and a match won.
+Each find shows a badge (`Lore: <title>`). The 104 entries, one of them secret, are kept with your
 trophies; switch the Codex to **Chronicles** to read them by shelf (World + Shrines, Heroes,
 Relics + Synergies, Bestiary, Eclipses, Field Notes + Origins). An entry not yet found says where to look.
 The [Story Campaign](#story-campaign) has no Lore Fragments and opens no entries: its pages are the Salvage Records.

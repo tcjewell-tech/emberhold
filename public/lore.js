@@ -31,6 +31,7 @@ const sections = {
   specialists: { category: 'bestiary', kind: 'enemy', icon: 'skull' },
   eclipses: { category: 'eclipses', kind: 'eclipse', icon: 'moon' },
   field_notes: { category: 'field_notes', kind: 'note', icon: 'scroll' },
+  thaw: { category: 'field_notes', kind: 'thaw', icon: 'scroll' },
   origin: { category: 'field_notes', kind: 'origin', icon: 'core' },
 };
 
@@ -41,8 +42,8 @@ function section(group, rows) {
   }));
 }
 
-// lore/canon.md wins wherever an entry differs. The expansion is outside that canon, so its entries are hearsay from the
-// boats, as in campaign-lore.js's Travelers' Tales.
+// lore/canon.md wins wherever an entry differs. What its section 18 does not name of the expansion is outside that canon, so
+// those entries are hearsay from the boats, as in campaign-lore.js's Travelers' Tales. The 'thaw' five are section 18's own.
 export const LORE_ENTRIES = [
   ...section('maps', [
     ['glacier', 'Glacier Basin', 'Azure boat, sounding log',
@@ -259,6 +260,18 @@ export const LORE_ENTRIES = [
       'At dusk I laid the tin against the slag. A crowd of voices came up through it, and hers was one of them. All of them said the same thing. Come home.'],
     ['5', 'V · The Reply', 'Surveyor’s pocketbook',
       'Tonight I rang the bell at the Hearthwell. From below came the two quick knocks we used to share through the nursery wall. The Keepers have asked me to sleep on the boat.'],
+  ]),
+  ...section('thaw', [ // each has a cause of its own in achievements.js
+    ['hearth_lamp', 'The Hearth Lamp', 'Bess Varrow, bosun of the amber boat',
+      'You light it from the whole fire and set it on slag, and the fire’s light goes where the lamp goes. The Tide will not come up through lit ground. We put one on each old seat and lit all three in one breath.', 'flame'],
+    ['sun_cradle', 'The Sun-Cradle', 'Maren Holt, on the back of the drawing',
+      'A frame to hold a fire in the high air. I drew it before I had seen the fire, and gave it up when I learned the weight. In the end we made it out of the old chain cradle, which had carried the Ember once already.', 'blueprint'],
+    ['lockers', 'Ninety-One Lockers', 'The Provident’s log',
+      'Stores ran out in the third year. Decks, bulkheads and six ballast coils have since been cut up and dropped. The lockers have not been touched. They were entered as belongings and not as stores.', 'convoy'],
+    ['graft', 'The Graft', 'Patch, notes on a pear',
+      'Cut two living things, hold them together, and wait for them to heal. If it takes, they are one tree. This one has two doors. Go down by the fire on the barge and you may stand up again by the fire on the Rise.', 'bramble'],
+    ['vigil', 'The Thaw Vigil', 'Tamsin Lir, Hearthkeeper',
+      'The holds still keep their matches, as drill and as remembrance. A fire that falls is banked, and lit again from the tree in the morning. Nobody strikes anything. The youngest Keeper waters the pear.', 'flag'],
   ]),
   ...section('origin', [
     ['first_ember', 'The First Ember', 'Scratched under Maren Holt’s anvil',

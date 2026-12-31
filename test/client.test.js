@@ -133,7 +133,7 @@ test('the page has the trophy, pause, mode and end-screen pieces, and the client
   assert.ok(client.includes('sound.pauseMusic(') && client.includes('gamepad.poll(now)'), 'a pause stops the music, and the controller is read every frame');
   // Trophies and the chart count only the snapshots of a seat the server has confirmed: both calls sit inside that test, and nowhere else.
   const gated = client.slice(client.indexOf('if (slot >= 0 && confirmed)'), client.indexOf('hear(m.s);'));
-  for (const call of ['telemetry.observe(trophySnap, m.s, slot)', 'trophies.observe(trophySnap, m.s, slot, { orders: builder.list(), pinged: localPinged })']) {
+  for (const call of ['telemetry.observe(trophySnap, m.s, slot)', 'trophies.observe(trophySnap, m.s, slot, { orders: builder.list(), pinged: localPinged, level: localLevel,']) {
     assert.ok(gated.includes(call) && client.split(call).length === 2, `${call} is made once, for a confirmed seat`);
   }
   const join = client.match(/takeSeat\(\{ t: 'join', slot: i, key,([^}]+)\}\)/)[1];
@@ -362,7 +362,7 @@ test('blueprints, the Replay Theater and scenarios are wired and counted for the
   assert.ok(client.includes("trophies.recordExternal('blueprint_stamp')") && client.includes('bpQueue.enqueue(plan.orders)'), 'a stamp queues its pieces and counts');
   assert.ok(client.includes('createReplayPlayer(replay, { createGameFn: createGame, stepFn: step })'), 'a replay is played through the sim itself');
   assert.ok(client.includes("trophies.recordExternal('replay_watch')"), 'watching one counts');
-  assert.ok(client.includes("trophies.recordExternal('scenario_medal', { medal: r.medal })") && client.includes('evaluateScenarioMedal(s.scenario, s)'), 'a medal counts');
+  assert.ok(client.includes("trophies.recordExternal('scenario_medal', { medal: r.medal, golds:") && client.includes("trophies.recordExternal('loadout_save')") && client.includes('evaluateScenarioMedal(s.scenario, s)'), 'a medal counts');
   assert.ok(client.includes("latest.sandbox === true") && client.includes("send({ t: 'sandboxCmd', cmd })"), 'the sandbox drawer shows only for a sandbox and sends its commands');
   for (const ui of ['createRoomLobbyUI', 'createLeaderboardUI', 'createRosterUI', 'createBlueprintUI', 'createKillFeedUI', 'createSpectatorUI', 'createPostMatchUI', 'createProfileTransferUI', 'createReplayTheaterUI', 'createTutorialUI', 'createScenariosUI', 'createSandboxUI']) {
     assert.ok(client.includes(`${ui}({`), `the client builds ${ui}`);
@@ -491,7 +491,7 @@ test('lore fragments are drawn, heard and mapped, and the Codex reads the Chroni
   assert.match(client, /^import \{[^}]*\bLORE_FRAGMENT_DEF\b[^}]*\} from '\.\/sim\.js';/m, 'and imports it: without it the help sheet throws');
   const css = page.slice(page.indexOf('<style>'), page.indexOf('</style>'));
   for (const rule of ['.loreGrid {', '.loreCard {', '.loreCard.done', '.loreCard.secret', '.loreBody {']) assert.ok(css.includes(rule), `index.html styles ${rule}`);
-  assert.ok(page.includes('Trophies 0/92'), 'the trophy button counts all 92');
+  assert.ok(page.includes('Trophies 0/124'), 'the trophy button counts all 124');
 });
 
 test('icons, manifest, social metadata, banners and splash art exist with declared sizes', () => {

@@ -18,6 +18,10 @@ paths:
 - So a bot's work never counts as the player's, `client.js` calls `observe` only when the seat is `confirmed`, has a `trophySnap` (null after join, close, refusal, new match) and uses `localPinged` (this player's own call). A structure has no builder, so it is ours when it appears where we ordered it (`orders`).
 - Things earned outside a match come through `recordExternal`.
 - A campaign match gives no win, Stake or night trophy. See `campaign.md`.
+- A made challenge gives nothing at all: `observe` returns early for it.
+- `scenarioGolds` counts Gold runs, repeats too. The Gold trophies read `goldScenarios`, the list of which challenges, which `client.js` sends whole each time so older Golds count.
+- `drafted` is read once, as a match starts: a host can turn drafts on later. `levelIn` holds the mission's `mapSeed`, so a call to Level lives through a checkpoint retry and does not carry to the next mission.
+- First Thaw has its own row, not Act VI's: a friend in co-op can finish it without the rest of the act.
 - A lore entry is found once, ever, and is kept in the profile string. `consumeLore` gives new ones after `award`.
 
 ## Replays
