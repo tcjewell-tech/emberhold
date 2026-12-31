@@ -61,6 +61,13 @@ Only the picture is predicted, never an outcome. Damage, kills, healing and Scra
 - A room with Draft on (`draft.js`): `join` only takes a seat until the host sends `startDraft`, so such a client has no slot and learns its seat from the lobby's `seat`. `play` (not `begin`) starts every next match, so a rematch drafts again. A seated member is found again by their key; anyone else who enters mid-draft is seated when the match starts. The draft's chance comes from the match's seed, on its own stream.
 - In `MAIN` the roster picks are the client's own until `join` carries them, laid over lobby `heroChoices` for slots no human holds.
 
+## Expedition rooms
+- The run lives in `rt.expedition`, and `lobby` carries it with the slots that are `ready`. The Waystation is the time between two matches: the last stage's match stays in `phase` over until all are ready.
+- All stages of a run share one `rt.match`, so a dropped line finds its seat whichever stage the run has reached.
+- `expeditionActionError` is the one judge of an order, on the server and for the buttons. Orders have their own limit for each heartbeat, because each that works is told to the whole room.
+- Whoever leaves must be counted out (`resolveReady`), or the rest wait for ever.
+- A run's week comes from the server's clock. The client's own clock only names the board its sheet asks for. `saveBoard` drops boards older than five weeks.
+
 ## Solo pause
 - Allowed only with exactly one seat and a live match; a second join clears it. A paused server runs no ticks, drops inputs and repeats the same state with the same `n`.
 - The client must send no input or `place` while paused (it would draw an order that never happens), and steps predictions by 0.

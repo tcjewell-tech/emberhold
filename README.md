@@ -282,6 +282,54 @@ There is no Core and there are no shrines. The top panel shows the Cradle's heal
 whose leg. With **Citadel** ticked too it is a co-op escort: haul it home against the Ash, who also contest
 the ring by day, and a broken Cradle ends the run. The March is never Endless or the Daily Run.
 
+## Expedition
+
+**Expedition** on the hero select screen, beside Campaign, starts a run of three stages. Each stage is three
+nights on another map, with all of you on Team Amber around one Ember against the AI alone, as in a
+Citadel. A different Tyrant comes on the last night of each stage, and the stage is cleared at the dawn
+after it. Lose the Ember and the run is over. Play it alone with four bots, or with up to four friends,
+who come and go as they do in a room: a bot plays whoever leaves, and whoever joins takes a bot's hero
+with everything it carries. Stage 2 goes on where stage 1 stopped, so its first night is the run's fourth.
+
+Your hero, its Relics (empowered ones too) and the Ember's wounds go with you. Structures and Scrap
+stay behind. A quarter of the Scrap you leave, up to 60, becomes **Salvage**, on top of 60 for the stage.
+Stage 2 starts with 200 more Scrap, and stage 3 with 400, to raise a new base with.
+
+Between stages you rest at a **Waystation**. The clock stands still until every player has pressed
+**Set out**. Each player reforges their own hero. The host does the rest, for everybody:
+
+- **Relic Reforge**: swap one of your Relics for one of three on offer. Free, once for each hero at each stop.
+- **Kindling**: 25 Salvage mends the Ember by 300.
+- **Barge Blessings**: three on offer, and each lasts for the rest of the run.
+- **Shroud Vows**: two on offer, and you may swear one. It is a curse for the rest of the run, but every
+  hero can hold one more Relic, and the score is multiplied by 1.4.
+
+| Barge Blessing | Salvage | What it does |
+|---|---|---|
+| Moored Guns | 45 | Every stage starts with two Tier 2 Turrets |
+| Tarred Timbers | 35 | +15% health for everything you build |
+| Ferryman's Coin | 30 | Each hero's first death in a stage costs no respawn wait |
+| Barge Stores | 40 | Every stage starts with 60 more Scrap |
+| Winter Rations | 40 | +15% health for every hero |
+| Black Whetstone | 45 | +10% damage for every hero |
+| Spare Lanterns | 30 | Days last 12 s longer |
+| Dry Tinder | 35 | Every dawn mends the Ember by 100 |
+
+| Shroud Vow | The curse |
+|---|---|
+| Ashen Sky | Every night is an Ash Storm |
+| Bare Ground | Nobody can build Walls |
+| Marked | Two more elites every night, from the first |
+| Early Dusk | Days last 15 s less |
+| Heavy Crown | Tyrants have 40% more health |
+
+The **score** is 200 for each night held, 500 for each Tyrant, half the Ember's health at the end, and
+what the party did (counted as on the leaderboards), times the Vows. The last sheet shows how it adds up.
+
+The **Weekly Expedition** has the same maps, Tyrants and offers for everybody. The week turns on Monday at
+midnight UTC. Its runs are ranked on that week's board, which the server keeps for five weeks. A
+**Free run** is a new one every time and is not ranked.
+
 ## Dawn Relic Draft and Duo Synergies
 
 Day 1 has no draft. From the second day on, every dawn offers your hero three Relics in a tray
@@ -862,6 +910,7 @@ both in code with no in-game sprite or audio files (the seven films, app icons, 
 `public/gamepad.js` reads a controller and `public/telemetry.js` gathers the end screen's chart;
 `public/pings.js`, `public/blueprints.js`, `public/replay.js` and `public/scenarios.js` hold the ping
 wheel and kill feed, the blueprints, the replay format and the scenarios; `public/campaign.js` runs the
-Story Campaign, with its missions, screens, art and sound in the other `public/campaign-*.js` files. Each match wears one of three colour moods (Frostfall, Thaw, Dusk).
+Story Campaign, with its missions, screens, art and sound in the other `public/campaign-*.js` files; `public/expedition.js` holds the Expedition's rules and
+`public/expedition-ui.js` its screens. Each match wears one of three colour moods (Frostfall, Thaw, Dusk).
 Big moments (an Ember falling, a boss going down) throw sparks and shake the screen. Settings has
 "Screen shake: off" to keep the camera still; it starts off if your system asks for reduced motion.

@@ -24,6 +24,7 @@ import {
   createCampaignGame, campaignBegin, campaignStepHook, campaignSnapshot, campaignEvent, campaignFx, campaignLevel,
   campaignEnemyHp, campaignEnemyDmg, campaignScrap, campaignPrey, campaignHurtCradle,
 } from './campaign.js'; // called only while a state has s.campaign, and only from inside functions: the two files import each other
+import { sanitizeStage, beginStage, expeditionLevel, runMult, runSum, hasBlessing, hasVow } from './expedition.js'; // the same, for a state with s.expedition
 
 export { EXTRA_HERO_IDS, THAW_HERO_IDS, CONVOY_DEF, MAP_IDS, MAPS, SCENARIO_IDS };
 export { RELIC_ARCHETYPES, TRIO_RESONANCES, computeTrioResonances };
@@ -392,7 +393,8 @@ export function createGame(seed = 1, opts = {}) {
   if (opts.campaign) return createCampaignGame(seed, { ...opts.campaign, heroChoices: opts.heroChoices });
   const raw = opts.mutators, rules = sanitizeMutators(raw);
   const stake = clamp(Math.trunc(num(opts.stake ?? rules.stake)), 0, STAKES.length - 1);
-  const citadel = opts.citadel === true || rules.citadel;
+  const stage = sanitizeStage(opts.expedition); // a stage of an Expedition run, or null
+  const citadel = opts.citadel === true || rules.citadel || stage !== null;
   const teams = citadel ? 1 : rules.teams;
   const day = Number.isFinite(raw?.dayLength) ? rules.dayLength : dayLength(stake);
   const scrap = Number.isFinite(raw?.startScrap) ? rules.startScrap : stake >= 5 ? 45 : START_SCRAP;
@@ -417,7 +419,7 @@ export function createGame(seed = 1, opts = {}) {
     // undefined out. Here and on every entity they stand in the snapshot's order.
     sandbox: undefined, scenario: undefined, scenarioProgress: undefined, disabledStructs: undefined, campaign: undefined,
     hazards: undefined, zones: undefined, convoy: undefined, solar: undefined, lore: undefined, loreSpawned: undefined, dusk: undefined, convoySpawned: undefined,
-    onlyEclipse: undefined, tideLevel: undefined, march: opts.march === true || rules.march ? createMarch(citadel) : undefined,
+    onlyEclipse: undefined, tideLevel: undefined, march: !stage && (opts.march === true || rules.march) ? createMarch(citadel) : undefined, expedition: undefined,
     trail: rules.lagComp ? [] : undefined, // where the heroes stood in the last few ticks, for lag compensation (recordPositions); it stays off the wire
   };
   if (s.march) Object.assign(s, { endless: false, daily: '' });
@@ -425,7 +427,7 @@ export function createGame(seed = 1, opts = {}) {
   if (opts.sandbox === true) s.sandbox = true;
   for (let team = 0; team < TEAMS.length; team++) {
     HERO_IDS.forEach((base, k) => {
-      const i = team * TEAM_SIZE + k, choice = opts.heroChoices?.[i];
+      const i = team * TEAM_SIZE + k, choice = stage?.kit?.[i] ?? opts.heroChoices?.[i]; // a carried hero stays who it was
       const kind = ALL_HERO_IDS.includes(choice?.kind) ? choice.kind : base;
       const aspect = Number.isInteger(choice?.aspect) && choice.aspect > 0 && choice.aspect < HERO_ASPECTS[kind].length ? choice.aspect : undefined;
       const def = heroDef({ kind, aspect }), hp = def.hp, shield = def.shield?.max ?? 0;
@@ -443,6 +445,7 @@ export function createGame(seed = 1, opts = {}) {
     });
   }
   spawnWrecks(s);
+  if (stage) beginStage(s, stage, { grantRelic, addStruct, dealDraft });
   return s;
 }
 
@@ -541,7 +544,7 @@ export function snapshot(s) {
     sandbox: s.sandbox, ...(s.scenario && { scenario: s.scenario }), scenarioProgress: rounded(s.scenarioProgress), disabledStructs: s.disabledStructs,
     campaign: s.campaign && campaignSnapshot(s),
     hazards: rounded(s.hazards), zones: rounded(s.zones), convoy: rounded(s.convoy), solar: s.solar,
-    lore: rounded(s.lore), loreSpawned: s.loreSpawned, tideLevel: s.tideLevel, march: rounded(s.march),
+    lore: rounded(s.lore), loreSpawned: s.loreSpawned, tideLevel: s.tideLevel, march: rounded(s.march), expedition: s.expedition,
     pending: s.spawn.length,
   });
 }
@@ -1053,6 +1056,7 @@ function hurtHero(s, h, dmg, team, owner, chill = 0, source) {
     'soaked', 'marked', 'pollen', 'tethered', 'slipstream', 'highGround', 'stationTime', 'pollenTtl', 'phoenixTtl', 'soakSlow']) h[key] = undefined;
   if (hasDuo(h, 'phoenix_protocol')) h.respawn -= SYNERGIES.phoenix_protocol.effect.respawnCut;
   h.stats.deaths++;
+  if (h.stats.deaths === 1 && hasBlessing(s, 'ferry')) h.respawn = 0;
   const deaths = s.matchStats.deaths;
   deaths.push([Math.round(h.x), Math.round(h.y), h.team, h.i, r2(s.t)]);
   if (deaths.length > 64) deaths.shift();
@@ -1188,6 +1192,9 @@ export function moveHero(s, h, dx, dy, dt = 1 / 60) {
   keepIn(h, HERO_R);
 }
 
+/** A new piece's health before its builder's Relics. The client asks too, for its stand-in. */
+export const structBaseHp = (s, type) => STRUCTS[type].hp * runMult(s, 'structHp');
+
 export function buildCost(kind, type, h = null) {
   return Math.round(STRUCTS[type].cost * (kind === 'cog' ? 0.75 : 1) * relicBonus(h, 'fortifier', 0.85));
 }
@@ -1233,7 +1240,7 @@ export function canBuild(s, i, type, cx, cy) {
 function tryBuild(s, h, b) {
   if (canBuild(s, h.i, b.type, b.cx, b.cy) !== null) return;
   let st = structAt(s, b.cx, b.cy);
-  const base = STRUCTS[b.type].hp;
+  const base = structBaseHp(s, b.type);
   const baseHp = st ? st.max / tier(st) : base;
   const nextTier = st ? (st.tier ?? 1) + 1 : 1;
   const paid = st ? upgradeCost(h.kind, b.type, nextTier, h) : buildCost(h.kind, b.type, h);
@@ -1747,7 +1754,7 @@ function dealDraft(s, h, cap = 6) {
     }
     return;
   }
-  if (h.relics.length < cap) h.draft = { choices: rollRelics(s, h), rerolls: 1 };
+  if (h.relics.length < Math.min(8, cap + (s.expedition?.vows.length ?? 0))) h.draft = { choices: rollRelics(s, h), rerolls: 1 }; // each Shroud Vow is one more slot
   else {
     const choices = Object.keys(MASTERY_CHOICES).filter((id) => id !== 'empower' || h.relics.some((r) => !isEmpowered(h, r)));
     h.draft = { choices, rerolls: 0, mastery: true };
@@ -2199,7 +2206,7 @@ function updateStructs(s, dt) {
 // ---------------------------------------------------------------- AI enemies
 
 /** How hard tonight is: the night's number, or in endless mode ENDLESS_PACE of the way from night to night, so it climbs slowly. */
-const level = (s) => (s.campaign ? campaignLevel(s) : s.endless || s.citadel ? 1 + (s.wave - 1) * ENDLESS_PACE : s.wave);
+const level = (s) => (s.campaign ? campaignLevel(s) : s.expedition ? expeditionLevel(s) : s.endless || s.citadel ? 1 + (s.wave - 1) * ENDLESS_PACE : s.wave);
 
 // Past level five, raise the pressure per enemy instead of growing the spawn queue faster.
 const enemyScale = (s, growth, late) => 1 + growth * Math.max(0, level(s) - 1) + late * Math.max(0, level(s) - 5) * (s.endless || s.citadel ? 1.8 : 1);
@@ -2253,7 +2260,7 @@ function spawnPoint(s, team, type, fixedAngle = null) {
 
 export function spawnEnemy(s, type, team, x, y, elite = null) {
   const def = ENEMIES[type], armored = def.boss && s.stake >= 4;
-  const hp = def.hp * enemyScale(s, 0.25, 1) * (ELITES[elite]?.hpMult ?? 1) * (armored ? 1.35 : 1) * (s.campaign ? campaignEnemyHp(s, def) : s.march ? marchTide(s) : 1);
+  const hp = def.hp * enemyScale(s, 0.25, 1) * (ELITES[elite]?.hpMult ?? 1) * (armored ? 1.35 : 1) * (s.campaign ? campaignEnemyHp(s, def) : s.march ? marchTide(s) : 1) * (def.boss ? runMult(s, 'tyrantHp') : 1);
   const e = { id: s.nextId++, type, team, x, y, hp, max: hp, cd: 0, stun: 0,
     slam: undefined, brood: undefined, blink: undefined, shield: undefined, elite: undefined, frost: undefined, brittle: undefined, deepBrittle: undefined,
     shred: undefined, burn: undefined, root: undefined, snared: undefined, fuse: undefined, channel: undefined, hex: undefined, tunnel: undefined,
@@ -3108,6 +3115,7 @@ function twinMoon(s, list) {
 }
 
 function upcomingEclipse(s, wave) {
+  if (hasVow(s, 'ash')) return 'ash_storm';
   const due = s.stake >= 3 ? wave % 2 === 0 : wave % 3 === 0 || (s.endless && wave >= 12 && wave % 2 === 0);
   if (!due) return null;
   if (ECLIPSE_IDS.includes(s.onlyEclipse)) return s.onlyEclipse;
@@ -3199,12 +3207,12 @@ export function startNight(s) {
   if (eclipse) s.eclipse = s.lastEclipse = eclipse;
   if (s.eclipse === 'phantom_fog') spawnAmbientLore(s, 'fog', 2);
   s.dusk = s.t;
-  const boss = s.wave % 5 === 0 ? bossForWave(s.wave) : null;
+  const boss = s.expedition ? (s.wave === s.expedition.last ? s.expedition.tyrant : null) : s.wave % 5 === 0 ? bossForWave(s.wave) : null;
   const list = pack(level(s), boss, eclipsed(s, 'breakers'), (s.citadel ? 1.3 : s.march ? MARCH.tide.size : 1) * s.waveScale, s.wave, Boolean(s.campaign?.canonLock));
   hook(s, 'pack', list);
   const gap = Math.min(0.45, 16 / list.length);
   const extra = s.stake >= 1 && s.wave >= 2;
-  const count = (s.wave >= 10 ? 3 : s.wave >= 6 ? 2 : s.wave >= 3 || extra ? 1 : 0) + Number(extra);
+  const count = (s.wave >= 10 ? 3 : s.wave >= 6 ? 2 : s.wave >= 3 || extra ? 1 : 0) + Number(extra) + runSum(s, 'elites');
   // Space the elite slots through the pack so later waves include ranged and heavy elites.
   const slots = new Set(Array.from({ length: count }, (_, i) => Math.floor((i + 0.5) * list.length / count)));
   const elites = s.campaign?.era === '187D' ? ELITE_IDS.filter((id) => id !== 'frost') : ELITE_IDS;
@@ -3239,6 +3247,7 @@ export function startDay(s) {
   if (s.zones) for (const z of s.zones) if (z.kind === 'living_grove') z.ttl = 0; // a grove lasts the day and the night it was grown in
   s.coreSpawned = false;
   s.shrineSpawned = false;
+  if (s.expedition) s.teams[0].ember.hp = Math.min(s.teams[0].ember.max, s.teams[0].ember.hp + runSum(s, 'dawnMend'));
   if (s.wave >= 1) {
     for (const h of s.heroes) {
       if (s.teams[h.team].alive) dealDraft(s, h);
@@ -3689,6 +3698,9 @@ export function step(s, inputs, dt = 1 / 60) {
   if (livingCount <= (s.endless || s.citadel || s.campaign ? 0 : 1)) {
     s.phase = 'over';
     s.winner = livingCount ? livingLast : s.endless && !s.citadel && beforeCount === 1 ? beforeLast : -1;
+  } else if (s.expedition && s.phase === 'day' && s.wave >= s.expedition.last) { // the stage's Tyrant is down and it is dawn: on to the Waystation
+    s.phase = 'over';
+    s.winner = 0;
   }
   const end = s.march && marchEnd(s);
   if (end) Object.assign(s, { phase: 'over', winner: end.winner });

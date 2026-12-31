@@ -46,6 +46,7 @@ One code path: the server is always authoritative, solo play included. Humans an
 | `public/scenarios.js`, `replay.js`, `blueprints.js`, `pings.js` | Tutorial and challenges, replays, blueprints, ping wheel. |
 | `public/achievements.js`, `lore.js` | Trophies; Chronicles and lore fragments. |
 | `public/campaign*.js` | Story Campaign: engine, mission packs, lore, UI, art. |
+| `public/expedition.js`, `expedition-ui.js` | Expedition: the run's record, Waystation, Blessings and Vows; its screens. |
 | `public/hud.js`, `theater.js` | Client sheets (DOM builders). |
 | `public/art*.js`, `sound*.js` | Procedural painting and sound. |
 | `public/touch.js`, `gamepad.js` | Touch and controller input. |

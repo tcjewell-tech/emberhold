@@ -624,7 +624,7 @@ export function createAchievementStore(storage) {
       // The most held at once, over every match: kept for trophies to come.
       add(stats, 'relics', size(me.relics) - stats.relics);
       add(stats, 'synergies', duos - stats.synergies);
-      const over = cont && prev.phase !== 'over' && next.phase === 'over', story = !!next.campaign, won = over && !story && next.winner === me.team; // a campaign mission is scripted: it wins no match trophy and clears no Stake
+      const over = cont && prev.phase !== 'over' && next.phase === 'over', story = !!next.campaign, won = over && !story && !next.expedition && next.winner === me.team; // a campaign mission is scripted, and an Expedition's stage is a third of a run: neither wins a match trophy nor clears a Stake
       if (over && MAP_IDS.includes(next.map) && !stats.mapsSeen.includes(next.map)) { stats.mapsSeen.push(next.map); dirty = true; }
       if (over) {
         discover(loreIdFor('map', next.map));
