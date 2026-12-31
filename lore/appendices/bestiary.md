@@ -61,6 +61,24 @@ to batter is a Breaker standing on iron.
 *In play:* 260 health, speed 60, a melee hit of 25 0.8 times a second, three times as much
 against structures; Breakers join the wave from night 3 in a normal match (night 4 in Endless and Citadel), twice as many under an Iron Tide.
 
+### Cinder-Spire
+
+Ash that learned about stakes. It is tall and thin and does not hurry. It stops, stoops, and
+plants a black stone upright in the slag as a Keeper drives a vow, and everything near the stone
+runs. First seen on the twenty-ninth night of the sixteenth Citadel. Break the stone first.
+
+*In play:* 120 health, speed 65, from night 5. Every 14 seconds it plants an obelisk with 90
+health that lasts 12 seconds and makes AI enemies within 160 units 25% faster.
+
+### Mire-Dragger
+
+Ash that learned about ropes. It is low and wide. It throws a line of wet ash, digs its heels in
+and hauls. It had watched the boats' crews pull people out of its way for four weeks. It has never
+been in a boat, though, and does not know what to do when the line goes slack.
+
+*In play:* 110 health, speed 85, from night 6. Every 7 seconds it ropes a hero within 190 units and
+pulls for 2 seconds.
+
 ## How the Tide grows
 
 The Tide counts the nights. The longer a fire sits in one seat, the more of the husk wakes to
@@ -175,6 +193,26 @@ has to a voice. What it wants, the few who have stood close enough say, is to be
 *In play:* 2,400 health, speed 62, a melee hit of 34 and 1.8 times that against structures;
 every 5 seconds it steps up to 160 units towards the nearest hero (Walls and the shore stop it)
 and bursts 145 units out, taking 40 points of shield before it hurts. Its ring is violet.
+
+### The Chorus
+
+*(Spoilers for Book II.)* Not a Tyrant, though it came on a Tyrant's night. The eighty-six of the
+Expedition who were not remembered had been kept by the ash that covered them. On the thirtieth
+night of the sixteenth Citadel they got up in one body to answer the *Provident*'s recall. They
+stood as Anvil stands, ran as Dart runs and knelt as Patch kneels. Orrin Brask read them the
+manifest, and they answered to their names.
+
+*In play:* 2,600 health, speed 50. Every 8 seconds it changes stance: Anvil's takes less than half
+damage, Dart's is faster, Patch's heals.
+
+### The Hollow Star
+
+*(Spoilers for Book II.)* The ring of dark the Sovereign wore, after the Sovereign had let go. It
+is the hole in the star where the heart was: the wanting, with nobody in it. Three pieces of the
+Shroud turn round it. Three horns blown level broke them.
+
+*In play:* 2,500 health, speed 44. Three rings of 220 health each turn round it and stop shots.
+Every 7 seconds it sweeps a beam 380 units long.
 
 ## What the Tide leaves behind
 
