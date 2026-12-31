@@ -105,7 +105,7 @@ export const ACHIEVEMENTS = [
   A('caldera_survivor', 'Ash Walker', 'Win, or reach Night 5 with your Ember standing, on Cinder Caldera.', 'mastery_worlds', 'fire', 1),
   A('ruin_tactician', 'Ruin Tactician', 'Win a match on Sunken Ruin.', 'mastery_worlds', 'wall', 1),
   A('spire_stalker', 'Spire Stalker', 'Win a match on Overgrown Spire.', 'mastery_worlds', 'bramble', 1),
-  A('marches_victor', 'Low Water', 'Win a match on Sunken Marches.', 'mastery_worlds', 'map', 1),
+  A('marches_victor', 'Low Water', 'Win a match on the Sunk Marches.', 'mastery_worlds', 'map', 1),
   A('barge_victor', 'All Hands', 'Win a match on the Provident Deck.', 'mastery_worlds', 'fort', 1),
   A('rift_victor', 'Down the Crack', 'Win a match on the Hearthvein Rift.', 'mastery_worlds', 'gem', 1),
   A('convoy_raider', 'Convoy Raider', 'Be on the team that destroys an Armored Convoy.', 'mastery_worlds', 'convoy', 1),
