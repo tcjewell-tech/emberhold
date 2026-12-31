@@ -43,13 +43,12 @@ export function cutsceneSpeaker(key) {
 // The player's own rules, in the page's tokens only (no colour is written here). They go in a <style> at the head of
 // <head>, before the page's stylesheet, so the page can override any of them.
 export const CUTSCENE_CSS = `
-.cutscene { position: fixed; inset: 0; z-index: 40; display: grid; grid-template-rows: auto 1fr auto; pointer-events: none; font-family: var(--pix, monospace); color: var(--text); }
+.cutscene { position: fixed; inset: 0; z-index: 40; display: grid; grid-template: auto 1fr auto / minmax(0, 1fr) /* else a long title is wider than a phone, and pushes Skip off it */; pointer-events: none; font-family: var(--pix, monospace); color: var(--text); }
 .cutscene[hidden] { display: none; }
 .cutsceneBar { background: var(--film); min-height: 12vh; display: flex; align-items: center; gap: var(--s16, 16px); padding: var(--s8, 8px) var(--s24, 24px); }
 .cutsceneStage { position: relative; min-height: 0; overflow: hidden; }
 .cutscenePlate { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; }
 .cutscenePlate[hidden] { display: none; }
-.cutscene:has(.cutscenePlate:not([hidden])) { grid-template-columns: minmax(0, 1fr); } /* else a long title makes the stage wider than a phone, and crops the picture and the Skip button */
 .cutsceneTop { border-bottom: var(--in, 2px) solid var(--edge); justify-content: space-between; }
 .cutsceneBottom { border-top: var(--in, 2px) solid var(--edge); }
 .cutsceneHeading { display: flex; flex-direction: column; gap: var(--s4, 4px); min-width: 0; }
