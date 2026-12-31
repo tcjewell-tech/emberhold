@@ -38,7 +38,7 @@ A story mode over the same sim: 23 main missions in two books (Book I: `p1` to `
 ## State
 - `s.campaign` is set only in a campaign match. `s.campaign.rt` belongs to the engine and never goes on the wire.
 - It follows the one-layout rule in `CLAUDE.md`, and so do its beacons.
-- `clock: 'held'` means the day does not run out.
+- `clock: 'held'` means the day does not run out. Give it to every phase that can still be open after a dawn: without it the next night comes 60 seconds later, with its Tyrant.
 - **Canon lock** (`canonLock`, on unless the Traveler's Pack is): only the classic five heroes and 12 classic Relics, no specialist enemies, no convoy, the three later structures disabled, and a Merchant's Anvil becomes a Blood Altar unless the mission names a shrine. A mission may let some of it back in with `works`, `risen` and `thawKit` (the Thaw's Relics and the five's third Aspect). Separately, 187 D. has no Frost elites.
 
 ## Doctrines and upgrades
