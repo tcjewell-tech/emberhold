@@ -657,7 +657,7 @@ const SKY = 'c17_sunk_marches';
 function sky(t, more, mission = {}) {
   const was = getMission(SKY);
   t.after(() => put(was));
-  registerMissionPack([{ id: SKY, map: undefined, eclipse: null, triggers: [], hooks: {}, phases: [{ id: 'a', label: 'A', clock: 'held', objectives: [wait()] }], ...mission }]);
+  registerMissionPack([{ id: SKY, map: undefined, eclipse: null, triggers: [], hooks: Object.fromEntries(Object.keys(was.hooks).map((k) => [k, () => {}])), phases: [{ id: 'a', label: 'A', clock: 'held', objectives: [wait()] }], ...mission }]);
   return createCampaignGame(7, { missionId: SKY, ...more });
 }
 /** A finished structure of ours by the Ember. */
