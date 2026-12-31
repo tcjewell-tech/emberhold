@@ -23,7 +23,7 @@ import { SCENARIO_IDS, createScenarioGame, scenarioStepHook, applySandboxCommand
 import {
   createCampaignGame, campaignBegin, campaignStepHook, campaignSnapshot, campaignEvent, campaignFx, campaignLevel,
   campaignEnemyHp, campaignEnemyDmg, campaignScrap, campaignPrey, campaignHurtCradle,
-  campaignRisen, campaignBoss, classicKit,
+  campaignRisen, campaignBoss, classicKit, doctrineEffect, holdEffect,
 } from './campaign.js'; // called only while a state has s.campaign, and only from inside functions: the two files import each other
 import { sanitizeStage, beginStage, expeditionLevel, runMult, runSum, hasBlessing, hasVow } from './expedition.js'; // the same, for a state with s.expedition
 
@@ -439,7 +439,7 @@ export function createGame(seed = 1, opts = {}) {
         relics: [], empowered: [], draft: null, pendingDrafts: undefined, tempo: undefined, haste: undefined, chill: 0, streak: 0, streakTtl: 0, shotsFired: 0,
         stats: { dmg: 0, heal: 0, scrap: 0, kills: 0, pvp: 0, deaths: 0 },
         drift: undefined, burn: undefined, root: undefined, snared: undefined, jumpCd: undefined, weave: undefined, adrenaline: undefined, warp: undefined, phoenix: undefined, pendingCaps: undefined,
-        godmode: undefined, damageDealtMult: undefined, damageTakenMult: undefined,
+        godmode: undefined, damageDealtMult: undefined, damageTakenMult: undefined, buildMult: undefined,
         soaked: undefined, marked: undefined, pollen: undefined, tethered: undefined, slipstream: undefined, highGround: undefined, stationTime: undefined,
         pollenTtl: undefined, phoenixTtl: undefined, soakSlow: undefined, // these stay off the wire
       });
@@ -509,7 +509,7 @@ export function snapshot(s) {
       stats: { dmg: r2(h.stats.dmg), heal: r2(h.stats.heal), scrap: h.stats.scrap, kills: h.stats.kills, pvp: h.stats.pvp, deaths: h.stats.deaths },
       drift: rounded(h.drift), burn: rounded(h.burn), root: timer(h.root), snared: timer(h.snared),
       jumpCd: timer(h.jumpCd), weave: timer(h.weave), adrenaline: timer(h.adrenaline), warp: timer(h.warp),
-      godmode: h.godmode, damageDealtMult: h.damageDealtMult, damageTakenMult: h.damageTakenMult,
+      godmode: h.godmode, damageDealtMult: h.damageDealtMult, damageTakenMult: h.damageTakenMult, buildMult: h.buildMult,
       soaked: timer(h.soaked), marked: timer(h.marked), pollen: h.pollen, tethered: timer(h.tethered),
       slipstream: timer(h.slipstream), highGround: timer(h.highGround), stationTime: timer(h.stationTime),
     })),
@@ -644,7 +644,7 @@ function lamplit(s, team, target) {
   const L = STRUCTS.lamp;
   for (const st of cache(s).lamps) {
     if (st.team !== team || st.wait > 0) continue;
-    const r = L.revealRadius + (structureAdjacencies(s).byId[st.id]?.counts.forward_bastion ? ADJACENCY_SYNERGIES.forward_bastion.effect.lampRevealBonus : 0);
+    const r = L.revealRadius + doctrineEffect(s, team, 'lampReach') + (structureAdjacencies(s).byId[st.id]?.counts.forward_bastion ? ADJACENCY_SYNERGIES.forward_bastion.effect.lampRevealBonus : 0);
     if (dist2(st.x, st.y, target.x, target.y) <= r * r) return true;
   }
   return false;
@@ -922,6 +922,17 @@ function layDrop(s, x, y, scrap, maxEvict = Infinity) {
   s.wrecks.push({ id: s.nextId++, x, y, scrap, drop: true, dead: undefined });
 }
 
+/** Barge Beacon: the dawn's crate, on the side of the hold that faces mid-map, at the first spot nothing stands on. */
+function lowerCrate(s, team, scrap) {
+  const em = s.teams[team].ember, facing = Math.atan2(ARENA.y - em.y, ARENA.x - em.x);
+  for (const turn of [0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2]) {
+    const x = em.x + Math.cos(facing + turn) * 230, y = em.y + Math.sin(facing + turn) * 230, next = s.nextId;
+    if (structAt(s, cellOf(x), cellOf(y))) continue;
+    layDrop(s, x, y, scrap);
+    if (s.nextId > next) return void addFx(s, 'scrapdrop', x, y, 42, -1);
+  }
+}
+
 const isSolar = s => s.phase === 'day' && (s.solar || s.eclipse === 'solar_flare');
 const scrapMult = (s, T) => (T.goldrush > 0 ? POWERUPS.goldrush.mult : 1) * (isSolar(s) ? ECLIPSES.solar_flare.scrapMult : 1)
   * (s.eclipse === 'tide_surge' ? ECLIPSES.tide_surge.scrapMult : 1) * (s.campaign ? campaignScrap(s, T) : 1);
@@ -1078,6 +1089,7 @@ function hurtStruct(s, st, dmg, owner, team = s.heroes[owner]?.team ?? -1, sourc
         hasDuo(h, 'iron_fortress'))) dmg *= 1 - wallReduction;
   }
   if (st.temper > 0) dmg *= 0.8;
+  if (s.campaign?.doctrine) dmg *= 1 + doctrineEffect(s, st.team, 'structTaken');
   if (st.tier === 3 && s.heroes.some((h) => h.team === st.team && h.alive && trio(h, s).tier3Taken)) dmg *= TRIO_RESONANCES.bastion.effect.tier3Taken;
   if (st.type !== 'spikes' && s.teams[st.team].aegis > 0) dmg *= HEROES.forge.r.structTaken;
   s.matchStats.teams[st.team].mitigated += raw - dmg;
@@ -1197,7 +1209,7 @@ export function moveHero(s, h, dx, dy, dt = 1 / 60) {
 export const structBaseHp = (s, type) => STRUCTS[type].hp * runMult(s, 'structHp');
 
 export function buildCost(kind, type, h = null) {
-  return Math.round(STRUCTS[type].cost * (kind === 'cog' ? 0.75 : 1) * relicBonus(h, 'fortifier', 0.85));
+  return Math.round(STRUCTS[type].cost * (kind === 'cog' ? 0.75 : 1) * relicBonus(h, 'fortifier', 0.85) * (h?.buildMult ?? 1));
 }
 
 export function upgradeCost(kind, type, nextTier, h = null) {
@@ -1213,7 +1225,9 @@ const hostileInCell = (s, team, cx, cy) =>
 
 /** A finished Lamp lets its team build near it, wherever the builder stands, and so does an open Mooring Anchor of a March. */
 const lampReach = (s, team, x, y) =>
-  anchorReach(s, team, x, y) || cache(s).lamps.some((st) => st.team === team && st.wait <= 0 && dist2(st.x, st.y, x, y) <= STRUCTS.lamp.buildRadiusBonus ** 2);
+  anchorReach(s, team, x, y) || cache(s).lamps.some((st) => st.team === team && st.wait <= 0 && dist2(st.x, st.y, x, y) <= lampBuildRadius(s, team) ** 2);
+/** How far from its Hearth Lamps a team may build. The client draws it. */
+export const lampBuildRadius = (s, team) => STRUCTS.lamp.buildRadiusBonus + doctrineEffect(s, team, 'lampReach');
 
 /** Why hero i may not build this here, or null if they may. */
 export function canBuild(s, i, type, cx, cy) {
@@ -1308,6 +1322,11 @@ export function triage(s, h, mx, my) {
 /** Hearth Compass: is its holder out of building reach of its own Ember? */
 const roaming = (s, h) => hasRelic(h, 'hearth_compass') && s.teams[h.team] !== undefined &&
   dist2(h.x, h.y, emberOf(s, h.team).x, emberOf(s, h.team).y) > BUILD_RANGE * BUILD_RANGE;
+/** What water leaves of a hero's pace. The deeper counts, not both; Tidal Charts give part of the loss back. */
+function footing(h, s) {
+  const pace = Math.min(h.soaked > 0 ? 1 - (h.soakSlow ?? RELICS.tidestone.stats.soakSlow) : 1, s ? wade(s, h) : 1);
+  return pace < 1 && s?.campaign ? pace + (1 - pace) * holdEffect(s, h.team, 'water') : pace;
+}
 /** World units a second. Pass the match for the Core blessing and movement direction for Triage. */
 export const heroSpeed = (h, s, mx = 0, my = 0) =>
   heroDef(h).speed * (h.rush > 0 ? POWERUPS.rush.speed : 1) * (s && triage(s, h, mx, my) ? HEROES.patch.triage.speed : 1)
@@ -1315,7 +1334,7 @@ export const heroSpeed = (h, s, mx = 0, my = 0) =>
   * (h.warp > 0 ? 1 + SYNERGIES.time_warp.effect.haste : 1)
   * (h.sprint > 0 && !(h.tethered > 0) ? SPRINT.mult * (aspectExtra(h).sprintMult ?? 1) : 1) * (s && s.teams[h.team]?.coreBuff > 0 ? CORE_BUFF.speed : 1)
   * (h.tempo > 0 ? 1.15 : 1) * (h.haste > 0 ? 1.2 : 1) * (h.slipstream > 0 ? HEROES.loom.undertow.speed : 1)
-  * Math.min(h.soaked > 0 ? 1 - (h.soakSlow ?? RELICS.tidestone.stats.soakSlow) : 1, s ? wade(s, h) : 1) // the deeper water counts, not both
+  * footing(h, s)
   * (s && roaming(s, h) ? 1 + stat(h, 'hearth_compass', 'roamBonus') : 1)
   * (s?.teams[h.team]?.unity > 0 ? UNITY_BUFF.speed : h.chill > 0 ? 0.8 : 1) * relicBonus(h, 'swiftstep', 1.14);
 
@@ -1836,7 +1855,7 @@ function updateHero(s, h, raw, dt) {
     s.teams[h.team].ping = ping;
   }
   if (!h.alive) {
-    h.respawn -= dt;
+    h.respawn -= dt * (1 + holdEffect(s, h.team, 'rescue')); // a faster clock, not a shorter wait: missions tell a fresh fall by RESPAWN
     if (h.respawn <= 0) revive(s, h, true);
     return;
   }
@@ -1884,7 +1903,7 @@ function updateHero(s, h, raw, dt) {
   if (field > 0) {
     if (field >= h.fieldShield || (h.fieldTtl = Math.max(0, h.fieldTtl - dt)) <= 0) {
       h.fieldShield = field;
-      h.fieldTtl = STRUCTS.shield.linger + (field >= STRUCTS.shield.absorb * TIER3 ? 2 : 0);
+      h.fieldTtl = STRUCTS.shield.linger + (field >= STRUCTS.shield.absorb * TIER3 ? 2 : 0) + doctrineEffect(s, h.team, 'shieldLinger');
     }
   } else if (h.fieldTtl > 0) {
     h.fieldTtl = Math.max(0, h.fieldTtl - dt);
@@ -2105,6 +2124,7 @@ function mortarTarget(s, st, range) {
   return target;
 }
 
+const ROOT_REACH = 320; // how far from the Ember the Graft mends a structure
 function updateStructs(s, dt) {
   for (const T of s.teams) {
     T.overclock = Math.max(0, T.overclock - dt);
@@ -2118,6 +2138,7 @@ function updateStructs(s, dt) {
     }
     if (T.ping && (T.ping.ttl -= dt) <= 0) T.ping = undefined; // gone, not null: a team nobody has called to carries no ping in the snapshot
   }
+  const root = s.campaign?.doctrine ? doctrineEffect(s, s.campaign.team, 'rootMend') : 0, hearth = root && s.teams[s.campaign.team].ember;
   for (let k = 0; k < s.structs.length; ) {
     const st = s.structs[k];
     if (st.dead) {
@@ -2131,6 +2152,7 @@ function updateStructs(s, dt) {
     k++;
     if (st.temper > 0 && (st.temper -= dt) <= 0) st.temper = undefined;
     if (s.teams[st.team].unity > 0) st.hp = Math.min(st.max, st.hp + UNITY_BUFF.structRepair * dt);
+    if (root && st.team === s.campaign.team && dist2(st.x, st.y, hearth.x, hearth.y) <= ROOT_REACH ** 2) st.hp = Math.min(st.max, st.hp + root * dt);
     if (st.wait > 0) {
       st.wait = Math.max(0, st.wait - dt);
       if (st.wait > 0) continue;
@@ -2756,7 +2778,8 @@ function updateEnemy(s, e, dt) {
   if (blocks(ahead)) {
     strike(() => {
       hurtStruct(s, ahead, dmg * (canopied(s, ahead) ? 1 : def.structMult || 1) * eclipsed(s, 'structDmg'), -1);
-      if (ahead.type === 'wall' && ahead.tier === 3) hurtEnemy(s, e, STRUCTS.wall.thorns, ahead.team, -1);
+      const thorns = (ahead.type === 'wall' && ahead.tier === 3 ? STRUCTS.wall.thorns : 0) + doctrineEffect(s, ahead.team, 'structThorns');
+      if (thorns) hurtEnemy(s, e, thorns, ahead.team, -1);
     });
     return;
   }
@@ -3262,6 +3285,8 @@ export function startDay(s) {
   }
   spawnWrecks(s);
   if (s.march) marchDawn(s);
+  const crate = s.campaign && holdEffect(s, s.campaign.team, 'crate');
+  if (crate) lowerCrate(s, s.campaign.team, crate); // after the wrecks, which clear the ground of yesterday's
 }
 
 /**

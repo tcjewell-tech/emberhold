@@ -598,6 +598,13 @@
   .ui .tick { display: flex; align-items: flex-start; gap: var(--s4); cursor: pointer; }
   .campRoom { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s8); border: var(--in) solid var(--gold); padding: var(--s4) var(--s8); }
   .campRoomLink { flex: 1; user-select: text; }
+  .campDoctrines { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s12); }
+  .campDoctrine { display: grid; gap: var(--s8); align-content: start; grid-template-rows: auto auto 1fr auto auto; background: var(--well); border: var(--in) solid var(--edge); border-top: var(--out) solid var(--speaker, var(--gold)); padding: var(--s12); }
+  .campDoctrine.chosen { border-color: var(--good); }
+  .campDoctrineWho { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s8); align-items: center; }
+  .ui .campDoctrineDoes { color: var(--good); }
+  .ui .campChoose { padding: var(--s8); }
+  .ui .campBookNote { color: var(--ember); }
   .campTable { grid-template-columns: minmax(0, 400px) minmax(0, 1fr); gap: var(--s16); }
   .campMapCanvas { display: block; width: 100%; aspect-ratio: 1; image-rendering: pixelated; border: var(--out) solid var(--line); background: var(--map); }
   .campMapCanvas.hot { cursor: pointer; }
@@ -676,7 +683,7 @@
   .campReward { display: flex; gap: var(--s8); align-items: baseline; }
   .campRewardLabel { color: var(--dim); } .campReward b { color: var(--gold); }
   @media (max-width: 760px) {
-    .campTable, .campCodex, .campSetup, .campSlots { grid-template-columns: minmax(0, 1fr); }
+    .campTable, .campCodex, .campSetup, .campSlots, .campDoctrines { grid-template-columns: minmax(0, 1fr); }
     #campaignHud { width: min(176px, calc(100% - 16px)); }
     .campHud .campObj.optional { display: none; } /* a phone shows the phase's own objectives only */
   }
@@ -866,7 +873,7 @@
       <header><img class="brandIcon" src="/assets/icon-48.png" width="36" height="36" alt=""><h1>Emberhold</h1><h2 id="selectTitle">Choose your hero and team</h2></header>
     </div>
     <p id="tip">Three teams each guard an Ember. AI enemies attack every night; rival heroes can attack any time. The last Ember standing wins. Bots play every hero nobody picks. From the second dawn you draft a Relic (Day 1 has none: the first comes after Night 1), and a draft you miss waits for you rather than being lost. Two that match make a Duo Synergy.</p>
-    <div id="campaignRow" class="row"><button id="campaignBtn" class="btn primary" title="The story of the Ember, from the Sundering to the Sixteenth Citadel">Campaign</button><button id="expeditionBtn" class="btn primary" title="Three stages on three maps, with your Relics carried from one to the next. A new one every week, with a board">Expedition</button><span id="campaignInfo">Campaign: the story of the Ember, a prologue, four acts and the Travelers' Tales. Expedition: three stages on three maps, and your Relics go with you. Play each alone, or with friends who drop in.</span></div>
+    <div id="campaignRow" class="row"><button id="campaignBtn" class="btn primary" title="The story of the Ember, from the Sundering to the Long Thaw">Campaign</button><button id="expeditionBtn" class="btn primary" title="Three stages on three maps, with your Relics carried from one to the next. A new one every week, with a board">Expedition</button><span id="campaignInfo">Campaign: the story of the Ember, a prologue, two books in six acts, and the Travelers' Tales. Expedition: three stages on three maps, and your Relics go with you. Play each alone, or with friends who drop in.</span></div>
     <div id="modes">
       <label title="Play on until every Ember has fallen. Each night is harder than the last."><input type="checkbox" id="endless"> Endless mode</label>
       <label title="Co-op against the AI alone: every player defends Team Amber's Ember, for as many nights as it lasts."><input type="checkbox" id="citadel"> Citadel</label>

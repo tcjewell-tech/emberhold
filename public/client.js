@@ -1,7 +1,7 @@
 // Emberhold browser client: sends this player's input and draws the snapshots the server
 // sends back. No rules live here: canBuild, moveHero and shotHit are the sim's own, imported
 // to colour the build ghost and to predict this player's own steps, shots and builds.
-import { WORLD, CELL, TEAMS, HEROES, HERO_IDS, HERO_R, EMBER_R, STRUCTS, structBaseHp, ENEMIES, BOSS_IDS, BUILD_RANGE, NO_BUILD_NEAR_RIVAL, SCAV_TIME, scavRange, visible, enemyShieldMax, canBuild, buildCost, refundAmount, structAt, TIER2, TIER3, upgradeCost, SPRINT, CORE_BUFF, SCRAP_DROP, PICKUP_TTL, ECLIPSES, CORE_DEF, LORE_FRAGMENT_DEF, SHRINES, SHRINE_DEF, STAKES, coreContestants, sovereignStep, moveHero, dash, shotHit, heroFireMult, heroSpeed, canCast, harpoonReach, nearestHostile, inArena, ARENA, POWERUPS, RELICS, SYNERGIES, MASTERY_CHOICES, UNITY_BUFF, vanguardLunge, ELITES, heroSynergies, hasRelic, isEmpowered, TEAM_SIZE, teamOf, clamp, dist2, cellOf, ALL_HERO_IDS, heroDef, PINGS, MAP_IDS, MAPS, ECLIPSE_IDS, RELIC_IDS, SHRINE_IDS, HERO_ASPECTS, aspectExtra, computeAdjacencies, ADJACENCY_SYNERGIES, computeTrioResonances, TRIO_RESONANCES, createGame, step, tideArcs } from './sim.js';
+import { WORLD, CELL, TEAMS, HEROES, HERO_IDS, HERO_R, EMBER_R, STRUCTS, structBaseHp, ENEMIES, BOSS_IDS, BUILD_RANGE, NO_BUILD_NEAR_RIVAL, SCAV_TIME, scavRange, visible, enemyShieldMax, canBuild, buildCost, refundAmount, structAt, TIER2, TIER3, upgradeCost, lampBuildRadius, SPRINT, CORE_BUFF, SCRAP_DROP, PICKUP_TTL, ECLIPSES, CORE_DEF, LORE_FRAGMENT_DEF, SHRINES, SHRINE_DEF, STAKES, coreContestants, sovereignStep, moveHero, dash, shotHit, heroFireMult, heroSpeed, canCast, harpoonReach, nearestHostile, inArena, ARENA, POWERUPS, RELICS, SYNERGIES, MASTERY_CHOICES, UNITY_BUFF, vanguardLunge, ELITES, heroSynergies, hasRelic, isEmpowered, TEAM_SIZE, teamOf, clamp, dist2, cellOf, ALL_HERO_IDS, heroDef, PINGS, MAP_IDS, MAPS, ECLIPSE_IDS, RELIC_IDS, SHRINE_IDS, HERO_ASPECTS, aspectExtra, computeAdjacencies, ADJACENCY_SYNERGIES, computeTrioResonances, TRIO_RESONANCES, createGame, step, tideArcs } from './sim.js';
 import { interpolate } from './interp.js';
 import { createTimeline, createPredictor, createGunPredictor, createBuildPredictor, createFxPredictor, createRemovePredictor, createHiddenFireClock, createUnpacker } from './net.js';
 import { PX, TILE, MOODS, GOLD, ALARM, PIPS, setPalette, ground, heroSprite, relicIcon, trioCrestIcon, achievementIcon, createArt } from './art.js';
@@ -22,7 +22,7 @@ import { createForgeStore, encodeForge } from './challenge-forge.js';
 import { createForgeUI } from './forge-ui.js';
 import { createRoomLobbyUI, createLeaderboardUI, createRosterUI, createBlueprintUI, createKillFeedUI, createSpectatorUI, createPostMatchUI, createProfileTransferUI } from './hud.js';
 import { replayDownload, replayOverview, createReplayTheaterUI, createTutorialUI, createScenariosUI, createSandboxUI } from './theater.js';
-import { CAMPAIGN_FILMS, createCampaignStore, loadMissionPacks, nextMissionId } from './campaign.js';
+import { CAMPAIGN_FILMS, createCampaignStore, doctrineEffect, loadMissionPacks, nextMissionId } from './campaign.js';
 import { campaignNote, createCampaignHudUI, createDebriefUI, createWarTableUI } from './campaign-ui.js';
 import { createCampaignArt, drawCampaignWorldOverlay } from './campaign-art.js';
 import { createCutscenePlayer, cutsceneCamera } from './campaign-cutscene.js';
@@ -1171,11 +1171,11 @@ function toggleDraft() {
 const VISION = { hero: 720, ember: 360 }; // how far our heroes (maps.js's HERO_VISION) and our Ember look before brush, pillars and fog cut it
 let sightMemo = { s: null, see: null };
 /** How far a Hearth Lamp shows its team what is hidden (the sim's lamplit): further beside its Forward Bastion partner. */
-const lampSight = (s, st) => STRUCTS.lamp.revealRadius + (links(s).byId[st.id]?.counts.forward_bastion ? ADJACENCY_SYNERGIES.forward_bastion.effect.lampRevealBonus : 0);
+const lampSight = (s, st) => STRUCTS.lamp.revealRadius + doctrineEffect(s, st.team, 'lampReach') + (links(s).byId[st.id]?.counts.forward_bastion ? ADJACENCY_SYNERGIES.forward_bastion.effect.lampRevealBonus : 0);
 /** Our team's finished Lamps: each lets us build round it, wherever we stand. */
 const ourLamps = (s) => s.structs.filter((st) => st.type === 'lamp' && st.team === teamOf(slot) && !(st.wait > 0));
 /** Where our team may build from anywhere, as [centre, radius]: round our Lamps and, in a March, our open Anchors. */
-const buildSpots = (s) => [...ourLamps(s).map((st) => [st, STRUCTS.lamp.buildRadiusBonus]), ...openAnchors(s, teamOf(slot)).map((p) => [p, MARCH.anchorReach])];
+const buildSpots = (s) => [...ourLamps(s).map((st) => [st, lampBuildRadius(s, st.team)]), ...openAnchors(s, teamOf(slot)).map((p) => [p, MARCH.anchorReach])];
 /** null while everything shows; else { hero(i), enemy(id), radar(o) }, worked out once for each snapshot (s: latest). */
 function sightOf(s) {
   const own = slot >= 0 ? s?.heroes[slot] : null;
@@ -2664,6 +2664,7 @@ const campaignHudUI = createCampaignHudUI({
 });
 const debriefUI = createDebriefUI({
   container: $('debriefBox'),
+  store: campaignStore, // the host's save: after chapter 16 the debrief asks it for a doctrine
   callbacks: {
     onAction: (action) => { // the host's: the next mission, or the checkpoint again
       // The next mission starts from our save as it stands now, with what this one earned; the server's own requestNext repeats the old launch.
@@ -2911,7 +2912,7 @@ function nightfall(s, X, Y, shots) {
   for (const [E] of burning(s)) light(X(E.x), Y(E.y) - 6, 230);
   for (const h of s.heroes) if (h.alive) h.i === slot && me.known ? light(X(me.x), Y(me.y) - 6, 150) : light(X(h.x), Y(h.y) - 6, 95);
   for (const st of s.structs) if (st.type === 'turret' || st.type === 'shield' || st.type === 'frost' || st.type === 'arc_beacon' || st.type === 'press') light(X(st.x), Y(st.y), 65);
-    else if (st.type === 'lamp') light(X(st.x), Y(st.y), st.wait > 0 ? 65 : 130);
+    else if (st.type === 'lamp') light(X(st.x), Y(st.y), st.wait > 0 ? 65 : 130 + doctrineEffect(s, st.team, 'lampReach') * PX);
   for (const sh of shots) light(X(sh.x), Y(sh.y), 16);
   ctx.drawImage(shadeCanvas, 0, 0);
 }
@@ -2937,8 +2938,8 @@ function drawGhost(X, Y, now) {
   latest.teams.forEach((T, k) => T.alive && k !== h.team && art.ring(X(T.ember.x), Y(T.ember.y), NO_BUILD_NEAR_RIVAL * PX, 'rgba(255,93,93,0.5)', { gap: 5 })); // no building inside a rival's ring
   const far = buildType === 'turret' && up?.type === 'turret' && (third || up.tier === 3) ? 40 : 0; // a third-tier Turret reaches 40 further
   const lamp = buildType === 'lamp' && STRUCTS.lamp;
-  if (lamp) art.ring(x + TILE / 2, y + TILE / 2, lamp.buildRadiusBonus * PX, 'rgba(255,213,122,0.7)', { gap: 3 }); // what we could build round it, inside what it would show us
-  const reach = (lamp ? lamp.revealRadius : STRUCTS[buildType].range ?? STRUCTS[buildType].radius) + far; // a Turret's or an Arc Beacon's reach, a Shield Generator's field, what a Press mends
+  if (lamp) art.ring(x + TILE / 2, y + TILE / 2, lampBuildRadius(latest, h.team) * PX, 'rgba(255,213,122,0.7)', { gap: 3 }); // what we could build round it, inside what it would show us
+  const reach = (lamp ? lamp.revealRadius + doctrineEffect(latest, h.team, 'lampReach') : STRUCTS[buildType].range ?? STRUCTS[buildType].radius) + far; // a Turret's or an Arc Beacon's reach, a Shield Generator's field, what a Press mends
   if (reach) art.ring(x + TILE / 2, y + TILE / 2, reach * PX, 'rgba(125,255,168,0.6)', { gap: 3 });
 }
 
