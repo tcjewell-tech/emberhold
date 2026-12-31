@@ -156,11 +156,11 @@ const stakeShort = (n) => (STAKES[n]?.name ?? `Stake ${n}`).split(' · ')[0];
 
 export const MUTATOR_LABELS = Object.freeze({
   teams: 'Mode', map: 'Map', startScrap: 'Start Scrap', dayLength: 'Day length', pvp: 'PvP', botDifficulty: 'Bots',
-  seed: 'Seed', lagComp: 'Lag compensation', endless: 'Endless', stake: 'Stake', daily: 'Daily', citadel: 'Citadel',
+  seed: 'Seed', lagComp: 'Lag compensation', endless: 'Endless', stake: 'Stake', daily: 'Daily', citadel: 'Citadel', march: 'Cradle March',
   maxPlayers: 'Players', draftPick: 'Draft',
 });
 // The order of the mutator bar. daily, citadel and maxPlayers come from the mode and the join, not the bar.
-const BAR_KEYS = ['teams', 'map', 'startScrap', 'dayLength', 'pvp', 'botDifficulty', 'seed', 'lagComp', 'endless', 'stake', 'draftPick'];
+const BAR_KEYS = ['teams', 'map', 'startScrap', 'dayLength', 'pvp', 'botDifficulty', 'seed', 'lagComp', 'endless', 'march', 'stake', 'draftPick'];
 
 function mutatorValue(key, v) {
   switch (key) {
@@ -224,6 +224,7 @@ export function roomTags(room) {
   const m = sanitizeMutators(room?.mutators);
   const tags = [TEAM_MODES[m.teams], mapName(m.map)];
   if (m.endless) tags.push('Endless');
+  if (m.march) tags.push('Cradle March');
   if (m.stake) tags.push(stakeShort(m.stake));
   if (m.daily) tags.push('Daily');
   if (!m.pvp) tags.push('PvE');
@@ -411,7 +412,7 @@ export function formatSpectatorTeams(state) {
   const teams = Array.isArray(state?.teams) ? state.teams.slice(0, TEAMS.length) : [];
   const heroes = Array.isArray(state?.heroes) ? state.heroes : [];
   return teams.map((T, team) => {
-    const max = finite(T?.ember?.max), hp = Math.max(0, finite(T?.ember?.hp));
+    const ember = state.march ?? T?.ember, max = finite(ember?.max), hp = Math.max(0, finite(ember?.hp)); // a March has one Ember for all
     const squad = heroes.filter((h) => h?.team === team);
     const up = squad.filter((h) => h.alive && !h.out && finite(h.hp) > 0);
     return {
@@ -689,6 +690,7 @@ export function createRoomLobbyUI({ container = null, callbacks = {}, baseUrl = 
     add('seed', input('text', '', { inputmode: 'numeric', placeholder: 'Random', maxlength: 16 }));
     add('lagComp', input('checkbox'));
     add('endless', input('checkbox'));
+    add('march', input('checkbox'));
     add('stake', choice(STAKES.map((s) => [s.id, s.name]), 0));
     add('draftPick', input('checkbox'));
   }

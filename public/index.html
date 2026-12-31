@@ -107,7 +107,7 @@
   #phaseName { display: block; font-size: var(--m); color: var(--gold); }
   #phaseInfo { display: block; color: var(--dim); }
   #embers { display: flex; gap: var(--s8); }
-  .ember { width: 92px; white-space: nowrap; }
+  .ember { width: 92px; white-space: nowrap; } .ember.wide { width: 120px; } /* a March has two, with room for "Cradle 100%" */
   .ember span { display: flex; justify-content: space-between; gap: var(--s4); }
   .ember b { color: var(--team); overflow: hidden; text-overflow: ellipsis; }
   .ember.mine b { text-decoration: underline; text-underline-offset: 2px; } /* our own Ember */
@@ -730,7 +730,7 @@
   /* stack the post-run chart and source bars before the side-by-side layout cramps either column */
   @media (max-width: 900px) { #endBreakdown { grid-template-columns: minmax(0, 1fr); } }
   /* a narrow window: no room for the squad or the map, and the hero select scrolls */
-  @media (max-width: 760px) { #squad, #minimap { display: none; } .ember { width: 64px; } .join canvas { width: 26px; height: 31px; } #teams h3.row { white-space: normal; } .src { grid-template-columns: minmax(0, 1fr); } .heroBanner { min-height: 112px; } }
+  @media (max-width: 760px) { #squad, #minimap { display: none; } .ember { width: 64px; } .ember.wide { width: 100px; } .join canvas { width: 26px; height: 31px; } #teams h3.row { white-space: normal; } .src { grid-template-columns: minmax(0, 1fr); } .heroBanner { min-height: 112px; } }
   /* in a match the corner's row (301px) would reach the top panel in a narrow window, so under 1292px its
      buttons stack down the right edge, which no panel uses (on touch the build bar does, and the top panel is out of the way on the left) */
   @media (max-width: 1292px) { #hud:not([hidden]) ~ #corner { flex-direction: column; align-items: flex-end; } body.touch #hud:not([hidden]) ~ #corner { flex-direction: row; } }
@@ -830,6 +830,7 @@
     <div id="modes">
       <label title="Play on until every Ember has fallen. Each night is harder than the last."><input type="checkbox" id="endless"> Endless mode</label>
       <label title="Co-op against the AI alone: every player defends Team Amber's Ember, for as many nights as it lasts."><input type="checkbox" id="citadel"> Citadel</label>
+      <label title="One Ember for all: haul it home by day, guard it by night."><input type="checkbox" id="march"> Cradle March</label>
       <label title="Today's match, the same for everyone who plays it. The day turns at midnight UTC."><input type="checkbox" id="daily"> Daily Run <em id="dailyInfo" class="num"></em></label>
       <label>Ember Stake <select id="stake"></select></label>
       <label>Map <select id="mapPick"></select></label>

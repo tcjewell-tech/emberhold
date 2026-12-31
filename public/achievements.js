@@ -595,7 +595,8 @@ export function createAchievementStore(storage) {
       if (meta.pinged !== undefined) {
         if (meta.pinged) run.pinged = true;
       } else if (T.ping) run.pinged = true; // bots never call, so a call on our team is a player's
-      if (T.alive && T.ember.hp < T.ember.max * 0.25) run.emberLow = true;
+      const ember = next.march ?? T.ember; // a March's one Ember rides its Cradle
+      if (T.alive && ember.hp < ember.max * 0.25) run.emberLow = true;
       if (cont && prev.phase !== 'night' && next.phase === 'night') Object.assign(run, { night: { deaths: was.stats.deaths }, bossFell: false, bosses: [], fallen: [], specialists: [] }); // dusk: record deaths before night's first tick
       // A Twin Moon mini-Colossus (e.mini) is no Boss: it is neither seen nor felled as one.
       if (next.phase === 'night') for (const e of next.enemies ?? []) if (!e.mini && BOSS_IDS.includes(e.type) && !run.bosses.includes(e.type)) run.bosses.push(e.type);
@@ -632,7 +633,7 @@ export function createAchievementStore(storage) {
       const teamLinks = (s) => computeAdjacencies(s.structs ?? []).links.filter((l) => l.team === me.team).length;
       // A Stake is cleared by a normal win, or by Night 10 of a match with no such end falling while we watch with our
       // Ember standing: joining a match already past it clears nothing.
-      const long = next.endless === true || next.citadel === true;
+      const long = next.endless === true || (next.citadel === true && !next.march); // an escort has an end to win
       const night10 = !story && long && cont && T.alive && prev.wave < 10 && next.wave >= 10;
       if (long ? night10 : won) add(stats, 'maxStakeCleared', stakeOf(next.stake) - stats.maxStakeCleared);
       const captured = next.phase === 'day' && fresh.some((f) => f.kind === 'capture' && f.team === me.team);
@@ -645,7 +646,7 @@ export function createAchievementStore(storage) {
       const stakeLore = stakeOf(next.stake) >= 3 && (newLore.length > 0 || fragPicked > 0);
 
       const c = {
-        stats, run, dawn, won, kind: me.kind, endless: next.endless === true, standing: T.alive, ember: T.ember.hp / T.ember.max,
+        stats, run, dawn, won, kind: me.kind, endless: next.endless === true, standing: T.alive, ember: ember.hp / ember.max,
         deathless: dawn && run.night !== null && next.wave >= 2 && me.stats.deaths === run.night.deaths,
         captured, shrined,
         awakened: cont && duos > heroSynergies(was).length, // one a bot in this seat already had is not ours

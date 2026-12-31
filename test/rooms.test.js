@@ -59,6 +59,12 @@ test('Citadel forces one team and takes precedence over Endless', () => {
   }
 });
 
+test('a Cradle March turns off Endless and the Daily Run, goes with Citadel, and only a plain true turns it on', () => {
+  assert.deepEqual(diffMutators({ march: true, endless: true, daily: '2026-12-18', stake: 2 }), { march: true, stake: 2 });
+  assert.deepEqual(diffMutators({ march: true, citadel: true }), { teams: 1, citadel: true, march: true });
+  for (const march of ['true', 1, {}, null]) assert.deepEqual(diffMutators({ march }), {});
+});
+
 test('codes normalize only ASCII letters and reserve MAIN as the lone exception', () => {
   assert.equal(formatRoomCode(' ab2c '), 'AB2C');
   assert.equal(shareUrlQuery('ab2c'), '?room=AB2C');

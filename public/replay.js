@@ -477,6 +477,7 @@ function directorFocus(state = {}) {
   contest(state.core, 'core', CORE_DEF.radius);
   contest(state.shrine, 'shrine', SHRINE_DEF.radius);
   if (best) return best;
+  if (state.march) return target(state.march, 'cradle'); // the one Ember of a March, by day and by night
 
   for (const [team, t] of (state.teams ?? []).entries()) {
     const ember = t.ember;

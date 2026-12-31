@@ -17,6 +17,7 @@ npm test           # node --test "test/*.test.js"
 npm run balance    # 60 bot-only matches from a random seed, every hero checked against bounds (under a minute)
 node test/balance.test.js 100 4242   # the same for any match count and first seed; a seed repeats a run exactly
 npm run balance:endless   # 12 bot-only endless matches from a random seed (about half a minute); `node test/balance.test.js endless 30 7` for any count and seed
+npm run balance:march   # 30 bot-only Cradle Marches; `node test/balance.test.js march 30 1` for any count and seed
 node test/balance.test.js 30 1001 --eclipse=volatile   # any balance run with every Eclipse night under one Eclipse (blood_moon, iron_tide, ash_storm, volatile)
 node --test test/bots.test.js                                     # one file
 node --test --test-name-pattern="Anvil bot raids" test/bots.test.js   # one test
@@ -41,6 +42,7 @@ One code path: the server is always authoritative, solo play included. Humans an
 | `public/net.js`, `interp.js` | Netcode and prediction, free of the DOM. |
 | `public/content.js`, `content-thaw.js`, `maps.js` | Expansion tables; the Thaw's tables; map layouts and terrain. |
 | `public/rooms.js` | Rooms, mutators, profile string, leaderboard. |
+| `public/march.js` | The Cradle March: its numbers, track, step, outcome and bot orders. |
 | `public/scenarios.js`, `replay.js`, `blueprints.js`, `pings.js` | Tutorial and challenges, replays, blueprints, ping wheel. |
 | `public/achievements.js`, `lore.js` | Trophies; Chronicles and lore fragments. |
 | `public/campaign*.js` | Story Campaign: engine, mission packs, lore, UI, art. |
