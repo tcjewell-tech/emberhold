@@ -1,15 +1,16 @@
 // The campaign's cutscene player: the letterbox, the chapter card and the speaker over a live match, and the camera that
 // goes to where the scene is. The match itself is the picture: the server holds it still while `campaign.cutscene` is in
-// the snapshot, and this module only frames it.
+// the snapshot, and this module only frames it. Nine scenes of Book II have a painted plate instead, between the bars.
 //
 // createCutscenePlayer builds its DOM the way hud.js does (createElement and textContent only) and returns
 // { root, update(cutscene, { isHost }), destroy() }. cutsceneCamera is pure. Nothing here reads the clock.
 import { SPEAKERS } from './campaign-lore.js';
-import { drawPortrait } from './campaign-art.js';
+import { THAW_SCENES, drawCutsceneBackdrop, drawPortrait } from './campaign-art.js';
 
 /** Milliseconds for the camera to cover about two thirds of what is left of the way. */
 export const CUTSCENE_CAMERA_MS = 450;
 const PORTRAIT_PX = 64;
+const PLATE_MS = 66, PLATE_AREA = 480 * 270; // a plate is painted 15 times a second, on about this many pixels whatever the shape of the window
 
 /**
  * Where the camera is after dtMs more of a cutscene: `from` ({ x, y } in world units, other fields kept) eased towards
@@ -45,6 +46,10 @@ export const CUTSCENE_CSS = `
 .cutscene { position: fixed; inset: 0; z-index: 40; display: grid; grid-template-rows: auto 1fr auto; pointer-events: none; font-family: var(--pix, monospace); color: var(--text); }
 .cutscene[hidden] { display: none; }
 .cutsceneBar { background: var(--film); min-height: 12vh; display: flex; align-items: center; gap: var(--s16, 16px); padding: var(--s8, 8px) var(--s24, 24px); }
+.cutsceneStage { position: relative; min-height: 0; overflow: hidden; }
+.cutscenePlate { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; }
+.cutscenePlate[hidden] { display: none; }
+.cutscene:has(.cutscenePlate:not([hidden])) { grid-template-columns: minmax(0, 1fr); } /* else a long title makes the stage wider than a phone, and crops the picture and the Skip button */
 .cutsceneTop { border-bottom: var(--in, 2px) solid var(--edge); justify-content: space-between; }
 .cutsceneBottom { border-top: var(--in, 2px) solid var(--edge); }
 .cutsceneHeading { display: flex; flex-direction: column; gap: var(--s4, 4px); min-width: 0; }
@@ -83,7 +88,7 @@ function installStyle(doc) {
  *
  * update(cutscene, { isHost, now }): show `campaign.cutscene` ({ id, title, subtitle, speaker, ttl, maxTtl, skippable });
  * undefined or null hides it. Only the host of a skippable scene gets the Skip button; anyone else is told who can skip.
- * `now` (ms, optional) makes the portrait blink. The DOM is touched only where something changed.
+ * `now` (ms, optional) makes the portrait blink and moves a plate. The DOM is touched only where something changed.
  * destroy(): take it out of the page.
  */
 export function createCutscenePlayer({ container, callbacks = {}, document: doc = globalThis.document } = {}) {
@@ -106,6 +111,10 @@ export function createCutscenePlayer({ container, callbacks = {}, document: doc 
   top.append(heading, skip, hint);
 
   const stage = el(doc, 'div', 'cutsceneStage');
+  const plate = el(doc, 'canvas', 'cutscenePlate');
+  plate.setAttribute('aria-hidden', 'true');
+  plate.hidden = true;
+  stage.append(plate);
 
   const bottom = el(doc, 'div', 'cutsceneBar cutsceneBottom');
   const portrait = el(doc, 'canvas', 'cutscenePortrait');
@@ -128,11 +137,22 @@ export function createCutscenePlayer({ container, callbacks = {}, document: doc 
   skip.addEventListener('click', onSkip);
 
   // What is on screen now, so that update writes only what differs.
-  const shown = { id: undefined, title: null, sub: null, speaker: undefined, pct: -1, skip: null, blink: null };
+  const shown = { id: undefined, title: null, sub: null, speaker: undefined, pct: -1, skip: null, blink: null, frame: null };
   const text = (node, key, value) => { if (shown[key] !== value) { shown[key] = value; node.textContent = value; node.hidden = !value; } };
   const paint = (speaker, now) => {
     const ctx = typeof portrait.getContext === 'function' ? portrait.getContext('2d') : null;
     if (ctx) drawPortrait(ctx, speaker, 0, 0, PORTRAIT_PX, { t: now });
+  };
+
+  // The plate's clock starts with the scene, so a player who comes in late sees it as far on as everyone else does.
+  let began = 0;
+  const paintPlate = (id, now) => {
+    const ctx = typeof plate.getContext === 'function' ? plate.getContext('2d') : null;
+    if (!ctx) return;
+    const w = stage.clientWidth || 480, h = stage.clientHeight || 270, k = Math.min(1, Math.sqrt(PLATE_AREA / (w * h))), pw = Math.round(w * k), ph = Math.round(h * k);
+    if (plate.width !== pw) plate.width = pw;
+    if (plate.height !== ph) plate.height = ph;
+    drawCutsceneBackdrop(ctx, id, pw, ph, now - began);
   };
 
   return {
@@ -144,11 +164,17 @@ export function createCutscenePlayer({ container, callbacks = {}, document: doc 
         return;
       }
       if (root.hidden) root.hidden = false;
-      shown.id = cutscene.id;
+      const clock = Number.isFinite(now) ? now : 0, painted = THAW_SCENES.includes(cutscene.id);
+      if (shown.id !== cutscene.id) {
+        shown.id = cutscene.id; shown.frame = null; plate.hidden = !painted;
+        began = clock - (1 - cutsceneProgress(cutscene)) * (cutscene.maxTtl > 0 ? cutscene.maxTtl : 0) * 1000;
+      }
+      const frame = Math.floor(clock / PLATE_MS);
+      if (painted && shown.frame !== frame) { shown.frame = frame; paintPlate(cutscene.id, clock); }
       text(title, 'title', typeof cutscene.title === 'string' ? cutscene.title : '');
       text(sub, 'sub', typeof cutscene.subtitle === 'string' ? cutscene.subtitle : '');
 
-      const speaker = cutsceneSpeaker(cutscene.speaker), blink = Math.floor((Number.isFinite(now) ? now : 0) / 140);
+      const speaker = cutsceneSpeaker(cutscene.speaker), blink = Math.floor(clock / 140);
       if (shown.speaker !== speaker?.id) {
         shown.speaker = speaker?.id;
         portrait.hidden = !speaker; who.hidden = !speaker && !(cutscene.maxTtl > 0);

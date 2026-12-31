@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { SPEAKERS, ISLAND_REGIONS } from '../public/campaign-lore.js';
-import { CAMPAIGN_MISSIONS, TRAVELER_TALES } from '../public/campaign.js';
+import { CAMPAIGN_ACTS, CAMPAIGN_MISSIONS, TRAVELER_TALES, getMission } from '../public/campaign.js';
 import * as art from '../public/campaign-art.js';
 import * as scene from '../public/campaign-cutscene.js';
 import * as snd from '../public/campaign-sound.js';
@@ -155,6 +155,12 @@ test('the six tones are six lightings, and a face blinks and talks', () => {
   assert.notDeepEqual(art.portraitPixels('wren', { tone: 'calm', talking: true }), calm, 'mouth open');
 });
 
+test('Corin at peace is a sitting of his own, and only his', () => {
+  const corin = art.portraitPixels('corin', { tone: 'peaceful' });
+  for (const tone of art.PORTRAIT_TONE_IDS) assert.ok(art.portraitPixels('corin', { tone }).filter((c, i) => c !== corin[i]).length > 100, `not his ${tone} one`);
+  assert.deepEqual(art.portraitPixels('wren', { tone: 'peaceful' }), art.portraitPixels('wren', { tone: 'warm' }), 'for anyone else the word is a warm one');
+});
+
 test('a tone word of the lore is read as one of the six, else the speaker\'s own manner, else calm', () => {
   for (const [word, tone] of [['grim', 'stern'], ['urgent', 'urgent'], ['gentle', 'warm'], ['doubled', 'eerie'], ['hot', 'fierce'], ['measured', 'calm'], ['FIERCE', 'fierce'], ['dry, tired', 'stern']]) {
     assert.equal(art.portraitTone('nobody', word), tone, word);
@@ -191,7 +197,9 @@ test('drawPortrait fills its square, whole pixels when there is room, and never 
 
 // ---- the War Table ----------------------------------------------------------------------------------------------
 
-const EVERY = [...CAMPAIGN_MISSIONS, ...TRAVELER_TALES];
+const actsOf = (book) => CAMPAIGN_ACTS.filter((a) => a.id !== 'tales' && a.book === book).flatMap((a) => a.missions);
+const EVERY = [...CAMPAIGN_MISSIONS.filter((m) => actsOf(1).includes(m.id)), ...TRAVELER_TALES]; // the first chart's
+const THAW_ONLY = ['sunk_marches', 'provident', 'hearthvein']; // places the first chart does not know of
 
 test('the War Table has a pin for every mission and tale, each where the hit test finds it', () => {
   for (const [w, h] of [[480, 270], [960, 540], [400, 400], [240, 360]]) {
@@ -210,7 +218,7 @@ test('the War Table has a pin for every mission and tale, each where the hit tes
 
 test('the hit test finds the places, the dock, the open ground and the surf, and nothing on the open sea', () => {
   const w = 960, h = 540, L = art.warTableLayout(w, h);
-  assert.deepEqual(Object.keys(L.regions).sort(), Object.keys(ISLAND_REGIONS).sort());
+  assert.deepEqual(Object.keys(L.regions).sort(), Object.keys(ISLAND_REGIONS).filter((id) => !THAW_ONLY.includes(id)).sort());
   for (const id of ['hearthwell', 'brazier_rise', 'breakwater_point', 'greenstep', 'slagfields', 'ringwater']) {
     assert.deepEqual(art.hitTestWarTable(L.regions[id].x, L.regions[id].y, w, h), { kind: 'region', id }, id);
   }
@@ -265,6 +273,36 @@ test('in 187 D. the table shows one fire: the holds of Azure and Jade are not bu
   assert.ok(then.has('#ffb347'), 'Brazier Rise burns');
 });
 
+test('Book II has a chart of its own, with its ten missions where the hit test finds them and nothing of Book I', () => {
+  const state = { book: 2 }, ids = [...actsOf(2), ...TRAVELER_TALES.map((m) => m.id)].sort();
+  for (const [w, h] of [[480, 270], [960, 540], [400, 400], [240, 360]]) {
+    const L = art.warTableLayout(w, h, state);
+    assert.deepEqual(L.pins.map((p) => p.id).sort(), ids, 'a pin each');
+    for (const p of L.pins) {
+      assert.ok(p.x - L.pinR > 0 && p.y - L.pinR > 0 && p.x + L.pinR < w && p.y + L.pinR < h, `${p.id} is on the table at ${w} by ${h}`);
+      assert.deepEqual(art.hitTestWarTable(p.x, p.y, w, h, state), { kind: 'mission', id: p.id }, `${p.id} at ${w} by ${h}`);
+      for (const q of L.pins) if (q !== p) assert.ok(Math.hypot(p.x - q.x, p.y - q.y) >= 2 * L.pinR, `${p.id} and ${q.id} do not overlap at ${w} by ${h}`);
+    }
+    for (const id of THAW_ONLY) assert.deepEqual(art.hitTestWarTable(L.regions[id].x, L.regions[id].y, w, h, state), { kind: 'region', id }, `${id} at ${w} by ${h}`);
+    assert.deepEqual(art.hitTestWarTable(L.regions.travelers_dock.x, L.regions.travelers_dock.y, w, h, state), { kind: 'dock', id: 'travelers_dock' });
+  }
+  const both = [...CAMPAIGN_MISSIONS, ...TRAVELER_TALES].map((m) => ({ id: m.id }));
+  assert.deepEqual(art.warTableLayout(480, 270, { book: 2, missions: both }).pins.map((p) => p.id).sort(), ids, 'the state may list both books');
+  assert.deepEqual(art.warTableLayout(480, 270, { missions: both }).pins.map((p) => p.id).sort(), EVERY.map((m) => m.id).sort());
+});
+
+test('the Book II chart draws at any size, moves, and its sky opens as the story goes', () => {
+  const paint = (done, now = 0, w = 480, h = 270) => { const c = canvas(); art.drawIslandWarTable(c.ctx, w, h, { book: 2, missions: actsOf(2).map((id) => ({ id, done: done.includes(id) })) }, now); return c.rects; };
+  const [act5, act6] = CAMPAIGN_ACTS.filter((a) => a.book === 2).map((a) => a.missions);
+  const skies = [[], act5.slice(0, 1), act5, [...act5, ...act6]].map((done) => JSON.stringify(paint(done).filter((r) => r.w * r.h < 480 * 270)));
+  assert.equal(new Set(skies).size, 4, 'before the pear, after it, after Act V, and at the end');
+  assert.notDeepEqual(paint([]), paint([], 900), 'it moves with the clock');
+  for (const [w, h] of [[960, 540], [240, 360], [120, 90]]) assert.ok(paint(act5, 777, w, h).length > 400, `${w} by ${h}`);
+  assert.ok(paint([])[0].w >= 480 && paint([])[0].h >= 270, 'the sea covers the canvas');
+  for (const [w, h] of [[0, 0], [NaN, 10], [-5, 300]]) assert.doesNotThrow(() => paint([], 0, w, h), `${w} by ${h}`);
+  assert.doesNotThrow(() => art.drawIslandWarTable(canvas().ctx, 480, 270, { book: 2, missions: 'nonsense', hover: 'nonsense' }, NaN));
+});
+
 // ---- in a mission -----------------------------------------------------------------------------------------------
 
 test('the chain cradle and the beacons draw in every state, and nothing throws on a bad one', () => {
@@ -284,6 +322,36 @@ test('the chain cradle and the beacons draw in every state, and nothing throws o
   assert.ok(count(() => art.drawBeacon(ctx, beacons[1], 0)) > count(() => art.drawBeacon(ctx, beacons[0], 0)), 'progress fills the ring');
   for (const nothing of [null, undefined]) { assert.equal(count(() => art.drawCradle(ctx, nothing, 0)), 0); assert.equal(count(() => art.drawBeacon(ctx, nothing, 0)), 0); }
   assert.doesNotThrow(() => { art.drawCradle(null, cradles[0], 0); art.drawBeacon(null, beacons[0], 0); });
+});
+
+test('each of Book II\'s marks is a thing of its own, waiting, filling and done', () => {
+  const paint = (b) => { const c = canvas(); art.drawBeacon(c.ctx, { x: 60, y: 60, ...b }, 400); return JSON.stringify(c.rects); };
+  const seen = new Set(), kinds = ['pylon', 'coil', 'locker', 'horn', 'crate', 'root', 'lamp', 'bell'];
+  for (const kind of kinds) for (const state of [{ done: false }, { done: false, prog: 0.5 }, { done: true }]) seen.add(paint({ kind, ...state }));
+  assert.equal(seen.size, kinds.length * 3, 'no two alike');
+});
+
+test('a cradle that stands still is drawn as the mooring winch, on the last night and nowhere in Book I', () => {
+  const at = { x: 100, y: 100, hp: 300, max: 400, progress: 0, carriers: 2 }, paint = (c) => { const k = canvas(); art.drawCradle(k.ctx, c, 300); return JSON.stringify(k.rects); };
+  assert.notEqual(paint({ ...at, moored: true }), paint(at));
+  assert.equal(paint({ ...at, moored: false }), paint(at));
+  const c20 = getMission('c20_first_thaw'), last = c20.phases.findIndex((p) => p.id === 'mooring');
+  const drawn = (missionId, phaseIndex, cam) => { const k = spyKit(); art.drawCampaignWorldOverlay(k, { campaign: { missionId, phaseIndex, cradle: at }, enemies: [] }, { w: 480, h: 270, ...cam }, 0); return k.calls; };
+  const cradleOf = (calls) => calls.find((c) => c[0] === 'cradle')[1].moored, words = (calls) => calls.filter((c) => c[0] === 'popText').map((c) => c[3]);
+  assert.ok(last >= 0);
+  assert.equal(cradleOf(drawn(c20.id, last, { x: 100, y: 100 })), true);
+  assert.deepEqual(words(drawn(c20.id, last, { x: 3000, y: 3000 })), ['MOORING'], 'and the arrow says so');
+  for (const id of actsOf(1)) getMission(id).phases.forEach((_, k) => assert.equal(cradleOf(drawn(id, k, { x: 100, y: 100 })), false, `${id}, phase ${k}`));
+  assert.equal(cradleOf(drawn('no such mission', 0, { x: 100, y: 100 })), false);
+});
+
+test('the Chorus and the Hollow Star have a name card like any Tyrant', () => {
+  for (const [type, tone] of [['chorus', 'eerie'], ['hollow_star', 'fierce']]) {
+    const kit = spyKit();
+    assert.deepEqual(art.drawCampaignWorldOverlay(kit, { campaign: {}, enemies: [{ type, hp: 900, max: 900, x: 0, y: 0 }] }, { x: 0, y: 0, w: 480, h: 270 }, 0), [{ kind: 'boss', id: type }]);
+    assert.deepEqual(kit.calls.filter((c) => c[0] === 'portrait').map((c) => [c[1], c[5].tone]), [[type, tone]]);
+    assert.deepEqual(kit.calls.filter((c) => c[0] === 'popText').map((c) => c[3]), [SPEAKERS[type].name, SPEAKERS[type].title]);
+  }
 });
 
 test('createArt\'s kit carries the campaign painters, and attachCampaignArt adds them to any kit', async (t) => {
@@ -370,6 +438,11 @@ test('the world overlay names a Tyrant that is still unhurt, draws nothing outsi
 });
 
 // ---- scene plates -----------------------------------------------------------------------------------------------
+
+test('Book II has nine plates', () => {
+  assert.deepEqual([...art.THAW_SCENES].sort(), ['barge_deck', 'barge_descent', 'blue_sky', 'hearthvein', 'lockers', 'pear_bloom', 'sunk_marches', 'three_lamps', 'unburnt_band']);
+  for (const id of art.THAW_SCENES) assert.ok(art.CUTSCENE_SCENES.includes(id), id);
+});
 
 test('every scene plate covers its canvas, moves with the clock, and an unknown scene is the island at dusk', () => {
   assert.deepEqual(art.CUTSCENE_SCENES.slice(0, 5), ['crossing', 'greenstep', 'hearthwell', 'citadel', 'blood_moon']);
@@ -500,6 +573,22 @@ test('the player shows a cutscene, hides with none, and lets only the host skip'
   assert.equal(doc.body.children.length, 0);
 });
 
+test('a scene of Book II is a painted plate over the match, and any other scene leaves the match in view', () => {
+  const doc = page(), player = scene.createCutscenePlayer({ container: doc.body, document: doc }), plate = one(player.root, 'cutscenePlate');
+  assert.equal(plate.hidden, true);
+  assert.equal(plate.attrs['aria-hidden'], 'true', 'the words say what it shows');
+  player.update({ id: 'blue_sky', title: '', ttl: 10, maxTtl: 10 }, { now: 1000 });
+  assert.equal(plate.hidden, false);
+  const first = plate.painted;
+  assert.ok(first > 150, 'painted at once');
+  player.update({ id: 'blue_sky', title: '', ttl: 10, maxTtl: 10 }, { now: 1001 });
+  assert.equal(plate.painted, first, 'not at every frame of the page');
+  player.update({ id: 'blue_sky', title: '', ttl: 9.8, maxTtl: 10 }, { now: 1200 });
+  assert.ok(plate.painted > first, 'but it moves');
+  for (const id of ['c13_board', 'citadel', 'constructor']) { player.update({ id, title: 'T', ttl: 4, maxTtl: 4 }, { now: 1300 }); assert.equal(plate.hidden, true, id); }
+  player.destroy();
+});
+
 test('the player works on a page with no canvas, no head and no container', () => {
   const doc = page();
   delete doc.head; doc.createElement = (tag) => { const n = new Node(tag); n.getContext = undefined; return n; };
@@ -588,8 +677,8 @@ test('every campaign sound is a list of real notes', () => {
   assert.ok(Math.max(...dirge.map((n) => n.f)) < fanfare[0].f, 'defeat is low');
 });
 
-test('the five campaign themes are whole loops in the game\'s own form', () => {
-  assert.deepEqual(snd.CAMPAIGN_THEME_NAMES, ['campaign_wartable', 'campaign_crossing', 'campaign_greenstep', 'campaign_citadel', 'campaign_tales']);
+test('the seven campaign themes are whole loops in the game\'s own form', () => {
+  assert.deepEqual(snd.CAMPAIGN_THEME_NAMES, ['campaign_wartable', 'campaign_crossing', 'campaign_greenstep', 'campaign_citadel', 'campaign_tales', 'campaign_thaw', 'campaign_skyward']);
   const tunes = new Set();
   for (const [name, th] of Object.entries(snd.CAMPAIGN_THEMES)) {
     assert.ok(th.bpm >= 60 && th.bpm <= 160, `${name}: ${th.bpm} bpm`);
@@ -605,12 +694,31 @@ test('the five campaign themes are whole loops in the game\'s own form', () => {
     assert.ok(th.bars.flatMap((b) => b[2]).filter(Boolean).length >= th.bars.length * 2, `${name} has a melody`);
     tunes.add(JSON.stringify(th.bars));
   }
-  assert.equal(tunes.size, 5, 'five different tunes');
+  assert.equal(tunes.size, 7, 'seven different tunes');
   assert.equal(snd.campaignThemeFor(undefined), 'campaign_wartable');
   assert.equal(snd.campaignThemeFor({ era: '187D', act: 'act0_prologue' }), 'campaign_crossing');
   assert.equal(snd.campaignThemeFor({ era: '262D', act: 'act1_landfall' }), 'campaign_greenstep');
   assert.equal(snd.campaignThemeFor({ era: '262D', act: 'act4_citadel' }), 'campaign_citadel');
   assert.equal(snd.campaignThemeFor({ era: 'tales', act: 'tales' }), 'campaign_tales');
+  assert.equal(snd.campaignThemeFor({ era: '263D', act: 'act5_thaw' }), 'campaign_thaw');
+  assert.equal(snd.campaignThemeFor({ era: '263D', act: 'act6_skyward' }), 'campaign_skyward');
+  // Skyward keeps the third of its home chord, E, for the last bar: that is what makes it an arrival.
+  const home = snd.CAMPAIGN_THEMES.campaign_skyward.bars.filter(([root]) => root === 40).map(([, notes]) => notes.includes(4));
+  assert.deepEqual(home, [false, false, true]);
+});
+
+test('Book II\'s five sounds: the Level call is one long note, the barge is under every horn, and the sky has no bang', () => {
+  for (const name of ['BargeHorn', 'LampLit', 'RootCrack', 'HornsLevel', 'BlueSky']) assert.ok(snd.CAMPAIGN_SOUND_NAMES.includes(name), name);
+  const level = brass('HornsLevel'), end = (n) => (n.at ?? 0) + n.len;
+  assert.equal(level.length, 3, 'a horn to a hold');
+  for (const n of level) {
+    assert.equal(n.to, n.f, 'neither rising nor falling');
+    assert.ok(Number.isInteger(Math.round(Math.log2(n.f / level[0].f) * 100) / 100), 'the same note, whatever the octave');
+    assert.ok(Math.abs(end(n) - end(level[0])) < 0.01 && n.len > 2.5, 'long, and they stop together');
+  }
+  const others = Object.values(snd.HORN_SOUNDS).flatMap((name) => brass(name).map((n) => Math.min(n.f, n.to)));
+  assert.ok(Math.max(...brass('BargeHorn').map((n) => n.f)) < Math.min(...others), 'lower than any horn on the island');
+  assert.ok(snd.CAMPAIGN_SOUNDS.BlueSky.every((n) => n.attack >= 0.5), 'nothing in the sky\'s sound starts at once');
 });
 
 test('sound.js plays every campaign sound and theme, and all their noise is the one shared buffer', (t) => {
@@ -675,6 +783,22 @@ test('campaignCues says what to play for what changed between two snapshots', ()
   assert.deepEqual(cues({ outcome: 'victory', phaseIndex: 2, comms: { id: 9 } }), ['CampaignVictory'], 'the end is the only thing heard');
   assert.deepEqual(cues({ outcome: 'defeat' }), ['CampaignDefeat']);
   assert.deepEqual(cues({ outcome: 'victory', comms: { id: 9 } }, next({ outcome: 'victory' })), ['CommsBlip'], 'once: not again on every later snapshot');
+
+  for (const kind of ['lamp', 'bell']) assert.deepEqual(cues({ beacons: [{ id: 'b1', kind, done: true }] }), ['BeaconLit'], 'Book I keeps its one beacon sound');
+  assert.deepEqual(cues({ cutscene: { id: 'pear_bloom' } }), [], 'and its scenes are silent');
+
+  const thaw = { ...base, missionId: 'c13', act: 'act5_thaw', beacons: ['lamp', 'root', 'horn', 'horn', 'horn', 'coil'].map((kind, k) => ({ id: `m${k}`, kind, done: false })) };
+  const inThaw = (change) => snd.campaignCues(thaw, { ...structuredClone(thaw), ...change }), light = (...on) => ({ beacons: thaw.beacons.map((b, k) => ({ ...b, done: on.includes(k) })) });
+  assert.deepEqual([0, 1, 2, 5].map((k) => inThaw(light(k))), [['LampLit'], ['RootCrack'], ['BargeHorn'], ['BeaconLit']], 'a mark sounds as what it is');
+  assert.deepEqual(inThaw(light(2, 3, 4)), ['HornsLevel'], 'horns held together are the Level call');
+  assert.deepEqual(inThaw({ phaseIndex: 2, beacons: [] }), ['PhaseChange', 'HornsLevel'], 'also when they ended the phase between two snapshots');
+  assert.deepEqual(inThaw({ phaseIndex: 0, beacons: [] }), ['PhaseChange'], 'but not when a checkpoint goes back');
+  assert.deepEqual(inThaw({ ...light(1), cutscene: { id: 'pear_bloom' } }), ['RootCrack'], 'the root and the scene it opens crack once');
+  for (const [id, cue] of [['c13_horn', 'BargeHorn'], ['three_lamps', 'LampLit'], ['blue_sky', 'BlueSky']]) {
+    assert.deepEqual(inThaw({ cutscene: { id } }), [cue], id);
+    assert.deepEqual(snd.campaignCues({ ...thaw, cutscene: { id } }, { ...thaw, cutscene: { id, ttl: 1 } }), [], `${id} sounds once`);
+  }
+  assert.deepEqual(inThaw({ cutscene: { id: 'c13_board' } }), [], 'a scene with no sound of its own');
 
   const many = cues({ phaseIndex: 2, comms: { id: 6 }, unlockedRecords: ['r1', 'r2'], objectives: [{ id: 'o2', done: true, optional: true }] });
   assert.deepEqual(many, ['PhaseChange', 'ObjectiveDone', 'RecordUnlock', 'CommsBlip'], 'several at once, in a fixed order');

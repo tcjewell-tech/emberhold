@@ -1,6 +1,7 @@
-// The campaign's score and effects: five chiptune loops (the War Table, the Crossing, the Greenstep, the
-// Sixteenth Citadel and the Travelers' Tales), the four horn-calls of lore/canon.md section 6, and the
-// chimes of a mission (speech, a chapter, a checkpoint, an objective, a record, the two ends).
+// The campaign's score and effects: seven chiptune loops (the War Table, the Crossing, the Greenstep, the
+// Sixteenth Citadel, the Travelers' Tales, and Book II's two, the Thaw and the Skyward Crossing), the four
+// horn-calls of lore/canon.md section 6, the chimes of a mission (speech, a chapter, a checkpoint, an
+// objective, a record, the two ends), and the five moments of Book II that have a sound of their own.
 //
 // Everything here is data or a pure function, as sound-extra.js is. sound.js owns the AudioContext, the
 // one shared noise buffer and the buses: it spreads CAMPAIGN_THEMES into its themes and plays each
@@ -130,6 +131,54 @@ export const CAMPAIGN_THEMES = {
       [40, dom7, [80, 0, 0, 76, 0, 0, 0, 0]],
     ],
   },
+  // Act V, the Thaw: the Citadel's own key, D major, with the march gone out of it. It opens on the Hearth
+  // call's two short notes, and keeps stopping to listen.
+  campaign_thaw: {
+    bpm: 88, warm: true, pad: true, drums: 'soft', lead: 'triangle',
+    bass: 'r.....f...o.....', arp: '0...2...1...3...',
+    bars: [
+      [38, maj, [74, 74, 0, 78, 0, 81, 0, 0]],
+      [35, min7, [78, 0, 74, 0, 71, 0, 0, 0]],
+      [43, maj7, [71, 0, 74, 0, 78, 0, 79, 0]],
+      [33, sus4, [76, 0, 0, 74, 0, 0, 73, 0]],
+      [38, maj, [74, 74, 0, 78, 0, 81, 0, 86]],
+      [42, min7, [85, 0, 81, 0, 78, 0, 0, 0]],
+      [43, maj7, [83, 0, 79, 0, 74, 0, 78, 0]],
+      [33, dom7, [76, 0, 79, 0, 81, 0, 0, 0]],
+      [43, maj, [83, 0, 0, 81, 79, 0, 74, 0]],
+      [38, maj, [78, 0, 0, 76, 74, 0, 0, 0]],
+      [40, min7, [76, 0, 79, 0, 83, 0, 0, 0]],
+      [33, sus4, [81, 0, 0, 0, 76, 0, 0, 0]],
+      [35, min, [78, 0, 83, 0, 86, 0, 83, 0]],
+      [43, maj7, [83, 0, 78, 0, 74, 0, 0, 0]],
+      [33, dom7, [76, 0, 73, 0, 76, 0, 79, 0]],
+      [38, sus2, [74, 0, 74, 0, 0, 0, 0, 0]],
+    ],
+  },
+  // Act VI, the Skyward Crossing: a high sine tune over almost no bass. Its home, E, is only ever suspended,
+  // until the last two bars bring in the third and the whole loop comes to rest.
+  campaign_skyward: {
+    bpm: 100, warm: true, pad: true, drums: false, lead: 'sine',
+    bass: 'r...............', arp: '0..1..2..3......',
+    bars: [
+      [40, sus2, [83, 0, 0, 0, 88, 0, 0, 0]],
+      [33, maj7, [85, 0, 0, 88, 0, 0, 0, 0]],
+      [42, sus4, [83, 0, 85, 0, 90, 0, 0, 0]],
+      [35, sus4, [88, 0, 0, 0, 90, 0, 0, 0]],
+      [40, sus2, [83, 0, 0, 88, 0, 90, 0, 0]],
+      [33, maj7, [92, 0, 88, 0, 85, 0, 0, 0]],
+      [37, min7, [88, 0, 83, 0, 80, 0, 0, 0]],
+      [35, sus4, [78, 0, 0, 0, 83, 0, 0, 0]],
+      [33, maj7, [80, 0, 85, 0, 88, 0, 0, 0]],
+      [37, min7, [88, 0, 0, 83, 0, 0, 0, 0]],
+      [42, min7, [85, 0, 88, 0, 90, 0, 0, 0]],
+      [35, sus4, [90, 0, 0, 88, 0, 0, 0, 0]],
+      [33, maj7, [92, 0, 0, 90, 88, 0, 85, 0]],
+      [42, min7, [88, 0, 0, 85, 0, 0, 81, 0]],
+      [35, maj, [83, 0, 87, 0, 90, 0, 0, 0]],
+      [40, maj, [92, 0, 0, 0, 88, 0, 0, 0]],
+    ],
+  },
 };
 export const CAMPAIGN_THEME_NAMES = Object.keys(CAMPAIGN_THEMES);
 
@@ -138,6 +187,8 @@ export function campaignThemeFor(campaign) {
   if (!campaign || typeof campaign !== 'object') return 'campaign_wartable';
   if (campaign.era === 'tales') return 'campaign_tales';
   if (campaign.era === '187D') return 'campaign_crossing';
+  if (campaign.act === 'act5_thaw') return 'campaign_thaw';
+  if (campaign.act === 'act6_skyward') return 'campaign_skyward';
   return campaign.act === 'act4_citadel' ? 'campaign_citadel' : 'campaign_greenstep';
 }
 
@@ -240,6 +291,37 @@ export const CAMPAIGN_SOUNDS = {
     ...chord([98, 117, 147], { type: 'sine', at: 0.85, attack: 0.3, hold: 1, len: 2.2, vol: 0.1 }),
     { type: 'noise', f: 340, to: 140, at: 0.4, attack: 0.5, hold: 0.9, len: 2.3, vol: 0.17 },
   ],
+
+  // --- Book II
+  // The barge sounds: lower than any horn on the island, two pipes that no longer agree, and loose plate rattling.
+  BargeHorn: [
+    ...horn(55, 55, 3.2, 0, 0.95),
+    ...horn(55.6, 55.6, 3.1, 0.06, 0.6),
+    { type: 'sine', f: 55, len: 3.3, attack: 0.2, hold: 2.4, vol: 0.2 },
+    ...seq(Array(14).fill(1100), 0.17, { type: 'noise', at: 0.7, attack: 0.002, len: 0.05, vol: 0.05 }),
+  ],
+  // A lamp takes: the shutter clicks, the wick catches, and a warm fifth stands in the glass.
+  LampLit: [
+    ...seq([2600, 3400], 0.07, { type: 'noise', attack: 0.001, len: 0.025, vol: 0.09 }),
+    { type: 'noise', f: 300, to: 900, at: 0.14, attack: 0.05, hold: 0.06, len: 0.34, vol: 0.16 },
+    ...chord([293.7, 440], { at: 0.18, attack: 0.12, hold: 0.7, len: 1.6, vol: 0.12 }),
+    { type: 'sine', f: 880, at: 0.24, attack: 0.02, len: 0.9, vol: 0.06 },
+  ],
+  // The hearthstone cracks once, like a pond, a long way down. Then the root runs out along the ground.
+  RootCrack: [
+    { type: 'noise', f: 5200, to: 700, attack: 0.001, len: 0.1, vol: 0.26 },
+    { type: 'sine', f: 190, to: 41, attack: 0.002, hold: 0.06, len: 0.7, vol: 0.4 },
+    ...seq([2350, 1760, 1320], 0.06, { type: 'sine', at: 0.05, attack: 0.001, len: 0.4, vol: 0.05 }),
+    ...seq([146.8, 220, 293.7, 370, 440, 587], 0.16, { at: 0.75, attack: 0.05, hold: 0.25, len: 1.1, vol: 0.1 }),
+  ],
+  // Three horns, one to a hold, come in one after another on the same note and hold it level till they stop together.
+  HornsLevel: [73.4, 146.8, 293.7].flatMap((f, k) => horn(f, f, 3.8 - k * 0.45, k * 0.45, [1, 0.8, 0.55][k])),
+  // The Shroud opens. No bang: a hush goes out, and a chord goes up, and does not stop anywhere.
+  BlueSky: [
+    { type: 'noise', f: 500, to: 2600, attack: 1.1, hold: 0.4, len: 3, vol: 0.08 },
+    { type: 'sine', f: 73.4, attack: 0.6, hold: 2, len: 3.9, vol: 0.2 },
+    ...[146.8, 220, 293.7, 370, 440, 587, 880, 1174.7].map((f, k) => ({ type: 'sine', f, at: k * 0.3, attack: 0.5, hold: 2.2 - k * 0.25, len: 3.9 - k * 0.3, vol: 0.09 - k * 0.006 })),
+  ],
 };
 export const CAMPAIGN_SOUND_NAMES = Object.keys(CAMPAIGN_SOUNDS);
 
@@ -253,6 +335,10 @@ export const hornSound = (call) => (typeof call === 'string' && Object.hasOwn(HO
 const CRADLE_STEPS = 10; // the cradle sounds as its health passes each tenth, not at every scratch
 const tenth = (k) => (k && k.max > 0 ? Math.floor((Math.max(0, k.hp) / k.max) * CRADLE_STEPS - 1e-9) : 0);
 const listOf = (v) => (Array.isArray(v) ? v : []);
+// Book II's own moments. A scene is known by its id, a mark by its kind. Book I's lamps keep the sound they had.
+const SCENE_CUES = new Map([['c13_horn', 'BargeHorn'], ['pear_bloom', 'RootCrack'], ['three_lamps', 'LampLit'], ['blue_sky', 'BlueSky']]);
+const MARK_CUES = new Map([['lamp', 'LampLit'], ['root', 'RootCrack'], ['horn', 'BargeHorn']]);
+const isBookTwo = (c) => c.act === 'act5_thaw' || c.act === 'act6_skyward';
 const doneIds = (list) => new Set(listOf(list).filter((o) => o && o.done === true).map((o) => o.id));
 
 /**
@@ -265,7 +351,10 @@ const doneIds = (list) => new Set(listOf(list).filter((o) => o && o.done === tru
  * - an objective that was not done is done: ObjectiveDone (once, however many). Across a phase change only the
  *   optional ones are compared, because the phase's own list is a new one. A guard (Ember, cradle, falls) that
  *   comes back to "true so far" sounds too: the snapshot does not say which rows are guards.
- * - a beacon is lit: BeaconLit
+ * - a beacon is lit: BeaconLit. In Book II a lamp, a root and a horn have a sound each, and horns that are held
+ *   together are HornsLevel. Those can end their phase before the next snapshot, so a phase left behind with
+ *   them still waiting sounds it too.
+ * - one of Book II's great scenes opens: its own sound
  * - a record is unlocked: RecordUnlock
  * - a new line of speech (`comms.id`): CommsBlip
  * - the cradle's health fell past a tenth of its full health: CradleHurt
@@ -283,13 +372,19 @@ export function campaignCues(prev, next) {
   const was = listOf(prev.objectives), wasDone = doneIds(was), known = new Set(was.map((o) => o?.id));
   if (listOf(next.objectives).some((o) => o && o.done === true && known.has(o.id) && !wasDone.has(o.id) && (!moved || o.optional === true))) cues.push('ObjectiveDone');
 
-  if (!moved) {
-    const lit = doneIds(prev.beacons), had = new Set(listOf(prev.beacons).map((b) => b?.id));
-    if (listOf(next.beacons).some((b) => b && b.done === true && had.has(b.id) && !lit.has(b.id))) cues.push('BeaconLit');
+  const waiting = listOf(prev.beacons).filter((b) => b && b.done !== true), now = doneIds(next.beacons);
+  const lit = moved ? [] : waiting.filter((b) => now.has(b.id));
+  if (!isBookTwo(next)) {
+    if (lit.length) cues.push('BeaconLit');
+  } else {
+    const horns = (next.phaseIndex > prev.phaseIndex ? waiting : lit).filter((b) => b.kind === 'horn');
+    if (horns.length > 1) cues.push('HornsLevel');
+    else for (const b of lit) cues.push(MARK_CUES.get(b.kind) ?? 'BeaconLit');
+    if (next.cutscene && next.cutscene.id !== prev.cutscene?.id && SCENE_CUES.has(next.cutscene.id)) cues.push(SCENE_CUES.get(next.cutscene.id));
   }
   if (listOf(next.unlockedRecords).length > listOf(prev.unlockedRecords).length) cues.push('RecordUnlock');
   if (next.comms && next.comms.id !== undefined && next.comms.id !== prev.comms?.id) cues.push('CommsBlip');
   if (prev.cradle && next.cradle && next.cradle.hp < prev.cradle.hp && tenth(next.cradle) < tenth(prev.cradle)) cues.push('CradleHurt');
   if (next.checkpointPhase !== prev.checkpointPhase || (next.checkpointReady === true && prev.checkpointReady !== true)) cues.push('Checkpoint');
-  return cues;
+  return [...new Set(cues)]; // three lamps in one step are one sound, and so are a root and the scene it opens
 }
