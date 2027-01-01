@@ -23,7 +23,7 @@ function blend(prev, next, t, key) {
     const dx = n.x - p.x, dy = n.y - p.y;
     if (dx * dx + dy * dy > TELEPORT2) return n;
     const o = { ...n, x: p.x + dx * t, y: p.y + dy * t };
-    if (n.aim !== undefined) o.aim = p.aim + Math.atan2(Math.sin(n.aim - p.aim), Math.cos(n.aim - p.aim)) * t; // the short way round
+    if (n.aim !== undefined && p.aim !== undefined) o.aim = p.aim + Math.atan2(Math.sin(n.aim - p.aim), Math.cos(n.aim - p.aim)) * t; // the short way round
     return o;
   });
 }

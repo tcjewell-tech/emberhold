@@ -13,7 +13,7 @@ import { createGamepad, menuStep } from './gamepad.js';
 import { createRunTelemetry } from './telemetry.js';
 import { buildMatchInsights } from './analytics.js';
 import { PING_WHEEL, BUILD_WHEEL, sliceById, sliceFromVector, createPingTracker, createKillFeed } from './pings.js';
-import { generateMap, groveStatus } from './maps.js';
+import { generateMap, groveStatus, terrainBlockingCells } from './maps.js';
 import { MARCH, emberOf, marchEnd, openAnchors, trackPoint } from './march.js';
 import { captureBlueprint, previewBlueprint, stampCoverage, createBlueprintQueue, createBlueprintStore } from './blueprints.js';
 import { parseReplay, createReplayPlayer, createHighlightReel, createReplayLibrary } from './replay.js';
@@ -22,7 +22,7 @@ import { createForgeStore, encodeForge } from './challenge-forge.js';
 import { createForgeUI } from './forge-ui.js';
 import { createRoomLobbyUI, createLeaderboardUI, createRosterUI, createBlueprintUI, createKillFeedUI, createSpectatorUI, createPostMatchUI, createProfileTransferUI, createTimelineUI, abilityText } from './hud.js';
 import { replayDownload, replayOverview, createReplayTheaterUI, createTutorialUI, createScenariosUI, createSandboxUI } from './theater.js';
-import { CAMPAIGN_FILMS, createCampaignStore, doctrineEffect, getMission, loadMissionPacks, nextMissionId } from './campaign.js';
+import { CAMPAIGN_FILMS, classicKit, createCampaignStore, doctrineEffect, getMission, loadMissionPacks, nextMissionId } from './campaign.js';
 import { campaignNote, createCampaignHudUI, createDebriefUI, createWarTableUI } from './campaign-ui.js';
 import { createCampaignArt, drawCampaignWorldOverlay } from './campaign-art.js';
 import { createCutscenePlayer, cutsceneCamera } from './campaign-cutscene.js';
@@ -63,6 +63,7 @@ const windLeft = (e) => { const f = WINDUP[e.type]?.[0], v = f && e[f]; return t
 const BOSS_POP = Math.min(...BOSS_IDS.map((id) => ENEMIES[id].r)) * 2; // a dying boss bursts at twice its radius: nothing else bursts as wide as the smallest of them
 /** A Relic's multiplier as sim.js works it out (its relicBonus): `base` with the Relic, a quarter further from 1 once a Cursed Forge has empowered it. */
 const relicMult = (h, id, base) => (hasRelic(h, id) ? 1 + (base - 1) * (isEmpowered(h, id) ? 1.25 : 1) : 1);
+const trioOf = (h) => computeTrioResonances(classicKit(latest) ? [] : h); // Book I's missions have no Trio Resonances, as the sim's own trio has it
 const WHY = {
   down: 'You are down', range: 'Too far away', occupied: 'Occupied', ember: 'Too close to an Ember',
   rival: 'Too close to a rival Ember', unit: 'Something is standing there', scrap: 'Not enough Scrap', bounds: 'Out over the water',
@@ -1048,7 +1049,7 @@ function hud() {
   if (carried !== relicSig) {
     relicSig = carried;
     nameMe(blessed);
-    $('relicBar').replaceChildren(...h.relics.map((id) => relicBadge(id, h)), ...heroSynergies(h).map((id) => synergyBadge(id, true)), ...computeTrioResonances(h).active.map(trioBadge), ...worn.map((text) => el('em', '', text)), ...shared.map((text) => el('em', 'gold', text)));
+    $('relicBar').replaceChildren(...h.relics.map((id) => relicBadge(id, h)), ...heroSynergies(h).map((id) => synergyBadge(id, true)), ...trioOf(h).active.map(trioBadge), ...worn.map((text) => el('em', '', text)), ...shared.map((text) => el('em', 'gold', text)));
   }
   // Sprint, as Q is shown: one we have just asked for reads as under way at once.
   const ran = (now - sprintAt) / 1000, sprinting = h.sprint > 0 || fresh(sprintAt), sprintCd = h.sprintCd > 0 ? h.sprintCd : fresh(sprintAt) ? SPRINT.cd - ran : 0;
@@ -1056,9 +1057,10 @@ function hud() {
   $('sprint').classList.toggle('ready', h.alive && !sprinting && sprintCd <= 0);
   $('sprint').lastChild.textContent = !h.alive ? 'Down' : sprinting ? 'Active' : sprintCd > 0 ? `${sprintCd.toFixed(1)}s` : 'Ready';
   // A Q or R we have just pressed reads as used at once, for the second it takes the server to say so (or not).
-  const qCd = h.qCd > 0 ? h.qCd : fresh(qAt) ? d.q.cd * relicMult(h, 'overcharge', 0.82) * (computeTrioResonances(h).effects.qHasteMult ?? 1) - (now - qAt) / 1000 : 0, ult = fresh(rAt) && h.ult >= 100 ? 0 : h.ult;
-  $('q').classList.toggle('ready', h.alive && qCd <= 0);
-  $('q').lastChild.textContent = !h.alive ? 'Down' : qCd > 0 ? `${qCd.toFixed(1)}s` : 'Ready';
+  const qCd = h.qCd > 0 ? h.qCd : fresh(qAt) ? d.q.cd * relicMult(h, 'overcharge', 0.82) * (trioOf(h).effects.qHasteMult ?? 1) - (now - qAt) / 1000 : 0, ult = fresh(rAt) && h.ult >= 100 ? 0 : h.ult;
+  const noQ = h.kind === 'cog' && s.disabledStructs?.includes('turret'); // a Sentry is a Turret, and the sim refuses it where those are off
+  $('q').classList.toggle('ready', h.alive && qCd <= 0 && !noQ);
+  $('q').lastChild.textContent = !h.alive ? 'Down' : noQ ? 'Off' : qCd > 0 ? `${qCd.toFixed(1)}s` : 'Ready';
   $('r').classList.toggle('ready', h.alive && ult >= 100);
   $('r').lastChild.textContent = !h.alive ? 'Down' : ult >= 100 ? 'Ready' : `${Math.floor(ult)}%`;
 
@@ -1342,6 +1344,7 @@ function cast({ q, r }, mx, my) {
   const h = latest?.heroes[slot], now = performance.now();
   if (!h || !me.known || ws.readyState !== 1 || latest.phase === 'over') return;
   const d = heroDef(h), at = { x: me.x, y: me.y, team: h.team, owner: slot };
+  Object.assign(me, { team: h.team, kind: h.kind, aspect: h.aspect }); // what the sim's own lunge reads off a hero
   if (r && canCast(latest, h, 'r') && !fresh(rAt)) {
     rAt = now;
     rSeq = seq + 1; // the input about to go out
@@ -1362,39 +1365,33 @@ function cast({ q, r }, mx, my) {
   const hook = h.kind === 'kestrel' ? harpoonReach(latest, { ...h, ...at, aim: me.aim }, d.q.range) : null;
   const gap = hook ? hook.reach : foe ? Math.hypot(foe.x - me.x, foe.y - me.y) : d.q.range;
   if (hook && !hook.reach) return; // nothing to hook down our aim (foe, pillar or friendly Wall)
+  const px = me.x + Math.cos(me.aim) * gap, py = me.y + Math.sin(me.aim) * gap; // where a pod would land: never in one of the Ruin's pillars
+  if (h.kind === 'vesper' && latest.map === 'ruin' && terrainBlockingCells(mapOf(latest)).some((c) => c.cx === cellOf(px) && c.cy === cellOf(py))) return;
   qAt = now;
   qSeq = seq + 1;
   if (h.kind === 'prism') { // Decoy Blink: the decoy stays where we stood, and we hop d.q.dist the way we move (or aim), by the sim's own small steps
     spells.cast({ kind: 'blink', r: 22, ...at }, now);
-    me.team = h.team;
     blink(latest, me, mx, my, d.q.dist);
     sound.play(FX_SOUND.blink);
     return;
   }
   if (h.kind === 'loom' || h.kind === 'kestrel') { // both go out along the aim; the hook then pulls Kestrel up beside what it caught
     spells.cast({ kind, r: h.kind === 'loom' ? d.q.range : gap, ...at, aim: me.aim }, now);
-    if (h.kind === 'kestrel') {
-      me.team = h.team;
-      blink(latest, me, 0, 0, Math.max(0, hook.reach - (hook.hooked ? HERO_R + 16 : 0)));
-    }
+    if (h.kind === 'kestrel') blink(latest, me, 0, 0, Math.max(0, hook.reach - (hook.hooked ? HERO_R + 16 : 0)));
     sound.play(FX_SOUND[kind]);
     return;
   }
   if (h.kind === 'vesper') { // the pod sprouts where it lands. No owner: the sim sends no burst for it, and must not have an older pod's hidden as this one's copy
-    spells.cast({ kind, r: 22, x: me.x + Math.cos(me.aim) * gap, y: me.y + Math.sin(me.aim) * gap, team: h.team }, now);
+    spells.cast({ kind, r: 22, x: px, y: py, team: h.team }, now);
     sound.play(FX_SOUND[kind]);
     return;
   }
   if (h.kind === 'anvil') { // the sim lunges first and sends the Shockwave out from where the lunge ends
-    me.team = h.team;
     vanguardLunge(latest, me, mx, my);
-    spells.cast({ kind: 'ring', r: d.q.r, x: me.x, y: me.y, team: h.team, owner: slot }, now);
+    spells.cast({ kind: 'ring', r: d.q.r, x: me.x, y: me.y, team: h.team, owner: slot, aim: aspectExtra(h).barrierCone && me.aim, cone: aspectExtra(h).barrierCone }, now);
   } else spells.cast({ kind, r: d.q.r ?? 22, ...at }, now);
   sound.play(FX_SOUND[kind]);
-  if (h.kind === 'dart') {
-    me.team = h.team;
-    dash(latest, me, mx, my);
-  }
+  if (h.kind === 'dart') dash(latest, me, mx, my);
 }
 
 const MOVING_Q = new Set(['anvil', 'dart', 'prism', 'kestrel']); // the Qs that move their hero, which a root holds (sim.js canCast)
@@ -1446,7 +1443,7 @@ function place(type, cx, cy) {
   // tryBuild's own sum: the health it had before any tier, or a fortified build's if that is more (so the bonus is kept through an upgrade and cannot be earned twice), times the new tier's.
   const prevMult = up?.tier === 2 ? TIER2 : 1, nextTier = up ? (up.tier ?? 1) + 1 : 1, nextMult = nextTier === 3 ? TIER3 : nextTier === 2 ? TIER2 : 1;
   const hp = Math.max(up ? up.max / prevMult : base, base * relicMult(h, 'fortifier', 1.2)) * nextMult;
-  const full = nextTier === 3 ? hp * (computeTrioResonances(h).effects.tier3HpMult ?? 1) : hp; // a Bastion Resonance's third tier
+  const full = nextTier === 3 ? hp * (trioOf(h).effects.tier3HpMult ?? 1) : hp; // a Bastion Resonance's third tier
   const cost = up ? upgradeCost(h.kind, type, nextTier, h) : buildCost(h.kind, type, h);
   sendInput({ build: { type, cx, cy } });
   builder.place({ type, team: h.team, cx, cy, seq, x: cx * CELL + CELL / 2, y: cy * CELL + CELL / 2, hp: full, max: full, aim: up ? up.aim : 0, ttl: 0, wait: up ? 0 : (STRUCTS[type].buildTime ?? 0) * (h.kind === 'cog' ? 0.7 : 1), cost, ...(up && { tier: nextTier }) }, performance.now());
@@ -1560,6 +1557,12 @@ function callBots(ping, at = toWorld(mouse.x, mouse.y)) {
   const pingPos = PLACED_CALLS.includes(ping) && inArena(at.x, at.y) ? { x: Math.round(at.x), y: Math.round(at.y) } : null;
   sound.play(sliceById(ping)?.urgent ? 'PingUrgent' : 'Ping');
   sendInput({ ping, ...(pingPos && { pingPos }) });
+}
+/** A burst or an area in the shape its rule hits. The sim sends a Surge without its width and a Gatekeeper's Shockwave with no bearing at all, so its owner's Aspect and aim supply them. */
+function shaped(f, s) {
+  if (f.cone !== undefined || (f.kind !== 'breakwater' && f.kind !== 'ring')) return f;
+  const h = s.heroes[f.owner], cone = h && (f.kind === 'ring' ? aspectExtra(h).barrierCone : heroDef(h).q.arc);
+  return cone ? { ...f, cone, aim: f.aim ?? h.aim } : f;
 }
 /** The build wheel at (x, y) on the art canvas: each piece as it stands in the world, the one pointed at named with its price. */
 function drawBuildWheel(x, y, now) {
@@ -3082,7 +3085,7 @@ function draw(s, now) {
     art.grove(gr, X(gr.x), Y(gr.y), now, g.owner !== null ? TEAMS[g.owner].color : g.contested ? ALARM : undefined);
   }
   for (const hz of s.hazards ?? []) if (inView(hz, 140)) art.hazard(hz, X(hz.x), Y(hz.y), now); // a Caldera vent about to blow, or blowing: flat
-  for (const z of s.zones ?? []) if (inView(z, 240)) art.zone(z, X(z.x), Y(z.y), now); // fire walls, mines, domes, shells and strikes: flat too
+  for (const z of s.zones ?? []) if (inView(z, 240)) art.zone(shaped(z, s), X(z.x), Y(z.y), now); // fire walls, mines, domes, shells and strikes: flat too
 
   // Everything that stands on the ground, drawn back to front so nearer things overlap farther ones.
   const standing = [];
@@ -3196,8 +3199,8 @@ function draw(s, now) {
     const x = p ? X(p.x) + Math.cos(m.aim) * len : X(m.x), y = p ? Y(p.y) - 4 + Math.sin(m.aim) * len : Y(m.y);
     if (x > -20 && y > -20 && x < W + 20 && y < H + 20) art.muzzle(x, y, m.aim, undefined, now);
   }
-  for (const f of s.fx) if (!spells.hides(f.id) && inView(f, Math.max(200, f.r * PX))) art.fx(f, X(f.x), Y(f.y), f.r * PX);
-  for (const f of spells.list()) if (inView(f, Math.max(200, f.r * PX))) art.fx(f, X(f.x), Y(f.y), f.r * PX);
+  for (const f of s.fx) if (!spells.hides(f.id) && inView(f, Math.max(200, f.r * PX))) art.fx(shaped(f, s), X(f.x), Y(f.y), f.r * PX);
+  for (const f of spells.list()) if (inView(f, Math.max(200, f.r * PX))) art.fx(shaped(f, s), X(f.x), Y(f.y), f.r * PX);
   for (const p of sparks) if (inView(p)) art.spark(p, X(p.x), Y(p.y));
   if (buildType && slot >= 0) drawGhost(X, Y, now);
   if (bpStamp && slot >= 0) { // a blueprint being stamped: each cell it would fill, green to build, gold to upgrade, red where it cannot go
@@ -3314,7 +3317,7 @@ function frame(now) {
         return false;
       }
       if ((sh.bounced || 0) < (sh.bounces || 0) + (ricochet ? 1 : 0)) {
-        const range = sh.bounces > (sh.bounced || 0) ? def.gun.bounceRange : RELICS.ricochet.stats.bounceRange;
+        const range = sh.bounces > (sh.bounced || 0) ? def.gun.bounceRange : RELICS.ricochet.stats.bounceRange * (isEmpowered(h, 'ricochet') ? 1.25 : 1);
         mark(sh, id);
         const next = nextFoe(latest, unit, h.team, range, sh.hits);
         if (!next) return true;

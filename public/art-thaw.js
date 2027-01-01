@@ -545,12 +545,12 @@ export function createThawArt(kit) {
       const T = TEAMS[z.team]?.color ?? GOLD, f = Math.floor(t / 90), R = (d) => (z.r ?? d) * PX, { HEROES: H, ENEMIES: E, ECLIPSES: X } = sim;
       switch (z.kind) {
         case 'breakwater': { // a crescent of water running along its bearing: deep behind, foam along the front
-          const r = R(110), aim = z.aim ?? 0, ox = x - Math.cos(aim) * r * 0.6, oy = y - Math.sin(aim) * r * 0.6;
-          for (let v = -1.15; v <= 1.15; v += 1.2 / r) {
-            const a = aim + v, ca = Math.cos(a), sa = Math.sin(a), thick = Math.round((1 - (v / 1.2) ** 2) * r * 0.32) + 2, lip = r + Math.sin(v * 9 + t / 110) * 1.5;
-            for (let d = 0; d < thick; d += 2) alpha(d > thick * 0.6 ? 0.5 : 0.9, () => S.R(ox + ca * (lip - d) - 1, oy + sa * (lip - d) - 1, 2, 2, d < 2 ? FOAM : d < thick * 0.3 ? ICE : d < thick * 0.6 ? AQUA : TEAL));
+          const r = R(110), aim = z.aim ?? 0, half = (z.cone ?? H.loom?.q.arc ?? 1.6) / 2; // as wide and as far as the Surge hits
+          for (let v = -half; v <= half; v += 1.2 / r) {
+            const a = aim + v, ca = Math.cos(a), sa = Math.sin(a), thick = Math.round((1 - (v / half) ** 2) * r * 0.32) + 2, lip = r - 2 + Math.sin(v * 9 + t / 110) * 1.5;
+            for (let d = 0; d < thick; d += 2) alpha(d > thick * 0.6 ? 0.5 : 0.9, () => S.R(x + ca * (lip - d) - 1, y + sa * (lip - d) - 1, 2, 2, d < 2 ? FOAM : d < thick * 0.3 ? ICE : d < thick * 0.6 ? AQUA : TEAL));
           }
-          for (let k = 0; k < 18; k++) { const v = (scatterX(k) - 0.5) * 2.2, u = (t / 420 + scatterY(k)) % 1; alpha(1 - u, () => S.R(ox + Math.cos(aim + v) * (r + u * 7), oy + Math.sin(aim + v) * (r + u * 7) - Math.sin(u * Math.PI) * 4, k % 3 ? 1 : 2, 1, k % 2 ? WHITE : ICE)); } // spray off the lip
+          for (let k = 0; k < 18; k++) { const v = (scatterX(k) - 0.5) * 2 * half, u = (t / 420 + scatterY(k)) % 1; alpha(1 - u, () => S.R(x + Math.cos(aim + v) * (r - 7 + u * 7), y + Math.sin(aim + v) * (r - 7 + u * 7) - Math.sin(u * Math.PI) * 4, k % 3 ? 1 : 2, 1, k % 2 ? WHITE : ICE)); } // spray off the lip
           return true;
         }
         case 'maelstrom': { // a whirlpool: dark water drawn in along four arms of foam to a black eye
@@ -652,10 +652,12 @@ export function createThawArt(kit) {
       const each = (n, paint, a0 = id) => { for (let k = 0; k < n; k++) { const a = a0 + (k / n) * TAU; paint(k, Math.cos(a), Math.sin(a), a); } };
       g.globalAlpha = 1 - p;
       switch (f.kind) {
-        case 'breakwater': // the wave let go: three crescents of foam running out along the bearing
-          for (let c = 0; c < 3; c++) { const far = Math.max(3, rad - c * 5); for (let v = -1; v <= 1; v += 1 / far) S.R(x + Math.cos(aim + v) * far - 1, y + Math.sin(aim + v) * far - 1, c ? 2 : 3, c ? 2 : 3, [FOAM, ICE, AQUA][c]); }
-          for (let k = 0; k < 14; k++) { const v = (scatterX(k + id) - 0.5) * 2.2, d = rad * (0.8 + 0.5 * scatterY(k + id)); S.R(x + Math.cos(aim + v) * d, y + Math.sin(aim + v) * d - Math.sin(p * Math.PI) * 8, 2, 1, k % 2 ? WHITE : ICE); }
+        case 'breakwater': { // the wave let go: three crescents of foam running out along the bearing, as wide as it hits
+          const half = (f.cone ?? sim.HEROES.loom?.q.arc ?? 1.6) / 2;
+          for (let c = 0; c < 3; c++) { const far = Math.max(3, rad - c * 5); for (let v = -half; v <= half; v += 1 / far) S.R(x + Math.cos(aim + v) * far - 1, y + Math.sin(aim + v) * far - 1, c ? 2 : 3, c ? 2 : 3, [FOAM, ICE, AQUA][c]); }
+          for (let k = 0; k < 14; k++) { const v = (scatterX(k + id) - 0.5) * 2 * half, d = rad * (0.5 + 0.5 * scatterY(k + id)); S.R(x + Math.cos(aim + v) * d, y + Math.sin(aim + v) * d - Math.sin(p * Math.PI) * 8, 2, 1, k % 2 ? WHITE : ICE); }
           break;
+        }
         case 'maelstrom': each(5, (k, _c, _s, a) => { for (let d = 3; d < rad; d += 1.5) { const b = a + d / 14 + p * 5; S.R(x + Math.cos(b) * d - 1, y + Math.sin(b) * d - 1, 2, 2, d > rad * 0.8 ? FOAM : k % 2 ? AQUA : TEAL); } }); S.E(x, y, 3 + p * 3, 3 + p * 3, DEEP); break;
         case 'rootling': // a pod splitting: husks and leaves thrown up, a sprout standing in the middle
           each(9, (k, c, s) => { const d = rad * (0.3 + 0.7 * scatterY(k + id)), up = Math.sin(p * Math.PI) * 9; S.R(x + c * d - 1, y + s * d * 0.7 - up - 1, 4, 3, INK); S.R(x + c * d, y + s * d * 0.7 - up, 2, 1, k % 3 ? LEAF : BARK); });
