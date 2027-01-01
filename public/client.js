@@ -269,6 +269,7 @@ function connect() {
       trophies.leaveSeat(matchId, slot);
       runSeat = playedIn = '';
       campSave = null;
+      $('campaignHub').hidden = true; // it was open over the debrief
     }
     slot = -1;
     kept = spare = null;
@@ -398,6 +399,7 @@ function connect() {
       renderSelect();
       showCamp();
       if (campOutcome) showDebrief(campOutcome, campGains); // its buttons are the host's, and the crown may have passed on
+      if (!$('campaignHub').hidden) warTableUI.update({ room: campaignRoom(), guest: !hosting() });
       if (roomParam && !room && slot < 0 && !roomAsked) { // a shared link (?room=CODE): into its room, once
         roomAsked = true;
         if (!playerName()) { // a friend's run or mission seats them at once, past the Name box
@@ -425,7 +427,7 @@ function connect() {
         resetNet();
         campHeard = campOutcome = campGains = sceneCam = null;
         $('campaignDebrief').hidden = $('campaignHub').hidden = true;
-        if (campSave?.room !== room.code) campSave = { room: room.code, ...campaignStore.place() };
+        if (campSave?.room !== room.code || !campSave.born) campSave = { room: room.code, ...campaignStore.place() }; // or a friend with no save has begun one since
       }
       campAsked = true; // seated: leaving the seat later is not undone for us
       seated = confirmed = true;
@@ -2906,6 +2908,7 @@ createProfileTransferUI({ container: $('profileBox'), store: profile, onImported
 const makeCampaignArt = (c) => createCampaignArt(c.getContext('2d'));
 const campaignRoom = () => (room?.campaign && room.maxPlayers > 1 ? room : null); // a crew's room has a code to share; a mission played alone shows none
 const hosting = () => Boolean(room?.host);
+const hasCrew = () => room?.members?.length > 1; // someone else is in the room, or may be back
 const campaignAct = (action, call) => send({ t: 'campaignAction', action, ...(call && { call }) });
 const warTableUI = createWarTableUI({
   container: $('campaignBox'),
@@ -2915,6 +2918,7 @@ const warTableUI = createWarTableUI({
     onLaunch: (message) => { // the save's own startCampaign message: ours to sign and send
       const sent = ws.readyState === 1;
       roomTried = message.passcode;
+      if (slot >= 0) campSave = { room: room.code, ...campaignStore.place() }; // from the debrief: the same room's next mission, and maybe another save
       if (sent) send({ ...message, key, playerName: playerName() });
       warTableUI.update(sent ? { status: 'Starting the mission…', kind: 'good' } : { status: 'No line to the server yet. Try again in a moment.', kind: 'bad' });
     },
@@ -2945,7 +2949,8 @@ const debriefUI = createDebriefUI({
       else campaignAct(action); // no save here, or the mission is not open in it
     },
     onExportReplay: () => send({ t: 'getReplay' }),
-    onLeave: () => { hubNext = true; send({ t: 'leaveRoom' }); }, // out of the mission's room, then the War Table
+    onTable: () => openCampaign(), // with friends in the room the War Table opens over the debrief, and the next mission takes them along
+    onLeave: () => { hubNext = !hasCrew(); send({ t: 'leaveRoom' }); }, // alone: out of the mission's room, then the War Table
   },
 });
 const cutsceneUI = createCutscenePlayer({ container: document.body, callbacks: { onSkip: () => campaignAct('skipCutscene') } });
@@ -2953,7 +2958,7 @@ const cutsceneUI = createCutscenePlayer({ container: document.body, callbacks: {
 function showDebrief(outcome, gains = null) {
   campOutcome = outcome;
   campGains = outcome ? gains : null;
-  debriefUI.update(campOutcome, campGains, { isHost: hosting(), doctrine: latest?.campaign?.doctrine });
+  debriefUI.update(campOutcome, campGains, { isHost: hosting(), crew: hasCrew(), doctrine: latest?.campaign?.doctrine });
   $('campaignDebrief').hidden = !campOutcome;
 }
 /** Every mission pack, loaded once: before the War Table opens, and before a mission is replayed. */
@@ -2962,10 +2967,10 @@ const campaignPacks = () => (packs ??= loadMissionPacks().catch(() => null));
 async function openCampaign() {
   hubNext = false;
   await campaignPacks();
-  if (slot >= 0) return; // seated while the packs came
+  if (slot >= 0 && !campOutcome) return; // seated while the packs came
   for (const id of SHEETS) $(id).hidden = true;
   $('settings').hidden = true;
-  warTableUI.update({ refresh: true, room: campaignRoom(), now: performance.now(), baseUrl: location.href, status: '' });
+  warTableUI.update({ refresh: true, room: campaignRoom(), guest: !hosting(), now: performance.now(), baseUrl: location.href, status: '' });
   $('campaignHub').hidden = false;
   sound.play('Click', 0.6);
 }

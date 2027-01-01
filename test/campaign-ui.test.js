@@ -816,6 +816,24 @@ test('debrief: victory, its medal, objectives, gains, lines and the host\'s butt
   assert.deepEqual([onAction.calls, onLeave.calls.length], [[['requestNext']], 1]);
 });
 
+test('a crew stays together: War Table on the debrief leaves nobody, Leave room says what it does, and only the host sets out', () => {
+  const onTable = spy(), onLeave = spy(), debrief = ui.createDebriefUI({ container: new FakeNode('div'), callbacks: { onTable, onLeave } });
+  debrief.update(won('p1_cradle'), null, { isHost: true, crew: true });
+  button(debrief.root, 'War Table').click();
+  assert.deepEqual([onTable.calls.length, onLeave.calls.length], [1, 0]);
+  button(debrief.root, 'Leave room').click();
+  assert.equal(onLeave.calls.length, 1);
+
+  const { root, callbacks, hub } = table(storeWith('p1_cradle'));
+  hub.update({ room: { code: 'ABCD' }, guest: true });
+  button(root, `2. ${getMission('p2_first_night').title}`).click();
+  assert.equal(button(root, 'Set out with the crew').disabled, true);
+  assert.match(text(root), /The host of your room picks the mission\./);
+  hub.update({ guest: false }); // the crown passed on
+  button(root, 'Set out with the crew').click();
+  assert.equal(callbacks.onLaunch.calls[0][0].missionId, 'p2_first_night');
+});
+
 test('debrief: defeat offers the checkpoint to the host, and a guest is told nothing was saved', () => {
   const onAction = spy(), debrief = ui.createDebriefUI({ container: new FakeNode('div'), callbacks: { onAction } }), root = debrief.root;
   debrief.update({ ...won('p2_first_night'), outcome: 'defeat', medal: 'none', failure: 'The Ember went out' }, null, { isHost: true });

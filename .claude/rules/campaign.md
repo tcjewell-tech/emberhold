@@ -29,6 +29,7 @@ A story mode over the same sim: 23 main missions in two books (Book I: `p1` to `
 ## Messages
 - `startCampaign` is rebuilt by `sanitizeCampaignLaunch` and makes a room. From a campaign room's host it starts the next mission in that same room, which the per-address room limit does not count.
 - Next Mission sends `startCampaign` from the host's save, so new upgrades and Relics come along. With no save it falls back to `requestNext`, which answers `doctrine` when the next mission needs one the room has not got. After `c16` the debrief itself asks for it, so a co-op crew stays in its room.
+- **War Table on a debrief.** With others in the room (`hasCrew`) it opens over the debrief and nobody leaves: the host's Set out is the `startCampaign` above, and a friend may look and shop but not launch. Alone, it leaves the room as before.
 - `joined` comes again at each mission, and the player's team may change.
 - `campaignAction` is answered by `campaignResult`. All are host only, except `triggerHorn`, which anyone seated may send. During play it reaches the sim as a `campaign_*` word in that hero's `ping`, so replays have it.
 - `campaignOutcome` goes to the room when a mission ends, and again to a player who sits down after that, so every reload on the debrief hears it. One who comes back only after the next mission began gets it inside `missed` (see `netcode.md`). Each browser saves its own, once for each `match` and save (`receipts`).

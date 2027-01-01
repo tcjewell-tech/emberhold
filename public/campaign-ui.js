@@ -558,13 +558,14 @@ const PASSCODE_MAX = 24;
  *              the island is drawn with drawIslandWarTable on the canvas's own context.
  *   callbacks  onLaunch(message): a startCampaign message, with `passcode`; the client adds its key and name and sends.
  *              onFilm(id): play one of CAMPAIGN_FILMS. onClose().
- *   update({ now, room, status, kind, refresh, baseUrl }): now is a clock in ms for the map; room the campaign room
- *              once the server has made it ({ code }); status a line to show (kind 'good' or 'bad'); refresh: true
+ *   update({ now, room, guest, status, kind, refresh, baseUrl }): now is a clock in ms for the map; room the campaign room
+ *              we are in ({ code }): a mission begun here is that room's next one, and its host's to begin; guest: we are not
+ *              its host; status a line to show (kind 'good' or 'bad'); refresh: true
  *              reads the save again (after a result was recorded, a profile imported or the mission packs loaded).
  */
 export function createWarTableUI({ container, store, art, callbacks = {} } = {}) {
   const root = el('div', 'campHub ui');
-  let tab = 'table', book = 1, choosing = false, actId = CAMPAIGN_ACTS[0].id, wins = 0, selected = null, hover = null, pinned = '', now = 0, room = null, baseUrl = null;
+  let tab = 'table', book = 1, choosing = false, actId = CAMPAIGN_ACTS[0].id, wins = 0, selected = null, hover = null, pinned = '', now = 0, room = null, guest = false, baseUrl = null;
   let armed = -1, editing = -1, renaming = false;
   const draft = { name: '', difficulty: 'veteran', travelerPack: false };
   const pick = { seat: 0, kind: HERO_IDS[0], aspect: 0, coop: false, players: 2, passcode: '', open: false };
@@ -797,6 +798,7 @@ export function createWarTableUI({ container, store, art, callbacks = {} } = {})
 
   function partyPicker() {
     const box = el('div', 'campParty'), row = el('div', 'row');
+    if (room) return box.append(el('h4', '', 'Company'), el('p', 'note', `Everyone in room ${plain(room.code, 8)} goes along. The code stays the same.`)), box;
     row.append(pressed(btn('Solo', does(() => { pick.coop = false; }), 'campSolo'), !pick.coop), pressed(btn('Drop-in Co-op', does(() => { pick.coop = true; }), 'campCoop'), pick.coop));
     box.append(el('h4', '', 'Company'), row);
     if (!pick.coop) return box.append(el('p', 'note', 'You and four bots. You can pause.')), box;
@@ -869,9 +871,10 @@ export function createWarTableUI({ container, store, art, callbacks = {} } = {})
     diff.append(el('h4', '', 'Difficulty'), difficultyPicker(s.difficulty, (id) => { armed = -1; store.configure({ difficulty: id }); refresh(); }));
     setup.append(mantlePicker(v), diff, partyPicker(), packSwitch(v.tale));
     drawer.append(setup);
-    const go = btn(v.ready ? (pick.coop ? 'Open the room and set out' : 'Set out') : 'Not yet written', launch, 'primary campLaunch');
-    go.disabled = !v.ready;
+    const go = btn(v.ready ? (room ? 'Set out with the crew' : pick.coop ? 'Open the room and set out' : 'Set out') : 'Not yet written', launch, 'primary campLaunch');
+    go.disabled = !v.ready || Boolean(room && guest);
     drawer.append(go);
+    if (room && guest) drawer.append(el('p', 'note', 'The host of your room picks the mission.'));
     if (!v.ready) drawer.append(el('p', 'note', 'This chapter comes with a later part of the campaign.'));
   }
 
@@ -1008,9 +1011,10 @@ export function createWarTableUI({ container, store, art, callbacks = {} } = {})
     if (Number.isFinite(state.now)) now = state.now;
     if (typeof state.baseUrl === 'string') baseUrl = state.baseUrl;
     if (typeof state.status === 'string') say(state.status, state.kind);
-    const code = state.room === undefined ? room?.code : state.room?.code;
-    if (state.refresh || code !== room?.code) {
+    const code = state.room === undefined ? room?.code : state.room?.code, visitor = state.guest ?? guest;
+    if (state.refresh || code !== room?.code || visitor !== guest) {
       if (state.room !== undefined) room = state.room;
+      guest = visitor;
       armed = -1;
       if (state.refresh && (!selected || countWins() !== wins || store?.needsDoctrine?.())) resetView();
       refresh();
@@ -1126,14 +1130,15 @@ export function createCampaignHudUI({ container, callbacks = {} } = {}) {
 
 /**
  * The sheet a mission ends on: Victory or Defeat, the medal, the objectives, what was gained, and what its people say.
- * createDebriefUI({ container, unlocks, charts, store, callbacks }) -> { root, update(outcome, gains, { isHost, doctrine }), destroy() }
+ * createDebriefUI({ container, unlocks, charts, store, callbacks }) -> { root, update(outcome, gains, { isHost, crew, doctrine }), destroy() }
  *   unlocks    optional: the client's own strip of the trophies this mission unlocked, which it keeps up to date
  *   charts     optional: the client's own timeline of the mission, last on the sheet
  *   store      optional, createCampaignStore's: when its save must choose a doctrine before the next mission, Next Mission
  *              shows the three here and goes on once one is chosen, so a co-op crew stays together in its room.
- *   callbacks  onAction('requestNext' | 'retryCheckpoint'): the host's. onLeave(): back to the War Table. onExportReplay(): optional.
+ *   callbacks  onAction('requestNext' | 'retryCheckpoint'): the host's. onLeave(): out of the room. onTable(): the War Table, without leaving. onExportReplay(): optional.
  *   update     outcome: the server's campaignOutcome (nothing hides the sheet). gains: store.recordResult's answer,
- *              or null for a guest, who is shown what was earned and that it was not saved. doctrine: the match's own, if it has one.
+ *              or null for a guest, who is shown what was earned and that it was not saved. crew: others are in the room, so the War Table
+ *              opens without leaving them. doctrine: the match's own, if it has one.
  */
 export function createDebriefUI({ container, unlocks = null, charts = null, store = null, callbacks = {} } = {}) {
   const root = el('div', 'campDebrief ui');
@@ -1141,17 +1146,17 @@ export function createDebriefUI({ container, unlocks = null, charts = null, stor
   container?.append(root);
   let shown = '';
 
-  function update(outcome, gains = null, { isHost = false, doctrine = null } = {}) {
+  function update(outcome, gains = null, { isHost = false, crew = false, doctrine = null } = {}) {
     const v = debriefView(outcome, gains);
     show(root, Boolean(v));
     if (!v) return void (shown = '');
-    const key = JSON.stringify([outcome, gains, isHost, doctrine]);
+    const key = JSON.stringify([outcome, gains, isHost, crew, doctrine]);
     if (key === shown) return;
     shown = key;
     const next = () => {
       if (!store?.needsDoctrine?.() || !usesDoctrine(getMission(nextMissionId(v.missionId)))) return void call(callbacks.onAction, 'requestNext');
       const top = el('div', 'row ends');
-      const back = () => { shown = ''; update(outcome, gains, { isHost, doctrine }); };
+      const back = () => { shown = ''; update(outcome, gains, { isHost, crew, doctrine }); };
       top.append(el('h3', 'campBriefTitle', 'Three captains, three answers'), btn('Back', back, 'campBack'));
       clear(root);
       const cards = doctrineCards(store, () => { back(); call(callbacks.onAction, 'requestNext'); });
@@ -1206,7 +1211,8 @@ export function createDebriefUI({ container, unlocks = null, charts = null, stor
     if (isHost && v.canNext && !shut) row.append(btn('Next Mission', next, 'primary'));
     if (isHost && v.canRetry) row.append(btn('Retry Checkpoint', () => call(callbacks.onAction, 'retryCheckpoint'), 'primary'));
     if (callbacks.onExportReplay) row.append(btn('Export Replay', () => call(callbacks.onExportReplay)));
-    row.append(btn('War Table', () => call(callbacks.onLeave)));
+    row.append(btn('War Table', () => call(crew ? callbacks.onTable : callbacks.onLeave)));
+    if (crew) row.append(btn('Leave room', () => call(callbacks.onLeave)));
     root.append(row);
     if (v.canRetry) root.append(el('p', 'note', 'Each retry mends the fire, and the Tide comes back weaker.'));
     if (isHost && v.canNext && shut) root.append(el('p', 'note', `The next mission is still shut in your save. ${lockHint(store, after)}`));
