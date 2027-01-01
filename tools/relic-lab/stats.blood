@@ -1,0 +1,192 @@
+/// Works out how much taking a Relic moves a team's chance to win. README.md explains the method in plain words.
+namespace relic_lab.stats
+
+/// Points are wins in 100 matches. An effect smaller than this is never called too strong or too weak, however sure it is.
+pub const SMALL: f64 = 1.0
+/// A Relic "looks fine" when its whole range is inside this many points either way.
+pub const FINE: f64 = 3.0
+/// Fewer picks or passes than this say nothing: the sums below lean on large numbers.
+pub const ENOUGH: u64 = 100
+/// The chance that luck alone puts even one wrong label on a list.
+pub const MISS: f64 = 0.05
+/// A pick on this day or before counts as early.
+pub const EARLY: u64 = 3
+
+/// Everything the sums need about one comparison, kept as whole numbers so that a run always repeats exactly.
+/// Of each match it adds up four counts: wins when taken, times taken, wins when passed over, times passed over.
+@derive(Copy, Eq)
+pub struct Tally {
+    pub matches: u64 = 0
+    pub won_took: u64 = 0, pub took: u64 = 0, pub won_passed: u64 = 0, pub passed: u64 = 0
+    priv ww: u64 = 0, priv wt: u64 = 0, priv tt: u64 = 0
+    priv vv: u64 = 0, priv vp: u64 = 0, priv pp: u64 = 0
+    priv wv: u64 = 0, priv wp: u64 = 0, priv tv: u64 = 0, priv tp: u64 = 0
+}
+
+@derive(Copy, Eq)
+pub struct Counts { pub won_took: u64 = 0, pub took: u64 = 0, pub won_passed: u64 = 0, pub passed: u64 = 0 }
+
+pub fn Tally.add(mut t: Tally, c: Counts) {
+    let (w, n, v, p) = (c.won_took, c.took, c.won_passed, c.passed)
+    t.matches += 1
+    t.won_took += w; t.took += n; t.won_passed += v; t.passed += p
+    t.ww += w * w; t.wt += w * n; t.tt += n * n
+    t.vv += v * v; t.vp += v * p; t.pp += p * p
+    t.wv += w * v; t.wp += w * p; t.tv += n * v; t.tp += n * p
+}
+
+/// An effect in points, and its standard error (the usual size of the luck in it).
+@derive(Copy)
+pub struct Effect { pub points: f64, pub error: f64 }
+
+/// `.None` while one side is empty. The error treats each match as one block, because every pick in it shares the same three results.
+pub fn Tally.effect(t: Tally) -> Option<Effect> {
+    if t.took == 0 || t.passed == 0 || t.matches < 2 { return .None }
+    let a = t.took.to_f64()
+    let b = t.passed.to_f64()
+    let p = t.won_took.to_f64() / a
+    let q = t.won_passed.to_f64() / b
+    let took = t.ww.to_f64() - 2.0 * p * t.wt.to_f64() + p * p * t.tt.to_f64()
+    let passed = t.vv.to_f64() - 2.0 * q * t.vp.to_f64() + q * q * t.pp.to_f64()
+    let both = t.wv.to_f64() - q * t.wp.to_f64() - p * t.tv.to_f64() + p * q * t.tp.to_f64()
+    let spread = took / (a * a) + passed / (b * b) - 2.0 * both / (a * b)
+    let g = t.matches.to_f64()
+    .Some(Effect { points: (p - q) * 100.0, error: std.f64.sqrt(std.f64.max(0.0, spread * g / (g - 1.0))) * 100.0 })
+}
+
+@derive(Copy, Eq, Show)
+pub enum Verdict {
+    TooStrong, TooWeak, Fine, NotEnough
+    /// The run is not finished. The 5% promise holds for one look at a match count chosen before the start; a label that may
+    /// come and go while matches arrive is wrong at some moment in most runs.
+    Open
+}
+
+pub fn Verdict.words(x: Verdict) -> str {
+    match x { .TooStrong => "too strong", .TooWeak => "too weak", .Fine => "looks fine", .NotEnough => "not enough data", .Open => "no verdict yet" }
+}
+
+/// How many standard errors a range must reach each way so that, over `looks` comparisons, luck breaks even one of them only 5% of the time.
+/// This is Bonferroni's rule: the more things you look at, the wider each range gets.
+pub fn reach(looks: u64) -> f64 {
+    let tail = MISS / std.num.max(looks, 1).to_f64()
+    let lo = 0.0
+    let hi = 10.0
+    for _ in 0..60 {
+        let mid = (lo + hi) * 0.5
+        if std.f64.erfc(mid / std.f64.sqrt(2.0)) > tail { lo = mid } else { hi = mid }
+    }
+    (lo + hi) * 0.5
+}
+
+/// One line of an answer. `lo` to `hi` is the range the true effect should be in. No effect at all under `ENOUGH` picks or passes.
+pub struct Row {
+    pub index: u64
+    pub tally: Tally
+    pub effect: Option<Effect>
+    pub lo: f64 = 0.0, pub hi: f64 = 0.0
+    pub verdict: Verdict = .NotEnough
+}
+
+priv fn judge(index: u64, t: Tally, z: f64) -> Row {
+    if t.took < ENOUGH || t.passed < ENOUGH { return Row { index, tally: t, effect: .None } }
+    let .Some(e) = t.effect() else { return Row { index, tally: t, effect: .None } }
+    let lo = e.points - z * e.error
+    let hi = e.points + z * e.error
+    let verdict: Verdict = if lo > 0.0 && e.points >= SMALL { .TooStrong }
+        else if hi < 0.0 && e.points <= -SMALL { .TooWeak }
+        else if lo > -FINE && hi < FINE { .Fine }
+        else { .NotEnough }
+    Row { index, tally: t, effect: .Some(e), lo, hi, verdict }
+}
+
+/// All the tallies of a run. One flat list: Relics, then Duos, then Relic by early or late pick, then Relic by hero.
+pub struct Lab {
+    pub relics: u64, pub duos: u64, pub heroes: u64
+    priv pairs: Vec<(u64, u64)>
+    priv cells: Vec<Tally>
+    priv now: Vec<Counts>
+    priv touched: Vec<u64>
+    pub matches: u64 = 0
+    /// Matches no team won: a draw, or past the time limit. They count as a loss for all three.
+    pub unwon: u64 = 0
+}
+
+/// A lab with no Relics in it, until the first line says what there is.
+pub fn Lab.empty() -> Lab { Lab { relics: 0, duos: 0, heroes: 0, pairs: [], cells: [], now: [], touched: [] } }
+
+pub fn Lab.new(h: relic_lab.record.Header) -> Lab {
+    let r = h.relics.len()
+    let d = h.duos.len()
+    let k = h.heroes.len()
+    let n = r + d + r * 2 + r * k
+    let pairs: Vec<(u64, u64)> = []
+    for x in h.duos { pairs.push((x.a, x.b)) }
+    Lab { relics: r, duos: d, heroes: k, pairs, cells: Vec.filled(n, Tally {}), now: Vec.filled(n, Counts {}), touched: [] }
+}
+
+priv fn Lab.note(mut l: Lab, cell: u64, took: bool, won: bool) {
+    let c = l.now[cell]
+    if c.took + c.passed == 0 { l.touched.push(cell) }
+    let w: u64 = if won { 1 } else { 0 }
+    if took { c.took += 1; c.won_took += w } else { c.passed += 1; c.won_passed += w }
+    l.now[cell] = c
+}
+
+/// Adds a match that `relic_lab.record.parse` has checked against the same `Header`.
+pub fn Lab.add(mut l: Lab, m: relic_lab.record.Match) {
+    let size = m.heroes.len() / relic_lab.record.TEAMS
+    let held: Vec<bool> = Vec.filled(m.heroes.len() * l.relics, false)
+    for d in m.drafts {
+        let slot = d[0]
+        let won = slot / size == m.winner
+        let late: u64 = if d[1] > EARLY { 1 } else { 0 }
+        for k in 0..relic_lab.record.OFFERED {
+            let relic = d[2 + k]
+            let took = d[5] == k
+            l.note(relic, took, won)
+            l.note(l.relics + l.duos + relic * 2 + late, took, won)
+            l.note(l.relics * 3 + l.duos + relic * l.heroes + m.heroes[slot], took, won)
+            // A Duo is judged on the drafts that could finish it: the hero holds one half and is offered the other.
+            for i in 0..l.duos {
+                let (a, b) = l.pairs[i]
+                let other = if a == relic { b } else if b == relic { a } else { continue }
+                if held[slot * l.relics + other] { l.note(l.relics + i, took, won) }
+            }
+        }
+        held[slot * l.relics + d[2 + d[5]]] = true
+    }
+    for cell in l.touched {
+        l.cells[cell].add(l.now[cell])
+        l.now[cell] = Counts {}
+    }
+    l.touched.clear()
+    l.matches += 1
+    if m.winner == relic_lab.record.NOBODY { l.unwon += 1 }
+}
+
+priv fn Lab.rows(l: Lab, from: u64, n: u64) -> Vec<Row> {
+    let z = reach(n)
+    let out: Vec<Row> = []
+    for i in 0..n { out.push(judge(i, l.cells[from + i], z)) }
+    out
+}
+
+/// Strongest first. A row with no effect yet goes last; equal rows keep the game's order.
+priv fn rank(mut rows: Vec<Row>) {
+    rows.sort_by { a, b =>
+        let x = if a.effect is .Some(e) { e.points } else { -1.0e9 }
+        let y = if b.effect is .Some(e) { e.points } else { -1.0e9 }
+        if x > y { .Less } else if x < y { .Greater } else { a.index.cmp(b.index) }
+    }
+}
+
+pub fn Lab.relic_rows(l: Lab) -> Vec<Row> { let out = l.rows(0, l.relics); rank(mut out); out }
+
+pub fn Lab.duo_rows(l: Lab) -> Vec<Row> { let out = l.rows(l.relics, l.duos); rank(mut out); out }
+
+/// Early picks, then late picks, of one Relic. The range covers these two looks only, so read it as a hint.
+pub fn Lab.by_day(l: Lab, relic: u64) -> Vec<Row> { l.rows(l.relics + l.duos + relic * 2, 2) }
+
+/// One Relic for each hero, in the game's order. The range covers these looks only, so read it as a hint.
+pub fn Lab.by_hero(l: Lab, relic: u64) -> Vec<Row> { l.rows(l.relics * 3 + l.duos + relic * l.heroes, l.heroes) }

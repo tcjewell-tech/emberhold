@@ -1,0 +1,53 @@
+namespace relic_lab.player
+
+/// Runs `script` as the match player until the run ends, `stop_at` matches have come, or 20 seconds pass.
+priv fn watch(script: str, matches: u64, stop_at: u64, log: str) -> relic_lab.run.Run needs { std.sys.Process, std.sys.Fs, std.sys.Clock } {
+    let r = relic_lab.run.Run.begin(matches, 1)
+    let p = start("node", script, matches, 1) catch { std.sys.IoError { .. } => { assert false; return r } }
+    let t = std.time.Timer.start()
+    while t.elapsed_ms() < 20_000 {
+        if !p.pump(mut r) { break }
+        if r.matches() >= stop_at { r.stop() }
+        if r.phase != .Running { break }
+        std.time.sleep(std.time.millis(5))
+    }
+    p.end()
+    // Dead means the heartbeat in `log` has stopped.
+    std.time.sleep(std.time.millis(200))
+    let a = (std.sys.Fs.read(log) ?? []).len()
+    std.time.sleep(std.time.millis(300))
+    assert (std.sys.Fs.read(log) ?? []).len() == a
+    r
+}
+
+priv fn status_of(r: relic_lab.run.Run) -> str { "${match r.phase { .Done => "done", .Stopped => "stopped", .Failed(why) => why.clone(), _ => "running" }} ${r.matches()}" }
+
+priv fn js(s: str) -> str { std.json.encode(s) }
+
+test "the player is read to the end, stopped for good by Stop, and a crash is reported" {
+    provide { std.sys.Host } {
+        let d = std.r#test.TempDir.with_prefix("relic-lab") catch { std.sys.IoError { .. } => { assert false; return } }
+        let here = d.path().clone()
+        let log = "${here}/beat.txt"
+        let all = relic_lab.run.text(3)
+        let two = "${all.lines()[0]}\n${all.lines()[1]}\n${all.lines()[2]}\n"
+        let beat = "import { appendFileSync } from 'node:fs'; const beat = () => appendFileSync(${js(log)}, '.'); beat(); setInterval(beat, 20);"
+        let wrote = try {
+            std.sys.write_text("${here}/good.mjs", "process.stdout.write(${js(all)})")?
+            std.sys.write_text("${here}/slow.mjs", "${beat} process.stdout.write(${js(two)})")?
+            std.sys.write_text("${here}/crash.mjs", "process.stdout.write(${js(two)}, () => { throw new Error('boom') })")?
+            true
+        } catch { std.sys.IoError { .. } => false }
+        assert wrote
+        let good = watch("${here}/good.mjs", 3, 99, log)
+        assert status_of(good) == "done 3"
+        let slow = watch("${here}/slow.mjs", 3, 2, log)
+        assert status_of(slow) == "stopped 2"
+        assert (std.sys.Fs.read(log) ?? []).len() > 0
+        let crash = watch("${here}/crash.mjs", 3, 99, log)
+        assert crash.matches() == 2
+        let .Failed(why) = crash.phase else { assert false; return }
+        assert why.contains("It said: Error: boom")
+        d.close_quiet()
+    }
+}

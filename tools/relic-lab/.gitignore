@@ -1,0 +1,9 @@
+.blood/
+*.exe
+*.pdb
+*.dll
+*.lib
+*.exp
+*.obj
+shots/
+results/

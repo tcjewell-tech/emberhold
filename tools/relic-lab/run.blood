@@ -1,0 +1,170 @@
+/// One run from Start to its last match: what has arrived, what it says so far, and how it ended.
+namespace relic_lab.run
+
+pub const MOST_MATCHES: u64 = 100_000
+pub const LAST_SEED: u64 = 1_000_000_000
+
+@derive(Eq)
+pub enum Phase {
+    Empty, Running, Done, Stopped
+    /// What went wrong, in words for the person at the window.
+    Failed(str)
+}
+
+pub struct Run {
+    pub phase: Phase = .Empty
+    pub asked: u64 = 0
+    pub seed: u64 = 0
+    pub header: Option<relic_lab.record.Header> = .None
+    pub lab: relic_lab.stats.Lab
+    /// Ranked, strongest first. Made again after each batch of matches.
+    pub relics: Vec<relic_lab.stats.Row> = []
+    pub duos: Vec<relic_lab.stats.Row> = []
+    /// Real time since Start. Only shown, never used in a result.
+    pub elapsed_ms: u64 = 0
+    priv lines: relic_lab.record.Lines
+    priv ended: bool = false
+}
+
+pub fn Run.new() -> Run { Run { lab: relic_lab.stats.Lab.empty(), lines: relic_lab.record.Lines.new() } }
+
+pub fn Run.begin(asked: u64, seed: u64) -> Run { Run { phase: .Running, asked, seed, lab: relic_lab.stats.Lab.empty(), lines: relic_lab.record.Lines.new() } }
+
+pub fn Run.matches(r: Run) -> u64 { r.lab.matches }
+
+/// Takes what the match player wrote, cut anywhere. Anything wrong in it ends the run as `Failed`; matches before it still count.
+pub fn Run.feed(mut r: Run, chunk: [u8]) {
+    if r.phase != .Running { return }
+    let before = r.matches()
+    r.lines.feed(chunk)
+    loop {
+        let more = r.take_line() catch { relic_lab.record.Bad { why } => { r.phase = .Failed("The match player sent something this app cannot read: ${why}."); false } }
+        if !more { break }
+    }
+    if r.matches() != before || r.phase == .Done { r.rank() }
+}
+
+/// Verdicts wait for the last match. Until then every row says so, and only its range moves.
+priv fn Run.rank(mut r: Run) {
+    r.relics = r.lab.relic_rows()
+    r.duos = r.lab.duo_rows()
+    if r.phase == .Done { return }
+    for i in 0..r.relics.len() { r.relics[i].verdict = .Open }
+    for i in 0..r.duos.len() { r.duos[i].verdict = .Open }
+}
+
+priv fn Run.take_line(mut r: Run) -> bool fails { relic_lab.record.Bad } {
+    let .Some(text) = r.lines.next()? else { return false }
+    if r.ended { fail relic_lab.record.Bad { why: "there is more after the last line" } }
+    match move relic_lab.record.parse(text, r.header)? {
+        .Start(h) => {
+            if r.header.is_some() { fail relic_lab.record.Bad { why: "the first line came twice" } }
+            if r.asked == 0 { r.asked = h.matches; r.seed = h.seed }
+            if h.matches != r.asked || h.seed != r.seed { fail relic_lab.record.Bad { why: "it is playing other matches than the ones asked for" } }
+            r.lab = relic_lab.stats.Lab.new(h)
+            r.header = .Some(move h)
+        }
+        .Played(m) => {
+            if m.seed != r.seed + r.matches() || r.matches() >= r.asked { fail relic_lab.record.Bad { why: "a match is missing or out of order" } }
+            r.lab.add(m)
+        }
+        .End => {
+            if r.matches() != r.asked { fail relic_lab.record.Bad { why: "it ended before the last match" } }
+            r.ended = true
+            r.phase = .Done
+        }
+    }
+    true
+}
+
+pub fn Run.stop(mut r: Run) { if r.phase == .Running { r.phase = .Stopped } }
+
+/// The match player is gone. Fine after its last line, a failure before it. `said`: what it wrote to its error output.
+pub fn Run.gone(mut r: Run, said: str) {
+    if r.phase != .Running { return }
+    let reason = reason_in(said)
+    r.phase = .Failed(if reason.is_empty() { "The match player stopped before it was finished." } else { "The match player stopped before it was finished. It said: ${reason}" })
+}
+
+/// The line of a crash report that names the problem, such as "TypeError: x". Node shows the source line first, which may hold "Error" too.
+priv fn reason_in(said: str) -> str {
+    let last = ""
+    for line in said.lines() {
+        let t = line.trim()
+        if t.is_empty() { continue }
+        last = t.clone()
+        if t.split(" ")[0].replace(":", "").ends_with("Error") { break }
+    }
+    if last.len() > 200 { last[0..last.floor_char_boundary(200)].clone() } else { last }
+}
+
+/// Matches a minute so far, `.None` until the first ones have come in twice over: the early ones arrive in a clump.
+pub fn Run.speed(r: Run) -> Option<f64> {
+    let .Some(h) = r.header else { return .None }
+    if r.matches() < h.workers * 2 || r.elapsed_ms == 0 { return .None }
+    .Some(r.matches().to_f64() * 60_000.0 / r.elapsed_ms.to_f64())
+}
+
+pub fn Run.minutes_left(r: Run) -> Option<f64> {
+    let .Some(s) = r.speed() else { return .None }
+    .Some((r.asked - r.matches()).to_f64() / s)
+}
+
+/// How many rows carry each label: too strong, too weak, looks fine, not enough data.
+pub fn count(rows: Vec<relic_lab.stats.Row>) -> [u64; 4] {
+    let n: [u64; 4] = [0, 0, 0, 0]
+    for r in rows {
+        match r.verdict { .TooStrong => n[0] += 1, .TooWeak => n[1] += 1, .Fine => n[2] += 1, .NotEnough | .Open => n[3] += 1 }
+    }
+    n
+}
+
+/// A number with `places` digits after the point, rounded: 1.25 with one place is "1.3".
+pub fn digits(x: f64, places: u64) -> str {
+    let unit: u64 = 1
+    for _ in 0..places { unit *= 10 }
+    let n = std.f64.round(std.f64.abs(x) * unit.to_f64()).to_u64()
+    let sign = if x < 0.0 && n > 0 { "-" } else { "" }
+    if places == 0 { return "${sign}${n}" }
+    let part = "${n % unit}"
+    while part.len() < places { part = "0${part}" }
+    "${sign}${n / unit}.${part}"
+}
+
+/// The same with a plus in front of a gain.
+pub fn signed(x: f64, places: u64) -> str {
+    let s = digits(x, places)
+    if x > 0.0 && s != digits(0.0, places) { "+${s}" } else { s }
+}
+
+pub fn percent(part: u64, whole: u64) -> f64 { if whole == 0 { 0.0 } else { part.to_f64() * 100.0 / whole.to_f64() } }
+
+priv fn quoted(s: str) -> str { "\"${s.replace("\"", "\"\"")}\"" }
+
+priv fn csv_row(mut out: str, list: str, name: str, hero: str, rank: str, r: relic_lab.stats.Row, verdict: str) {
+    let t = r.tally
+    let (e, lo, hi) = if r.effect is .Some(x) { (signed(x.points, 2), signed(r.lo, 2), signed(r.hi, 2)) } else { ("", "", "") }
+    out.push("${list},${rank},${quoted(name)},${quoted(hero)},${e},${lo},${hi},${t.took},${t.passed},${digits(percent(t.won_took, t.took), 2)},${digits(percent(t.won_passed, t.passed), 2)},${t.matches},${verdict}\n")
+}
+
+/// The whole answer as a table that opens in Excel. The same matches always give the same text.
+pub fn Run.csv(r: Run) -> str {
+    let .Some(h) = r.header else { return "" }
+    let out = "list,rank,name,hero,effect (wins in 100 matches),low end,high end,times taken,times passed over,wins in 100 when taken,wins in 100 when passed over,matches,verdict\n"
+    for i in 0..r.relics.len() { csv_row(mut out, "Relic", h.relics[r.relics[i].index], "", "${i + 1}", r.relics[i], r.relics[i].verdict.words()) }
+    for i in 0..r.duos.len() { csv_row(mut out, "Duo", h.duos[r.duos[i].index].name, "", "${i + 1}", r.duos[i], r.duos[i].verdict.words()) }
+    for relic in 0..r.lab.relics {
+        let days = r.lab.by_day(relic)
+        csv_row(mut out, "Relic taken on days 1 to ${relic_lab.stats.EARLY}", h.relics[relic], "", "", days[0], "")
+        csv_row(mut out, "Relic taken later", h.relics[relic], "", "", days[1], "")
+        let heroes = r.lab.by_hero(relic)
+        for k in 0..r.lab.heroes { csv_row(mut out, "Relic by hero", h.relics[relic], h.heroes[k], "", heroes[k], "") }
+    }
+    let end = match r.phase { .Done => "finished", .Stopped => "stopped early", .Failed(_) => "failed part way", _ => "still running" }
+    out.push("note,,${quoted("${r.lab.matches} bot-only matches from seed ${r.seed} (${end}; ${r.asked} asked for). Bots took Relics at random. These are not human players. Matches that no team won: ${r.lab.unwon}.")}\n")
+    out.push("note,,${quoted("Game files ${h.rules}. A list row without a verdict is a hint only.")}\n")
+    out
+}
+
+/// Names the matches inside: how many, from which seed, and with which game files.
+pub fn Run.file_name(r: Run) -> str { "relic-lab-${r.matches()}-from-${r.seed}-${if r.header is .Some(h) { h.rules.clone() } else { "none" }}.csv" }

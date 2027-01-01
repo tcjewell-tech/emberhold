@@ -1,0 +1,85 @@
+namespace relic_lab.record
+
+priv const HEAD: str = r#"{"type":"start","matches":2,"seed":1,"workers":1,"rules":"ab","relics":["A","B","C","D"],"texts":["a","b","c","d"],"duos":[{"name":"P","a":0,"b":1,"text":"t"}],"heroes":["H"]}"#
+priv const PLAY: str = r#"{"type":"match","seed":1,"winner":2,"seconds":9,"heroes":[0,0,0],"drafts":[[0,1,0,1,2,2],[2,1,3,1,0,0]]}"#
+
+priv fn head() -> Option<Header> {
+    let line = parse(HEAD, .None) catch { Bad { .. } => { return .None } }
+    match move line { .Start(h) => .Some(h), _ => .None }
+}
+
+priv fn refused(text: str) -> bool {
+    let _ = parse(text, head()) catch { Bad { .. } => { return true } }
+    false
+}
+
+test "good lines are read" {
+    assert head().is_some()
+    let line = parse(PLAY, head()) catch { Bad { .. } => { assert false; return } }
+    let .Played(m) = line else { assert false; return }
+    assert m.winner == 2 && m.drafts.len() == 2 && m.drafts[1][2] == 3
+    let end = parse(r#"{"type":"end","matches":2}"#, head()) catch { Bad { .. } => { assert false; return } }
+    assert end is .End
+}
+
+test "a line cut off anywhere is refused" {
+    for i in 0..PLAY.len() { assert refused(PLAY[0..i]) }
+    for i in 0..HEAD.len() { assert refused(HEAD[0..i]) }
+}
+
+test "broken lines are refused" {
+    assert refused("")
+    assert refused("hello")
+    assert refused("${PLAY}${PLAY}")
+    assert refused(r#"{"type":"cheese"}"#)
+    assert refused(r#"{"type":"match"}"#)
+    assert refused(PLAY.replace("\"winner\":2", "\"winner\":4"))
+    assert refused(PLAY.replace("\"winner\":2", "\"winner\":-1"))
+    assert refused(PLAY.replace("\"winner\":2", "\"winner\":null"))
+    assert refused(PLAY.replace("[0,0,0]", "[0,0]"))
+    assert refused(PLAY.replace("[0,0,0]", "[0,0,1]"))
+    assert refused(PLAY.replace("[0,1,0,1,2,2]", "[0,1,0,1,2]"))
+    assert refused(PLAY.replace("[0,1,0,1,2,2]", "[0,1,0,1,2,3]"))
+    assert refused(PLAY.replace("[0,1,0,1,2,2]", "[3,1,0,1,2,2]"))
+    assert refused(PLAY.replace("[0,1,0,1,2,2]", "[0,1,0,1,4,2]"))
+    assert refused(PLAY.replace("[0,1,0,1,2,2]", "[0,1,0,1,1,2]"))
+    assert refused(HEAD.replace("\"b\":1", "\"b\":9"))
+}
+
+test "a match before the first line is refused" {
+    let _ = parse(PLAY, .None) catch { Bad { .. } => { return } }
+    assert false
+}
+
+test "lines come out whole however the bytes are cut" {
+    let all = std.bytes.of_str("${HEAD}\n${PLAY}\n${PLAY}")
+    for size in 1..80 {
+        let l = Lines.new()
+        let got: Vec<str> = []
+        let at: u64 = 0
+        while at < all.len() {
+            let to = std.num.min(all.len(), at + size)
+            l.feed(all.view_of()[at..to])
+            at = to
+            loop {
+                let next = l.next() catch { Bad { .. } => { assert false; return } }
+                let .Some(s) = next else { break }
+                got.push(s)
+            }
+        }
+        assert got.len() == 2 && got[0] == HEAD && got[1] == PLAY
+    }
+}
+
+test "bytes that are not text, and endless lines, are refused" {
+    let l = Lines.new()
+    l.feed([0xffu8, 0xfeu8, '\n'])
+    let bad = false
+    let _ = l.next() catch { Bad { .. } => { bad = true; .None } }
+    assert bad
+    let long = Lines.new()
+    long.feed(Vec.filled<u8>(MAX_LINE + 1, 'a').view_of())
+    bad = false
+    let _ = long.next() catch { Bad { .. } => { bad = true; .None } }
+    assert bad
+}

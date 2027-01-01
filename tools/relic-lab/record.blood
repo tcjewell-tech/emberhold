@@ -1,0 +1,101 @@
+/// The lines runner.mjs writes, checked before anything else sees them.
+namespace relic_lab.record
+
+/// Offers in one draft, and teams in one match.
+pub const OFFERED: u64 = 3
+pub const TEAMS: u64 = 3
+/// `winner` when no team won.
+pub const NOBODY: u64 = 3
+/// A longer line than this is not ours.
+pub const MAX_LINE: u64 = 1_000_000
+
+@derive(std.Json)
+pub struct Duo { pub name: str, pub a: u64, pub b: u64, pub text: str }
+
+/// The first line: what the run is, and the game's own names.
+@derive(std.Json)
+pub struct Header {
+    pub matches: u64, pub seed: u64, pub workers: u64
+    /// Fingerprint of the game's files.
+    pub rules: str
+    pub relics: Vec<str>, pub texts: Vec<str>, pub duos: Vec<Duo>, pub heroes: Vec<str>
+}
+
+/// One finished match. `heroes`: who sits in each slot, team by team.
+/// `drafts`: slot, day, three offered Relics, and which of the three was taken, in the order they happened.
+@derive(std.Json)
+pub struct Match { pub seed: u64, pub winner: u64, pub seconds: u64, pub heroes: Vec<u64>, pub drafts: Vec<Vec<u64>> }
+
+@derive(std.Json)
+priv struct Kind { r#type: str }
+
+pub enum Line { Start(Header), Played(Match), End }
+
+pub struct Bad { pub why: str }
+
+/// Reads one line. `head` is the first line's `Header`, `.None` until it has come.
+pub fn parse(text: str, head: Option<Header>) -> Line fails { Bad } {
+    let kind = std.json.decode<Kind>(text) catch { std.json.Bad { .. } => { fail Bad { why: "it is not complete JSON" } } }
+    match kind.r#type {
+        "start" => {
+            let h = std.json.decode<Header>(text) catch { std.json.Bad { .. } => { fail Bad { why: "the first line has a wrong or missing field" } } }
+            check_header(h)?
+            .Start(move h)
+        }
+        "match" => {
+            let m = std.json.decode<Match>(text) catch { std.json.Bad { .. } => { fail Bad { why: "a match has a wrong or missing field" } } }
+            let .Some(h) = head else { fail Bad { why: "a match came before the first line" } }
+            check_match(m, h)?
+            .Played(move m)
+        }
+        "end" => .End
+        _ => { fail Bad { why: "it is a kind of line this app does not know" } }
+    }
+}
+
+priv fn check_header(h: Header) fails { Bad } {
+    let n = h.relics.len()
+    if n < OFFERED || h.texts.len() != n || h.heroes.len() == 0 || h.matches == 0 { fail Bad { why: "the first line names no game" } }
+    for d in h.duos {
+        if d.a >= n || d.b >= n || d.a == d.b { fail Bad { why: "a Duo names a Relic that does not exist" } }
+    }
+}
+
+priv fn check_match(m: Match, h: Header) fails { Bad } {
+    let slots = m.heroes.len()
+    if slots == 0 || slots % TEAMS != 0 || m.winner > NOBODY { fail Bad { why: "a match has an impossible team" } }
+    for k in m.heroes {
+        if k >= h.heroes.len() { fail Bad { why: "a match has an unknown hero" } }
+    }
+    let n = h.relics.len()
+    for d in m.drafts {
+        if d.len() != 6 || d[0] >= slots || d[5] >= OFFERED { fail Bad { why: "a draft has the wrong shape" } }
+        if d[2] >= n || d[3] >= n || d[4] >= n || d[2] == d[3] || d[2] == d[4] || d[3] == d[4] { fail Bad { why: "a draft offers impossible Relics" } }
+    }
+}
+
+/// Turns chunks of bytes, cut anywhere, into whole lines.
+pub struct Lines { priv rest: std.bytes.Bytes }
+
+pub fn Lines.new() -> Lines { Lines { rest: std.bytes.Bytes.new() } }
+
+pub fn Lines.feed(mut l: Lines, chunk: [u8]) { l.rest.push_bytes(chunk) }
+
+/// The next whole line, or `.None` until more bytes come.
+pub fn Lines.next(mut l: Lines) -> Option<str> fails { Bad } {
+    let all = l.rest.view_of()
+    let n = all.len()
+    let at = n
+    for i in 0..n {
+        if all[i] == '\n' { at = i; break }
+    }
+    if at == n {
+        if n > MAX_LINE { fail Bad { why: "a line is far too long" } }
+        return .None
+    }
+    let text = std.text.from_utf8_slice(all[0..at]) catch { Malformed { .. } => { fail Bad { why: "it is not text" } } }
+    let tail = all[at + 1..n].to_vec()
+    l.rest.clear()
+    l.rest.push_bytes(tail)
+    .Some(text)
+}

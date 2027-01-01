@@ -1,0 +1,64 @@
+/// Made-up matches with a known answer, for the tests and for pictures of the app.
+namespace relic_lab.fake
+
+/// How much each Relic, or finished Duo, really adds to its team's strength. Zero is neutral.
+pub struct Truth { pub relics: Vec<f64>, pub duos: Vec<f64> }
+
+pub fn header(relics: u64, matches: u64) -> relic_lab.record.Header {
+    let h = relic_lab.record.Header { matches, seed: 1, workers: 1, rules: "made-up", relics: [], texts: [], duos: [], heroes: ["One", "Two", "Three", "Four", "Five"] }
+    for i in 0..relics { h.relics.push("Relic ${i}"); h.texts.push("Text ${i}") }
+    h.duos.push(relic_lab.record.Duo { name: "Pair A", a: 2, b: 3, text: "" })
+    h.duos.push(relic_lab.record.Duo { name: "Pair B", a: 4, b: 5, text: "" })
+    h
+}
+
+/// A match with the traps of a real one: five heroes share a result, and the team that falls after day 3 stops drafting,
+/// so Relics taken late sit mostly on teams that were already doing well.
+pub fn play(seed: u64, truth: Truth, duos: Vec<relic_lab.record.Duo>) -> relic_lab.record.Match {
+    let r = std.rand.seeded(std.rand.splitmix_word(seed, 7))
+    let n = truth.relics.len()
+    let m = relic_lab.record.Match { seed, winner: 0, seconds: 700, heroes: [], drafts: [] }
+    for i in 0..15 { m.heroes.push(i % 5) }
+    let held: Vec<bool> = Vec.filled(15 * n, false)
+    let power: Vec<f64> = []
+    for _ in 0..3 { power.push(r.normal() * 0.5) }
+    let out: u64 = 3
+    for day in 1..=6 {
+        if day == 4 { out = draw(mut r, power, 3, -1.0) }
+        for slot in 0..15 {
+            let team = slot / 5
+            if team == out { continue }
+            let offer: Vec<u64> = []
+            while offer.len() < 3 {
+                let x = r.below(n)
+                if !held[slot * n + x] && !offer.contains(x) { offer.push(x) }
+            }
+            let pick = r.below(3)
+            let got = offer[pick]
+            held[slot * n + got] = true
+            power[team] += truth.relics[got]
+            for i in 0..duos.len() {
+                let d = duos[i]
+                if (got == d.a && held[slot * n + d.b]) || (got == d.b && held[slot * n + d.a]) { power[team] += truth.duos[i] }
+            }
+            m.drafts.push([slot, day, offer[0], offer[1], offer[2], pick])
+        }
+    }
+    m.winner = draw(mut r, power, out, 1.0)
+    m
+}
+
+/// A team, by strength: `sign` 1 draws a strong one, -1 a weak one. Never `out`.
+priv fn draw(mut r: std.rand.Rng, power: Vec<f64>, out: u64, sign: f64) -> u64 {
+    let total = 0.0
+    for t in 0..3 { if t != out { total += std.f64.exp(power[t] * sign) } }
+    let at = r.unit() * total
+    let last: u64 = 0
+    for t in 0..3 {
+        if t == out { continue }
+        last = t
+        at -= std.f64.exp(power[t] * sign)
+        if at < 0.0 { break }
+    }
+    last
+}

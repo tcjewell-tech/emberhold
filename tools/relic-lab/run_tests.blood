@@ -1,0 +1,116 @@
+namespace relic_lab.run
+
+/// What runner.mjs would write for `n` made-up matches from seed 1, last line included.
+pub fn text(n: u64) -> str {
+    let h = relic_lab.fake.header(8, n)
+    let truth = relic_lab.fake.Truth { relics: Vec.filled(8, 0.0), duos: [0.0, 0.0] }
+    let out = "{\"type\":\"start\",${std.json.encode(h)[1..]}\n"
+    for s in 1..=n { out.push("{\"type\":\"match\",${std.json.encode(relic_lab.fake.play(s, truth, h.duos))[1..]}\n") }
+    out.push("{\"type\":\"end\",\"matches\":${n}}\n")
+    out
+}
+
+priv fn line(all: str, i: u64) -> str { "${all.lines()[i]}\n" }
+
+priv fn fed(asked: u64, seed: u64, s: str) -> Run {
+    let r = Run.begin(asked, seed)
+    r.feed(s)
+    r
+}
+
+priv fn failed(r: Run, why: str) -> bool { if r.phase is .Failed(said) { said.contains(why) } else { false } }
+
+test "the answer is the same however the text is cut up" {
+    let all = text(40)
+    let whole = fed(40, 1, all)
+    assert whole.phase == .Done && whole.matches() == 40
+    for step in [1u64, 7, 4096] {
+        let r = Run.begin(40, 1)
+        let bytes = std.bytes.of_str(all)
+        let at: u64 = 0
+        while at < bytes.len() {
+            let to = std.num.min(bytes.len(), at + step)
+            r.feed(bytes[at..to])
+            at = to
+        }
+        assert r.phase == .Done && r.csv() == whole.csv()
+    }
+}
+
+test "a missing, repeated or extra match fails the run and keeps what came before it" {
+    let all = text(4)
+    let start = "${line(all, 0)}${line(all, 1)}"
+    for next in [line(all, 3), line(all, 1), line(all, 0), line(all, 5)] {
+        let r = fed(4, 1, "${start}${next}")
+        assert r.phase is .Failed(_)
+        assert r.matches() == 1
+    }
+    assert failed(fed(4, 1, "${start}nonsense\n"), "cannot read")
+    assert failed(fed(4, 1, "${line(all, 1)}"), "cannot read")
+}
+
+test "a run of other matches than the ones asked for is refused" {
+    assert failed(fed(5, 1, text(4)), "other matches")
+    assert failed(fed(4, 2, text(4)), "other matches")
+}
+
+test "a player that dies says why, and one that finished is fine" {
+    let all = text(4)
+    let r = fed(4, 1, "${line(all, 0)}${line(all, 1)}")
+    r.gone("file:///x.mjs:3\n  throw new Error('boom')\n\nTypeError: boom\n    at x\n\nNode.js v26\n")
+    assert failed(r, "It said: TypeError: boom") && !failed(r, "Node.js v26")
+    assert r.matches() == 1 && r.relics.len() == 8
+    let quiet = fed(4, 1, line(all, 0))
+    quiet.gone("")
+    assert failed(quiet, "stopped before")
+    let done = fed(4, 1, all)
+    done.gone("")
+    assert done.phase == .Done
+}
+
+test "Stop keeps the matches so far and ignores what comes after" {
+    let all = text(4)
+    let r = fed(4, 1, "${line(all, 0)}${line(all, 1)}${line(all, 2)}")
+    r.stop()
+    r.feed(line(all, 3))
+    r.gone("")
+    assert r.phase == .Stopped && r.matches() == 2
+    assert r.csv().contains("2 bot-only matches from seed 1 (stopped early; 4 asked for)")
+}
+
+test "the table has one line for every Relic, Duo and group" {
+    let csv = fed(40, 1, text(40)).csv()
+    // A heading, 8 Relics, 2 Duos, 8 x 2 days, 8 x 5 heroes, 2 notes.
+    assert csv.lines().len() == 1 + 8 + 2 + 16 + 40 + 2
+    let commas = csv.lines()[0].split(",").len()
+    assert csv.lines()[1].split(",").len() == commas
+}
+
+test "the time left needs two rounds of matches first" {
+    let all = text(8)
+    let r = fed(8, 1, "${line(all, 0)}${line(all, 1)}")
+    r.elapsed_ms = 1000
+    assert r.speed().is_none()
+    r.feed(line(all, 2))
+    r.elapsed_ms = 30_000
+    assert r.speed() == .Some(4.0)
+    assert r.minutes_left() == .Some(1.5)
+}
+
+test "numbers are written the way people read them" {
+    assert digits(1.25, 1) == "1.3" && digits(-0.04, 1) == "0.0" && digits(-3.06, 2) == "-3.06" && digits(7.0, 0) == "7"
+    assert signed(0.04, 1) == "0.0" && signed(2.0, 1) == "+2.0" && signed(-2.0, 1) == "-2.0"
+}
+
+test "verdicts wait for the last match" {
+    let all = text(400)
+    let r = Run.begin(400, 1)
+    r.feed(all[0..all.len() - 30])
+    assert r.matches() >= 399 && r.phase == .Running
+    for x in r.relics { assert x.verdict == .Open && x.effect.is_some() }
+    assert !r.csv().contains("looks fine") && !r.csv().contains("not enough data")
+    r.feed(all[all.len() - 30..])
+    assert r.phase == .Done
+    for x in r.relics { assert x.verdict != .Open }
+    for x in r.duos { assert x.verdict != .Open }
+}

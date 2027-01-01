@@ -1,0 +1,124 @@
+namespace relic_lab.stats
+
+priv const RELICS: u64 = 32
+
+priv fn neutral() -> relic_lab.fake.Truth { relic_lab.fake.Truth { relics: Vec.filled(RELICS, 0.0), duos: [0.0, 0.0] } }
+
+priv fn run(truth: relic_lab.fake.Truth, first: u64, matches: u64) -> Lab {
+    let h = relic_lab.fake.header(RELICS, matches)
+    let l = Lab.new(h)
+    for s in first..first + matches { l.add(relic_lab.fake.play(s, truth, h.duos)) }
+    l
+}
+
+priv fn verdict_of(rows: Vec<Row>, index: u64) -> Verdict {
+    for r in rows { if r.index == index { return r.verdict } }
+    .NotEnough
+}
+
+priv fn close(a: f64, b: f64, within: f64) -> bool { std.f64.abs(a - b) <= within }
+
+test "one strong and one weak Relic are found, and the 30 neutral ones are left alone" {
+    let truth = neutral()
+    truth.relics[7] = 0.35
+    truth.relics[20] = -0.35
+    let wrong: u64 = 0
+    for k in 0..12 {
+        let rows = run(truth, 1 + k * 10_000, 1500).relic_rows()
+        assert verdict_of(rows, 7) == .TooStrong
+        assert verdict_of(rows, 20) == .TooWeak
+        assert rows[0].index == 7 && rows[RELICS - 1].index == 20
+        for r in rows {
+            if r.index != 7 && r.index != 20 && (r.verdict == .TooStrong || r.verdict == .TooWeak) { wrong += 1 }
+        }
+    }
+    // 360 neutral looks. The rule allows about one wrong label in every 20 runs.
+    assert wrong <= 2
+}
+
+test "with nothing planted, few runs put any wrong label on a Relic" {
+    let bad: u64 = 0
+    let fine: u64 = 0
+    for k in 0..40 {
+        let any = false
+        for r in run(neutral(), 1 + k * 10_000, 800).relic_rows() {
+            if r.verdict == .TooStrong || r.verdict == .TooWeak { any = true }
+            if r.verdict == .Fine { fine += 1 }
+        }
+        if any { bad += 1 }
+    }
+    // Two in 40 is what the rule promises at most. Seven or more would happen less than once in 100 tries.
+    assert bad <= 6
+}
+
+test "the stated error matches how far results really scatter" {
+    let n: u64 = 60
+    let sum = 0.0
+    let square = 0.0
+    let stated = 0.0
+    for k in 0..n {
+        let rows = run(neutral(), 1 + k * 10_000, 200).relic_rows()
+        for r in rows {
+            let .Some(e) = r.effect else { assert false; return }
+            sum += e.points
+            square += e.points * e.points
+            stated += e.error
+        }
+    }
+    let looks = (n * RELICS).to_f64()
+    let scatter = std.f64.sqrt(square / looks - (sum / looks) * (sum / looks))
+    assert close(stated / looks / scatter, 1.0, 0.08)
+    assert close(sum / looks, 0.0, 0.4)
+}
+
+test "a planted Duo is found from the drafts that could finish it" {
+    let truth = neutral()
+    truth.duos[0] = 1.2
+    let rows = run(truth, 1, 6000).duo_rows()
+    assert rows[0].index == 0 && rows[0].verdict == .TooStrong
+    assert rows[1].verdict != .TooStrong && rows[1].verdict != .TooWeak
+}
+
+test "little data gives no verdict" {
+    let truth = neutral()
+    truth.relics[7] = 3.0
+    for r in run(truth, 1, 20).relic_rows() { assert r.verdict == .NotEnough }
+    for r in Lab.new(relic_lab.fake.header(RELICS, 1)).relic_rows() { assert r.effect.is_none() && r.verdict == .NotEnough }
+}
+
+test "the sums agree with a match by match count" {
+    let rows: [Counts; 4] = [
+        Counts { won_took: 2, took: 3, won_passed: 1, passed: 4 }
+        Counts { won_took: 0, took: 1, won_passed: 0, passed: 2 }
+        Counts { won_took: 1, took: 1, won_passed: 3, passed: 5 }
+        Counts { won_took: 0, took: 2, won_passed: 2, passed: 3 }
+    ]
+    let t = Tally {}
+    for r in rows { t.add(r) }
+    let p = 3.0 / 7.0
+    let q = 6.0 / 14.0
+    let sum = 0.0
+    for r in rows {
+        let u = (r.won_took.to_f64() - p * r.took.to_f64()) / 7.0 - (r.won_passed.to_f64() - q * r.passed.to_f64()) / 14.0
+        sum += u * u
+    }
+    let .Some(e) = t.effect() else { assert false; return }
+    assert close(e.points, 0.0, 1.0e-9)
+    assert close(e.error, std.f64.sqrt(sum * 4.0 / 3.0) * 100.0, 1.0e-9)
+}
+
+test "the same matches give the same answer, and a short run is the start of a long one" {
+    let a = run(neutral(), 5, 300)
+    let b = run(neutral(), 5, 300)
+    assert a.cells == b.cells
+    let h = relic_lab.fake.header(RELICS, 300)
+    for s in 305..400 { b.add(relic_lab.fake.play(s, neutral(), h.duos)) }
+    let c = run(neutral(), 5, 395)
+    assert b.cells == c.cells
+}
+
+test "ranges widen with the number of looks" {
+    assert close(reach(1), 1.960, 0.001)
+    assert close(reach(32), 3.163, 0.002)
+    assert close(reach(14), 2.914, 0.002)
+}

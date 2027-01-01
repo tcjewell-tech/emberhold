@@ -1,0 +1,49 @@
+/// Starts, reads and stops runner.mjs, the Node program that plays the matches.
+namespace relic_lab.player
+
+/// Where runner.mjs is: beside the app, or under the repo's root.
+pub fn find() -> Option<str> needs { std.sys.Fs } {
+    for p in ["runner.mjs", "tools/relic-lab/runner.mjs"] { if std.sys.Fs.exists(p) ?? false { return .Some(p.clone()) } }
+    .None
+}
+
+pub struct Player { priv child: std.sys.IoChild, priv said: std.bytes.Bytes }
+
+/// Node, in a group that Windows ends as one. If this app dies in any way, Windows ends the group too.
+pub fn start(node: str, script: str, matches: u64, seed: u64) -> Player needs { std.sys.Process } fails { std.sys.IoError } {
+    let cmd = std.sys.command(node)
+    cmd.args = [script.clone(), "${matches}", "${seed}", "--app"]
+    Player { child: std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?, said: std.bytes.Bytes.new() }
+}
+
+priv const MOST_SAID: u64 = 20_000
+
+/// Hands whatever has come so far to `r` and never waits. False when the player has closed its output: it is done or dead.
+pub fn Player.pump(mut p: Player, mut r: relic_lab.run.Run) -> bool {
+    for _ in 0..16 {
+        let some = std.bytes.Bytes.new()
+        let quiet = false
+        let n = p.child.read_stdout_within(mut some, 0) catch { std.sys.IoError { kind, .. } => { quiet = kind is .TimedOut | .WouldBlock; 0 } }
+        if quiet { p.listen(0); return true }
+        if n == 0 { p.listen(200_000_000); r.gone(p.said.to_str() ?? ""); return false }
+        r.feed(some.view_of())
+    }
+    p.listen(0)
+    true
+}
+
+/// Keeps the error output empty, so Node never waits for room in it, and remembers how it began.
+priv fn Player.listen(mut p: Player, wait_ns: u64) {
+    loop {
+        let some = std.bytes.Bytes.new()
+        let n = p.child.read_stderr_within(mut some, wait_ns) catch { std.sys.IoError { .. } => 0 }
+        if n == 0 { return }
+        if p.said.len() < MOST_SAID { p.said.push_bytes(some.view_of()) }
+    }
+}
+
+/// Ends Node and its worker threads at once.
+pub fn Player.end(move p: Player) needs { std.sys.Process } {
+    let Player { child, said: _ } = move p
+    child.abort()
+}

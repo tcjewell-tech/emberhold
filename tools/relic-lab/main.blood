@@ -1,0 +1,418 @@
+/// Relic Lab: bots play Emberhold with random Relics, and this window ranks the Relics by what they do to a team's chance to win.
+///
+///   relic-lab.exe                              the app
+///   relic-lab.exe --matches 300 --seed 9 --go  the same, already started
+///   relic-lab.exe --open FILE                  shows matches that runner.mjs saved earlier (add --duos or --pick N to choose what is shown)
+///   relic-lab.exe --open FILE --table          prints the table instead of opening a window
+namespace relic_lab
+
+pub const W: f32 = 1240.0
+pub const H: f32 = 820.0
+priv const SIDE: f32 = 392.0
+priv const PLOT: f32 = 236.0
+
+@derive(Eq, Show)
+pub enum Msg { Count(str), Seed(str), Start, Stop, Save, Show { duos: bool }, Pick(u64) }
+
+/// What the window loop still has to do for the last click: these touch Node or the disk, which `update` may not.
+@derive(Copy, Eq)
+pub enum Ask { Nothing, Start { matches: u64, seed: u64 }, Stop, Save }
+
+pub struct App {
+    pub run: relic_lab.run.Run
+    pub count: str = "1500"
+    pub seed: str = "1"
+    pub duos: bool = false
+    /// The Relic and the Duo the side panel shows, by their place in the game's own lists.
+    pub relic: Option<u64> = .None
+    pub duo: Option<u64> = .None
+    pub ask: Ask = .Nothing
+    /// What the last Save did.
+    pub note: str = ""
+}
+
+pub fn App.new() -> App { App { run: relic_lab.run.Run.new() } }
+
+/// The two boxes as numbers, or what is wrong with them.
+pub fn App.wanted(a: App) -> Result<(u64, u64), str> {
+    let n = std.num.parse_u64(a.count) ?? 0
+    if n == 0 || n > relic_lab.run.MOST_MATCHES { return .Err("Matches must be a number from 1 to 100,000.") }
+    let parsed: Option<u64> = try std.num.parse_u64(a.seed)
+    let .Some(s) = parsed else { return .Err("First seed must be a number from 0 to 1,000,000,000.") }
+    if s > relic_lab.run.LAST_SEED { return .Err("First seed must be a number from 0 to 1,000,000,000.") }
+    .Ok((n, s))
+}
+
+priv fn only_digits(s: str) -> str {
+    let out = ""
+    for i in 0..s.len() { if s.byte(i) >= '0' && s.byte(i) <= '9' && out.len() < 10 { out.push(s[i..i + 1]) } }
+    out
+}
+
+pub fn update(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match move msg {
+        .Count(s) => a.count = only_digits(s)
+        .Seed(s) => a.seed = only_digits(s)
+        .Start => { if a.run.phase != .Running && a.wanted() is .Ok(w) { a.ask = .Start { matches: w.0, seed: w.1 } } }
+        .Stop => { if a.run.phase == .Running { a.ask = .Stop } }
+        .Save => { if a.run.matches() > 0 { a.ask = .Save } }
+        .Show { duos } => a.duos = duos
+        .Pick(i) => { if a.duos { a.duo = .Some(i) } else { a.relic = .Some(i) } }
+    }
+    move cmds
+}
+
+/// 1234 becomes "1,234".
+pub fn thousands(n: u64) -> str {
+    if n < 1000 { return "${n}" }
+    let r = n % 1000
+    let pad = if r < 10 { "00" } else if r < 100 { "0" } else { "" }
+    "${thousands(n / 1000)},${pad}${r}"
+}
+
+priv fn about(minutes: f64) -> str {
+    if minutes < 1.0 { return "less than a minute left" }
+    if minutes < 90.0 { return "about ${relic_lab.run.digits(minutes, 0)} min left" }
+    "about ${relic_lab.run.digits(minutes / 60.0, 1)} hours left"
+}
+
+/// The line under the title bar: where the run stands.
+pub fn status(r: relic_lab.run.Run) -> str {
+    let n = thousands(r.matches())
+    let all = thousands(r.asked)
+    match r.phase {
+        .Empty => "Nothing has run yet."
+        .Running => {
+            if r.header.is_none() { "Starting Node, the program that plays the game." }
+            else if r.matches() == 0 { "0 of ${all} matches. The first ones take about 20 seconds." }
+            else if r.speed() is .Some(s) { "${n} of ${all} matches. ${relic_lab.run.digits(s, 0)} a minute, ${about(r.minutes_left() ?? 0.0)}." }
+            else { "${n} of ${all} matches. Measuring the speed." }
+        }
+        .Done => "Done. ${n} matches from seed ${r.seed}."
+        .Stopped => if r.matches() == 0 { "Stopped before the first match was over." } else { "Stopped at ${n} of ${all} matches. The ranges use those ${n}. Verdicts need a finished run." }
+        .Failed(why) => why.clone()
+    }
+}
+
+/// "2 too strong, 1 too weak, 20 look fine, 9 need more data."
+pub fn summary(rows: Vec<relic_lab.stats.Row>) -> str {
+    let n = relic_lab.run.count(rows)
+    "${n[0]} too strong, ${n[1]} too weak, ${n[2]} look fine, ${n[3]} need more data"
+}
+
+pub fn draw(a: App, mut v: ui.View<Msg>) {
+    let root = v.style(ui.Style { bg: .Some(relic_lab.look.ink(relic_lab.look.BG)) })
+    v.col("root", ui.Box { w: .Fill, h: .Fill, gap: 14.0, pad: ui.Insets.all(20.0), style: root }) { mut v =>
+        top(a, mut v)
+        progress(a, mut v)
+        v.row("main", ui.Box { w: .Fill, h: .Fill, gap: 16.0 }) { mut v =>
+            v.col("left", ui.Box { w: .Fill, h: .Fill, gap: 10.0 }) { mut v => list(a, mut v) }
+            v.scroll("side", ui.Box { w: .Fixed { pt: SIDE }, h: .Fill, gap: 10.0, style: relic_lab.look.slab(mut v, relic_lab.look.PANEL, 18.0) }) { mut v => side(a, mut v) }
+        }
+        v.text("caveat", "These are bots that take Relics at random, not human players. Read the answer as a hint about the numbers, not about how people play.", relic_lab.look.plain(mut v, 13.0, relic_lab.look.DIM))
+    }
+}
+
+priv fn number(mut v: ui.View<Msg>, key: str, label: str, value: str, w: f32, running: bool, send: |move str| -> Msg) {
+    v.col(key, ui.Box { w: .Fixed { pt: w }, gap: 3.0 }) { mut v =>
+        v.text("label", label, relic_lab.look.plain(mut v, 12.0, relic_lab.look.DIM))
+        let st = v.style(ui.Style {
+            bg: .Some(relic_lab.look.ink(relic_lab.look.LINE)), border: .Some(relic_lab.look.ink(relic_lab.look.EDGE)), border_w: 2.0, corners: .Sharp, pad: ui.Insets.xy(10.0, 6.0)
+            color: .Some(relic_lab.look.ink(relic_lab.look.TEXT)), font: ui.Font { size_pt: 15.0, face: ui.FACE_REGULAR, explicit_face: true }
+        })
+        if running { v.text_box("fixed", value, .Fill, .Fixed { pt: 36.0 }, st) }
+        else { v.field("box", label, value, ui.FieldSpec { h: .Fixed { pt: 36.0 }, style: st }) { move s => send(move s) } }
+    }
+}
+
+priv fn top(a: App, mut v: ui.View<Msg>) {
+    let running = a.run.phase == .Running
+    v.row("top", ui.Box { gap: 12.0, align: .End }) { mut v =>
+        v.col("title", ui.Box { gap: 2.0 }) { mut v =>
+            v.text("name", "Relic Lab", relic_lab.look.pixel(mut v, 32.0, relic_lab.look.EMBER))
+            v.text("ask", "Which of Emberhold's Relics are too strong or too weak?", relic_lab.look.plain(mut v, 14.0, relic_lab.look.DIM))
+        }
+        number(mut v, "count", "Matches", if running { "${a.run.asked}" } else { a.count.clone() }, 104.0, running) { move s => .Count(move s) }
+        number(mut v, "seed", "First seed", if running { "${a.run.seed}" } else { a.seed.clone() }, 124.0, running) { move s => .Seed(move s) }
+        if running { relic_lab.look.button(mut v, "stop", "Stop", 110.0, relic_lab.look.BAD, relic_lab.look.LINE, .Stop) }
+        else if a.wanted().is_ok() { relic_lab.look.button(mut v, "start", "Start", 110.0, relic_lab.look.EMBER, relic_lab.look.LINE, .Start) }
+        else { relic_lab.look.button_off(mut v, "start-off", "Start", 110.0) }
+        if a.run.matches() > 0 { relic_lab.look.button(mut v, "save", "Save table", 142.0, relic_lab.look.PANEL2, relic_lab.look.TEXT, .Save) }
+        else { relic_lab.look.button_off(mut v, "save-off", "Save table", 142.0) }
+    }
+}
+
+priv fn progress(a: App, mut v: ui.View<Msg>) {
+    let failed = a.run.phase is .Failed(_)
+    v.col("progress", ui.Box { gap: 6.0 }) { mut v =>
+        let wide = v.vp().w - 40.0
+        v.stack("bar", ui.Box { w: .Fill, h: .Fixed { pt: 14.0 }, style: relic_lab.look.slab(mut v, relic_lab.look.LINE, 0.0) }) { mut v =>
+            let share = if a.run.asked == 0 { 0.0 } else { a.run.matches().to_f32() / a.run.asked.to_f32() }
+            let st = v.style(ui.Style { bg: .Some(relic_lab.look.ink(if failed { relic_lab.look.BAD } else { relic_lab.look.EMBER })), corners: .Sharp })
+            if share > 0.0 { v.rect("fill", ui.Box { w: .Fixed { pt: share * wide }, h: .Fill, style: st }) }
+        }
+        v.row("words", ui.Box { gap: 12.0 }) { mut v =>
+            v.text_box("status", status(a.run), .Fill, .Hug, relic_lab.look.strong(mut v, 15.0, if failed { relic_lab.look.BAD } else { relic_lab.look.TEXT }))
+            let problem = if a.wanted() is .Err(why) { why.clone() } else { a.note.clone() }
+            if !problem.is_empty() { v.text("note", problem, relic_lab.look.plain(mut v, 14.0, relic_lab.look.DIM)) }
+        }
+    }
+}
+
+priv fn tab(mut v: ui.View<Msg>, key: str, label: str, on: bool, duos: bool) {
+    relic_lab.look.button(mut v, key, label, 130.0, if on { relic_lab.look.EMBER } else { relic_lab.look.PANEL }, if on { relic_lab.look.LINE } else { relic_lab.look.DIM }, .Show { duos })
+}
+
+priv fn cell(mut v: ui.View<Msg>, key: str, text: str, w: f32, st: ui.StyleId) { v.text_box(key, text, .Fixed { pt: w }, .Hug, st) }
+
+priv fn list(a: App, mut v: ui.View<Msg>) {
+    let .Some(h) = a.run.header else { return empty(a, mut v) }
+    if a.run.matches() == 0 { return empty(a, mut v) }
+    v.row("tabs", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+        tab(mut v, "relics", "Relics", !a.duos, false)
+        tab(mut v, "duos", "Duos", a.duos, true)
+        let text = match a.run.phase {
+            .Done => summary(if a.duos { a.run.duos } else { a.run.relics })
+            .Running => "Verdicts come when the run is done"
+            _ => "No verdicts: the run did not finish"
+        }
+        v.text_box("summary", text, .Fill, .Hug, relic_lab.look.right(mut v, 14.0, relic_lab.look.TEXT))
+    }
+    v.col("table", ui.Box { w: .Fill, h: .Fill, style: relic_lab.look.slab(mut v, relic_lab.look.PANEL, 3.0) }) { mut v =>
+        let head = relic_lab.look.plain(mut v, 12.0, relic_lab.look.DIM)
+        let head_right = relic_lab.look.right(mut v, 12.0, relic_lab.look.DIM)
+        v.row("head", ui.Box { h: .Fixed { pt: 30.0 }, gap: 12.0, align: .Center, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
+            cell(mut v, "rank", "", 22.0, head)
+            cell(mut v, "name", if a.duos { "Duo" } else { "Relic" }, 148.0, head)
+            v.row("scale", ui.Box { w: .Fixed { pt: PLOT } }) { mut v =>
+                let end = relic_lab.run.digits(relic_lab.look.SPAN, 0)
+                cell(mut v, "weak", "-${end} weaker", PLOT * 0.4, head)
+                cell(mut v, "zero", "0", PLOT * 0.2, v.style(ui.Style { font: ui.Font { size_pt: 12.0, explicit_face: true, align: .Center }, color: .Some(relic_lab.look.ink(relic_lab.look.DIM)) }))
+                cell(mut v, "strong", "stronger +${end}", PLOT * 0.4, head_right)
+            }
+            cell(mut v, "effect", "Wins in 100", 76.0, head_right)
+            cell(mut v, "took", "Times taken", 74.0, head_right)
+            v.spacer("gap", .Fixed { pt: 2.0 }, .Fixed { pt: 1.0 })
+            cell(mut v, "verdict", "Verdict", 116.0, head)
+        }
+        v.scroll("rows", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            let n = if a.duos { a.run.duos.len() } else { a.run.relics.len() }
+            for i in 0..n { row(a, h, mut v, i) }
+        }
+    }
+}
+
+/// The row the side panel shows: the one picked, or the strongest.
+priv fn chosen(a: App) -> u64 {
+    let rows = if a.duos { a.run.duos.view_of() } else { a.run.relics.view_of() }
+    let first: u64 = if rows.len() == 0 { 0 } else { rows[0].index }
+    if a.duos { a.duo.unwrap_or(first) } else { a.relic.unwrap_or(first) }
+}
+
+priv fn row(a: App, h: relic_lab.record.Header, mut v: ui.View<Msg>, i: u64) {
+    let r = if a.duos { a.run.duos[i].clone() } else { a.run.relics[i].clone() }
+    let name = if a.duos { h.duos[r.index].name.clone() } else { h.relics[r.index].clone() }
+    let rgb = relic_lab.look.verdict_ink(r.verdict)
+    let on = r.index == chosen(a)
+    let back = if on { relic_lab.look.PANEL2 } else { relic_lab.look.PANEL }
+    let st = v.style(ui.Style { bg: .Some(relic_lab.look.ink(back)), hover_bg: .Some(relic_lab.look.ink(relic_lab.look.PANEL2)), corners: .Sharp })
+    v.row_ix(i, ui.Box { h: .Fixed { pt: 27.0 }, gap: 12.0, align: .Center, pad: ui.Insets.xy(12.0, 0.0), style: st }) { mut v =>
+        v.on_click(.Pick(r.index))
+        v.describe_click_label("${name}, ${r.verdict.words()}")
+        cell(mut v, "rank", "${i + 1}", 22.0, relic_lab.look.right(mut v, 13.0, relic_lab.look.FALLEN))
+        cell(mut v, "name", name, 148.0, relic_lab.look.strong(mut v, 14.0, relic_lab.look.TEXT))
+        relic_lab.look.range(mut v, "range", r, relic_lab.look.SPAN, PLOT, 27.0, rgb)
+        let points = if r.effect is .Some(e) { relic_lab.run.signed(e.points, 1) } else { "" }
+        cell(mut v, "effect", points, 76.0, relic_lab.look.right(mut v, 14.0, relic_lab.look.TEXT))
+        cell(mut v, "took", thousands(r.tally.took), 74.0, relic_lab.look.right(mut v, 13.0, relic_lab.look.DIM))
+        v.spacer("gap", .Fixed { pt: 2.0 }, .Fixed { pt: 1.0 })
+        cell(mut v, "verdict", r.verdict.words(), 116.0, relic_lab.look.strong(mut v, 13.0, rgb))
+    }
+}
+
+priv fn empty(a: App, mut v: ui.View<Msg>) {
+    v.col("empty", ui.Box { w: .Fill, h: .Fill, gap: 12.0, align: .Center, justify: .Center, style: relic_lab.look.slab(mut v, relic_lab.look.PANEL, 40.0) }) { mut v =>
+        let (title, text) = match a.run.phase {
+            .Running => ("The bots are getting ready", "The list fills in by itself after the first matches.")
+            .Failed(_) => ("No matches yet", "The red line above says what went wrong. Fix that, then press Start again.")
+            .Stopped => ("Stopped", "Press Start to run again.")
+            _ => ("Press Start", "Bots play whole matches in the background. This list then ranks every Relic, and settles as more matches come in. 1,500 matches give a first answer. 3,000 give a good one.")
+        }
+        let st = v.style(ui.Style { font: ui.Font { size_pt: 15.0, face: ui.FACE_REGULAR, explicit_face: true, align: .Center }, color: .Some(relic_lab.look.ink(relic_lab.look.DIM)) })
+        v.text("title", title, relic_lab.look.pixel(mut v, 22.0, relic_lab.look.EMBER))
+        v.text_box("text", text, .Fixed { pt: 440.0 }, .Hug, st)
+    }
+}
+
+priv fn side(a: App, mut v: ui.View<Msg>) {
+    let dim = relic_lab.look.plain(mut v, 13.0, relic_lab.look.DIM)
+    let .Some(h) = a.run.header else { return how(mut v) }
+    let rows = if a.duos { a.run.duos.view_of() } else { a.run.relics.view_of() }
+    let at = chosen(a)
+    let found: u64 = rows.len()
+    for i in 0..rows.len() { if rows[i].index == at { found = i } }
+    if found == rows.len() { return how(mut v) }
+    let r = rows[found].clone()
+    let rgb = relic_lab.look.verdict_ink(r.verdict)
+    let (name, text) = if a.duos { (h.duos[at].name.clone(), h.duos[at].text.clone()) } else { (h.relics[at].clone(), h.texts[at].clone()) }
+    v.text("name", name, relic_lab.look.pixel(mut v, 20.0, relic_lab.look.EMBER))
+    if a.duos { v.text("pair", "${h.relics[h.duos[at].a]} + ${h.relics[h.duos[at].b]}", relic_lab.look.strong(mut v, 14.0, relic_lab.look.TEXT)) }
+    v.text_box("text", text, .Fill, .Hug, relic_lab.look.plain(mut v, 14.0, relic_lab.look.TEXT))
+    v.text_box("verdict", "Verdict: ${r.verdict.words()}", .Fill, .Hug, relic_lab.look.strong(mut v, 18.0, rgb))
+    let .Some(e) = r.effect else {
+        v.text_box("few", "Taken ${thousands(r.tally.took)} times and passed over ${thousands(r.tally.passed)} times so far. A range needs at least ${relic_lab.stats.ENOUGH} of each.", .Fill, .Hug, dim)
+        return
+    }
+    v.text_box("range", "${relic_lab.run.signed(e.points, 1)} wins in 100, somewhere from ${relic_lab.run.signed(r.lo, 1)} to ${relic_lab.run.signed(r.hi, 1)}", .Fill, .Hug, relic_lab.look.strong(mut v, 14.0, relic_lab.look.TEXT))
+    let t = r.tally
+    let did = if a.duos { "finished this Duo" } else { "took it" }
+    let did_not = if a.duos { "could finish it but took something else" } else { "was offered it but took something else" }
+    let won = relic_lab.run.digits(relic_lab.run.percent(t.won_took, t.took), 1)
+    let lost = relic_lab.run.digits(relic_lab.run.percent(t.won_passed, t.passed), 1)
+    v.text_box("story", "When a bot ${did}, its team won ${won} in 100 (${thousands(t.took)} times). When a bot ${did_not}, its team won ${lost} in 100 (${thousands(t.passed)} times).", .Fill, .Hug, dim)
+    if a.duos { return }
+    part(mut v, "day", "By day taken")
+    let days = a.run.lab.by_day(at)
+    small(mut v, "early", "Days 1 to ${relic_lab.stats.EARLY}", days[0])
+    small(mut v, "late", "Later", days[1])
+    part(mut v, "hero", "By hero")
+    let heroes = a.run.lab.by_hero(at)
+    for k in 0..heroes.len() { small(mut v, h.heroes[k], h.heroes[k], heroes[k]) }
+    v.text_box("hint", "These smaller groups are hints. They hold less data, so the ranges are wide. This scale runs from -${relic_lab.run.digits(relic_lab.look.SPAN_SMALL, 0)} to +${relic_lab.run.digits(relic_lab.look.SPAN_SMALL, 0)}.", .Fill, .Hug, dim)
+}
+
+priv fn part(mut v: ui.View<Msg>, key: str, title: str) {
+    v.col(key, ui.Box { pad: ui.Insets { top: 8.0 } }) { mut v => v.text("title", title, relic_lab.look.pixel(mut v, 14.0, relic_lab.look.EMBER)) }
+}
+
+priv fn small(mut v: ui.View<Msg>, key: str, name: str, r: relic_lab.stats.Row) {
+    let sure = r.lo > 0.0 || r.hi < 0.0
+    v.row(key, ui.Box { h: .Fixed { pt: 20.0 }, gap: 10.0, align: .Center }) { mut v =>
+        cell(mut v, "name", name, 84.0, relic_lab.look.plain(mut v, 13.0, relic_lab.look.TEXT))
+        relic_lab.look.range(mut v, "range", r, relic_lab.look.SPAN_SMALL, 196.0, 20.0, if sure { relic_lab.look.TEXT } else { relic_lab.look.FALLEN })
+        cell(mut v, "points", if r.effect is .Some(e) { relic_lab.run.signed(e.points, 1) } else { "too few" }, 50.0, relic_lab.look.right(mut v, 13.0, relic_lab.look.TEXT))
+    }
+}
+
+/// What the side panel says before there is a Relic to show.
+priv fn how(mut v: ui.View<Msg>) {
+    v.text("name", "How it works", relic_lab.look.pixel(mut v, 18.0, relic_lab.look.EMBER))
+    let st = relic_lab.look.plain(mut v, 14.0, relic_lab.look.TEXT)
+    v.text_box("a", "The game offers a bot three Relics. The lab makes the bot take one of them at random.", .Fill, .Hug, st)
+    v.text_box("b", "Then it compares teams whose bot took a Relic with teams whose bot was offered the same Relic and took something else.", .Fill, .Hug, st)
+    v.text_box("c", "Luck decides who takes what, so a big difference comes from the Relic itself.", .Fill, .Hug, st)
+    v.text_box("d", "Each Relic gets a range. The true effect should be inside it. More matches make it narrower.", .Fill, .Hug, st)
+    v.text_box("e", "\"Too strong\" and \"too weak\" appear only when the run is done and the whole range is on one side of zero.", .Fill, .Hug, st)
+}
+
+priv fn option(args: Vec<str>, name: str) -> Option<str> {
+    for i in 0..args.len() { if args[i] == name && i + 1 < args.len() { return .Some(args[i + 1].clone()) } }
+    .None
+}
+
+/// Reads a file that `node runner.mjs > FILE` made.
+priv fn open_saved(path: str) -> relic_lab.run.Run needs { std.sys.Fs } {
+    let r = relic_lab.run.Run.begin(0, 0)
+    let all = std.sys.Fs.read(path) catch { std.sys.IoError { .. } => { r.phase = .Failed("Cannot read ${path}."); return r } }
+    let bytes = all.view_of()
+    let at: u64 = 0
+    while at < bytes.len() {
+        let to = std.num.min(bytes.len(), at + 65536)
+        r.feed(bytes[at..to])
+        at = to
+    }
+    r.gone("")
+    r
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost } {
+        let args = std.os.args()
+        let a = App.new()
+        if option(args, "--matches") is .Some(s) { a.count = only_digits(s) }
+        if option(args, "--seed") is .Some(s) { a.seed = only_digits(s) }
+        if option(args, "--open") is .Some(path) { a.run = open_saved(path) }
+        if option(args, "--pick") is .Some(s) { a.relic = try std.num.parse_u64(s); a.duo = a.relic }
+        a.duos = args.contains("--duos")
+        if args.contains("--go") && a.wanted() is .Ok(w) { a.ask = .Start { matches: w.0, seed: w.1 } }
+        if args.contains("--table") {
+            std.sys.Stdio.write_out(a.run.csv()) catch { std.sys.IoError { .. } => { return 1u8 } }
+            return if a.run.phase == .Done { 0u8 } else { std.sys.Stdio.eprintln(status(a.run)); 1u8 }
+        }
+        window(mut a)
+    }
+}
+
+/// Starts the match player for what was asked, or says in plain words why it cannot.
+pub fn launch(mut a: App, node: str, matches: u64, seed: u64) -> Option<relic_lab.player.Player> needs { std.sys.Fs, std.sys.Process } {
+    a.run = relic_lab.run.Run.begin(matches, seed)
+    a.note = ""
+    let .Some(script) = relic_lab.player.find() else {
+        a.run.phase = .Failed("Cannot find runner.mjs. Start the app from Emberhold's tools/relic-lab folder.")
+        return .None
+    }
+    let p = relic_lab.player.start(node, script, matches, seed) catch {
+        std.sys.IoError { kind, .. } => {
+            a.run.phase = .Failed(if kind is .NotFound { "Node.js is missing. It is the program that runs the game's rules. Install it from nodejs.org, then press Start." } else { "Windows would not start Node.js, the program that runs the game's rules." })
+            return .None
+        }
+    }
+    .Some(p)
+}
+
+priv fn save(mut a: App) needs { std.sys.Fs } {
+    let path = "results/${a.run.file_name()}"
+    a.note = try { std.sys.Fs.make_dir_all("results")?; std.sys.Fs.write_atomic(path, std.bytes.of_str(a.run.csv()))?; "Saved to ${path}" } catch { std.sys.IoError { .. } => "Could not save ${path}. Is it open in another program?" }
+}
+
+priv fn end(move p: Option<relic_lab.player.Player>) needs { std.sys.Process } { match move p { .Some(x) => x.end(), .None => {} } }
+
+priv fn window(mut a: App) -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    let sh = ui.Window.open(W, H, "Relic Lab", .Dark, .Standard { min_w_pt: 1160.0, min_h_pt: 640.0 })
+    if !sh.is_open() { return 2u8 }
+    defer sh.close()
+    for up in ["../../", ""] {
+        let file = "${up}${relic_lab.look.PIX_FILE}"
+        if std.sys.Fs.exists(file) ?? false { let _ = sh.font(relic_lab.look.PIX, file, 0u8); break }
+    }
+    let w = ui.Scene.open<Msg>(1024, W, H)
+    let ev: buf<ui.engine.HostEvent> = std.buf.filled<ui.engine.HostEvent>(32, ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0, b: 0, t_ns: 0u64 })
+    let text = ui.OutlineText {}
+    let player: Option<relic_lab.player.Player> = .None
+    let since = std.time.Timer.start()
+    let open = true
+    while open {
+        open = {
+            let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut ev, 0u64, 32u64)
+            sh.poll_inputs_with(16u64, mut into, mut w, mut a, text, draw, update)
+        }
+        if !open || w.quit { break }
+        let ask = a.ask
+        a.ask = .Nothing
+        match ask {
+            .Start { matches, seed } => {
+                since = std.time.Timer.start()
+                end(std.mem.replace(mut player, launch(mut a, "node", matches, seed)))
+                w.invalidate()
+            }
+            .Stop => a.run.stop()
+            .Save => { save(mut a); w.invalidate() }
+            .Nothing => {}
+        }
+        match move std.mem.take(mut player) {
+            .Some(p) => {
+                let seconds = a.run.elapsed_ms / 1000
+                let before = a.run.matches()
+                let alive = p.pump(mut a.run)
+                a.run.elapsed_ms = since.elapsed_ms()
+                if alive && a.run.phase == .Running { end(std.mem.replace(mut player, .Some(move p))) } else { p.end(); w.invalidate() }
+                if a.run.matches() != before || a.run.elapsed_ms / 1000 != seconds { w.invalidate() }
+            }
+            .None => {}
+        }
+        let kind = w.step_host_with(a, mut sh, draw)
+        let _ = sh.present(mut w, kind, true)
+    }
+    end(move player)
+    0u8
+}

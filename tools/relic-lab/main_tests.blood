@@ -1,0 +1,114 @@
+namespace relic_lab
+
+priv fn scene(a: App) -> ui.Scene<Msg> {
+    let w = ui.Scene.open<Msg>(1024, W, H)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
+    w
+}
+
+priv fn press(mut a: App, id: ui.Id) -> bool {
+    let w = scene(a)
+    let .Some(r) = w.rect_of(id) else { return false }
+    w.input_with(mut a, .Down { x: r.x + 8.0, y: r.y + 8.0 }, draw, update)
+    w.input_with(mut a, .Up { x: r.x + 8.0, y: r.y + 8.0 }, draw, update)
+    true
+}
+
+priv fn top_id(name: str) -> ui.Id { ui.key("root").child("top").child(name) }
+
+priv fn left_id() -> ui.Id { ui.key("root").child("main").child("left") }
+
+/// The first `n` matches of a run of `all`; one more than all is its last line.
+priv fn with_matches(n: u64, all: u64) -> App {
+    let a = App.new()
+    a.run = relic_lab.run.Run.begin(all, 1)
+    let lines = relic_lab.run.text(all).lines()
+    for i in 0..=n { a.run.feed("${lines[i]}\n") }
+    a
+}
+
+test "Start asks for the numbers in the boxes" {
+    let a = App.new()
+    assert press(mut a, top_id("start"))
+    assert a.ask == .Start { matches: 1500, seed: 1 }
+}
+
+test "typing in a box changes the number, and letters are dropped" {
+    let a = App.new()
+    a.count = ""
+    let w = scene(a)
+    let .Some(r) = w.rect_of(top_id("count").child("box")) else { assert false; return }
+    w.input_with(mut a, .Down { x: r.x + 8.0, y: r.y + 8.0 }, draw, update)
+    w.input_with(mut a, .Up { x: r.x + 8.0, y: r.y + 8.0 }, draw, update)
+    w.input_with(mut a, .Commit { text: "2x5" }, draw, update)
+    assert a.count == "25"
+}
+
+test "numbers out of reach say so and turn Start off" {
+    for (count, seed) in [("0", "1"), ("", "1"), ("100001", "1"), ("10", ""), ("10", "1000000001")] {
+        let a = App.new()
+        a.count = count.clone()
+        a.seed = seed.clone()
+        assert a.wanted().is_err()
+        assert !press(mut a, top_id("start")) && a.ask == .Nothing
+    }
+}
+
+test "while it runs there is a Stop button and no Start" {
+    let a = with_matches(1, 4)
+    assert !press(mut a, top_id("start"))
+    assert press(mut a, top_id("stop"))
+    assert a.ask == .Stop
+}
+
+test "Save works once there are matches" {
+    let a = App.new()
+    assert !press(mut a, top_id("save"))
+    let b = with_matches(1, 4)
+    assert press(mut b, top_id("save")) && b.ask == .Save
+}
+
+test "a click on a row picks that Relic, and the Duos tab keeps its own pick" {
+    let a = with_matches(4, 4)
+    let rows = left_id().child("table").child("rows")
+    assert press(mut a, rows.index(2))
+    assert a.relic == .Some(a.run.relics[2].index) && a.duo.is_none()
+    assert press(mut a, left_id().child("tabs").child("duos")) && a.duos
+    assert press(mut a, rows.index(1))
+    assert a.duo == .Some(a.run.duos[1].index) && a.relic == .Some(a.run.relics[2].index)
+}
+
+test "before the first match there is no table to click" {
+    let a = with_matches(0, 4)
+    assert scene(a).rect_of(left_id().child("table")).is_none()
+}
+
+test "a missing Node is named, and nothing is left running" {
+    provide { std.sys.Host } {
+        let a = App.new()
+        match move launch(mut a, "no-such-program-here", 1, 1) { .Some(p) => { p.end(); assert false }, .None => {} }
+        assert a.run.phase is .Failed(_)
+        assert status(a.run).contains("Node.js is missing") || status(a.run).contains("runner.mjs")
+    }
+}
+
+test "the line under the title says where the run stands" {
+    assert status(with_matches(0, 4).run).starts_with("0 of 4")
+    assert status(with_matches(5, 4).run) == "Done. 4 matches from seed 1."
+    let a = with_matches(2, 4)
+    a.run.stop()
+    assert status(a.run) == "Stopped at 2 of 4 matches. The ranges use those 2. Verdicts need a finished run."
+    assert thousands(1_002_030) == "1,002,030" && thousands(999) == "999"
+}
+
+test "Save writes the table and says where" {
+    provide { std.sys.MemFs } {
+        let a = with_matches(5, 4)
+        save(mut a)
+        let path = "results/relic-lab-4-from-1-made-up.csv"
+        assert a.note == "Saved to ${path}"
+        let text = std.sys.Fs.read_text(path) catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
+        assert text == a.run.csv() && text.starts_with("list,rank,name")
+    }
+}
