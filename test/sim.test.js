@@ -3817,6 +3817,8 @@ test('Thaw: each classic hero has a third Aspect that plays by its own rule', ()
   const gate = customHero('anvil', 2), front = gate.enemy(60), behind = gate.enemy(-60);
   S.step(gate.g, { 1: { q: true, aim: 0 } });
   assert.ok(front.hp < front.max && behind.hp === behind.max, 'a Gatekeeper slams only the way it aims');
+  const slam = gate.g.fx.find((f) => f.kind === 'ring');
+  assert.deepEqual([slam.aim, slam.cone], [0, 1.9], 'and its ring is sent with that shape');
 
   const lance = customHero('dart', 2), first = lance.enemy(150), second = lance.enemy(260);
   approx(S.heroDef(lance.h).gun.range, S.HEROES.dart.gun.range * 1.25);

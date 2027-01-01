@@ -1389,7 +1389,7 @@ function ability(s, h, mx, my) {
       hurtHero(s, o, q.dmg, h.team, h.i, 0, 'ability');
       if (o.alive) blast(o);
     }
-    addFx(s, 'ring', h.x, h.y, q.r, h.team, h.i);
+    Object.assign(addFx(s, 'ring', h.x, h.y, q.r, h.team, h.i), { aim: extra.barrierCone && h.aim, cone: extra.barrierCone });
     if (extra.barrierTime) overshield(h, 60 * (trio(h, s).shieldHealMult ?? 1), extra.barrierTime);
   } else if (h.kind === 'dart') {
     addFx(s, 'dash', h.x, h.y, 22, h.team, h.i);
@@ -1459,7 +1459,7 @@ function ability(s, h, mx, my) {
       o.slipstream = def.undertow.time;
     }
     zone(s, 'breakwater', h, h.x, h.y, 0.45, { aim: h.aim, r: q.range });
-    addFx(s, 'breakwater', h.x, h.y, q.range, h.team, h.i).aim = h.aim;
+    Object.assign(addFx(s, 'breakwater', h.x, h.y, q.range, h.team, h.i), { aim: h.aim, cone: q.arc });
   } else if (h.kind === 'vesper') { // Seedling Pod
     const range = aimedRange(s, h, q.range);
     const x = h.x + Math.cos(h.aim) * range, y = h.y + Math.sin(h.aim) * range;

@@ -1000,7 +1000,7 @@ function onState(s) {
     const count = (n) => `${n} ${n === 1 ? 'night' : 'nights'}`, nights = count(s.wave), held = count(s.winner === team || seen.phase === 'day' ? s.wave : Math.max(0, s.wave - 1)); // the night it fell in was not held
     const played = Boolean(seen.phase); // only a match we saw being played counts
     $('result').textContent = s.citadel ? (s.winner === team ? 'The Citadel stands' : 'The Citadel has fallen') : s.winner < 0 ? 'No Ember survives' : `Team ${TEAMS[s.winner].name} ${s.endless ? 'held out longest' : 'wins'}`;
-    const sub = [s.citadel ? `Citadel: your Ember held for ${held}` : s.endless ? `Endless mode: the last Ember fell after ${nights}` : s.winner === team ? 'Your Ember holds' : 'Your Ember is lost'];
+    const sub = [s.citadel ? `Citadel: your Ember held for ${held}` : s.endless ? `Endless mode: the last Ember held for ${held}` : s.winner === team ? 'Your Ember holds' : 'Your Ember is lost'];
     if (s.march) [$('result').textContent, sub[0]] = marchResult(s, nights, held);
     if (s.stake > 0) sub.push(STAKES[s.stake].name);
     if (s.daily) { // the Daily Run: the furthest night this computer reached in that day's match
@@ -1600,11 +1600,10 @@ function callBots(ping, at = toWorld(mouse.x, mouse.y)) {
   sound.play(sliceById(ping)?.urgent ? 'PingUrgent' : 'Ping');
   sendInput({ ping, ...(pingPos && { pingPos }) });
 }
-/** A burst or an area in the shape its rule hits. The sim sends a Surge without its width and a Gatekeeper's Shockwave with no bearing at all, so its owner's Aspect and aim supply them. */
+/** A Surge in the width it hits: its area, and our own predicted burst, come without one, so its owner's Aspect supplies it. */
 function shaped(f, s) {
-  if (f.cone !== undefined || (f.kind !== 'breakwater' && f.kind !== 'ring')) return f;
-  const h = s.heroes[f.owner], cone = h && (f.kind === 'ring' ? aspectExtra(h).barrierCone : heroDef(h).q.arc);
-  return cone ? { ...f, cone, aim: f.aim ?? h.aim } : f;
+  const h = s.heroes[f.owner];
+  return f.kind === 'breakwater' && f.cone === undefined && h ? { ...f, cone: heroDef(h).q.arc, aim: f.aim ?? h.aim } : f;
 }
 /** The build wheel at (x, y) on the art canvas: each piece as it stands in the world, the one pointed at named with its price. */
 function drawBuildWheel(x, y, now) {
@@ -3317,7 +3316,7 @@ function draw(s, now) {
   ctx.globalAlpha = 1;
   if (prefs.shake) art.ambient(s.map, W, H, now); // the map's own air (crystals, dust, sparks, pollen): motion for its own sake too
   // An Eclipse's weather blows across the whole view (and a Solar Flare's the day before it). It is motion for its own sake, so it goes with screen shake.
-  if ((s.solar || s.eclipse) && prefs.shake) art.weather(s.solar ? 'solar_flare' : s.eclipse, W, H, now);
+  if ((s.solar || nightEclipse(s)) && prefs.shake) art.weather(s.solar ? 'solar_flare' : s.eclipse, W, H, now);
   // Our own crosshair, in art pixels like everything else: its brackets open while the gun cools, and it ticks when a shot of ours lands.
   const h = slot >= 0 ? latest.heroes[slot] : null, aimed = Boolean(h?.alive) && !touch.used && !buildType;
   if (aimed) art.reticle(pad ? X(mouse.wx) : mouse.x / zoom, pad ? Y(mouse.wy) : mouse.y / zoom, undefined, clamp(h.fireCd * heroDef(h).gun.rate * heroFireMult(h, latest), 0, 1), hitConfirmUntil > now); // a controller's is ahead of the hero, where it aims
@@ -3434,7 +3433,7 @@ function tune() {
     !s ? ($('campaignHub').hidden ? 'menu' : campaignThemeFor(null))
     : s.phase === 'over' ? (s.winner === teamOf(slot) ? 'victory' : 'over')
     : boss ? (sound.themes.includes(`boss_${boss.type}`) ? `boss_${boss.type}` : 'boss') // each boss its own leitmotif
-    : s.phase === 'night' ? (s.eclipse ? 'eclipse' : 'night')
+    : s.phase === 'night' ? (nightEclipse(s) ? 'eclipse' : 'night')
     : s.campaign ? campaignThemeFor(s.campaign) // the loop of the mission's place in the story
     : 'day',
   );
@@ -3442,7 +3441,7 @@ function tune() {
   if (!s) return;
   // The stems come in as our Ember is hurt, and with a boss, an Eclipse and the night.
   const E = emberOf(s, teamOf(slot));
-  sound.intensity(clamp((1 - E.hp / E.max) * 0.6 + (boss ? 0.3 : 0) + (s.eclipse ? 0.2 : 0) + (s.phase === 'night' ? 0.1 : 0), 0, 1));
+  sound.intensity(clamp((1 - E.hp / E.max) * 0.6 + (boss ? 0.3 : 0) + (nightEclipse(s) ? 0.2 : 0) + (s.phase === 'night' ? 0.1 : 0), 0, 1));
 }
 
 // The HUD and minimap refresh on a clock, not per frame, so they read the same at any frame rate.

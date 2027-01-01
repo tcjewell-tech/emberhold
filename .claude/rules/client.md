@@ -40,4 +40,6 @@ paths:
 - **Stylesheet rules** (tested): no colour outside `:root`, spacing from the scale, one `!important`.
 - **Music** is queued ahead on the audio clock so a late timer does not bend tempo. All output goes through a soft limiter.
 - **No `innerHTML`**, `outerHTML`, `insertAdjacentHTML`, `eval` or `new Function` in `client.js`, `hud.js` or `theater.js` (tested).
+- **Badges** move to the page while `#hud` is hidden (hero select, sheets, Theater).
+- **Focus.** A closed sheet gives the focus back to its opener, never in live play.
 - **Not tested.** Nothing runs the browser client automatically. Check drawing, HUD, lobby, ping wheel, kill feed, theater, scenarios and post-match tabs by playing.

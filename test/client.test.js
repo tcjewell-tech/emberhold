@@ -590,7 +590,7 @@ test('a Bastion Resonance\'s third tier and a Tide Resonance\'s Q are predicted 
 
 test('a Shockwave and a Surge are drawn in the shape the sim hits: an Aspect\'s own lunge, cone and width', async () => {
   const sim = await import('../public/sim.js'), { createPredictor } = await import('../public/net.js');
-  const src = client.match(/function shaped\(f, s\) \{\r?\n[\s\S]+?\r?\n\}/)[0], shaped = new Function('aspectExtra', 'heroDef', `${src}\nreturn shaped;`)(sim.aspectExtra, sim.heroDef);
+  const src = client.match(/function shaped\(f, s\) \{\r?\n[\s\S]+?\r?\n\}/)[0], shaped = new Function('heroDef', `${src}\nreturn shaped;`)(sim.heroDef);
   const readies = client.match(/Object\.assign\(me, \{ team: h\.team[^\n]+?\}\);/)[0];
   for (const [kind, aspect] of [['anvil', 0], ['anvil', 1], ['anvil', 2], ['loom', 0], ['loom', 1]]) {
     const s = sim.createGame(7), h = s.heroes[0];

@@ -402,7 +402,7 @@ test('filterDeaths and formatShareSummary', () => {
   assert.equal(hud.filterDeaths(deaths, { enemy: false })[0].ally, true);
   assert.deepEqual(hud.filterDeaths(null), []);
   const text = hud.formatShareSummary({ wavesSurvived: 7, totalMyDmg: 12345, totalScrapEarned: 800, teamDeaths: 1 }, { team: 2, hero: 'bramble', won: true });
-  assert.equal(text, 'Emberhold · Team Jade · Bramble · 7 nights survived · Victory · 12.3k damage · 800 Scrap · 1 ally fall');
+  assert.equal(text, 'Emberhold · Team Jade · Bramble · Reached night 7 · Victory · 12.3k damage · 800 Scrap · 1 ally fall');
   assert.equal(hud.formatShareSummary(null), 'Emberhold · 0 damage · 0 Scrap');
 });
 
@@ -789,7 +789,7 @@ test('post-match: tabs, source bars, heatmap filters and exports', async () => {
   assert.deepEqual(cb.onCopyCsv.calls[0], [REPORT.csv]);
   button(ui.root, 'Copy Share Summary').click();
   await tick();
-  assert.match(cb.onCopySummary.calls[0][0], /^Emberhold · Team Azure · Forge · 4 nights survived · Defeat/);
+  assert.match(cb.onCopySummary.calls[0][0], /^Emberhold · Team Azure · Forge · Reached night 4 · Defeat/);
   assert.equal(byClass(ui.root, 'shareSummary')[0].textContent, cb.onCopySummary.calls[0][0]);
 
   ui.update(null);

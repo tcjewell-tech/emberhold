@@ -493,7 +493,7 @@ export function formatShareSummary(report, { team = null, won = null, wave = nul
   if (TEAMS[team]) parts.push(`Team ${TEAMS[team].name}`);
   if (own(HEROES, hero)) parts.push(HEROES[hero].name);
   const nights = Number.isFinite(wave) ? wave : r.wavesSurvived;
-  if (Number.isFinite(nights)) parts.push(`${plural(count(nights), 'night')} survived`);
+  if (Number.isFinite(nights)) parts.push(`Reached night ${count(nights)}`);
   if (won === true) parts.push('Victory');
   if (won === false) parts.push('Defeat');
   parts.push(`${formatScrap(r.totalMyDmg)} damage`, `${formatScrap(r.totalScrapEarned)} Scrap`);
@@ -1626,7 +1626,7 @@ export function createPostMatchUI({ container = null, art = null, badge = null, 
     setText(authBadge, b.authoritative ? 'Server totals' : 'Estimated from snapshots');
     toggleClass(authBadge, 'good', b.authoritative);
     const r = report ?? {};
-    const pairs = [['Nights survived', String(count(r.wavesSurvived))], ['Team damage', formatScrap(r.totalTeamDmg)],
+    const pairs = [['Nights reached', String(count(r.wavesSurvived))], ['Team damage', formatScrap(r.totalTeamDmg)],
       ['Your damage', formatScrap(r.totalMyDmg)], ['Scrap earned', formatScrap(r.totalScrapEarned)],
       ['Your peak DPS', formatScrap(r.myPeakDps)]];
     stats.replaceChildren(...pairs.map(([k, v]) => {
