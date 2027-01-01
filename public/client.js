@@ -193,7 +193,7 @@ readCareer();
 const send = (m) => ws.readyState === 1 && ws.send(JSON.stringify(m));
 // What the server says when it turns down a room request; a refusal not listed here is about a seat.
 const ROOM_DENIALS = {
-  missing: 'No room has that code.', passcode: 'Wrong passcode.', full: 'That room is full.', slow_down: 'Too many tries: wait a moment.',
+  missing: 'No room has that code.', passcode: 'Wrong passcode.', full: 'That room is full. A place may be kept for a player who dropped: try again in a minute.', slow_down: 'Too many tries: wait a moment.',
   rooms: 'Too many rooms are open on your network. Join one, or try again soon.',
   key: 'Could not join: reload the page.', not_host: 'Only the host can do that.', scenario: 'A scenario room cannot be changed.',
   self: 'You cannot kick yourself.', member: 'Join the room first.', not_over: 'The match is not over yet.', no_room: 'Not in a room.',

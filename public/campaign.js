@@ -1424,16 +1424,17 @@ function mergeSlots(a, b) {
  */
 export function createCampaignStore(storage) {
   if (storage === undefined) try { storage = globalThis.localStorage; } catch { /* not allowed to look: do without */ }
+  let data;
   const read = () => {
     try {
       const text = storage.getItem(CAMPAIGN_KEY);
       if (typeof text !== 'string' || text.length > SAVE_MAX) return null;
       const disk = cleanSave(JSON.parse(text));
-      disk.slots.forEach((o, i) => { if (o && !o.born) o.born = bornOf(o, i); });
+      disk.slots.forEach((o, i) => { if (o && !o.born) o.born = data?.slots[i]?.born || bornOf(o, i); }); // a tab from before they had one writes them without: still the campaign we know
       return disk;
     } catch { return null; }
   };
-  let data = read() ?? cleanSave(null);
+  data = read() ?? cleanSave(null);
   let unsaved = []; // the changes the storage would not take, in order
   const at = index => ({ index, born: data.slots[index]?.born });
   /** One change, with the slot it is for as the active one meanwhile. Null if that slot no longer holds the campaign it was meant for (erased, or another begun there). */

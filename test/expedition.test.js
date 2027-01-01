@@ -556,6 +556,18 @@ test('a Waystation waits for a player until one deadline, however often their li
   assert.deepEqual([(await next).expedition.status, (await next).expedition.stage], ['stage', 1], 'the others go on at once');
 });
 
+test('a host who drops again at the same Waystation, after that deadline, is still the host', async (t) => {
+  const grace = 2.5, { host, guest, back } = await atWaystation(t, 2, { grace });
+  await host.close();
+  const [again] = await back('host', 2);
+  await new Promise((r) => setTimeout(r, grace * 1000 + 100));
+  const next = guest.next((m) => m.t === 'lobby' && m.expedition?.away.includes(2), 'the second drop');
+  await again.close();
+  await next;
+  const [, lobby] = await back('host', 2);
+  assert.equal(lobby.info.host, true);
+});
+
 test('Waystation orders are limited, and a start that makes no sense is refused', async (t) => {
   const server = await serve(t), a = await connect(server.port);
   for (const [m, why] of [[start({ key: '' }), 'key'], [start({ passcode: 7 }), 'bad']]) {

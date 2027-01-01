@@ -438,19 +438,18 @@ export async function startServer({
 
   /**
    * A member's line dropped. Their place (the seat, the room for one more, the host's crown) is kept until one deadline, whoever else
-   * comes or goes; the host may let it go before that (Kick). At a Waystation that deadline is the one of their first drop there, so
-   * that a line that comes and goes does not keep the others for ever.
+   * comes or goes; the host may let it go before that (Kick). A Waystation waits for them until the deadline of their first drop there
+   * and no later, so that a line that comes and goes does not keep the others for ever.
    */
   function hold(rt, ws) {
     const { key, slot } = ws, { away, members } = rt.rec, now = performance.now(), camp = rt.expedition?.status === 'waystation';
     if (away.has(key)) return; // they were back in the room but not in the seat
     const kept = [...runtimes.values()].flatMap((r) => [...r.rec.away.values()]).filter((p) => p.addr === ws.addr).length;
     if (kept + linesOf(ws.addr) >= maxPerIp) return; // an address takes up no more places than it may have connections, or one could fill a room by coming and going
-    const until = (camp && rt.waits.get(key)) || now + grace * 1000;
-    if (camp) rt.waits.set(key, until);
-    if (until <= now) return;
+    const first = camp ? rt.waits.get(key) : undefined, until = first > now ? first : now + grace * 1000;
+    if (camp && !first) rt.waits.set(key, until);
     const host = isHost(ws) && ![...away.values()].some((p) => p.host); // whoever wears it for an away host only minds it
-    const place = { addr: ws.addr, slot, until, host, waits: camp && slot >= 0 && !rt.ready.has(slot), playerName: members.get(key)?.playerName ?? 'Player' };
+    const place = { addr: ws.addr, slot, until, host, waits: camp && slot >= 0 && !rt.ready.has(slot) && !(first <= now), playerName: members.get(key)?.playerName ?? 'Player' };
     away.set(key, place);
     setTimeout(() => away.get(key) === place && release(rt, key), until - now).unref();
   }

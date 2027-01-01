@@ -735,6 +735,14 @@ test('saves from before they had a name: the same in every tab, and not the same
   assert.equal(createCampaignStore(disk).active().name, 'Old');
 });
 
+test('a page from before saves had a name of their own writes one without it: a mission begun here still counts', () => {
+  const old = { version: 1, active: 0, slots: [{ name: 'Old', missions: {} }] };
+  const disk = memory(old), a = createCampaignStore(disk), place = a.place();
+  disk.setItem('emberhold-campaign-v1', JSON.stringify({ ...old, slots: [{ name: 'Old', difficulty: 'iron_vow', missions: {} }] }));
+  assert.ok(a.recordResult(won('p1_cradle'), place));
+  assert.ok(createCampaignStore(disk).active().missions.p1_cradle);
+});
+
 test('the saves go through an EHP1 profile and join the ones already there', () => {
   const from = createCampaignStore(memory()), to = createCampaignStore(memory());
   from.create(1, { name: 'Wren' });
