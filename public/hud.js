@@ -1616,7 +1616,11 @@ export function createPostMatchUI({ container = null, art = null, badge = null, 
     const pairs = [['Nights survived', String(count(r.wavesSurvived))], ['Team damage', formatScrap(r.totalTeamDmg)],
       ['Your damage', formatScrap(r.totalMyDmg)], ['Scrap earned', formatScrap(r.totalScrapEarned)],
       ['Your peak DPS', formatScrap(r.myPeakDps)]];
-    stats.replaceChildren(...pairs.flatMap(([k, v]) => [el('dt', '', k), el('dd', '', v)]));
+    stats.replaceChildren(...pairs.map(([k, v]) => {
+      const pair = el('div'); // the two stay together when the row wraps
+      pair.append(el('dt', '', k), el('dd', '', v));
+      return pair;
+    }));
     sources.replaceChildren(...b.rows.map((row) => {
       const line = el('div', `srcRow src-${row.key}`);
       const fillBar = el('div', 'fill');

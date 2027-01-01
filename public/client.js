@@ -1990,7 +1990,7 @@ function showHelp(open) {
     line('Stand a hero in its ring', `with no rival there for ${SHRINE_DEF.channelTime} seconds to make the offering. It is gone at dusk.`),
     ...Object.values(SHRINES).map((S) => line(`${S.name}.`, `${S.text}.`)),
     el('h3', '', 'Spikes'),
-    line(`${STRUCTS.spikes.cost} Scrap.`, `AI enemies on them lose ${STRUCTS.spikes.dps} health a second plus ${Math.round(STRUCTS.spikes.pctDps * 100)}% of their most health (bosses at most 0.5%), and are Shredded: everything hurts them ${Math.round(STRUCTS.spikes.shred * 100)}% more for a moment after. Spikes wear down by only ${STRUCTS.spikes.wearMult} of the harm they do, and are re-armed (mended) at dawn and by a Forge's Reforge.`),
+    line(`${STRUCTS.spikes.cost} Scrap.`, `AI enemies on them lose ${STRUCTS.spikes.dps} health a second plus ${Math.round(STRUCTS.spikes.pctDps * 100)}% of their full health (bosses at most 0.5%), and are Shredded: everything hurts them ${Math.round(STRUCTS.spikes.shred * 100)}% more for a moment after. Spikes wear down by only ${STRUCTS.spikes.wearMult} of the harm they do, and are re-armed (mended) at dawn and by a Forge's Reforge.`),
     el('h3', '', 'Frost Pylon'),
     line(`${STRUCTS.frost.cost} Scrap.`, `AI enemies within ${STRUCTS.frost.radius} units of it are ${Math.round(STRUCTS.frost.slow * 100)}% slower and lose ${STRUCTS.frost.dps} health a second. Upgraded, it makes them Brittle too: slower still, and hurt 15% more by everything. At Tier 3 they are Deep Brittle: 65% slower, and hurt 25% more.`),
     el('h3', '', 'Ember Stakes: harder matches, each on top of the one before'),
@@ -2000,9 +2000,9 @@ function showHelp(open) {
     line('A gem lies', `for ${PICKUP_TTL} s before it fades. Rush and Fury last ${POWERUPS.rush.time} s, and another of the same adds to what is left, up to 45 s. Goldrush and Ember Unity are for the whole team of whoever takes them: their timers show in gold under your health.`),
     line('Ember Unity in numbers:', `every hero of the team takes ${Math.round((1 - UNITY_BUFF.taken) * 100)}% less damage, carries ${UNITY_BUFF.shield} more shield, moves ${more(UNITY_BUFF.speed)}% and fires ${more(UNITY_BUFF.rate)}% faster, mends ${UNITY_BUFF.regen} health a second and shakes off chill; its structures work ${more(UNITY_BUFF.structRate)}% faster and mend ${UNITY_BUFF.structRepair} a second.`),
     el('h3', '', 'Upgrades (Tier 2, Tier 3) and recycling'),
-    line('Build the same structure again on your own finished one', `to raise it a tier, twice at most. It is mended, and wears gold corners at Tier 2 and red ones at Tier 3. What grows is its health and what it does: a Turret's damage, Spikes' damage, a Shield Generator's shield (lingers ${STRUCTS.shield.linger} s after leaving), a Frost Pylon's damage.`),
+    line('Build the same structure again on your own finished one', `to raise it a tier, twice at most. It is mended, and wears gold corners at Tier 2 and red ones at Tier 3. What grows is its health and what it does: a Turret's damage, Spikes' damage, a Shield Generator's shield (lingers ${STRUCTS.shield.linger} s after leaving), a Frost Pylon's, a Flame Mortar's and an Arc Beacon's damage, a Scrap Relay's Scrap.`),
     line('Tier 2', `costs its price again, for ${TIER2} times both. A Frost Pylon's cold then makes AI enemies Brittle.`),
-    line('Tier 3', `costs ${third} times its price, for ${TIER3} times what it was at first, and a power of its own: a Wall hurts an AI enemy that strikes it for ${STRUCTS.wall.thorns}; a Turret reaches 40 further; Spikes slow the AI enemies on them as a Frost Pylon does; a Shield Generator's shield lingers 2 s longer; a Frost Pylon's cold makes AI enemies Deep Brittle.`),
+    line('Tier 3', `costs ${third} times its price, for ${TIER3} times what it was at first, and a power of its own: a Wall hurts an AI enemy that strikes it for ${STRUCTS.wall.thorns}; a Turret reaches 40 further; Spikes slow the AI enemies on them as a Frost Pylon does; a Shield Generator's shield lingers 2 s longer; a Frost Pylon's cold makes AI enemies Deep Brittle; a Flame Mortar's shells leave embers that burn for ${STRUCTS.mortar.burn.dps} a second for ${STRUCTS.mortar.burn.time} s; an Arc Beacon stuns for ${STRUCTS.arc_beacon.stunTime} s with every ${STRUCTS.arc_beacon.stunEvery}th volley (not bosses); a Hearth Lamp heals your heroes within ${STRUCTS.lamp.warmthRadius} by ${STRUCTS.lamp.tier3WarmthHps} a second; a Scrap Press mends your worst hurt structure within ${STRUCTS.press.radius} by ${STRUCTS.press.sparkHeal} every ${STRUCTS.press.sparkEvery} s.`),
     line('Right-click recycles', 'a structure for 100% of its Scrap within 3 s, then 75% tapering to 60% over 60 s (scaled by health).'),
     el('h3', '', 'Lore Fragments & Chronicles'),
     line('A glowing scroll or rune tablet', `is a Lore Fragment: walk over it to read it. One lies somewhere on the map from ${LORE_FRAGMENT_DEF.spawnDelay} s into each day, and others are left by wrecks and Scrap drops, Convoys, bosses, Shrines, Core captures and the Phantom Fog. Each lies for ${LORE_FRAGMENT_DEF.ttl} s, at most ${LORE_FRAGMENT_DEF.maxActive} at once, and shows as a violet dot on the map.`),
@@ -2017,7 +2017,7 @@ function showHelp(open) {
       line('Alt (held)', 'the ping wheel round the cursor: point at a call and let go (or drag with the middle mouse button).'),
       line('` (held, left of 1)', 'the build wheel round the cursor: point at a structure and let go, or click it. Right-click or Esc drops it.'), line('K', 'the blueprint library: capture, turn, mirror and stamp a layout.'),
       line('Tab', 'the scores.'),
-      line('F', 'auto-scavenge when near a wreck (F also works).'), line('N', 'skip the rest of the day and start nightfall.'),
+      line('F', 'scavenge the wreck beside you. Standing near one does it too.'), line('N', 'skip the rest of the day and start nightfall.'),
       line('?', 'this sheet.'), line('Settings', 'Field of view: Low, Medium or High.'),
       line('U', 'your trophies.'), line('P', 'pause, while you are the one player in the match.'),
     ),
@@ -2661,7 +2661,9 @@ const profile = {
   importProfile(text) {
     const res = trophies.importProfile(text);
     if (res.campaign && campaignStore.importCampaignBlock(res.campaign)) {
-      award(trophies.recordExternal('campaign_progress', campaignStore.progress()));
+      const more = trophies.recordExternal('campaign_progress', campaignStore.progress());
+      award(more);
+      res.unlocked = [...(res.unlocked ?? []), ...more]; // the merged save can open trophies of its own: the count says all that are new
       warTableUI.update({ refresh: true });
     }
     if (res.loadouts) {
