@@ -242,6 +242,13 @@ function snapshotPair() {
   return { prev, next };
 }
 
+test('feed names the players it is given names for, and the other heroes by their kind', () => {
+  const { prev, next } = snapshotPair();
+  next.heroes[0].stats = { kills: 3, pvp: 2 };
+  assert.equal(createKillFeed().observe(prev, next, 0, { 0: 'Bea' })[0].text, 'Bea (Dart) · 1 rival down');
+  assert.equal(createKillFeed().observe(prev, next, 0, { 0: '' })[0].text, 'Dart · 1 rival down');
+});
+
 test('feed aggregates skipped counters, matches streak cadence and does not infer victims', () => {
   const feed = createKillFeed();
   const { prev, next } = snapshotPair();

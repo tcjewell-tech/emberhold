@@ -56,6 +56,7 @@ Only the picture is predicted, never an outcome. Damage, kills, healing and Scra
 ## Rooms
 - `MAIN` is hostless; a client that never names a room plays as before. A room's match starts on the first human and is dropped a while after the last leaves; a leaver's hero goes to a bot. Once it is over (the lobby's `over`), a new player's `join` starts the next match with their modes, and takes those on the end screen along, as Play again does. A `join` that names its `match` goes back to the end screen.
 - A room view never holds the passcode or anyone's key.
+- Players' names go out in the lobby (`names`, by slot), never in a snapshot or a replay. They are other people's text: `textContent` only.
 - Mutators apply from the next match. `diffMutators` sends `createGame` only what differs from `MUTATOR_DEFAULTS`. Start Scrap and day length are `null` there (not chosen), so a Stake sets them until the host does, and a blank box gives them back. Show them through `matchMutators`.
 - If the host cuts `teams` below a taken seat, `begin` unseats that player. A leaver re-counts the rematch vote, or the rest wait forever. The host's crown passes on when the host leaves.
 - A host who leaves the end screen for the rules (`ws.rules`) has no seat, yet `again` takes them along. Where the vote needs them (a room of two), `waitHost` ends the wait after `grace`.

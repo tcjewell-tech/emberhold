@@ -350,6 +350,7 @@ export async function startServer({
       drafted: game !== null && rt.plan.drafted === true, // this match, whatever the room's rules say of the next
       out: ended(rt) ? TEAMS.map(() => false) : game && game.phase !== 'over' && !rt.campaign ? game.teams.map((T) => !T.alive) : TEAMS.map((_, k) => shut(k, opts, game)),
       ...(rt.expedition && game && { expedition: { ...rt.expedition, ready, away } }),
+      names: Object.fromEntries([...rt.seats].map(([slot, seat]) => [slot, seat.playerName])), // here and not in a snapshot: a replay and a kept end carry no names
       away, room: rt.code, heroChoices: Object.fromEntries(rt.heroChoices), ...(rt !== main && { info: roomView(rt, ws) }),
       ...(ws && (waiting(rt) || rt.draft) && { seat: ws.slot }), // the seat they wait or draft in; -1 for none
     };

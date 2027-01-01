@@ -250,13 +250,13 @@ const teamName = (team) => teamNames[team] ?? 'Team ' + team;
 const title = (id) => typeof id === 'string' && id
   ? id.split('_').map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(' ') : 'Hero';
 
-function heroEvents(prev, next, emit) {
+function heroEvents(prev, next, emit, names) {
   for (const [index, hero] of (next.heroes ?? []).entries()) {
     const before = prev.heroes?.[index];
     if (!hero || !before || before.team !== hero.team || before.kind !== hero.kind) continue;
     const by = hero.i ?? index;
     const team = hero.team;
-    const name = title(hero.kind);
+    const name = names[by] ? names[by] + ' (' + title(hero.kind) + ')' : title(hero.kind);
     // The sim credits kills and pvp independently. A skipped snapshot can
     // contain several kills. Never infer a victim from a simultaneous death.
     for (const [counter, kind, noun] of [
@@ -386,7 +386,8 @@ function crossedMatchBoundary(prev, next) {
  * once per pair, and advance the fade separately with step(dt) in seconds.
  * Global events are visible to everyone. Orders only reach their own team.
  * observe returns all new entries in emission order, even if the display cap
- * was exceeded. Use items() for the visible subset.
+ * was exceeded. Use items() for the visible subset. names: slot -> the name of
+ * the player there, for those to be told by name.
  * @param {{maxItems?: number, ttl?: number}} [options]
  */
 export function createKillFeed({ maxItems = 6, ttl = 7 } = {}) {
@@ -432,7 +433,7 @@ export function createKillFeed({ maxItems = 6, ttl = 7 } = {}) {
     serial = 1;
   }
 
-  function observe(prev, next, myTeam) {
+  function observe(prev, next, myTeam, names = {}) {
     if (!next) return [];
     if (!prev || crossedMatchBoundary(prev, next)) {
       clear();
@@ -443,7 +444,7 @@ export function createKillFeed({ maxItems = 6, ttl = 7 } = {}) {
       const entry = push(event);
       if (entry) added.push(entry);
     }
-    heroEvents(prev, next, emit);
+    heroEvents(prev, next, emit, names);
     bossEvents(prev, next, emit);
     objectiveEvents(prev, next, emit);
     pingEvents(prev, next, myTeam, emit);

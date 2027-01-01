@@ -119,6 +119,7 @@
   #squad { grid-area: squad; justify-self: start; align-self: start; min-width: 148px; display: grid; gap: var(--s2); }
   .mate { display: grid; grid-template-columns: 1fr auto; column-gap: var(--s8); white-space: nowrap; }
   .mate .bar { grid-column: 1 / -1; height: 4px; margin: 0; }
+  .mate b { max-width: 80px; overflow: hidden; text-overflow: ellipsis; } /* a player's name may be long */
   .mate em { color: var(--dim); }
   .mate.down b { color: var(--fallen); } .mate.down em { color: var(--bad); }
 

@@ -1193,6 +1193,24 @@ test('a host who went to the rules is taken along by the others\' vote, and hold
   await Promise.all([host, ...guests].map((c) => c.close()));
 });
 
+test('the lobby names the players, cleaned and cut; a snapshot and a replay do not', async (t) => {
+  const { port } = await withServer(t);
+  for (const room of [false, true]) {
+    const a = await connect(port), b = await connect(port);
+    if (room) a.send({ t: 'createRoom', key: 'a', playerName: 'Annika' });
+    const code = room ? (await a.next(isRoomJoined)).room.code : 'MAIN';
+    a.send({ t: 'join', slot: 0, key: 'a', playerName: 'Annika' });
+    await a.next(isJoined);
+    const both = a.next((m) => isLobby(m) && m.names[1], 'both names');
+    b.send({ t: 'join', slot: 1, code, key: 'b', playerName: ` <b>Bea</b>\u202e${'x'.repeat(40)}` });
+    assert.deepEqual((await both).names, { 0: 'Annika', 1: `<b>Bea</b> ${'x'.repeat(13)}` });
+    assert.doesNotMatch(JSON.stringify(await a.next(isState)), /Annika|Bea/);
+    a.send({ t: 'getReplay' });
+    assert.doesNotMatch(JSON.stringify(await a.next((m) => m.t === 'replay')), /Annika|Bea/);
+    await Promise.all([a.close(), b.close()]);
+  }
+});
+
 test('room limits count scenarios, and at the limit an empty room gives way to a new one', async t => {
   const { port } = await withServer(t, { maxRoomsPerIp: 1, grace: 60 });
   const a = await connect(port), b = await connect(port);

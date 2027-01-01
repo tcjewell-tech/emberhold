@@ -343,7 +343,7 @@ function connect() {
         trophySnap = m.s;
       }
       hear(m.s);
-      if (slot >= 0 && !(stood && frozen)) killFeed.observe(snaps.at(-2)?.s ?? null, m.s, teamOf(slot)); // our own match only, and not a paused one's repeats: those would replay the last change
+      if (slot >= 0 && !(stood && frozen)) killFeed.observe(snaps.at(-2)?.s ?? null, m.s, teamOf(slot), { ...lobby?.names, [slot]: '' }); // our own match only, and not a paused one's repeats: those would replay the last change
       for (const p of pingTracker.ingestTeamPings(m.s.teams)) if (slot >= 0 && p.team === teamOf(slot) && p.by !== slot) sound.play(sliceById(p.kind)?.urgent ? 'PingUrgent' : 'Ping', 0.7);
       if (slot >= 0 && m.s.scenario === 'tutorial') {
         const r = evaluateTutorial(m.s, slot, tutorialProgress, builder.list(), document.body.classList.contains('touch') ? 'touch' : padLast ? 'pad' : 'keys');
@@ -402,10 +402,7 @@ function connect() {
       if (!$('campaignHub').hidden) warTableUI.update({ room: campaignRoom(), guest: !hosting() });
       if (roomParam && !room && slot < 0 && !roomAsked) { // a shared link (?room=CODE): into its room, once
         roomAsked = true;
-        if (!playerName()) { // a friend's run or mission seats them at once, past the Name box
-          $('playerName').value = prompt('Your name, for the others in the room:') ?? '';
-          $('playerName').onchange();
-        }
+        askName(); // a friend's run or mission seats them at once, past the Name box
         send({ t: 'joinRoom', code: roomParam, key, passcode: '', playerName: playerName() });
       }
       if (room?.campaign && slot < 0 && m.running && !campAsked) { // a friend's mission (a shared link, or its row in the browser): straight into the first free place of its crew, once
@@ -549,7 +546,9 @@ function connect() {
   ws.onmessage = (ev) => feed(ev.data);
 }
 
-const who = (i) => (i === slot ? 'You' : humans[i] ? 'Player' : 'Bot');
+/** Who plays a slot. A name is another player's own text: it goes on the page as text only. */
+const who = (i) => (i === slot ? 'You' : humans[i] ? lobby?.names?.[i] || 'Player' : 'Bot');
+const whoIn = (i) => (i !== slot && humans[i] ? who(i) : who(i).toLowerCase()); // inside a sentence: a name keeps its capitals
 /** A team's name, led in high contrast by the shape that marks what is its own on the map. */
 const teamName = (k) => (prefs.contrast ? `${PIPS[k]} ` : '') + TEAMS[k].name;
 /** A rival this match never had: it has not lost. */
@@ -597,6 +596,12 @@ function portrait(kind, team, f = 0, aspect = 0) {
   return c;
 }
 const playerName = () => $('playerName').value.trim().slice(0, 24);
+/** On the way into company with no name given yet: ask for one. */
+function askName() {
+  if (playerName()) return;
+  $('playerName').value = prompt('Your name, for the others in the room:') ?? '';
+  $('playerName').onchange();
+}
 
 /** Today's date as the Daily Run counts it: UTC, so everyone's day turns at the same moment and plays the same match. */
 const today = () => new Date().toISOString().slice(0, 10);
@@ -1075,7 +1080,7 @@ function onState(s) {
     $('resultSub').textContent = sub.join(' · ');
     // The match's MVP, the same one the Overview's awards name; then what we carried, and any record of ours this match broke.
     const h = s.heroes[slot], report = telemetry.buildReport(), insights = buildMatchInsights(s, report, slot), mvp = s.heroes[insights.mvp?.slot];
-    $('mvp').replaceChildren(...(mvp ? [el('b', '', 'MVP'), ` ${TEAMS[mvp.team].name} ${HEROES[mvp.kind].name} (${who(mvp.i).toLowerCase()}): ${insights.mvp.label}, ${Math.round(mvp.stats.dmg)} damage, ${Math.round(mvp.stats.heal)} healed or repaired`] : []));
+    $('mvp').replaceChildren(...(mvp ? [el('b', '', 'MVP'), ` ${TEAMS[mvp.team].name} ${HEROES[mvp.kind].name} (${whoIn(mvp.i)}): ${insights.mvp.label}, ${Math.round(mvp.stats.dmg)} damage, ${Math.round(mvp.stats.heal)} healed or repaired`] : []));
     $('bests').replaceChildren(...(counts ? recordRun(s, slot) : []).map((text) => el('b', '', text)));
     $('endRelics').replaceChildren(
       ...h.relics.map((id) => { const one = el('span'); one.append(relicBadge(id, h), RELICS[id]?.name ?? id); return one; }),
@@ -1138,7 +1143,9 @@ function hud() {
   mates().forEach((i, k) => { // the same four, in the same order, as setupHud made rows for
     const row = $('squad').children[k], o = s.heroes[i];
     row.classList.toggle('down', !o.alive);
-    row.title = who(i) === 'Bot' ? 'Played by a bot' : 'Played by a player';
+    row.title = `${defAt(i).name}, played by ${humans[i] ? who(i) : 'a bot'}`;
+    const name = humans[i] ? who(i) : defAt(i).name; // no room for both
+    if (row.firstChild.textContent !== name) row.firstChild.textContent = name;
     row.children[1].textContent = o.out ? 'out' : o.alive ? `R ${Math.floor(o.ult)}%` : o.respawn > 99 ? 'down' : `down ${Math.ceil(o.respawn)}s`; // a mission's story can keep a hero down for good
     width(row, o.hp / o.max);
   });
@@ -1589,7 +1596,7 @@ function spectate(dir) {
   if (!list.length) return false;
   const k = list.indexOf(watch);
   watch = list[k < 0 ? (dir > 0 ? 0 : list.length - 1) : (k + dir + list.length) % list.length];
-  say(watch >= 100 ? `Watching Team ${TEAMS[watch - 100].name}'s Ember` : `Watching ${TEAMS[teamOf(watch)].name} ${HEROES[latest.heroes[watch].kind].name} (${who(watch).toLowerCase()})`);
+  say(watch >= 100 ? `Watching Team ${TEAMS[watch - 100].name}'s Ember` : `Watching ${TEAMS[teamOf(watch)].name} ${HEROES[latest.heroes[watch].kind].name} (${whoIn(watch)})`);
   return true;
 }
 
@@ -2756,8 +2763,14 @@ const roomUI = createRoomLobbyUI({
   container: $('roomLobby'),
   callbacks: {
     onListRooms: () => send({ t: 'listRooms' }),
-    onCreateRoom: ({ name, passcode, public: listed, map }) => send({ t: 'createRoom', key, name, passcode: roomTried = passcode ?? '', public: listed, mutators: map ? { map } : undefined, playerName: playerName() }),
-    onJoinRoom: (code, passcode) => send({ t: 'joinRoom', code, passcode: roomTried = passcode ?? '', key, playerName: playerName() }),
+    onCreateRoom: ({ name, passcode, public: listed, map }) => {
+      askName();
+      send({ t: 'createRoom', key, name, passcode: roomTried = passcode ?? '', public: listed, mutators: map ? { map } : undefined, playerName: playerName() });
+    },
+    onJoinRoom: (code, passcode) => {
+      if (code !== 'MAIN') askName();
+      send({ t: 'joinRoom', code, passcode: roomTried = passcode ?? '', key, playerName: playerName() });
+    },
     onLeaveRoom: () => send({ t: 'leaveRoom' }),
     onKick: (target) => send(Number.isInteger(target) ? { t: 'kick', slot: target } : { t: 'kick', targetId: target?.targetId }), // a seated member by slot, one still choosing by the room's id for them
     onUpdateConfig: (patch) => send({ t: 'roomConfig', mutators: patch }), // only what changed: the server lays it over the room's set (so turning on Endless or changing the teams can clear a Citadel), cleans it and sends the room back
@@ -2920,6 +2933,7 @@ const warTableUI = createWarTableUI({
       const sent = ws.readyState === 1;
       roomTried = message.passcode;
       if (slot >= 0) campSave = { room: room.code, ...campaignStore.place() }; // from the debrief: the same room's next mission, and maybe another save
+      if (sent && message.maxPlayers > 1) askName();
       if (sent) send({ ...message, key, playerName: playerName() });
       warTableUI.update(sent ? { status: 'Starting the mission…', kind: 'good' } : { status: 'No line to the server yet. Try again in a moment.', kind: 'bad' });
     },
@@ -2985,6 +2999,7 @@ const expeditionUI = createExpeditionSheet({
     onLaunch: (run) => {
       if (ws.readyState !== 1) return expeditionUI.status('No line to the server yet. Try again in a moment.');
       roomTried = run.passcode;
+      if (run.maxPlayers > 1) askName();
       send({ t: 'startExpedition', key, playerName: playerName(), ...run, ...choiceOf(run.slot) });
     },
     onClose: () => { $('expeditionSheet').hidden = true; },
