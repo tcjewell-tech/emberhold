@@ -1237,6 +1237,31 @@ test('a host who went to the rules is taken along by the others\' vote, and hold
   await Promise.all([third, guests[0]].map((c) => c.close()));
 });
 
+test('a vote with enough votes waits for a host whose line dropped at the rules, and no longer than their place is kept', async (t) => {
+  const games = [], { port } = await withServer(t, { grace: 0.5, newGame: (seed, opts) => (games.push(createGame(seed, opts)), games.at(-1)) });
+  const all = [await connect(port), await connect(port), await connect(port), await connect(port)], [host, a, b] = all;
+  host.send({ t: 'createRoom', key: 'h' });
+  const { code } = (await host.next(isRoomJoined)).room;
+  for (const [slot, c] of all.entries()) {
+    c.send({ t: 'join', slot, code, key: `k${slot}`.replace('k0', 'h') });
+    await c.next(isJoined);
+  }
+  const over = host.next((m) => isState(m) && m.s.phase === 'over', 'the end');
+  Object.assign(games[0], { phase: 'over', winner: 0 });
+  await over;
+  host.send({ t: 'leave' });
+  await host.next((m) => m.t === 'left');
+  await host.close();
+  a.send({ t: 'rematchVote' });
+  const full = a.next((m) => isLobby(m) && m.info.rematch.votes === 2, 'both votes');
+  b.send({ t: 'rematchVote' }); // two of three: enough, and the third never votes
+  await full;
+  assert.equal(games.length, 1);
+  await a.next((m) => isState(m) && m.s.phase !== 'over', 'the next match');
+  assert.equal(games.length, 2);
+  await Promise.all(all.slice(1).map((c) => c.close()));
+});
+
 test('a player who left the end screen holds the others\' rematch up for a while only, also when a voter goes', async (t) => {
   const games = [], { port } = await withServer(t, { grace: 0.3, newGame: (seed, opts) => (games.push(createGame(seed, opts)), games.at(-1)) });
   const all = [await connect(port), await connect(port), await connect(port)], [host, guest, third] = all;

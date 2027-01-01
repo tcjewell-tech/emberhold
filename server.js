@@ -465,6 +465,7 @@ export async function startServer({
     if (!rt.rec.away.delete(key)) return false;
     if (!rt.rec.members.has(key)) forget(rt, key);
     resolveReady(rt);
+    recheckRematch(rt); // the host was all a full vote waited for
     tellRoom(rt);
     return true;
   }
@@ -523,19 +524,22 @@ export async function startServer({
     else play(rt, replan(rt));
     if (host?.slot >= 0 && !rt.draft) send(host, { t: 'joined', slot });
   }
+  /** The same from a timer, where a fault is no one message's: the other rooms play on. */
+  function tryAgain(rt) {
+    try {
+      again(rt);
+    } catch (err) {
+      console.error(`Room ${rt.code}'s next match could not be made:`, err);
+    }
+    tellRoom(rt);
+  }
   /** All who are still seated have voted: whoever went from the end screen (a host at the rules, a player in the Theater) gets `grace` to come back and vote, and then the match begins. */
   function waitHost(rt) {
     if (!rt.rec.rematchVotes.size) return;
     const { match, rec } = rt, ready = () => rt.match === match && rt.seats.size && [...rt.seats.values()].every((seat) => rec.rematchVotes.has(seat.key));
     if (!ready()) return;
     setTimeout(() => {
-      if (!ready()) return;
-      try {
-        again(rt);
-      } catch (err) { // no one message's fault: the other rooms play on
-        console.error(`Room ${rt.code}'s next match could not be made:`, err);
-      }
-      tellRoom(rt);
+      if (ready()) tryAgain(rt);
     }, grace * 1000).unref();
   }
   /** Off to the next stage once every seated player is ready; a leaver may have been the last one waited for. */
@@ -657,8 +661,7 @@ export async function startServer({
   const recheckRematch = (rt) => {
     if (rt === main || !rt.clients.size || rt.game?.phase !== 'over') return;
     if (!rematchStatus(rt.rec).ready || hostAway(rt)) return waitHost(rt);
-    again(rt);
-    tellRoom(rt);
+    tryAgain(rt);
   };
 
   /** Out of the room the connection is in, on purpose. A room nobody is left in, nor on the way back to, goes at once. */

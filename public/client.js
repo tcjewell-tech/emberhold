@@ -307,7 +307,7 @@ function connect() {
   const feed = createUnpacker((m) => {
     if (m.t === 'state') {
       if (slot >= 0 && !confirmed) return; // the open match's, until the room answers
-      const first = !latest && slot < 0;
+      const first = slot < 0 && latest?.mapSeed !== m.s.mapSeed; // nothing shown yet, or the last match's
       latest = m.s;
       if (first && lobby) renderSelect(); // now it is known who plays what
       humans = m.humans;
@@ -371,6 +371,7 @@ function connect() {
         const to = players[at] ? bestSeat(players.map((h, i) => !h && !m.out[teamOf(i)]), players, at) : -1;
         if (to >= 0) {
           if (myPicks[at]) myPicks = { ...myPicks, [to]: myPicks[at] };
+          else if (heroChoices[at] && m.info?.host) send({ t: 'selectHero', slot: to, ...heroChoices[at] }); // a room keeps the host's
           rosterSlot = to;
         }
       }
