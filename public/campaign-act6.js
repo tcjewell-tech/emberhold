@@ -168,7 +168,7 @@ const HOOK = { x: 1800, y: 900 };    // where the crane lets its line down
 const STREETS = [
   { id: 'quay', at: { x: 1500, y: 2120 }, name: 'Quay Street', under: 34 },
   { id: 'lock', at: { x: 2100, y: 2120 }, name: 'The lock', under: 52 },
-  { id: 'church', at: { x: 2100, y: 1500 }, name: 'Church steps', under: 72 },
+  { id: 'church', at: { x: 2100, y: 1500 }, name: 'Church steps', many: true, under: 72 },
   { id: 'yard', at: { x: 1500, y: 1500 }, name: 'The barge-yard', under: 92 },
 ];
 const COIL_HOLD = 18, WADING = 1 / 3; // seconds to work a coil loose, and how much of that a second is worth under water
@@ -296,7 +296,7 @@ function theTideTurns(ctx) {
     was[o.id] = b.prog ?? 0;
   }
   const next = STREETS.find(o => clock < o.under && !beaconOf(ctx, o.id).done);
-  ctx.objective('coils', { label: next ? `Work four coils loose. ${next.name} goes under in ${Math.ceil(next.under - clock)} s` : 'Work the last of the coils loose' });
+  ctx.objective('coils', { label: next ? `Work four coils loose. ${next.name} ${next.many ? 'go' : 'goes'} under in ${Math.ceil(next.under - clock)} s` : 'Work the last of the coils loose' });
   if (clock >= STREETS[0].under) aside(ctx, C17, 'street_under');
   if (clock > 30) theBell(ctx);
   if (vars.bell !== undefined && clock > vars.bell + 5 && every(ctx, 11)) {

@@ -144,6 +144,12 @@ function suite() {
     assert.equal(beacon(late.s, 'yard').label, 'The barge-yard', 'the yard is the last to go');
   });
 
+  test('c17: one street goes under, and steps go under', () => {
+    const s = at('c17_sunk_marches', 'coils'), seen = new Set();
+    stand(s, 60, () => seen.add(row(s, 'coils').label.replace(/ \d+ s$/, '')));
+    assert.ok(seen.has('Work four coils loose. Quay Street goes under in') && seen.has('Work four coils loose. Church steps go under in'), [...seen].join('\n'));
+  });
+
   test('c17: the bell rings once', () => {
     const s = newGame('c17_sunk_marches');
     let rings = 0, was;
