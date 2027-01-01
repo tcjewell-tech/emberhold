@@ -489,13 +489,12 @@ export function filterDeaths(deaths, { ally = true, enemy = true } = {}) {
 }
 
 /** A one-line summary of a run to paste anywhere: no names but the game's own. */
-export function formatShareSummary(report, { team = null, won = null, wave = null, hero = null } = {}) {
+export function formatShareSummary(report, { team = null, won = null, hero = null } = {}) {
   const r = isRecord(report) ? report : {};
   const parts = ['Emberhold'];
   if (TEAMS[team]) parts.push(`Team ${TEAMS[team].name}`);
   if (own(HEROES, hero)) parts.push(HEROES[hero].name);
-  const nights = Number.isFinite(wave) ? wave : r.wavesSurvived;
-  if (Number.isFinite(nights)) parts.push(`Reached night ${count(nights)}`);
+  if (Number.isFinite(r.nightsHeld)) parts.push(`Held ${plural(count(r.nightsHeld), 'night')}`);
   if (won === true) parts.push('Victory');
   if (won === false) parts.push('Defeat');
   parts.push(`${formatScrap(r.totalMyDmg)} damage`, `${formatScrap(r.totalScrapEarned)} Scrap`);
@@ -1568,7 +1567,7 @@ export function createTimelineUI({ container = null, art = null, badge = null } 
  * art: an art object with heatmap(deaths, w, h) drawing on this panel's canvas, or a function that makes one
  * from that canvas (canvas => createArt(canvas.getContext('2d'))). callbacks: onExportReplay(), onCopyCsv(csv),
  * onCopySummary(text), onTab(name), onProfileImported(result).
- * update(report, { team, won, wave, hero, slot, insights }): insights is analytics.js's buildMatchInsights, shown
+ * update(report, { team, won, hero, slot, insights }): insights is analytics.js's buildMatchInsights, shown
  * at the head of the Overview; the trend chart (art.analyticsChart) is drawn only when art is a factory. badge: as createTimelineUI's.
  */
 export function createPostMatchUI({ container = null, art = null, badge = null, callbacks = {}, profileStore = null } = {}) {
@@ -1630,7 +1629,7 @@ export function createPostMatchUI({ container = null, art = null, badge = null, 
     setText(authBadge, b.authoritative ? 'Server totals' : 'Estimated from snapshots');
     toggleClass(authBadge, 'good', b.authoritative);
     const r = report ?? {};
-    const pairs = [['Nights reached', String(count(r.wavesSurvived))], ['Team damage', formatScrap(r.totalTeamDmg)],
+    const pairs = [['Nights held', String(count(r.nightsHeld))], ['Team damage', formatScrap(r.totalTeamDmg)],
       ['Your damage', formatScrap(r.totalMyDmg)], ['Scrap earned', formatScrap(r.totalScrapEarned)],
       ['Your peak DPS', formatScrap(r.myPeakDps)]];
     stats.replaceChildren(...pairs.map(([k, v]) => {

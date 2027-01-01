@@ -619,7 +619,7 @@ test('a Solar Flare is told on its day, and is over at dusk', () => {
 
 test('the night an Ember fell in does not count as held, for any viewer', async () => {
   const sim = await import('../public/sim.js'), { createExpedition, stagePlan, STAGE_NIGHTS } = await import('../public/expedition.js');
-  const held = new Function('s', `return ${client.match(/const nightsHeld = \(s\) => (.+);/)[1]};`);
+  const { nightsHeld: held } = await import('../public/telemetry.js');
   const over = (wave, opts, end) => { // the nights each team's player reads, from the snapshot of a match played to its end by the sim
     const g = sim.createGame(7, opts);
     for (const T of g.teams.slice(1)) T.ember.hp = 0;

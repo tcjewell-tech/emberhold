@@ -66,6 +66,9 @@ function reached(s, h) {
   ];
 }
 
+/** The nights an Ember was held, at the end of a match or at the last sight of a team that fell. The one it fell in was not, whoever won: the clock stands at nothing all night, and dawn winds it up. */
+export const nightsHeld = (s) => (s.timer > 0 ? s.wave : Math.max(0, s.wave - 1));
+
 /**
  * Feed consecutive server snapshots, using null for prev on connection. When a snapshot carries
  * matchStats (sim.js), its team totals are the authoritative breakdown and its structure damage
@@ -76,7 +79,7 @@ export function createRunTelemetry() {
   const milestones = [], downs = [], known = new Set(); // known: every milestone reached, those from before we watched too
   let opensByDay, nightsBefore; // of the first wave we saw: whether it was a day, and the nights of an Expedition's earlier stages
   let sources, squadDamage, lastSlot, lastT, lastSeed, eliminated, teamBreakdown, authoritative;
-  let myWindow, teamWindow, myPeakDps, teamPeakDps, wavesSurvived, seenTo, earlierDowns;
+  let myWindow, teamWindow, myPeakDps, teamPeakDps, wavesSurvived, held, seenTo, earlierDowns;
 
   function reset() {
     waves.clear();
@@ -91,7 +94,7 @@ export function createRunTelemetry() {
     opensByDay = false;
     nightsBefore = 0;
     eliminated = false;
-    myWindow = teamWindow = myPeakDps = teamPeakDps = wavesSurvived = seenTo = earlierDowns = 0;
+    myWindow = teamWindow = myPeakDps = teamPeakDps = wavesSurvived = held = seenTo = earlierDowns = 0;
   }
 
   /** was: our hero a snapshot ago, or null after a gap. What came in a gap came at a time we do not know, maybe by a bot's hand: it is known, not marked. */
@@ -146,6 +149,7 @@ export function createRunTelemetry() {
     // As on the results screen, count nights reached, including the last stand.
     const wave = positive(next.wave);
     wavesSurvived = Math.max(wavesSurvived, wave);
+    held = nightsHeld(next);
     if (!waves.has(wave)) {
       if (!waveMarkers.length) {
         opensByDay = next.phase === 'day';
@@ -223,7 +227,7 @@ export function createRunTelemetry() {
     });
     return {
       waves: timeline, sources: { ...sources }, squadDamage: squadDamage.map((h) => ({ ...h })),
-      myPeakDps, teamPeakDps, totalTeamDmg, totalMyDmg, totalScrapEarned, wavesSurvived,
+      myPeakDps, teamPeakDps, totalTeamDmg, totalMyDmg, totalScrapEarned, wavesSurvived, nightsHeld: held,
       authoritative, teamBreakdown: { ...teamBreakdown },
       mitigated: teamBreakdown.mitigated, heal: teamBreakdown.heal, relicDmg: teamBreakdown.relic,
       deaths: deaths.map((d) => ({ ...d })),

@@ -10,7 +10,7 @@ import { createTouch } from './touch.js';
 import { botInput, nextPiece } from './bots.js';
 import { ACHIEVEMENTS, ACHIEVEMENT_CATEGORIES, CATEGORY_LABELS, LORE_CATEGORIES, LORE_CATEGORY_LABELS, STAKE_THRESHOLDS, unlockedStakes, selectedTitle, createAchievementStore } from './achievements.js';
 import { createGamepad, menuStep } from './gamepad.js';
-import { createRunTelemetry } from './telemetry.js';
+import { createRunTelemetry, nightsHeld } from './telemetry.js';
 import { buildMatchInsights } from './analytics.js';
 import { PING_WHEEL, BUILD_WHEEL, sliceById, sliceFromVector, createPingTracker, createKillFeed } from './pings.js';
 import { generateMap, groveStatus, terrainBlockingCells } from './maps.js';
@@ -676,9 +676,6 @@ function showCareer() {
   $('career').replaceChildren(el('b', '', 'Career'), ` ${parts.join(' · ')}`);
 }
 
-/** The nights an Ember was held, at the end of a match. The one it fell in was not, whoever won: the clock stands at nothing all night, and dawn winds it up. */
-const nightsHeld = (s) => (s.timer > 0 ? s.wave : Math.max(0, s.wave - 1));
-
 /** The match is over: count it, keep whatever records of ours it broke, and return a line for each of those. */
 function recordRun(s, slot) {
   if (s.sandbox || s.scenario === 'tutorial') return []; // practice is not a match of ours, and a sandbox's kills would be a record for ever
@@ -1093,7 +1090,7 @@ function onState(s) {
     );
     showRun();
     showBreakdown();
-    postUI.update(report, { team, slot, won: s.winner === team, wave: s.wave, hero: latest.heroes[slot]?.kind, insights }); // the grade, the awards and what happened, at the head of the Overview
+    postUI.update(report, { team, slot, won: s.winner === team, hero: latest.heroes[slot]?.kind, insights }); // the grade, the awards and what happened, at the head of the Overview
     if (s.expedition) stageTimeline.update(report); // these two end on sheets of their own
     if (s.campaign) missionTimeline.update(report);
     $('endBreakdown').hidden = true; // the Overview draws the waves and the damage by source: the older chart stays only as a fallback

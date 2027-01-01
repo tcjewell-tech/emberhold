@@ -417,8 +417,8 @@ test('filterDeaths and formatShareSummary', () => {
   assert.equal(hud.filterDeaths(deaths, { ally: false }).length, 1);
   assert.equal(hud.filterDeaths(deaths, { enemy: false })[0].ally, true);
   assert.deepEqual(hud.filterDeaths(null), []);
-  const text = hud.formatShareSummary({ wavesSurvived: 7, totalMyDmg: 12345, totalScrapEarned: 800, teamDeaths: 1 }, { team: 2, hero: 'bramble', won: true });
-  assert.equal(text, 'Emberhold · Team Jade · Bramble · Reached night 7 · Victory · 12.3k damage · 800 Scrap · 1 ally fall');
+  const text = hud.formatShareSummary({ nightsHeld: 7, totalMyDmg: 12345, totalScrapEarned: 800, teamDeaths: 1 }, { team: 2, hero: 'bramble', won: true });
+  assert.equal(text, 'Emberhold · Team Jade · Bramble · Held 7 nights · Victory · 12.3k damage · 800 Scrap · 1 ally fall');
   assert.equal(hud.formatShareSummary(null), 'Emberhold · 0 damage · 0 Scrap');
 });
 
@@ -766,7 +766,7 @@ test('spectator strip: hidden until our hero is out, then a line for each team',
 });
 
 const REPORT = {
-  authoritative: false, wavesSurvived: 4, totalTeamDmg: 20000, totalMyDmg: 5000, totalScrapEarned: 300, myPeakDps: 88,
+  authoritative: false, nightsHeld: 4, totalTeamDmg: 20000, totalMyDmg: 5000, totalScrapEarned: 300, myPeakDps: 88,
   teamBreakdown: { gun: 300, ability: 100, relic: 50, struct: 50, mitigated: 0, heal: 0 }, teamDeaths: 1,
   deaths: [{ x: 100, y: 200, ally: true }, { x: 900, y: 900, ally: false }, { x: 950, y: 920, ally: false }],
   csv: 'wave,teamDmg\n1,100',
@@ -810,7 +810,7 @@ test('post-match: tabs, source bars, heatmap filters and exports', async () => {
   assert.deepEqual(cb.onCopyCsv.calls[0], [REPORT.csv]);
   button(ui.root, 'Copy Share Summary').click();
   await tick();
-  assert.match(cb.onCopySummary.calls[0][0], /^Emberhold · Team Azure · Forge · Reached night 4 · Defeat/);
+  assert.match(cb.onCopySummary.calls[0][0], /^Emberhold · Team Azure · Forge · Held 4 nights · Defeat/);
   assert.equal(byClass(ui.root, 'shareSummary')[0].textContent, cb.onCopySummary.calls[0][0]);
 
   ui.update(null);
