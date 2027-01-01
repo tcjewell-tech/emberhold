@@ -270,6 +270,20 @@ test('heroRosterCards lists all eleven heroes with their 27 Aspects', () => {
   assert.equal(hud.heroRosterCards({ 0: { kind: 'hacker' } }, 0).find((c) => c.selected).kind, 'anvil');
 });
 
+test('a roster card shows the numbers of the Aspect it is on, in its stats and in its texts', () => {
+  const on = (kind, aspect) => hud.heroRosterCards([], 7, { [kind]: aspect }).find((c) => c.kind === kind);
+  const ram = on('anvil', 1);
+  assert.deepEqual([ram.aspect, ram.hp, Math.round(ram.speed * 10) / 10], [1, 324, 181.5]);
+  assert.match(ram.r.text, /^4\.5 s: take 75% less damage/);
+  assert.match(on('loom', 1).r.text, /^4 s: a vortex/);
+  assert.match(on('vesper', 1).r.text, /^7 s: .* 9 HP\/s/);
+  assert.match(on('forge', 1).q.text, /by 154, .* for 5 s and grant allies 25 shield/);
+  assert.match(on('cog', 1).r.text, /2x faster for 6 s/);
+  const chosen = hud.heroRosterCards({ 0: { kind: 'patch', aspect: 1 } }, 0).find((c) => c.selected);
+  assert.match(chosen.q.text, /^Heal 60 HP, .* \+20% speed for 2\.5 s/);
+  for (const kind of ALL_HERO_IDS) assert.deepEqual([on(kind, 0).q.text, on(kind, 0).r.text], [HEROES[kind].q.text, HEROES[kind].r.text], `${kind}'s plain kit reads as written`);
+});
+
 test('seatTeams honours Citadel and Duel', () => {
   assert.deepEqual(hud.seatTeams(null), [0, 1, 2]);
   assert.deepEqual(hud.seatTeams({ teams: 2 }), [0, 1]);
@@ -913,6 +927,20 @@ test('profile transfer: export, a checked paste, and an import that asks once', 
   confirm.click();
   confirm.click();
   assert.equal(byClass(failing.root, 'profileCheck')[0].textContent, hud.profileErrorMessage('nothing'));
+});
+
+test('room lobby: a room whose rules are set for it says so, and offers no settings', () => {
+  const ui = hud.createRoomLobbyUI({});
+  const panel = byClass(ui.root, 'currentRoom')[0], bar = byClass(panel, 'mutatorBar')[0], note = panel.children[panel.children.indexOf(bar) - 1];
+  for (const [info, says] of [[{ campaign: { missionId: 'landfall' } }, /mission sets the rules/], [{ expedition: true }, /Expedition sets/], [{ scenario: 'tutorial' }, /scenario sets/]]) {
+    ui.update({ code: 'ABCD', ...info }, true);
+    assert.equal(bar.hidden, true);
+    assert.equal(note.hidden, false);
+    assert.match(note.textContent, says);
+  }
+  ui.update({ code: 'ABCD', scenario: null, expedition: false }, true);
+  assert.equal(bar.hidden, false);
+  assert.equal(note.hidden, true);
 });
 
 test('room lobby: every member is listed, seated or not, and a host kicks by slot or by id', () => {

@@ -20,7 +20,7 @@ import { parseReplay, createReplayPlayer, createHighlightReel, createReplayLibra
 import { SCENARIO_IDS, evaluateTutorial, evaluateScenarioMedal, createScenarioStore } from './scenarios.js';
 import { createForgeStore, encodeForge } from './challenge-forge.js';
 import { createForgeUI } from './forge-ui.js';
-import { createRoomLobbyUI, createLeaderboardUI, createRosterUI, createBlueprintUI, createKillFeedUI, createSpectatorUI, createPostMatchUI, createProfileTransferUI, createTimelineUI } from './hud.js';
+import { createRoomLobbyUI, createLeaderboardUI, createRosterUI, createBlueprintUI, createKillFeedUI, createSpectatorUI, createPostMatchUI, createProfileTransferUI, createTimelineUI, abilityText } from './hud.js';
 import { replayDownload, replayOverview, createReplayTheaterUI, createTutorialUI, createScenariosUI, createSandboxUI } from './theater.js';
 import { CAMPAIGN_FILMS, createCampaignStore, doctrineEffect, getMission, loadMissionPacks, nextMissionId } from './campaign.js';
 import { campaignNote, createCampaignHudUI, createDebriefUI, createWarTableUI } from './campaign-ui.js';
@@ -283,6 +283,7 @@ function connect() {
         snaps.push({ at, s: m.s });
         if (snaps.length > 30) snaps.shift();
       }
+      if (slot < 0 && $('mapPick').disabled) $('mapPick').value = m.s.map;
       setPaused(slot >= 0 && frozen); // only a match we are in: the hero select screen is not paused by someone else's
       if (slot >= 0 && m.s.heroes[slot].alive) me.heard(m.acks[slot], m.s.heroes[slot]);
       if (slot >= 0) gun.heard(m.s.shots, slot, m.s.nextId - 1, now); // not while watching: Turret and AI shots have owner -1
@@ -504,11 +505,12 @@ function renderSelect() {
   const cells = [el('span')]; // the corner over the team names
   for (let k = 0; k < TEAM_SIZE; k++) cells.push(el('div', 'hero', `Seat ${k + 1}`)); // which hero a seat plays is its own choice (the roster above)
   TEAMS.forEach((T, team) => {
+    const gone = room?.campaign || team >= (room?.mutators?.teams ?? TEAMS.length) ? 'Closed' : 'Fallen'; // a team the match never had has not fallen
     const head = el('h3', 'row', `Team ${teamName(team)}`);
     head.style.setProperty('--team', T.color);
     cells.push(head);
     for (let k = 0; k < TEAM_SIZE; k++) {
-      const i = team * TEAM_SIZE + k, { kind, aspect } = choiceOf(i), state = citadel && team ? 'Closed' : lobby.out[team] ? 'Fallen' : lobby.seat === i ? 'Yours' : lobby.humans[i] ? 'Taken' : 'Open';
+      const i = team * TEAM_SIZE + k, { kind, aspect } = choiceOf(i), state = citadel && team ? 'Closed' : lobby.out[team] ? gone : lobby.seat === i ? 'Yours' : lobby.humans[i] ? 'Taken' : 'Open';
       const join = el('button', 'panel join');
       join.style.setProperty('--team', T.color);
       join.disabled = state !== 'Open';
@@ -544,6 +546,8 @@ function dailyBest(date) {
 /** What opens Ember Stake k, for one who has not opened it. */
 const stakeLock = (k) => `${STAKE_THRESHOLDS[k]} trophies, or clear ${STAKES[k - 1].name.split(' · ')[0]}`;
 
+let mapWanted = ''; // the map picked for the next match, while the box shows the one being played
+$('mapPick').onchange = () => { mapWanted = $('mapPick').value; };
 /**
  * The mode bar over the teams: Endless, Citadel, the Daily Run and the Ember Stake. While a match is running they show
  * what it was started with and cannot be changed; before one, whoever joins first starts it with what they show.
@@ -555,7 +559,8 @@ function renderModes() {
   $('stake').replaceChildren(...STAKES.map((S, k) => Object.assign(new Option(k > open ? `${S.name} (locked: ${stakeLock(k)})` : S.name, k), { disabled: k > open && k !== stake })));
   $('stake').value = stake;
   $('stake').title = STAKES[stake].text;
-  for (const id of ['endless', 'citadel', 'march', 'daily', 'stake']) $(id).disabled = run;
+  for (const id of ['endless', 'citadel', 'march', 'daily', 'stake', 'mapPick']) $(id).disabled = run;
+  $('mapPick').value = run ? latest?.map ?? '' : mapWanted; // the lobby does not name the map: the match's own snapshots do
   $('dailyInfo').textContent = `${date}${best ? ` · best night ${best}` : ''}`;
   $('modeText').textContent = [
     run && 'A match is in progress: join it as it was started.',
@@ -634,7 +639,7 @@ const synergyBadge = (id, short) => Object.assign(el('b', 'syn', short ? SYNERGI
 const milestoneBadge = (m) => (m.kind === 'trio' ? trioBadge(m.id).firstChild : m.kind === 'relic' ? relicBadge(m.id) : m.kind === 'empowered' ? relicBadge(m.id, { empowered: [m.id] }) : null);
 
 function setupHud() {
-  const team = teamOf(slot), d = defAt(slot);
+  const team = teamOf(slot), d = defAt(slot), plain = HEROES[latest?.heroes[slot]?.kind ?? choiceOf(slot).kind];
   hudKind = latest?.heroes[slot] ? hudKey(latest) : '';
   $('embers').replaceChildren(
     ...(latest?.march ? [0, 1] : TEAMS).map((T, k) => { // a March has one Ember: its Cradle's health, then how far along whose leg it is (filled in by hud)
@@ -662,8 +667,8 @@ function setupHud() {
   $('meHp').title = 'Health, and after the plus your shield';
   $('q').children[1].textContent = d.q.name;
   $('r').children[1].textContent = d.r.name;
-  $('q').title = d.q.text;
-  $('r').title = d.r.text;
+  $('q').title = abilityText(plain.q, d.q);
+  $('r').title = abilityText(plain.r, d.r);
   relicSig = null; // the bar is redrawn for this hero
 }
 

@@ -13,7 +13,7 @@
 import {
   ALL_HERO_IDS, HERO_IDS, HEROES, HERO_ASPECTS, MAP_IDS, MAPS, STRUCTS, BOT_DIFFICULTIES, MUTATOR_DEFAULTS,
   sanitizeMutators, TEAMS, TEAM_SIZE, STAKES, SCENARIOS, teamOf, buildCost, upgradeCost,
-  RELICS, SYNERGIES, TRIO_RESONANCES,
+  RELICS, SYNERGIES, TRIO_RESONANCES, heroDef,
 } from './sim.js';
 import { formatRoomCode, validateCode, validateRoomName, diffMutators, decodeProfile, MAX_PROFILE_LENGTH } from './rooms.js';
 import { STARTER_BLUEPRINTS, rotateBlueprint, mirrorBlueprint, validateBlueprint, blueprintStats, blueprintCostEstimate } from './blueprints.js';
@@ -333,25 +333,37 @@ const seatKind = (heroChoices, slot) => {
   return ALL_HERO_IDS.includes(c?.kind) ? c.kind : HERO_IDS[((slot % TEAM_SIZE) + TEAM_SIZE) % TEAM_SIZE] ?? HERO_IDS[0];
 };
 
+/** One decimal at most: an Aspect's share of a number need not be whole. */
+const short = (n) => String(Math.round(n * 10) / 10);
+
+/** A Q's or R's text with an Aspect's numbers in it: plain is the hero's own ability, which the text was written for, and mine the Aspect's. */
+export function abilityText(plain, mine) {
+  let text = plain.text;
+  for (const [key, n] of Object.entries(plain)) {
+    if (typeof n === 'number' && mine[key] !== n) text = text.replace(new RegExp(`(?<![\\d.])${n}(?![\\d.%])`), short(mine[key]));
+  }
+  return text;
+}
+
 /**
  * One card for each hero, with all of its Aspects. The card of the hero chosen for the seat
  * (heroChoices[slot], or the seat's own hero when nothing is chosen, as the sim does) is selected and carries
- * the chosen aspect.
+ * the chosen aspect; any other carries the one it is showing (by kind, else its first). Its numbers are that Aspect's.
  */
-export function heroRosterCards(heroChoices, slot = 0) {
+export function heroRosterCards(heroChoices, slot = 0, showing = {}) {
   const at = Number.isInteger(slot) && slot >= 0 ? slot : 0;
   const chosen = seatKind(heroChoices, at);
   const want = heroChoices?.[at]?.aspect;
   const chosenAspect = Number.isInteger(want) && HERO_ASPECTS[chosen][want] ? want : 0;
   return ALL_HERO_IDS.map((kind) => {
-    const d = HEROES[kind];
+    const aspect = kind === chosen ? chosenAspect : showing[kind] ?? 0, d = heroDef({ kind, aspect }), plain = HEROES[kind];
     return {
       kind, name: d.name, role: d.role, hp: d.hp, speed: d.speed, gun: d.gun.name, passive: d.passive,
-      q: { name: d.q.name, cd: d.q.cd ?? null, text: d.q.text },
-      r: { name: d.r.name, text: d.r.text },
+      q: { name: d.q.name, cd: d.q.cd ?? null, text: abilityText(plain.q, d.q) },
+      r: { name: d.r.name, text: abilityText(plain.r, d.r) },
       aspects: HERO_ASPECTS[kind].map((a, index) => ({ index, id: a.id, name: a.name, roleTag: a.roleTag, desc: a.desc })),
       selected: kind === chosen,
-      aspect: kind === chosen ? chosenAspect : 0,
+      aspect,
     };
   });
 }
@@ -587,6 +599,7 @@ export function createRoomLobbyUI({ container = null, callbacks = {}, baseUrl = 
   const shareIn = input('text', 'shareLink', { readonly: '', 'aria-label': 'Share link' });
   const badges = el('div', 'mutatorBadges');
   const bar = el('div', 'mutatorBar');
+  const rulesNote = el('p', 'note');
   const controls = {};
   const head = el('div', 'roomHead');
   head.append(roomTitle, hostBadge);
@@ -597,7 +610,7 @@ export function createRoomLobbyUI({ container = null, callbacks = {}, baseUrl = 
   const draftBtn = btn('Start draft', () => cb.onStartDraft?.(), 'primary');
   draftBox.hidden = true;
   draftBox.append(draftNote, draftBtn);
-  roomPanel.append(head, roomInfo, people, share, badges, draftBox, bar, btn('Leave room', () => cb.onLeaveRoom?.(), 'leave'));
+  roomPanel.append(head, roomInfo, people, share, badges, draftBox, rulesNote, bar, btn('Leave room', () => cb.onLeaveRoom?.(), 'leave'));
 
   const links = el('nav', 'lobbyLinks');
   links.append(btn('Leaderboards', () => cb.onOpenLeaderboard?.()), btn('Theater', () => cb.onOpenTheater?.()),
@@ -762,6 +775,11 @@ export function createRoomLobbyUI({ container = null, callbacks = {}, baseUrl = 
     setText(roomInfo, [`${count(info.players)}/${count(info.maxPlayers)} players`, info.locked && 'Locked',
       info.public === false && 'Unlisted', info.status && info.status !== 'lobby' && 'In match'].filter(Boolean).join(' · '));
     drawMembers(info, Boolean(isHost));
+    // The server refuses every setting of these rooms, and the ones it sends are not what the match plays by.
+    const ruler = info.campaign ? 'mission' : info.expedition ? 'Expedition' : info.scenario ? 'scenario' : '';
+    bar.hidden = badges.hidden = Boolean(ruler);
+    rulesNote.hidden = !ruler;
+    setText(rulesNote, ruler && `The ${ruler} sets the rules of this room.`);
     draftBox.hidden = !m.draftPick || info.status !== 'lobby';
     draftBtn.hidden = !isHost;
     draftBtn.disabled = !info.seats?.length;
@@ -996,12 +1014,12 @@ export function createRosterUI({ container = null, art = null, callbacks = {} } 
   }
 
   function heroCard(card, team) {
-    const aspect = card.selected ? card.aspect : (showing[card.kind] ?? 0), a = card.aspects[aspect];
+    const { aspect } = card, a = card.aspects[aspect];
     const box = el('article', 'heroCard');
     toggleClass(box, 'selected', card.selected);
     box.dataset.kind = card.kind;
     box.append(portrait(card.kind, team, aspect), el('h3', '', card.name), el('p', 'role', a.roleTag && a.roleTag !== card.role ? `${card.role} · ${a.roleTag}` : card.role),
-      el('p', 'stats', `${card.hp} health · speed ${card.speed} · ${card.gun}`),
+      el('p', 'stats', `${short(card.hp)} health · speed ${short(card.speed)} · ${card.gun}`),
       line('Passive', card.passive), line(`Q ${card.q.name}`, card.q.text), line(`R ${card.r.name}`, card.r.text));
     const switcher = el('div', 'aspectSwitch');
     switcher.setAttribute('role', 'group');
@@ -1035,7 +1053,7 @@ export function createRosterUI({ container = null, art = null, callbacks = {} } 
     const teams = seatTeams(view.mutators);
     if (!Number.isInteger(view.slot) || !teams.includes(teamOf(view.slot))) view.slot = openSeat(teams);
     drawSeats(teams);
-    grid.replaceChildren(...heroRosterCards(view.heroChoices, view.slot).map((card) => heroCard(card, teamOf(view.slot))));
+    grid.replaceChildren(...heroRosterCards(view.heroChoices, view.slot, showing).map((card) => heroCard(card, teamOf(view.slot))));
   }
 
   function update(next = {}) {
