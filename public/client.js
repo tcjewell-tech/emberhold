@@ -2386,8 +2386,8 @@ function download({ filename, text, mime }) {
 function gotReplay(m) {
   const parsed = m.replay ? parseReplay(m.replay) : { ok: false };
   if (!parsed.ok) return void badge('No replay of this match yet');
-  const name = `${latest?.map ? MAPS[latest.map]?.name ?? 'Match' : 'Match'}, night ${(latest?.wave ?? 0) + 1}`;
-  const kept = replays.save(parsed.replay, { name });
+  const name = `${latest?.map ? MAPS[latest.map]?.name ?? 'Match' : 'Match'}, night ${(latest?.wave ?? 0) + Number(latest?.phase === 'day')}`;
+  const kept = replays.save(parsed.replay, { name, ...(slot >= 0 && { slot }) });
   download(replayDownload(parsed.replay, `emberhold-${new Date().toISOString().slice(0, 10)}`));
   badge(kept.ok ? 'Replay downloaded and saved in the Replay Theater' : 'Replay downloaded');
 }
@@ -2442,16 +2442,24 @@ async function openReplay(id, replay = replays.get(id)) {
   try { player = replay && createReplayPlayer(replay, { createGameFn: createGame, stepFn: step }); } catch { player = null; }
   if (!player) return void badge('That replay cannot be played');
   theater = {
-    id, replay, player, camera: 'director', follow: 0, overview: replayOverview(replay),
+    id, replay, player, camera: 'director', follow: 0, overview: null,
     reel: createHighlightReel(player, replay.tickRate), search: player.findHighlights(), finding: 0, highlights: [],
   };
+  followHero(replays.list().find((r) => r.id === id)?.meta?.slot ?? 0); // our own hero, in a replay saved from our match
   $('select').hidden = true;
   player.play();
   award(trophies.recordExternal('replay_watch'));
   theaterView();
 }
+/** Follow the hero in slot i: the theater's numbers are that hero's. */
+function followHero(i) {
+  const heroes = theater.player.getState().heroes, h = heroes[i] ?? heroes[0];
+  theater.follow = heroes.indexOf(h);
+  theater.overview = replayOverview(theater.replay, { slot: theater.follow, hero: `${TEAMS[h.team].name} ${heroDef(h).name}` });
+}
 function closeTheater() {
   theater = null;
+  theaterUI.clear();
   $('theater').hidden = true;
   $('select').hidden = slot >= 0;
 }
@@ -2773,7 +2781,7 @@ const theaterUI = createReplayTheaterUI({
     onSetCamera: (mode) => theater && (theater.camera = mode),
     onFollowDelta: (d) => {
       const n = theater?.player.getState()?.heroes?.length ?? 0;
-      if (n) theater.follow = (theater.follow + d + n) % n;
+      if (n) followHero((theater.follow + d + n) % n);
     },
     onClose: () => closeTheater(),
     onImportReplay: (replay) => {

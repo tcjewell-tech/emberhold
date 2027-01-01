@@ -210,6 +210,8 @@ test('replayOverview and replayStatRows summarise a real recording', () => {
   assert.equal(view.winner, 0);
   assert.equal(view.markers, replay.markers);
   const rows = Object.fromEntries(replayStatRows(view.stats, view.totalTicks, view.tickRate).map(r => [r.label, r.value]));
+  assert.equal(rows.Hero, undefined);
+  assert.equal(replayStatRows(replayOverview(replay, { slot: 0, hero: 'Amber Anvil' }).stats, 120, 10)[0].value, 'Amber Anvil');
   assert.equal(rows.Abilities, '1');
   assert.equal(rows.Sprints, '1');
   assert.equal(rows.Moving, '50%');
@@ -558,7 +560,13 @@ test('replay library lists, loads, exports, renames and deletes with a confirmin
   assert.ok(rows[0].textContent.includes('Overgrown Spire · 01:00 · Jade won · Wave 4 · 4.0 KB'));
   act(rows[0], 'load').click();
   act(rows[1], 'export').click();
-  act(ui.root, 'export-current').click();
+  const current = act(ui.root, 'export-current'), play = act(ui.root, 'play');
+  assert.deepEqual([current.disabled, play.disabled], [true, true], 'no replay is loaded');
+  ui.update({ totalTicks: 60, tick: 30, stats: { actions: 9 } });
+  assert.deepEqual([current.disabled, play.disabled], [false, false]);
+  current.click();
+  ui.clear();
+  assert.deepEqual([current.disabled, play.disabled, act(ui.root, 'timecode').textContent], [true, true, '00:00 / 00:00'], 'a closed replay leaves nothing behind');
   assert.deepEqual(calls.onOpenReplay, [['r1']]);
   assert.deepEqual(calls.onExportReplay, [['r2'], [null]]);
   const input = act(rows[1], 'rename-input');

@@ -177,14 +177,14 @@ export function replayDownload(replay, name = 'replay') {
   return { filename: `${base || 'replay'}.ehrep`, text: exportReplay(replay), mime: 'application/json' };
 }
 
-/** The theater's static view of a parsed replay: pass it straight to update(). */
-export function replayOverview(replay, { slot = null } = {}) {
+/** The theater's static view of a parsed replay: pass it straight to update(). slot: whose numbers it gives (left out: everyone's together); hero: their name. */
+export function replayOverview(replay, { slot = null, hero = '' } = {}) {
   const summary = replayTimelineSummary(replay);
   return {
     totalTicks: summary.totalTicks,
     tickRate: summary.tickRate,
     markers: replay.markers,
-    stats: computeInputStats(replay, slot),
+    stats: { ...computeInputStats(replay, slot), hero },
     winner: summary.winner,
     wave: summary.wave,
   };
@@ -198,6 +198,7 @@ export function replayStatRows(stats, totalTicks, tickRate = 60) {
   const share = ticks => total ? `${Math.round(clamp(finite(ticks) / total, 0, 1) * 100)}%` : '0%';
   const n = key => count(stats[key]);
   return [
+    ...(stats.hero ? [{ label: 'Hero', value: stats.hero }] : []),
     { label: 'Actions', value: String(n('actions')) },
     { label: 'APM', value: String(minutes ? Math.round(n('actions') / minutes) : 0) },
     { label: 'Abilities', value: String(n('q') + n('r')) },
@@ -502,10 +503,11 @@ export function kit(container, callbacks) {
  */
 export function createReplayTheaterUI({ container, callbacks = {} } = {}) {
   const { el, button, call, pressed } = kit(container, callbacks);
-  let view = {
+  const EMPTY = {
     playing: false, speed: 1, tick: 0, totalTicks: 0, tickRate: 60, cameraMode: CAMERA_MODES[0],
     followLabel: '', markers: [], highlights: [], finding: null, watching: false, stats: null,
   };
+  let view = EMPTY;
   let dragging = false;
   let drawn = { markers: null, markerTotal: -1, highlights: null, finding: null, stats: null, statTotal: -1 };
   const total = () => Math.max(0, Math.round(finite(view.totalTicks)));
@@ -564,6 +566,7 @@ export function createReplayTheaterUI({ container, callbacks = {} } = {}) {
     const file = fileInput.files?.[0];
     if (file) importFile(file).finally(() => { fileInput.value = ''; });
   });
+  const exportCurrent = button('Export current', 'export-current', () => call('onExportReplay', null));
   const libraryPanel = el('div', { cls: 'th-library' },
     el('h3', { text: 'Replay library' }),
     libraryList,
@@ -572,7 +575,7 @@ export function createReplayTheaterUI({ container, callbacks = {} } = {}) {
       el('div', { cls: 'th-row' },
         button('Import', 'import', () => importText(importBox.value)),
         fileInput,
-        button('Export current', 'export-current', () => call('onExportReplay', null))),
+        exportCurrent),
       importError));
   libraryPanel.hidden = true;
   const libraryToggle = button('Library', 'library-toggle', () => {
@@ -705,6 +708,7 @@ export function createReplayTheaterUI({ container, callbacks = {} } = {}) {
     if (object(next)) view = { ...view, ...next };
     const end = total();
     const tick = clampTick(view.tick);
+    for (const node of [playBtn, ...stepBtns, ...speedBtns, scrub, ...camBtns, prevHero, nextHero, exportCurrent]) node.disabled = !end; // no replay loaded: nothing for them to act on
     playBtn.textContent = view.playing ? 'Pause' : 'Play';
     pressed(playBtn, view.playing);
     speedBtns.forEach((node, i) => pressed(node, REPLAY_SPEEDS[i] === view.speed));
@@ -776,6 +780,8 @@ export function createReplayTheaterUI({ container, callbacks = {} } = {}) {
   return {
     root,
     update,
+    /** No replay loaded: as it was when new. */
+    clear: () => update(EMPTY),
     renderLibrary,
     importText,
     importFile,
