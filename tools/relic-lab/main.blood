@@ -165,6 +165,8 @@ priv fn tab(mut v: ui.View<Msg>, key: str, label: str, on: bool, duos: bool) {
 
 priv fn cell(mut v: ui.View<Msg>, key: str, text: str, w: f32, st: ui.StyleId) { v.text_box(key, text, .Fixed { pt: w }, .Hug, st) }
 
+priv fn span(a: App) -> f64 { if a.duos { relic_lab.look.SPAN_DUO } else { relic_lab.look.SPAN } }
+
 priv fn list(a: App, mut v: ui.View<Msg>) {
     let .Some(h) = a.run.header else { return empty(a, mut v) }
     if a.run.matches() == 0 { return empty(a, mut v) }
@@ -185,7 +187,7 @@ priv fn list(a: App, mut v: ui.View<Msg>) {
             cell(mut v, "rank", "", 22.0, head)
             cell(mut v, "name", if a.duos { "Duo" } else { "Relic" }, 148.0, head)
             v.row("scale", ui.Box { w: .Fixed { pt: PLOT } }) { mut v =>
-                let end = relic_lab.run.digits(relic_lab.look.SPAN, 0)
+                let end = relic_lab.run.digits(span(a), 0)
                 cell(mut v, "weak", "-${end} weaker", PLOT * 0.4, head)
                 cell(mut v, "zero", "0", PLOT * 0.2, v.style(ui.Style { font: ui.Font { size_pt: 12.0, explicit_face: true, align: .Center }, color: .Some(relic_lab.look.ink(relic_lab.look.DIM)) }))
                 cell(mut v, "strong", "stronger +${end}", PLOT * 0.4, head_right)
@@ -221,7 +223,7 @@ priv fn row(a: App, h: relic_lab.record.Header, mut v: ui.View<Msg>, i: u64) {
         v.describe_click_label("${name}, ${r.verdict.words()}")
         cell(mut v, "rank", "${i + 1}", 22.0, relic_lab.look.right(mut v, 13.0, relic_lab.look.FALLEN))
         cell(mut v, "name", name, 148.0, relic_lab.look.strong(mut v, 14.0, relic_lab.look.TEXT))
-        relic_lab.look.range(mut v, "range", r, relic_lab.look.SPAN, PLOT, 27.0, rgb)
+        relic_lab.look.range(mut v, "range", r, span(a), PLOT, 27.0, rgb)
         let points = if r.effect is .Some(e) { relic_lab.run.signed(e.points, 1) } else { "" }
         cell(mut v, "effect", points, 76.0, relic_lab.look.right(mut v, 14.0, relic_lab.look.TEXT))
         cell(mut v, "took", thousands(r.tally.took), 74.0, relic_lab.look.right(mut v, 13.0, relic_lab.look.DIM))
