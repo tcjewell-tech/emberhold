@@ -913,7 +913,13 @@ function say(text) {
  * off or who cannot hear it. The same badge again keeps the one that is up for `ms` more, rather than adding another.
  */
 function badge(text, ms = 4000, cls = '') {
-  const b = [...$('badges').children].find((o) => o.textContent === text) || $('badges').appendChild(el('b', cls, text));
+  const box = $('badges'), out = $('hud').hidden;
+  if (out !== (box.parentNode === document.body)) { // the HUD is out of sight at hero select, in the Theater and on its sheets: there the badges stand over the page
+    box.style.cssText = out ? 'position: fixed; inset: var(--s8) 0 auto; z-index: 2; pointer-events: none;' : '';
+    if (out) document.body.append(box);
+    else $('banner').after(box);
+  }
+  const b = [...box.children].find((o) => o.textContent === text) || box.appendChild(el('b', cls, text));
   clearTimeout(b.timer);
   b.timer = setTimeout(() => b.remove(), ms);
 }
@@ -1573,19 +1579,23 @@ function shaped(f, s) {
 }
 /** The build wheel at (x, y) on the art canvas: each piece as it stands in the world, the one pointed at named with its price. */
 function drawBuildWheel(x, y, now) {
-  const team = teamOf(slot), h = latest?.heroes[slot], active = wheel.slice?.index ?? -1;
+  const team = teamOf(slot), h = latest?.heroes[slot], active = wheel.slice?.index ?? -1, off = (type) => latest?.disabledStructs?.includes(type);
   art.buildWheel(x, y, wheel.r, (i, cx, cy) => {
     const type = BUILD_WHEEL[i].id;
     art[type]({ type, team, hp: 1, max: 1, cx: 0, cy: 0, x: 0, y: 0, cd: 0, aim: -Math.PI / 2, ttl: 0, wait: 0, tier: undefined }, Math.round(cx) - TILE / 2, Math.round(cy) - TILE / 2, now);
+    if (!off(type)) return;
+    ctx.globalAlpha = 0.75; // off in this match: in the dark, as the build bar greys it
+    art.S.R(cx - TILE / 2 - 2, cy - TILE / 2 - 4, TILE + 4, TILE + 6, '#14101c');
+    ctx.globalAlpha = 1;
   }, active, now);
-  if (active >= 0 && h) art.popText(x, y + wheel.r + 6, `${STRUCTS[wheel.slice.id].name} ${buildCost(h.kind, wheel.slice.id, h)}`, GOLD);
+  if (active >= 0 && h) art.popText(x, y + wheel.r + 6, `${STRUCTS[wheel.slice.id].name} ${off(wheel.slice.id) ? 'off' : buildCost(h.kind, wheel.slice.id, h)}`, off(wheel.slice.id) ? ALARM : GOLD);
 }
 /**
  * Open a wheel round a world point. The ping wheel: held Alt or the middle button, a controller's R3, a thumb held still.
  * The build wheel: held ` (left of 1), R3 in build mode, a thumb held on our own hero.
  */
 function openWheel(via, at, build = false) {
-  if (slot < 0 || paused || wheel || !latest) return;
+  if (slot < 0 || paused || wheel || !latest || latest.campaign?.cutscene) return; // a cutscene has the screen, and drops every order
   wheel = { via, x: at.x, y: at.y, build, r: build ? BUILD_WHEEL_R : WHEEL_R, slice: null };
   if (build) mouse.left = mouse.right = false; // choosing a piece neither fires nor paints
 }
@@ -1598,7 +1608,8 @@ function closeWheel(cancel = false) {
   const w = wheel;
   wheel = null;
   if (!w?.slice || cancel) return;
-  if (w.build) pickBuild(w.slice.id);
+  if (w.build && latest.disabledStructs?.includes(w.slice.id)) badge(WHY.type);
+  else if (w.build) pickBuild(w.slice.id);
   else callBots(w.slice.id, w);
 }
 /** The pointer's offset from the wheel's centre, in wheel radii. */
@@ -1615,8 +1626,22 @@ const modalOpen = () => !$('achievements').hidden || !$('settings').hidden || !$
 /** The sheet a controller's D-pad walks through: the one on top. */
 const openSheet = () => [...SHEETS, 'help', 'achievements', 'settings', 'expeditionCamp', 'draftSheet', 'campaignDebrief', 'end', 'pauseOverlay', ...(slot < 0 ? ['theater', 'select'] : [])].map($).find((n) => !n.hidden) ?? null; // the draft after the sheets that open over it, hero select under everything
 // A sheet that opens takes the focus, so Tab starts inside it and not in the page behind. The sheet itself takes it, not a button: a key still held from play must not press one.
+// Closed, it gives the focus back to the button it was opened from, or if that sat on a sheet that has gone too, to the one that opened that. Not in play, where Enter and Space are the game's.
+const openedFrom = new Map();
 const sheetOpened = new MutationObserver((list) => {
-  for (const { target } of list) if (!target.hidden && !target.contains(document.activeElement)) target.firstElementChild.focus({ preventScroll: true });
+  for (const { target } of list) {
+    if (!target.hidden) {
+      if (target.contains(document.activeElement)) continue;
+      openedFrom.set(target, document.activeElement);
+      target.firstElementChild.focus({ preventScroll: true });
+    } else if (openedFrom.has(target)) {
+      let from = openedFrom.get(target);
+      openedFrom.delete(target);
+      while (from && !from.checkVisibility()) from = openedFrom.get(from.closest('section.overlay'));
+      const on = document.activeElement;
+      if (from && (on === document.body || !on.checkVisibility()) && (slot < 0 || openSheet())) from.focus({ preventScroll: true });
+    }
+  }
 });
 for (const sheet of document.querySelectorAll('section.overlay:not(#select)')) {
   sheet.firstElementChild.tabIndex = -1;
@@ -2045,7 +2070,7 @@ function showHelp(open) {
     ),
     el('h3', '', 'Gamepad'),
     line('Left stick', 'moves, the right stick aims, the right trigger fires and X scavenges. The bumpers are Q and R, Start pauses, Back or Y is the Relic tray. While the Relic tray is open, D-pad left and right pick a card, A takes it, X rerolls and B hides it. D-pad up starts building, left and right change the piece, A builds or upgrades the cell ahead of your hero, D-pad down removes it, B stops.'),
-    line('L3 or the left trigger', 'sprints. Hold R3 and point the right stick for the ping wheel; let go to call. In build mode the same R3 hold opens the build wheel. The Guide button holds the scores open, and LT with D-pad up opens the blueprints (or stamps the one chosen). LT with D-pad down opens Settings. On hero select and in a menu sheet the D-pad moves between the buttons (left and right move a slider), A presses one and B closes the sheet.'),
+    line('L3 or the left trigger', 'sprints. Hold R3 and point the right stick for the ping wheel; let go to call. In build mode the same R3 hold opens the build wheel. The Guide button holds the scores open, and LT with D-pad up opens the blueprints (or stamps the one chosen). LT with D-pad down opens Settings. On hero select and in a menu sheet the D-pad moves between the buttons (left and right move a slider or change a list), A presses one and B closes the sheet.'),
   );
 }
 $('helpOpen').onclick = () => showHelp(true);
@@ -2545,7 +2570,7 @@ function theaterKey(e) {
   theaterView();
 }
 
-/** A controller in an open sheet: the D-pad walks its buttons and fields (left and right move a slider), A presses, B closes it. */
+/** A controller in an open sheet: the D-pad walks its buttons and fields (left and right move a slider or change a list), A presses, B closes it. */
 function padMenu(gp) {
   if (gp.back || gp.cancel) return void back();
   const sheet = openSheet(), items = sheet ? [...sheet.querySelectorAll('button, input, select')].filter((n) => !n.disabled && n.offsetParent !== null) : [];
@@ -2553,6 +2578,14 @@ function padMenu(gp) {
   const on = document.activeElement, at = items.indexOf(on);
   if (gp.navX && at >= 0 && on.type === 'range') {
     on[gp.navX > 0 ? 'stepUp' : 'stepDown']();
+    for (const type of ['input', 'change']) on.dispatchEvent(new Event(type, { bubbles: true }));
+    return;
+  }
+  if (gp.navX && at >= 0 && on.tagName === 'SELECT') {
+    let k = on.selectedIndex + gp.navX;
+    while (on.options[k]?.disabled) k += gp.navX;
+    if (!on.options[k]) return;
+    on.selectedIndex = k;
     for (const type of ['input', 'change']) on.dispatchEvent(new Event(type, { bubbles: true }));
     return;
   }
@@ -3302,6 +3335,7 @@ function frame(now) {
   follow(pace, shown);
   sceneCam = scene ? cutsceneCamera(scene, sceneCam ?? cam, dt * 1000) : null;
   if (sceneCam) [cam.x, cam.y] = [sceneCam.x, sceneCam.y];
+  if (scene && wheel) closeWheel(true); // held as the scene began
   if (slot >= 0 && !paused && !scene) { // our own gun fires here, on screen at once, and orders each volley from the server, whose copies are hidden when they arrive
     const h = latest.heroes[slot], can = firing && h.alive && me.known && !(h.stun > 0) && latest.phase !== 'over';
     const from = can ? { x: me.x, y: me.y, aim: me.aim, team: h.team } : null, def = heroDef(h);
