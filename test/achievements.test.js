@@ -560,9 +560,10 @@ test('Relic Collector: three Relics picked in one match; the ones a bot left in 
   p.match();
   assert.deepEqual(p.step((s, h) => (h.relics = ['hollowpoint', 'thorns'])), [], 'two and two in different matches');
   p.store.resetRun(); // Play again on the same match clock: the tally starts over
-  assert.deepEqual(p.step((s, h) => h.relics.push('capacitor')), [], 'three held, but one picked since the tally began');
+  const again = { match: 'again' };
+  assert.deepEqual(p.step((s, h) => h.relics.push('capacitor'), again), [], 'three held, but one picked since the tally began');
   assert.equal(p.progress('relic_collector'), 2, 'the best single match so far');
-  assert.deepEqual(p.step((s, h) => h.relics.push('swiftstep', 'pierce')), ['relic_collector']);
+  assert.deepEqual(p.step((s, h) => h.relics.push('swiftstep', 'pierce'), again), ['relic_collector']);
   assert.equal(p.store.state.stats.relics, 5, 'the most held at once is kept');
   assert.equal(createAchievementStore(p.storage).state.stats.relics, 5);
 
@@ -2219,4 +2220,131 @@ test('a stage of an Expedition joined as it is cleared is not ours', () => {
   const store = createAchievementStore(memory());
   store.observe(null, look(300), 0);
   assert.ok(!store.observe(look(300), look(301, { phase: 'over', winner: 0 }), 0).some((a) => a.id === 'expedition_complete'));
+});
+
+/** A store with Web Locks, as in a browser: run() lets each waiting save have its turn. */
+function locked(t, storage) {
+  const waiting = [], was = ['localStorage', 'navigator'].map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]);
+  Object.defineProperty(globalThis, 'localStorage', { value: storage, configurable: true });
+  Object.defineProperty(globalThis, 'navigator', { value: { locks: { request: (_, f) => (waiting.push(f), Promise.resolve()) } }, configurable: true });
+  t.after(() => was.forEach(([k, d]) => (d ? Object.defineProperty(globalThis, k, d) : delete globalThis[k])));
+  return { run: () => waiting.splice(0).forEach((f) => f()) };
+}
+
+test('two tabs that import the same profile, before either has saved, come to its counts and no more', (t) => {
+  const storage = memory({ stats: { blueprintStamps: 2 } }), from = createAchievementStore(memory({ stats: { blueprintStamps: 5 } })).exportProfile();
+  const { run } = locked(t, storage), a = createAchievementStore(), b = createAchievementStore();
+  a.importProfile(from);
+  b.importProfile(from);
+  b.recordExternal('blueprint_stamp');
+  assert.equal(a.state.stats.blueprintStamps, 5);
+  run();
+  assert.equal(createAchievementStore(storage).state.stats.blueprintStamps, 6, 'and the one stamped since');
+});
+
+test('a profile exported before its counts were saved does not bring them back to be added again', () => {
+  const storage = memory(), a = play({ storage }), b = createAchievementStore(storage);
+  a.step((s, h) => (h.stats.kills = 1));
+  a.step((s, h) => (h.stats.kills = 11), { now: 5001 }); // within two seconds of the last save
+  b.importProfile(a.store.exportProfile());
+  a.step((s, h) => (h.stats.kills = 21));
+  assert.equal(createAchievementStore(storage).state.stats.kills, 21);
+});
+
+test('a count that two tabs bring to its target together opens the trophy, and the page is told', () => {
+  const storage = memory(), told = [], [a, b] = [0, 1].map(() => createAchievementStore(storage, (list) => told.push(...list.map((x) => x.id))));
+  for (const store of [a, b]) {
+    const g = createGame(1), next = structuredClone(g);
+    next.t = 1;
+    next.heroes[0].stats.kills = 125;
+    store.observe(g, next, 0);
+  }
+  assert.deepEqual(told, ['veteran_slayer']);
+  const kept = createAchievementStore(storage).snapshot();
+  assert.ok(kept.unlocked.veteran_slayer && b.snapshot().unlocked.veteran_slayer);
+  assert.equal(kept.progress.veteran_slayer, 250);
+});
+
+test('what was done in this match goes on after a dropped line or a reload, and not after leaving the seat', () => {
+  const meta = { match: 'm1', pinged: false }, sprint = (s) => fx(s, 'sprint', s.heroes[0], 0, 30, 0);
+  const rest = (how) => {
+    const storage = memory();
+    let store = createAchievementStore(storage), g = createGame(1);
+    Object.assign(g.teams[2], { alive: false }); // a Duel
+    const step = (change, more) => {
+      const prev = structuredClone(g);
+      Object.assign(g, { t: g.t + 3 });
+      change(g, g.heroes[0]);
+      return store.observe(prev, g, 0, { ...meta, now: 1000 * g.t, ...more }).map((a) => a.id);
+    };
+    store.observe(null, g, 0, meta);
+    for (let i = 0; i < 4; i++) step(sprint);
+    step((s, h) => { frag(s, h, 'wreck'); frag(s, h, 'wreck'); });
+    step(() => {}, { level: true });
+    if (how === 'reload') store = createAchievementStore(storage);
+    if (how === 'left') store.leaveSeat('m1', 0);
+    store.resetRun();
+    store.observe(null, g, 0, meta);
+    const run = step((s) => { sprint(s); s.phase = 'night'; s.wave = 1; });
+    step((s, h) => frag(s, h, 'wreck'));
+    const got = [...run, ...step((s) => Object.assign(s, { phase: 'day' })), ...step((s) => Object.assign(s, { phase: 'over', winner: 0 }))];
+    return ['sprint_runner', 'field_expedition', 'duel_champion'].filter((id) => got.includes(id));
+  };
+  assert.deepEqual(rest('drop'), ['sprint_runner', 'field_expedition', 'duel_champion']);
+  assert.deepEqual(rest('reload'), ['sprint_runner', 'field_expedition', 'duel_champion']);
+  assert.deepEqual(rest('left'), ['duel_champion'], 'a newcomer, here on the first day');
+
+  const storage = memory(), look = (t, more) => Object.assign(createGame(1), { t, campaign: {}, ...more });
+  createAchievementStore(storage).observe(null, look(5), 0, { ...meta, level: true });
+  assert.ok(createAchievementStore(storage).observe(null, look(50, { phase: 'over', winner: 0 }), 0, meta).some((a) => a.id === 'level_call'), 'the Level horn, then a reload, and the mission won meanwhile');
+});
+
+test('a seat left on purpose and taken again later: the nights between were the bot\'s', () => {
+  const storage = memory(), look = (wave, t) => Object.assign(createGame(1), { endless: true, stake: 2, phase: 'night', wave, t }), meta = { match: 'm1' };
+  const store = createAchievementStore(storage);
+  store.observe(null, look(0, 1), 0, meta);
+  store.leaveSeat('m1', 0);
+  for (const s of [store, createAchievementStore(storage)]) assert.deepEqual(s.observe(null, look(20, 900), 0, meta), []);
+  assert.equal(store.state.stats.maxStakeCleared, 0);
+});
+
+test('a match won while our line was down is won, once, and only from a seat that was ours', () => {
+  const look = (phase, t, more) => Object.assign(createGame(1, { map: 'ruin' }), { wave: 5, t, phase, winner: phase === 'over' ? 0 : null, ...more }), meta = { match: 'm1' };
+  const storage = memory(), ids = (list) => list.map((a) => a.id).filter((id) => id.startsWith('win_'));
+  const first = createAchievementStore(storage);
+  first.observe(null, look('day', 400, { wave: 4 }), 0, meta);
+  const page = createAchievementStore(storage);
+  assert.deepEqual(ids(page.observe(null, look('over', 500), 0, meta)), ['win_anvil']);
+  assert.deepEqual(page.state.stats.mapsSeen, ['ruin']);
+  const late = createAchievementStore(memory());
+  for (let i = 0; i < 2; i++) { // someone who sits down at the end screen, and comes back to it
+    late.resetRun();
+    assert.deepEqual(late.observe(null, look('over', 500), 0, meta), []);
+  }
+  assert.deepEqual(late.state.stats.mapsSeen, []);
+  const run = (stage, t, phase) => look(phase, t, { citadel: true, wave: 9, expedition: { stage, vows: [] } }), crew = createAchievementStore(memory());
+  crew.observe(null, { ...run(1, 10, 'day'), wave: 6 }, 0, meta);
+  assert.deepEqual(crew.observe(null, run(2, 300, 'over'), 0, meta).filter((a) => a.id.startsWith('expedition')), [], 'a stage we never saw');
+});
+
+test('the kept runs are few, and a broken one does no harm', () => {
+  const storage = memory(), SEATS = 'emberhold-seats-v1';
+  for (let i = 0; i < 20; i++) createAchievementStore(storage).observe(null, createGame(1), 0, { match: `m${i}` });
+  assert.ok(JSON.parse(storage.getItem(SEATS)).length <= 8 && storage.getItem(SEATS).length < 8000);
+  storage.setItem(SEATS, JSON.stringify([['m 0', { since: 0, run: { t: 0, sprints: 'x', bosses: ['nope', 7], night: 4, levelIn: {}, streak: -3, mood: 9 } }], ['m 1', { since: 0 }], [7], null]));
+  const store = createAchievementStore(storage);
+  assert.doesNotThrow(() => { store.observe(null, createGame(1), 0, { match: 'm' }); });
+});
+
+test('Junkyard Scavenger: the Salvage Cache card is no scavenging after a gap in the snapshots either', () => {
+  for (const gap of [0.1, 0.5, 2]) {
+    const g = createGame(1), store = createAchievementStore(memory());
+    g.heroes[0].draft = { mastery: true, choices: ['scrap', 'mend_ember'] };
+    const prev = structuredClone(g);
+    sim.step(g, [{ pick: 0 }]);
+    for (let t = 0; t < gap; t += 1 / 60) sim.step(g, []);
+    assert.ok(g.heroes[0].stats.scrap >= 45);
+    store.observe(prev, g, 0);
+    assert.equal(store.state.stats.scrap, g.heroes[0].stats.scrap - 45, `${gap} s`);
+  }
 });

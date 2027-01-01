@@ -31,8 +31,10 @@ A story mode over the same sim: 23 main missions in two books (Book I: `p1` to `
 - Next Mission sends `startCampaign` from the host's save, so new upgrades and Relics come along. With no save it falls back to `requestNext`, which answers `doctrine` when the next mission needs one the room has not got. After `c16` the debrief itself asks for it, so a co-op crew stays in its room.
 - `joined` comes again at each mission, and the player's team may change.
 - `campaignAction` is answered by `campaignResult`. All are host only, except `triggerHorn`, which anyone seated may send. During play it reaches the sim as a `campaign_*` word in that hero's `ping`, so replays have it.
-- `campaignOutcome` goes to the room when a mission ends, and again to a player who sits down after that. Each browser saves its own.
+- `campaignOutcome` goes to the room when a mission ends, and again to a player who sits down after that, so every reload on the debrief hears it. Each browser saves its own, once for each `match` and save (`receipts`).
+- A win goes to the save the mission was started from (`campSave`, a `place`), not to the active one: another tab may have changed that.
 - A player coming back asks for the seat they had. If the answer is no, the client does not take another seat for them (`campAsked`): it may be another run or mission by now.
+- A page that comes back after a dropped line sends `join` twice. The second is answered `denied` `seated`, which the client ignores.
 - Unlocks are taken on trust. There is no campaign leaderboard.
 
 ## State
@@ -46,7 +48,7 @@ A story mode over the same sim: 23 main missions in two books (Book I: `p1` to `
 - What acts while the match runs is read with `doctrineEffect(s, team, key)` or `holdEffect(s, team, key)`: 0 in any other match, and never a draw from `rand(s)`. The client asks `doctrineEffect` too, for the Hearth Lamp's rings and light.
 - Cheaper works are the hero's own `buildMult`, on the wire, so `buildCost(kind, type, h)` agrees on both sides. Pass `h`.
 - Rowers' Line runs the respawn clock faster and does not shorten the wait: some packs tell a fresh fall by `h.respawn` near `RESPAWN`.
-- **Two tabs.** Every write of `createCampaignStore` first reads the disk (`sync`) and changes only what it was asked to. `born` names the campaign in a slot: a tab that knew another one there may not write to it, so a deleted or restarted save never comes back. A new method that writes must call `sync` too.
+- **Two tabs.** Every write of `createCampaignStore` goes through `change`: it reads the disk, makes the changes the storage refused before again, then the new one. An edit may run twice, so it must work from `data` and remember nothing. `born` names the campaign in a slot: a tab that knew another one there may not write to it, so a deleted or restarted save never comes back.
 - A new field of a save slot goes in `cleanSlot`, `mergeSlots` and also `cleanCampaign` in `rooms.js`, or a profile string loses it.
 - Who may be played is `missionHeroes(mission, travelerPack)`, for the launch, the server and the War Table alike. That a tale must give Kestrel, Loom or Vesper first is checked only in the War Table.
 

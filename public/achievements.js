@@ -321,7 +321,27 @@ const EXTERNAL = {
 }; // the stats that are lists, and what each may hold
 const GOLD_LIST_TROPHIES = ['gold_quintet', 'silence_the_choir']; // read from goldScenarios alone, so an import can settle them too
 const EXTERNAL_IDS = ['scenario_clear', 'scenario_gold', ...GOLD_LIST_TROPHIES, 'loadout_packed', 'blueprint_architect', 'historian', ...CAMPAIGN_ACHIEVEMENT_EVENTS.map((e) => e.id), 'emberlord'];
+/** And those read from the other lifetime counts, which two tabs or an import can bring to their target together. */
+const COUNT_TROPHIES = ['first_blood', 'builders_apprentice', 'master_tinkerer', 'tier3_master', 'crate_chaser', 'scrapper', 'spark_of_power', 'veteran_slayer', 'mortar_barrage', 'relay_network', 'sky_hopper', 'arc_beacon_built', 'lamp_lit', 'press_built', 'stake_climber'];
+const LIFETIME_TROPHIES = [...COUNT_TROPHIES, ...LORE_STAT_TROPHIES, ...SEEN_LIST_TROPHIES, ...EXTERNAL_IDS];
 const count = (v) => (Number.isFinite(v) && v > 0 ? v : 0);
+/** What a run has seen of the night at hand: nothing yet. */
+const newNight = () => ({ night: null, bossFell: false, bosses: [], fallen: [], specialists: [], alone: false });
+/** What a hero has done in the match at hand, from one seat: nothing yet. */
+const newRun = (slot = -1) => ({ slot, t: 0, mood: null, wave: null, lastKills: 0, lastPvp: 0, lastHeal: 0, lastDeaths: 0, kills: 0, pvp: 0, heal: 0, relics: 0, sprints: 0, streak: 0, streakBase: 0, pinged: false, emberLow: false, duel: false, fragments: 0, levelIn: null, ...newNight() });
+/** A run as it was kept, each field of the kind it should be. */
+function restoreRun(kept) {
+  const run = newRun();
+  for (const [k, v] of Object.entries(run)) {
+    if (typeof v === 'number') run[k] = count(kept?.[k]);
+    else if (typeof v === 'boolean') run[k] = kept?.[k] === true;
+    else if (Array.isArray(v)) run[k] = (k === 'specialists' ? SPECIALIST_IDS : BOSS_IDS).filter((id) => Array.isArray(kept?.[k]) && kept[k].includes(id));
+  }
+  if (typeof kept?.mood === 'string') run.mood = kept.mood;
+  for (const k of ['wave', 'levelIn']) if (Number.isFinite(kept?.[k])) run[k] = kept[k];
+  if (kept?.night) run.night = { deaths: count(kept.night.deaths) };
+  return run;
+}
 const size = (held) => (Array.isArray(held) ? held.length : 0);
 const stakeOf = (v) => Math.min(MAX_STAKE, Math.floor(count(v)));
 
@@ -359,21 +379,28 @@ function restore(text) {
 /**
  * storage: something with localStorage's getItem, setItem and removeItem; left out, the browser's own. With none to be
  * had (a private window, Node) the store still works and simply forgets when the page closes.
+ * onPooled: told of trophies unlocked by a save, when this tab's counts and another's reach a target only together. A list as observe's.
  */
-export function createAchievementStore(storage) {
+export function createAchievementStore(storage, onPooled = () => {}) {
   const browser = storage === undefined;
   const locks = browser ? globalThis.navigator?.locks : undefined; // only on a secure page (https or localhost)
   if (storage === undefined) try { storage = globalThis.localStorage; } catch { /* not allowed to look: do without */ }
   const read = () => { try { return storage.getItem(KEY); } catch { return null; } };
   let unsaved = false, savedAt = -Infinity;
   let base, pick = null; // not written yet: what the counts have gained over `base`, and the title this tab chose
-  // Each seat held in each match: the first night seen from it, and what of its run a win still needs to know. Neither a dropped line nor a reload may lose it.
+  // Each seat held in each match: the first night seen from it (since), the Expedition stage, whether we saw its end, and our run there. Neither a dropped line nor a reload may lose it; leaving on purpose does (leaveSeat).
   const readSeats = () => {
-    try { return JSON.parse(storage.getItem(SEATS_KEY)).filter(([id, h]) => typeof id === 'string' && Number.isFinite(h.wave) && Number.isFinite(h.t)); } catch { return []; }
+    try {
+      return JSON.parse(storage.getItem(SEATS_KEY)).filter(([id, h]) => typeof id === 'string' && id.length <= 100 && Number.isFinite(h.since))
+        .slice(-SEATS_KEPT).map(([id, h]) => [id, { since: h.since, stage: h.stage, over: h.over === true, run: restoreRun(h.run) }]);
+    } catch { return []; }
   };
   const seats = new Map(readSeats());
-  const keepSeat = (seat) => {
-    try { storage.setItem(SEATS_KEY, JSON.stringify([...readSeats().filter(([id]) => id !== seat), [seat, seats.get(seat)]].slice(-SEATS_KEPT))); } catch { /* not remembered */ }
+  const seatOf = (match, slot) => `${match} ${slot}`;
+  let seat = null; // the one we are in, by the last snapshot
+  const keepSeat = (id = seat) => {
+    const held = seats.get(id);
+    try { storage.setItem(SEATS_KEY, JSON.stringify([...readSeats().filter(([other]) => other !== id), ...(held ? [[id, held]] : [])].slice(-SEATS_KEPT))); } catch { /* not remembered */ }
   };
   const foundAt = new Map(); // when this tab discovered each lore entry, so a cross-tab reset keeps only post-reset finds
   function mergeFromDisk(disk) {
@@ -434,25 +461,30 @@ export function createAchievementStore(storage) {
   }
   function write() {
     const raw = read();
-    if (raw) {
-      const disk = restore(raw);
-      mergeFromDisk(disk);
-    }
+    if (raw) mergeFromDisk(restore(raw));
+    const { earned } = raw ? settleLifetime(Date.now()) : { earned: [] };
     try {
       storage.setItem(KEY, JSON.stringify(data));
       base = { ...data.stats };
       pick = null;
       unsaved = false;
     } catch { /* not remembered: still to be written */ }
+    if (earned.length) onPooled(earned);
   }
-  const newRun = (slot = -1) => ({ slot, t: 0, mood: null, wave: null, lastKills: 0, lastPvp: 0, lastHeal: 0, lastDeaths: 0, kills: 0, pvp: 0, heal: 0, relics: 0, sprints: 0, streak: 0, streakBase: 0, pinged: false, emberLow: false, bossFell: false, bosses: [], fallen: [], night: null, duel: false, fragments: 0, specialists: [], alone: false, levelIn: null });
   let data = restore(read()), run = newRun();
   base = { ...data.stats };
   const open = (title) => unlockedTitles(countOf(data.unlocked)).some((t) => t.id === title);
   let recentLore = []; // lore discovered since the client last asked (consumeLore), for its toasts
   if (browser) { // what is not written yet would be lost with the page
-    globalThis.addEventListener?.('pagehide', () => unsaved && write());
-    globalThis.document?.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && unsaved && save());
+    globalThis.addEventListener?.('pagehide', () => {
+      if (unsaved) write();
+      if (seats.has(seat)) keepSeat();
+    });
+    globalThis.document?.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'hidden') return;
+      if (unsaved) save();
+      if (seats.has(seat)) keepSeat();
+    });
   }
   const others = () => countOf(data.unlocked) - (data.unlocked.emberlord ? 1 : 0);
 
@@ -474,6 +506,7 @@ export function createAchievementStore(storage) {
     }
     return { earned, dirty };
   }
+  const settleLifetime = (now) => settle((id) => VALUE[id]({ stats: data.stats, others }), now, LIFETIME_TROPHIES);
   const readDaily = () => {
     try {
       const d = JSON.parse(storage.getItem(DAILY_KEY));
@@ -532,6 +565,13 @@ export function createAchievementStore(storage) {
       run = newRun();
       recentLore = [];
     },
+    /** We left this seat on purpose: whoever sits down there later, we too, is a newcomer. */
+    leaveSeat(match, slot) {
+      const id = seatOf(match, slot);
+      if (!seats.delete(id)) return;
+      keepSeat(id);
+      run = newRun();
+    },
     /** The lore entries discovered since the last call, as { id, title, category, icon, secret }, in the order found; the list is emptied. */
     consumeLore() {
       const out = recentLore;
@@ -555,6 +595,7 @@ export function createAchievementStore(storage) {
     },
     /** The player's progress as a profile string (rooms.js's EHP2 format) to carry to another browser. extra: more profile fields, such as scenarios. */
     exportProfile(extra = {}) {
+      if (unsaved) write(); // or a tab that imports it would have these counts, and then we would add them again
       const { unlocked, progress, stats, title } = data, dailyBest = extra.dailyBest ?? readDaily();
       return encodeProfile({ ...extra, achievements: { unlocked, progress, stats, title }, title, ...(dailyBest && { dailyBest }), exportedAt: extra.exportedAt ?? Date.now() });
     },
@@ -581,9 +622,10 @@ export function createAchievementStore(storage) {
       for (const id of Object.keys(incoming.unlocked)) incoming.unlocked[id] = Math.min(incoming.unlocked[id], now);
       const raw = read();
       if (raw) mergeFromDisk(restore(raw));
-      const before = new Set(Object.keys(data.unlocked));
+      const before = new Set(Object.keys(data.unlocked)), own = { ...data.stats };
       join(incoming);
-      const { earned } = settle((id) => VALUE[id]({ stats: data.stats, others }), now, [...CAMPAIGN_ACHIEVEMENT_EVENTS.map((e) => e.id), ...LORE_STAT_TROPHIES, ...SEEN_LIST_TROPHIES, ...GOLD_LIST_TROPHIES, 'emberlord']);
+      for (const k of Object.keys(base)) if (!LISTS[k]) base[k] += data.stats[k] - own[k]; // a higher count taken over is not a gain of ours: two tabs that import the same would add it twice
+      const { earned } = settleLifetime(now);
       if (!data.title && open(incoming.title)) data.title = pick = incoming.title;
       const dailyBest = mergeDaily(res.data.dailyBest);
       save(now);
@@ -625,23 +667,23 @@ export function createAchievementStore(storage) {
       if (!me || !T || next.scenario === 'forge' || next.sandbox) return []; // a player's own challenge gives no trophies, for anyone can write an easy one, nor does the sandbox, where a command does it all
       const now = meta.now ?? Date.now();
       const st = me.stats;
-      let freshRun = false;
-      if (slot !== run.slot || next.t < run.t || (run.mood !== null && next.mood !== run.mood) || (run.wave !== null && next.wave < run.wave) || st.kills < run.lastKills || st.pvp < run.lastPvp || st.heal < run.lastHeal || st.deaths < run.lastDeaths) {
-        run = { ...newRun(slot), levelIn: run.levelIn }; // another seat, or a different match. A mission taken back to its checkpoint looks like one, and the call still stands
-        freshRun = true;
-      }
       // Deltas count only between two snapshots of one match. Without the one before (just joined, reconnected), this
       // one is where counting starts: what the bot in our seat did before us is not ours.
-      const was = prev?.heroes?.[slot], cont = !!was && prev.t <= next.t, stats = data.stats;
-      const seat = `${meta.match ?? next.mapSeed} ${slot}`, last = seats.get(seat), held = last && last.t <= next.t ? last : null; // a clock gone back is another match
-      if (freshRun) {
-        run.streakBase = count(me.streak);
+      const was = prev?.heroes?.[slot], cont = !!was && prev.t <= next.t, stats = data.stats, stage = next.expedition?.stage;
+      seat = seatOf(meta.match ?? next.mapSeed, slot);
+      const last = seats.get(seat), held = last && last.run.t <= next.t && last.stage === stage ? last : null; // a clock gone back is another match
+      if (slot !== run.slot || next.t < run.t || (run.mood !== null && next.mood !== run.mood) || (run.wave !== null && next.wave < run.wave) || st.kills < run.lastKills || st.pvp < run.lastPvp || st.heal < run.lastHeal || st.deaths < run.lastDeaths) {
+        // The same seat, come back to: our run goes on. What we did of a night stands only while it is that night, and the streak is the bot's since.
+        // Else another seat, or a different match. A mission taken back to its checkpoint looks like one, and the call to Level still stands.
+        if (held) run = { ...held.run, ...(next.phase !== 'night' || next.wave !== held.run.wave ? newNight() : { alone: held.run.alone && st.deaths === held.run.lastDeaths }) };
         // A Duel is a match that began with two Embers: known only to a store that saw its first day.
-        run.duel = next.citadel !== true && next.wave === 0 && next.teams.filter((t) => t.alive).length === 2;
-        if (held) Object.assign(run, { duel: held.duel === true, pinged: held.pinged === true, emberLow: held.emberLow === true }); // the same seat, come back to
+        else run = { ...newRun(slot), levelIn: run.levelIn, duel: next.citadel !== true && next.wave === 0 && next.teams.filter((t) => t.alive).length === 2 };
+        run.slot = slot;
+        run.streakBase = count(me.streak);
       }
+      const { pinged, emberLow, levelIn } = run;
       Object.assign(run, { t: next.t, mood: next.mood ?? run.mood, wave: next.wave ?? run.wave, lastKills: st.kills, lastPvp: st.pvp, lastHeal: st.heal, lastDeaths: st.deaths });
-      const since = held ? held.wave : cont ? prev.wave : next.wave;
+      const since = held ? held.since : cont ? prev.wave : next.wave;
       const passed = (n) => since < n && next.wave >= n; // night n fell after we took this seat, whether or not the line was up just then
       let dirty = false;
       const add = (o, k, n) => { if (n > 0) { o[k] += n; dirty = true; } };
@@ -665,7 +707,10 @@ export function createAchievementStore(storage) {
       const unseenOr = (id) => (id && !stats.loreSeen.includes(id) ? id : fieldNote());
 
       add(stats, 'kills', gain('kills'));
-      const scavenged = Math.max(0, gain('scrap') - SCRAP_CARD * fresh.filter((f) => f.kind === 'scrap' && f.owner === slot).length); // only the card's burst has an owner
+      let cards = fresh.filter((f) => f.kind === 'scrap' && f.owner === slot).length; // only the card's burst has an owner
+      // After a gap the burst may have come and gone: a Mastery draft with that card, settled meanwhile without an Empowered Relic, is taken for it.
+      if (!cards && cont && next.t - prev.t > 0.4 && was.draft?.mastery && was.draft.choices.includes('scrap') && JSON.stringify(me.draft) !== JSON.stringify(was.draft) && size(me.empowered) === size(was.empowered)) cards = 1;
+      const scavenged = Math.max(0, gain('scrap') - SCRAP_CARD * cards);
       add(stats, 'scrap', scavenged);
       add(run, 'kills', gain('kills'));
       add(run, 'pvp', gain('pvp'));
@@ -719,10 +764,9 @@ export function createAchievementStore(storage) {
       if (meta.level) run.levelIn = next.mapSeed;
       const ember = next.march ?? T.ember; // a March's one Ember rides its Cradle
       if (T.alive && ember.hp < ember.max * 0.25) run.emberLow = true;
-      const { duel, pinged, emberLow } = run;
-      seats.set(seat, { wave: since, t: next.t, duel, pinged, emberLow });
-      if (!held || held.pinged !== pinged || held.emberLow !== emberLow) keepSeat(seat);
-      if (cont && prev.phase !== 'night' && next.phase === 'night') Object.assign(run, { night: { deaths: was.stats.deaths }, bossFell: false, bosses: [], fallen: [], specialists: [], alone: false }); // dusk: record deaths before night's first tick
+      seats.set(seat, { since, stage, over: next.phase === 'over', run });
+      if (!held || held.over !== (next.phase === 'over') || run.pinged !== pinged || run.emberLow !== emberLow || run.levelIn !== levelIn) keepSeat();
+      if (cont && prev.phase !== 'night' && next.phase === 'night') Object.assign(run, newNight(), { night: { deaths: was.stats.deaths } }); // dusk: record deaths before night's first tick
       // A Twin Moon mini-Colossus (e.mini) is no Boss: it is neither seen nor felled as one.
       if (next.phase === 'night') for (const e of next.enemies ?? []) if (!e.mini && BOSS_IDS.includes(e.type) && !run.bosses.includes(e.type)) run.bosses.push(e.type);
       if (next.phase === 'night') for (const e of next.enemies ?? []) if (SPECIALIST_IDS.includes(e.type) && !run.specialists.includes(e.type)) run.specialists.push(e.type);
@@ -754,9 +798,9 @@ export function createAchievementStore(storage) {
       // The most held at once, over every match: kept for trophies to come.
       add(stats, 'relics', size(me.relics) - stats.relics);
       add(stats, 'synergies', duos - stats.synergies);
-      // Taking a seat as a match ends wins nothing: we were in it from the first day, or saw a dusk from it. A Challenge has one player, there from its start.
+      // A match that ended while our line was down is over at our first look at it. Taking a seat as a match ends wins nothing: we were in it from the first day, or saw a dusk from it. A Challenge has one player, there from its start.
       const stayed = since === 0 || next.wave > since || !!next.scenario;
-      const over = cont && prev.phase !== 'over' && next.phase === 'over', story = !!next.campaign, won = over && !story && !next.expedition && next.winner === me.team && stayed; // a campaign mission is scripted, and an Expedition's stage is a third of a run: neither wins a match trophy nor clears a Stake
+      const over = next.phase === 'over' && (cont ? prev.phase !== 'over' : !!held && !held.over), story = !!next.campaign, won = over && !story && !next.expedition && next.winner === me.team && stayed; // a campaign mission is scripted, and an Expedition's stage is a third of a run: neither wins a match trophy nor clears a Stake
       if (over && MAP_IDS.includes(next.map) && !stats.mapsSeen.includes(next.map)) { stats.mapsSeen.push(next.map); dirty = true; }
       if (over) {
         discover(loreIdFor('map', next.map));
@@ -811,9 +855,12 @@ export function createAchievementStore(storage) {
 
       const { earned, dirty: moved } = settle((id) => VALUE[id](c), now);
       dirty ||= moved;
-      if (cont && prev.phase === 'night' && next.phase === 'day') Object.assign(run, { night: null, bossFell: false, bosses: [], fallen: [], specialists: [], alone: false }); // the night is over, after the trophies have read it
+      if (cont && prev.phase === 'night' && next.phase === 'day') Object.assign(run, newNight()); // the night is over, after the trophies have read it
       unsaved ||= dirty;
-      if (unsaved && (earned.length || newLore.length || over || now - savedAt >= SAVE_EVERY)) save(now); // a lore find is written at once, as an unlock is
+      if (unsaved && (earned.length || newLore.length || over || now - savedAt >= SAVE_EVERY)) {
+        save(now); // a lore find is written at once, as an unlock is
+        keepSeat();
+      }
       return earned;
     },
   };

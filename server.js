@@ -954,7 +954,7 @@ export async function startServer({
     sit(rt, ws, slot, key, rt === main ? nameOf(request.playerName) : undefined);
     if (rt.seats.size > 1) rt.paused = false;
     send(ws, { t: 'joined', slot });
-    if (game?.campaign && rt.matchRecorded) send(ws, outcomeOf(game)); // back after the mission ended: the debrief, and the win for their save
+    if (game?.campaign && rt.matchRecorded) send(ws, outcomeOf(rt)); // back after the mission ended: the debrief, and the win for their save
     tellRoom(rt);
   }
 
@@ -1119,7 +1119,7 @@ export async function startServer({
     for (const [i, seat] of seats) if (seat.shots && game.heroes[i].fireCd > seat.prevCd) seat.shots--; // only firing raises a cooldown
   }
 
-  const outcomeOf = (game) => ({ t: 'campaignOutcome', ...evaluateCampaignOutcome(game) });
+  const outcomeOf = (rt) => ({ t: 'campaignOutcome', match: rt.match, ...evaluateCampaignOutcome(rt.game) }); // match: so a browser told twice saves the win once
 
   /** Once, when a match ends: keep its replay, and rank a Daily Run or a challenge on its board. */
   function finish(rt) {
@@ -1134,7 +1134,7 @@ export async function startServer({
       Object.assign(rt, { recorder: null, liveReplay: null });
     }
     if (game.campaign) { // kept in each player's own browser, not on a board
-      const outcome = outcomeOf(game);
+      const outcome = outcomeOf(rt);
       return rt.clients.forEach((ws) => send(ws, outcome));
     }
     if (rt.expedition) {

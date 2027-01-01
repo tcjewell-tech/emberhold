@@ -318,7 +318,7 @@ function suite() {
     const won = (missionId) => ({ missionId, outcome: 'victory', medal: 'silver', difficulty: 'keeper', salvage: 10, stats: { seconds: 100 } });
     ['Wren', 'Tamsin', 'Corin'].forEach((name, i) => {
       assert.ok(store.create(i, { name, difficulty: ['keeper', 'veteran', 'iron_vow'][i], travelerPack: i === 2 }));
-      assert.ok(store.recordResult(won(MISSION_IDS[i]), i));
+      assert.ok(store.recordResult(won(MISSION_IDS[i])));
     });
     assert.equal(store.create(3, { name: 'No' }), null);
     assert.equal(store.select(3), false);
@@ -476,6 +476,6 @@ function server() {
   // server.js steps with the recorder's own rounded inputs (getLastInputs), so what the file keeps is what was played.
   test('server, co-op: the c05_wellfire replay ends as the live match did', () => {
     const end = createReplayPlayer(finished.replay, { createGameFn: createGame, stepFn: step }).seek(finished.ticks);
-    assert.deepEqual({ t: 'campaignOutcome', ...evaluateCampaignOutcome(end) }, finished.outcome);
+    assert.deepEqual({ t: 'campaignOutcome', match: finished.outcome.match, ...evaluateCampaignOutcome(end) }, finished.outcome);
   });
 }

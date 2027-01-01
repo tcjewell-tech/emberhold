@@ -127,7 +127,7 @@ test('the page has the trophy, pause, mode and end-screen pieces, and the client
   assert.ok(page.includes(`Trophies 0/${ACHIEVEMENTS.length}`), 'the trophy button starts at none of them all');
   assert.ok(page.indexOf('id="end"') < page.indexOf('id="corner"') && page.indexOf('id="scores"') < page.indexOf('id="corner"'), 'the corner comes after the sheets that hide it (a sibling rule)');
   for (const file of ['achievements.js', 'gamepad.js', 'telemetry.js']) assert.ok(client.includes(`from './${file}'`), `client.js does not import ${file}`);
-  for (const made of ['const trophies = createAchievementStore()', 'const telemetry = createRunTelemetry()', 'const gamepad = createGamepad()']) assert.ok(client.includes(made), made);
+  for (const made of ['const trophies = createAchievementStore(undefined, ', 'const telemetry = createRunTelemetry()', 'const gamepad = createGamepad()']) assert.ok(client.includes(made), made);
   assert.ok(client.includes("e.code === 'KeyU'") && client.includes("e.code === 'KeyP'"), 'U opens the Codex and P pauses');
   assert.ok(client.includes("send({ t: 'pause' })") && server.includes("m.t === 'pause'"), 'the pause order is sent and read');
   assert.ok(client.includes('sound.pauseMusic(') && client.includes('gamepad.poll(now)'), 'a pause stops the music, and the controller is read every frame');
