@@ -2057,6 +2057,44 @@ test('a draft goes on past a dropped player, a late joiner gets a seat after it,
   await late.close();
 });
 
+test('once the open match is over, whoever takes a seat starts the next one with their own modes', async (t) => {
+  const games = [], { port } = await withServer(t, { newGame: (...a) => (games.push(createGame(...a)), games.at(-1)) });
+  const a = await connect(port), b = await connect(port), c = await connect(port);
+  const main = async () => (await getJson(port, '/api/rooms')).body.rooms.map((r) => [r.status, r.mutators.map])[0];
+  assert.deepEqual(await main(), ['lobby', ''], 'no map before a match');
+  a.send({ t: 'join', slot: 0, key: 'a', map: 'spire' });
+  await a.next(isJoined);
+  assert.deepEqual(await main(), ['playing', 'spire']);
+  const { match, over } = await b.first((m) => isLobby(m) && m.running);
+  assert.equal(over, false);
+  const told = b.next((m) => isLobby(m) && m.over, 'the end');
+  for (const T of games[0].teams) T.ember.hp = 0;
+  assert.deepEqual((await told).out, [false, false, false]);
+  assert.deepEqual(await main(), ['lobby', '']);
+  await a.close();
+  c.send({ t: 'join', slot: 0, key: 'a', match }); // a dropped line comes back to the end screen
+  await c.next(isJoined);
+  assert.equal(games.length, 1);
+  b.send({ t: 'join', slot: 1, endless: true, map: 'ruin' });
+  await b.next(isJoined);
+  assert.deepEqual([games.length, games[1].endless, games[1].map], [2, true, 'ruin']);
+  await Promise.all([b.close(), c.close()]);
+});
+
+test('the room list counts the place kept for a dropped player', async (t) => {
+  const { port } = await withServer(t), host = await connect(port), guest = await connect(port);
+  host.send({ t: 'createRoom', key: 'h', mutators: { maxPlayers: 2 } });
+  const { code } = (await host.next(isRoomJoined)).room;
+  guest.send({ t: 'joinRoom', code, key: 'g' });
+  await guest.next(isRoomJoined);
+  const drop = host.next((m) => isLobby(m) && m.info.players === 1, 'the drop');
+  await guest.close();
+  await drop;
+  const row = async () => (await getJson(port, '/api/rooms')).body.rooms.find((r) => r.code === code);
+  assert.equal((await row()).players, 2);
+  await host.close();
+});
+
 test('Random picks a map for every open match, and a join that names none keeps the first', async (t) => {
   for (const map of ['', undefined]) {
     const games = [];

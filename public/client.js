@@ -309,7 +309,7 @@ function connect() {
         snaps.push({ at, s: m.s });
         if (snaps.length > 30) snaps.shift();
       }
-      if (slot < 0 && lobby?.running) $('mapPick').value = m.s.map;
+      if (slot < 0 && lobby?.running && !lobby.over) $('mapPick').value = m.s.map;
       setPaused(slot >= 0 && frozen); // only a match we are in: the hero select screen is not paused by someone else's
       if (slot >= 0 && m.s.heroes[slot].alive) me.heard(m.acks[slot], m.s.heroes[slot]);
       if (slot >= 0) gun.heard(m.s.shots, slot, m.s.nextId - 1, now); // not while watching: Turret and AI shots have owner -1
@@ -369,7 +369,7 @@ function connect() {
       roomUI.update(room, Boolean(room?.host));
       const vote = room?.rematch; // in a room with company Play again is a vote: say how it stands, and that ours is in
       $('again').textContent = vote?.needed > 1 ? `${vote.voted ? 'Voted' : 'Play again'} (${vote.votes}/${vote.needed})` : 'Play again';
-      if (!m.running) {
+      if (!m.running || (m.over && slot < 0)) { // over: the open match has ended, and its end screen is only for those who played it
         latest = null;
         prevT = Infinity;
         snaps.length = 0;
@@ -595,7 +595,7 @@ let ownModes = null; // the modes this player had chosen, while the boxes show a
  * what it was started with and cannot be changed; before one, whoever joins first starts it with what they show.
  */
 function renderModes() {
-  const run = lobby.running, open = unlockedStakes(trophies), date = run && lobby.daily ? lobby.daily : today(), best = dailyBest(date);
+  const run = lobby.running && !lobby.over, open = unlockedStakes(trophies), date = run && lobby.daily ? lobby.daily : today(), best = dailyBest(date);
   const boxes = ['endless', 'citadel', 'march', 'daily'];
   if (run) {
     ownModes ??= [...boxes.map((id) => $(id).checked), $('stake').value];
@@ -2875,6 +2875,7 @@ const campaignHudUI = createCampaignHudUI({
 });
 const debriefUI = createDebriefUI({
   unlocks: missionUnlocks,
+  charts: $('missionTimeline'),
   container: $('debriefBox'),
   store: campaignStore, // the host's save: after chapter 16 the debrief asks it for a doctrine
   callbacks: {

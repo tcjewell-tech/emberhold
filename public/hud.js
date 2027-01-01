@@ -178,20 +178,19 @@ function mutatorValue(key, v) {
 }
 
 const stakeGames = new Map(); // Stake -> a match under it, for the sim's own numbers: made once each, as it takes a while
-/** A room's settings as its next match will have them: a Stake sets the Scrap and the day where the host has not. */
+/** A room's settings as its next match will have them: the Stake sets the Scrap and the day where the host has not. */
 export function matchMutators(mutators) {
   const m = sanitizeMutators(mutators);
-  if (!m.stake) return m;
   if (!stakeGames.has(m.stake)) stakeGames.set(m.stake, createGame(1, { stake: m.stake }));
   const game = stakeGames.get(m.stake);
-  if (m.startScrap === MUTATOR_DEFAULTS.startScrap) m.startScrap = game.teams[0].scrap;
-  if (m.dayLength === MUTATOR_DEFAULTS.dayLength) m.dayLength = game.dayLength;
+  m.startScrap ??= game.teams[0].scrap;
+  m.dayLength ??= game.dayLength;
   return m;
 }
 
-/** Every bar setting of a room as { key, label, value, text }, cleaned as the server cleans it. */
+/** Every bar setting of a room as { key, label, value, text }, as its next match will have it. */
 export function describeMutators(mutators) {
-  const m = sanitizeMutators(mutators);
+  const m = matchMutators(mutators);
   return BAR_KEYS.map((key) => ({ key, label: MUTATOR_LABELS[key], value: m[key], text: mutatorValue(key, m[key]) }));
 }
 
@@ -232,10 +231,13 @@ export function buildShareUrl(baseUrl, roomCode, seed = null) {
   return url.href;
 }
 
+/** The map of a room in the list: '' for the open match while none is running, as whoever joins picks it. */
+const roomMap = (room) => (room?.mutators?.map === '' ? '' : sanitizeMutators(room?.mutators).map);
+
 /** The short tags a room row shows: mode, map, then what makes it unusual. */
 export function roomTags(room) {
-  const m = sanitizeMutators(room?.mutators);
-  const tags = [TEAM_MODES[m.teams], mapName(m.map)];
+  const m = sanitizeMutators(room?.mutators), map = roomMap(room);
+  const tags = [TEAM_MODES[m.teams], ...(map ? [mapName(map)] : [])];
   if (m.endless) tags.push('Endless');
   if (m.march) tags.push('Cradle March');
   if (m.stake) tags.push(stakeShort(m.stake));
@@ -258,7 +260,7 @@ export function filterRooms(rooms, query = '') {
   const words = plain(q.text ?? '', 64).toLowerCase().split(' ').filter(Boolean);
   const list = Array.isArray(rooms) ? rooms.filter((r) => isRecord(r) && formatRoomCode(r.code)) : [];
   return list.filter((r) => {
-    if (q.map && sanitizeMutators(r.mutators).map !== q.map) return false;
+    if (q.map && roomMap(r) !== q.map) return false;
     if (q.hideLocked && r.locked) return false;
     if (q.hideFull && isFull(r)) return false;
     const hay = [plain(r.name, 40), formatRoomCode(r.code), ...roomTags(r)].join(' ').toLowerCase();
@@ -568,7 +570,7 @@ export function createRoomLobbyUI({ container = null, callbacks = {}, baseUrl = 
   const root = el('section', 'roomLobby');
   root.setAttribute('aria-label', 'Rooms');
   const status = statusLine();
-  let rooms = [], pendingJoin = '', hostMode = null, shownMutators = '';
+  let rooms = [], pendingJoin = '', hostMode = null, shownMutators = '', rules = null; // rules: the room's settings as it has them
 
   // The browser.
   const search = input('search', 'roomSearch', { placeholder: 'Search rooms', 'aria-label': 'Search rooms', maxlength: 64 });
@@ -726,8 +728,8 @@ export function createRoomLobbyUI({ container = null, callbacks = {}, baseUrl = 
   function readControl(key) {
     const c = controls[key];
     if (c.type === 'checkbox') return c.checked;
-    if (key === 'seed') return c.value.trim() === '' ? null : Number(c.value.trim());
-    return ['teams', 'startScrap', 'dayLength', 'stake'].includes(key) ? Number(c.value) : c.value;
+    if (['seed', 'startScrap', 'dayLength'].includes(key)) return c.value.trim() === '' ? null : Number(c.value.trim()); // blank: not the host's to say
+    return ['teams', 'stake'].includes(key) ? Number(c.value) : c.value;
   }
 
   function send(key) {
@@ -735,6 +737,7 @@ export function createRoomLobbyUI({ container = null, callbacks = {}, baseUrl = 
     if (key === 'seed' && value !== null && !Number.isSafeInteger(value)) {
       return setStatus('A seed is a whole number, or blank for a random one.', 'bad');
     }
+    if (controls[key].type === 'number') controls[key].value = String(matchMutators({ ...rules, [key]: value })[key]); // as the match will have it: syncBar leaves a box in use alone
     cb.onUpdateConfig?.({ [key]: value }); // the server cleans it with sanitizeMutators and echoes the room back
   }
 
@@ -781,7 +784,7 @@ export function createRoomLobbyUI({ container = null, callbacks = {}, baseUrl = 
       roomPanel.hidden = true;
       return;
     }
-    const code = formatRoomCode(info.code), m = sanitizeMutators(info.mutators);
+    const code = formatRoomCode(info.code), m = rules = sanitizeMutators(info.mutators);
     roomPanel.hidden = false;
     hostBadge.hidden = !isHost;
     setText(roomTitle, `${plain(info.name, 40) || 'Room'} · ${code}`);

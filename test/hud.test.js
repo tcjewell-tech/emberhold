@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { ALL_HERO_IDS, HERO_ASPECTS, HEROES, MAPS, SCENARIOS, TEAMS, createGame } from '../public/sim.js';
-import { encodeProfile } from '../public/rooms.js';
+import { diffMutators, encodeProfile } from '../public/rooms.js';
 import { STARTER_BLUEPRINTS, createBlueprintStore, blueprintCostEstimate, validateBlueprint } from '../public/blueprints.js';
 import { createAchievementStore, ACHIEVEMENTS } from '../public/achievements.js';
 import { buildMatchInsights } from '../public/analytics.js';
@@ -164,11 +164,25 @@ test('mutator badges show only what differs from the defaults', () => {
 });
 
 test('a room shows the Scrap and the day its Stake sets, unless the host set them', () => {
-  for (const stake of [2, 5]) {
+  for (const stake of [0, 2, 5]) {
     const g = createGame(1, { stake }), m = hud.matchMutators({ stake });
     assert.deepEqual([m.startScrap, m.dayLength], [g.teams[0].scrap, g.dayLength], `Stake ${stake}`);
   }
   assert.deepEqual([hud.matchMutators({ stake: 5, startScrap: 200, dayLength: 90 })].map((m) => [m.startScrap, m.dayLength]), [[200, 90]]);
+  const own = { stake: 5, startScrap: 60, dayLength: 50 }, m = hud.matchMutators(own), g = createGame(1, { mutators: diffMutators(own) });
+  assert.deepEqual([m.startScrap, m.dayLength, g.teams[0].scrap, g.dayLength], [60, 50, 60, 50], 'the usual numbers, chosen over the Stake\'s');
+});
+
+test('a number the host types is shown as the match will have it, and a blank gives it back to the Stake', () => {
+  const onUpdateConfig = spy(), ui = hud.createRoomLobbyUI({ callbacks: { onUpdateConfig }, baseUrl: 'http://localhost:3000/' });
+  ui.update({ code: 'ABCD', name: 'Den', mutators: { stake: 5 } }, true);
+  const [scrap, day] = byClass(ui.root, 'mutatorBar')[0].children.flatMap((f) => f.children).filter((c) => c.type === 'number');
+  for (const [box, typed, shown, sent] of [[scrap, '9999', '500', { startScrap: 9999 }], [scrap, '60', '60', { startScrap: 60 }], [day, '1', '15', { dayLength: 1 }], [scrap, '', '45', { startScrap: null }]]) {
+    box.value = typed;
+    box.dispatch('change');
+    assert.equal(box.value, shown);
+    assert.deepEqual(onUpdateConfig.calls.at(-1)[0], sent);
+  }
 });
 
 test('buildShareUrl carries only the room (and seed), never a passcode', () => {
@@ -200,6 +214,8 @@ test('filterRooms searches name, code and tags, filters and sorts joinable rooms
   assert.deepEqual(hud.filterRooms(ROOMS, { map: 'caldera' }).map((r) => r.code), ['BBBB']);
   assert.deepEqual(hud.filterRooms(ROOMS, { hideLocked: true, hideFull: true }).map((r) => r.code), ['DDDD', 'AAAA']);
   assert.deepEqual(hud.filterRooms('nope'), []);
+  const idle = { code: 'MAIN', name: 'Main', mutators: { map: '' } };
+  assert.deepEqual([hud.roomTags(idle), hud.filterRooms([idle], { map: 'glacier' })], [['Classic'], []], 'an open match nobody plays has no map yet');
   assert.deepEqual(hud.roomTags(ROOMS[2]), ['Citadel', MAPS.spire.name, 'Stake II', 'In match']);
 });
 

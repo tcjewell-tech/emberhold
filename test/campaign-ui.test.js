@@ -457,9 +457,11 @@ test('War Table: the three captains ask before Act VI, and one press answers the
 });
 
 test('debrief: after chapter 16 Next Mission asks for the doctrine and then goes on', () => {
-  const store = upTo16(), onAction = spy(), debrief = ui.createDebriefUI({ container: new FakeNode('div'), store, callbacks: { onAction } }), root = debrief.root;
+  const store = upTo16(), onAction = spy(), charts = new FakeNode('div'), debrief = ui.createDebriefUI({ container: new FakeNode('div'), charts, store, callbacks: { onAction } }), root = debrief.root;
   debrief.update(won('c16_three_weights'), null, { isHost: true });
+  assert.equal(root.children.at(-1), charts);
   button(root, 'Next Mission').click();
+  assert.ok(!root.children.includes(charts), 'the doctrines stand alone');
   assert.equal(byClass(root, 'campDoctrine').length, 3);
   assert.equal(document.activeElement, byTag(byClass(root, 'campDoctrine')[0], 'button')[0], 'the keyboard is on the first of them');
   button(root, 'Back').click();
