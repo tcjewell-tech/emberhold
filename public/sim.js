@@ -800,10 +800,10 @@ export function nearest(list, x, y, range, ok) {
   return best;
 }
 
-/** Nearest AI enemy or rival hero within range of (x, y). Used by Turrets and bots. */
-export function nearestHostile(s, team, x, y, range, skip = null, skip2 = null) {
+/** Nearest AI enemy or rival hero within range of (x, y). Used by Turrets and bots. kind: the hero who looks, for a Kestrel sees further into brush. */
+export function nearestHostile(s, team, x, y, range, skip = null, skip2 = null, kind = undefined) {
   let best = null, bd = range * range;
-  const observer = { team, x, y };
+  const observer = { team, x, y, kind };
   for (const o of s.enemies) {
     if (o.dead || o === skip || o === skip2) continue;
     const d = dist2(x, y, o.x, o.y);

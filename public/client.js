@@ -1293,7 +1293,7 @@ function moveVec() {
 /** Is any hostile unit, structure or rival Ember within our hero's gun range? Gates Auto-fire (T). */
 function targetInRange(s, h) {
   const px = me.known ? me.x : h.x, py = me.known ? me.y : h.y, range = heroDef(h).gun.range;
-  if (nearestHostile(s, h.team, px, py, range)) return true;
+  if (nearestHostile(s, h.team, px, py, range, null, null, h.kind)) return true;
   if (s.pvp === false) return false; // rivals' structures and Embers take no shots with PvP off
   const r2 = range * range;
   if (s.structs.some((st) => st.team !== h.team && dist2(px, py, st.x, st.y) <= r2)) return true;
