@@ -1644,6 +1644,15 @@ test('a player away when a match ended hears how it did, though the others have 
     const next = host.next((m) => isLobby(m) && m.match !== match, 'the next match');
     host.send(mission ? { ...launch, missionId: 'c01_landfall' } : { t: 'rematchVote' });
     await next;
+    if (mission) { // and that one ended too, lost: the end they played is still the one they hear of
+      const lost = host.next((m) => isState(m) && m.s.phase === 'over', 'the second end'), third = games.length + 1;
+      Object.assign(games.at(-1), { phase: 'over', winner: 1 });
+      games.at(-1).campaign.outcome = 'defeat';
+      await lost;
+      const begun = host.next((m) => isState(m) && m.s.phase !== 'over' && games.length === third, 'the third match');
+      host.send({ ...launch, missionId: 'c01_landfall' });
+      await begun;
+    }
     const back = await connect(port);
     back.send({ t: 'join', slot: at, code, key: 'g', match });
     await back.next(isJoined);
@@ -2130,6 +2139,34 @@ test('a draft goes on past a dropped player, a late joiner gets a seat after it,
   await host.close();
   assert.deepEqual(Object.keys((await again).view.players), [String(slot)], 'the player whose line dropped is not in it');
   await late.close();
+});
+
+test('a player away as the draft starts is not in it, and has their old seat after it', async (t) => {
+  const { port } = await withServer(t), host = await connect(port), guest = await connect(port);
+  host.send({ t: 'createRoom', key: 'h', mutators: { draftPick: true } });
+  const { code } = (await host.next(isRoomJoined)).room;
+  guest.send({ t: 'joinRoom', code, key: 'g' });
+  await guest.next(isRoomJoined);
+  for (const [c, slot] of [[host, 0], [guest, 1]]) {
+    const told = c.next((m) => isLobby(m) && m.seat === slot, `seat ${slot}`);
+    c.send({ t: 'join', slot });
+    await told;
+  }
+  const gone = host.next((m) => isLobby(m) && m.away.includes(1), 'the drop');
+  await guest.close();
+  await gone;
+  host.send({ t: 'startDraft' });
+  await host.first((m) => m.t === 'draft' && m.view?.phase === 'map', 'the vote');
+  const back = await connect(port);
+  back.send({ t: 'join', slot: 1, code, key: 'g', match: '' });
+  await back.first((m) => m.t === 'draft' && m.view?.you === -1, 'a watcher\'s view');
+  host.send({ t: 'draft', action: 'vote', map: 0 });
+  for (const [ban, kind] of [[true, 'loom'], [false, 'cinder']]) {
+    await host.first((m) => m.t === 'draft' && m.view?.turn && !!m.view.turn.ban === ban && m.view.turn.slot === 0, kind);
+    host.send({ t: 'draft', action: 'lock', kind });
+  }
+  assert.equal((await back.first(isJoined, 'the seat')).slot, 1);
+  await Promise.all([host.close(), back.close()]);
 });
 
 test('once the open match is over, whoever takes a seat starts the next one with their own modes', async (t) => {

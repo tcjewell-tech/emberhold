@@ -378,6 +378,7 @@ export async function startServer({
   /** The next match: at once, or through a draft first. */
   function play(rt, plan) {
     if (!drafts(rt) || !rt.seats.size) return begin(rt, plan);
+    keepEnd(rt);
     const gameSeed = seedOf(plan), teams = teamsIn(plan.opts, null);
     for (const seat of [...rt.seats.values()]) if (rt.game) send(seat.ws, { t: 'left' }); // from the last match's end screen back to the room
     for (const [slot, seat] of rt.seats) if (teamOf(slot) >= teams) unseat(rt, seat.ws); // the host cut their team
@@ -407,7 +408,7 @@ export async function startServer({
       if (ws.slot >= 0 || !rt.clients.has(ws) || [...rt.seats.values()].some((seat) => seat.key === ws.key)) continue;
       const crew = (k) => [...rt.seats.keys()].filter((slot) => teamOf(slot) === k).length;
       const free = Array.from({ length: teamsIn(plan.opts, rt.game) * TEAM_SIZE }, (_, i) => i).filter((i) => !rt.seats.has(i) && !held(rt, ws.key).includes(i));
-      const [slot] = free.sort((a, b) => crew(teamOf(a)) - crew(teamOf(b)) || a % TEAM_SIZE - b % TEAM_SIZE);
+      const [slot] = free.includes(ws.wish) ? [ws.wish] : free.sort((a, b) => crew(teamOf(a)) - crew(teamOf(b)) || a % TEAM_SIZE - b % TEAM_SIZE);
       if (slot === undefined) continue;
       sit(rt, ws, slot, ws.key);
       send(ws, { t: 'joined', slot });
@@ -470,7 +471,7 @@ export async function startServer({
   /** Back in the room during a draft, on a new connection: their seat in it is theirs again. */
   function redraft(rt, ws) {
     const slot = rt.draft.keys.get(ws.key);
-    if (slot === undefined) return void rt.draft.late.add(ws);
+    if (slot === undefined) return ws.wish = rt.rec.away.get(ws.key)?.slot, void rt.draft.late.add(ws);
     sit(rt, ws, slot, ws.key);
     draftGone(rt.draft.d, slot, false);
   }
@@ -524,7 +525,7 @@ export async function startServer({
   function keepEnd(rt) {
     if (rt === main || !rt.matchRecorded) return;
     rt.matchRecorded = false; // once, before anybody changes seats
-    const crew = [...[...rt.seats].map(([slot, seat]) => [seat.key, slot]), ...[...rt.rec.away].map(([key, place]) => [key, place.slot])].filter(([, slot]) => slot >= 0);
+    const crew = [...[...rt.seats].map(([slot, seat]) => [seat.key, slot]), ...[...rt.rec.away].filter(([, place]) => !place.ended).map(([key, place]) => (place.ended = true, [key, place.slot]))].filter(([, slot]) => slot >= 0);
     if (!crew.length) return;
     const outcome = rt.game.campaign ? outcomeOf(rt) : undefined;
     const end = `${JSON.stringify({ match: rt.match, drafted: rt.plan.drafted === true, weekly: rt.weekly, outcome }).slice(0, -1)},"s":${snapshot(rt.game)}}`;
@@ -1253,6 +1254,7 @@ export async function startServer({
       } catch (err) { // one room's match must not take the other rooms down: end it and send its players back to hero select
         console.error(`Room ${rt.code}'s match failed and was ended:`, err);
         rt.draft = null;
+        rt.matchRecorded = false;
         for (const seat of [...rt.seats.values()]) {
           unseat(rt, seat.ws);
           send(seat.ws, { t: 'left' });

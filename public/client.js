@@ -302,6 +302,7 @@ function connect() {
   };
   const feed = createUnpacker((m) => {
     if (m.t === 'state') {
+      if (slot >= 0 && !confirmed) return; // the open match's, until the room answers
       latest = m.s;
       humans = m.humans;
       if (Array.isArray(m.skip)) [skipCount, skipNeed] = m.skip;
@@ -364,7 +365,7 @@ function connect() {
         listRun(matchId);
         kept = m.info ? { key, slot, match: matchId, room: matchRoom, menu: m.info.campaign ? 'Campaign' : m.info.expedition ? 'Expedition' : m.info.scenario ? 'Scenarios' : '' } : null;
         spare = null;
-      } else if (m.seat !== undefined) spare = m.seat >= 0 ? { key, slot: m.seat, match: '', room: m.room, menu: '' } : null;
+      } else if (m.info) spare = m.seat >= 0 ? { key, slot: m.seat, match: '', room: m.room, menu: '' } : null;
       humans = m.humans;
       const was = room?.code; // a new connection starts in the open match: remember the room it dropped out of
       if (m.info) room = m.info;
