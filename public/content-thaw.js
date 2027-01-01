@@ -56,7 +56,7 @@ export const THAW_HEROES = {
     q: {
       name: 'Harpoon Tether', cd: 8, range: 340, pullSpeed: 1100, dmg: 22,
       mark: { time: 4, taken: 1.2 },
-      text: 'Grapple to a friendly structure, a pillar or a foe. A foe takes the hit and is marked for 4 s',
+      text: 'Grapple to a friendly structure that blocks the way, a pillar or a foe. A foe takes the hit and is marked for 4 s',
     },
     r: {
       name: 'Provident Salvo', range: 520, shells: 3, spacing: 110, windup: 0.9, interval: 0.35,
@@ -144,7 +144,7 @@ export const THAW_ASPECTS = {
   ],
   cog: [
     aspect('bargewright', 'Bargewright', 'Shipwright',
-      'Sentries join Adjacency Synergies, and Overclock also drives nearby Mortars and Relays.',
+      'Sentries join Adjacency Synergies, and Overclock drives nearby Mortars harder still, and Relays too.',
       'Link a Sentry to a Frost Pylon.', {
         extra: { sentryAdjacency: true, overclockTypes: ['mortar', 'relay'], overclockMult: 1.35 },
       }),
@@ -351,7 +351,7 @@ export const TRIO_RESONANCES = {
   },
   tide: {
     name: 'Tide Resonance', threshold: 3,
-    text: 'Q recharges 15% faster, and your shields and heals are 15% stronger',
+    text: 'Q recharges 15% faster. Your heals and the shields you raise are 15% stronger, but not the one you always carry',
     effect: { qHasteMult: 0.85, shieldHealMult: 1.15 },
   },
 };
@@ -359,7 +359,7 @@ export const TRIO_RESONANCES = {
 export const THAW_SHRINES = {
   root_shrine: {
     name: 'The Pear Sapling', cost: 30, groveR: 240, healPerSec: 8, reforge: true,
-    text: 'Pay 30 Scrap to grow a grove that heals your team 8 HP per second and reforges one Relic',
+    text: 'Pay 30 Scrap to grow a grove that heals your team 8 HP per second and empowers one Relic',
   },
   barge_beacon: {
     name: 'The Provident Beacon', drops: 3, tear: true, foghorn: true,

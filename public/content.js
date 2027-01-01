@@ -461,7 +461,7 @@ export function bossPhaseConfig(type, state = {}) {
 export const EXTRA_ECLIPSES = {
   solar_flare: {
     name: 'Solar Flare', phase: 'day',
-    text: 'Dodge solar strikes by day and earn 30% more Scrap',
+    text: 'Solar strikes fall by day, and Scrap pays 30% more until dusk',
     scrapMult: 1.3, every: 6, windup: 1.5, r: 105, dmg: 32,
   },
   phantom_fog: {

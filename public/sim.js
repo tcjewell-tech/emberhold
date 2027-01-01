@@ -112,7 +112,7 @@ export const SYNERGIES = {
   stormfire: { name: 'Stormfire', req: ['hollowpoint', 'arc_coil'], text: 'Arcs hit two foes for +25% arc damage' },
   bloodforged: { name: 'Bloodforged', req: ['vampiric', 'thorns'], text: 'Heal for all damage reflected by Thorns' },
   gatling: { name: 'Gatling', req: ['rapidbolt', 'pierce'], text: '+10% fire rate and pierced shots deal 80% damage' },
-  architect: { name: 'Architect', req: ['fortifier', 'salvager'], text: 'Friendly Turrets within 220 units fire 15% faster' },
+  architect: { name: 'Architect', req: ['fortifier', 'salvager'], text: 'Friendly Turrets and Flame Mortars within 220 units fire 15% faster' },
   ...EXTRA_SYNERGIES,
   ...THAW_SYNERGIES,
 };
@@ -211,10 +211,10 @@ export const HEROES = {
     r: { name: 'Second Wind', text: 'Revive downed teammates and fully heal the team' },
   },
   cog: {
-    name: 'Cog', role: 'Engineer', hp: 160, speed: 175, passive: 'Tinker Aura: nearby Turrets, Pylons and Generators run 15% faster. Build for 25% less in 30% less time',
+    name: 'Cog', role: 'Engineer', hp: 160, speed: 175, passive: 'Tinker Aura: nearby Turrets, Mortars, Beacons, Pylons and Generators run 15% faster. Build for 25% less in 30% less time',
     gun: { name: 'Nailgun', dmg: 16, pellets: 1, spread: 0.02, rate: 3.5, range: 420, speed: 850 },
     q: { name: 'Sentry', cd: 14, ttl: 20, hp: 100, text: 'Drop a free Turret for 20 s' },
-    r: { name: 'Overclock', time: 8, mult: 2, text: 'Repair your structures; Turrets, Frost Pylons, Spikes and Shield Generators run 2x faster for 8 s' },
+    r: { name: 'Overclock', time: 8, mult: 2, text: 'Repair your structures; Turrets, Flame Mortars, Arc Beacons, Frost Pylons, Spikes and Shield Generators run 2x faster for 8 s' },
   },
   forge: {
     name: 'Forge', role: 'Support', hp: 150, speed: 150, passive: 'Shield field: Forge and teammates beside it carry a 50-point barrier',
