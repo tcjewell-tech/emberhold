@@ -2030,6 +2030,7 @@ function updateHero(s, h, raw, dt) {
   if (inp.q && canCast(s, h, 'q') && ability(s, h, mx, my)) {
     h.qCd = qCooldown(s, h);
     const laid = s.zones?.at(-1);
+    for (const z of s.zones ?? []) if (z.owner === h.i && z.kind !== 'canopy') z.hits = undefined; // an older Q's area has no claim on this cooldown (a Canopy's hits are its own)
     if (h.stats.dmg + h.stats.heal > before) h.qCd *= 1 - stat(h, 'echo_chime', 'echoRefund');
     else if (hasRelic(h, 'echo_chime') && laid?.id >= firstId) laid.hits = []; // a flame wall, a mine or a Rootling: see echo()
     if (hasRelic(h, 'aegis_weave')) {
@@ -3277,6 +3278,7 @@ export function startNight(s) {
   s.core = null; // nobody took it in time
   s.shrine = null;
   s.solar = undefined;
+  if (s.zones) for (const z of s.zones) if (z.kind === 'solar') z.ttl = 0; // a strike still on its way ends with the day
   if (s.convoy) retireConvoy(s);
   if (s.march) marchDusk(s);
   const eclipse = upcomingEclipse(s, s.wave);
