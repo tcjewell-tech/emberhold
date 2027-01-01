@@ -662,7 +662,8 @@
   .ui .campBonus { list-style: square inside; color: var(--dim); }
   .campSetup { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s12) var(--s16); border-top: var(--in) solid var(--edge); padding-top: var(--s8); }
   .ui h4 { margin: 0; color: var(--gold); }
-  .ui .campLaunch { justify-self: start; padding: var(--s8) var(--s24); }
+  .campBriefing { display: flex; flex-direction: column; } /* not a grid: Set out could not stay in sight past its own row */
+  .ui .campLaunch { position: sticky; bottom: 0; z-index: 1; align-self: start; padding: var(--s8) var(--s24); }
   .campUpgrades, .campRelics, .campFilmGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(232px, 1fr)); gap: var(--s8); }
   .campUpgrade, .campRelic, .campFilmCard { display: grid; gap: var(--s4); align-content: start; justify-items: start; background: var(--well); border: var(--in) solid var(--edge); padding: var(--s8); }
   .campUpgrade.owned, .campRelic.equipped { border-color: var(--good); }
@@ -804,7 +805,7 @@
   @media (max-height: 520px) {
     #hud, #corner, .overlay .sheet, #killFeed, #spectatorBar, #tutorialPanel, #sandboxDrawer, #theater, #campaignHud { zoom: 0.6; } .overlay { place-items: start center; }
     .campHud .campObj.optional { display: none; } /* no room for the bonus goals: the briefing and the debrief have them */
-    #select .sheet, #end .sheet, #achievements .sheet, #draftSheet .sheet, #lbSheet .sheet, #bpSheet .sheet, #scenarioSheet .sheet, #campaignHub .sheet, #campaignDebrief .sheet, #expeditionSheet .sheet, #expeditionCamp .sheet { max-height: none; } #achievements { grid-template-rows: max-content auto; align-content: start; } /* the overlay scrolls here, from the top */
+    #select .sheet, #end .sheet, #achievements .sheet, #draftSheet .sheet, #lbSheet .sheet, #bpSheet .sheet, #scenarioSheet .sheet, #campaignHub .sheet, #campaignDebrief .sheet, #expeditionSheet .sheet, #expeditionCamp .sheet { max-height: none; } #campaignHub .sheet { overflow: visible; } #achievements { grid-template-rows: max-content auto; align-content: start; } /* the overlay scrolls here, from the top */
     #select { border-top-width: 28px; } /* the corner is zoomed out too */
     /* a trophy's toast is cut down to its name, well clear of the hero in the middle of the screen */
     #achToast { top: 104px; width: 208px; grid-template-columns: 32px minmax(0, 1fr); gap: 0 var(--s8); padding: var(--s4) var(--s8); }
