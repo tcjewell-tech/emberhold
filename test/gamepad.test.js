@@ -6,7 +6,7 @@ const disconnected = {
   connected: false, active: false, mx: 0, my: 0, aim: null, fire: false, use: false,
   q: false, r: false, pause: false, draft: false, place: false, cancel: false,
   buildToggle: false, remove: false, buildDelta: 0,
-  sprint: false, pingWheel: false, pingVec: null, scoreboard: false, blueprint: false,
+  sprint: false, pingWheel: false, pingVec: null, scoreboard: false, blueprint: false, settings: false,
   navX: 0, navY: 0, confirm: false, back: false,
 };
 const idle = { ...disconnected, connected: true };
@@ -172,6 +172,23 @@ test('LT sprints on a fresh pull, past the same threshold as the trigger', () =>
   poll(3);
   gp.buttons[6] = pressed;
   assert.equal(poll(4).sprint, true, 'a digital LT works too');
+});
+
+test('LT + D-pad down opens Settings in either order, and neither sprints again nor removes', () => {
+  const lFirst = controller();
+  lFirst.gp.buttons[6] = { value: 1 };
+  lFirst.poll(0);
+  lFirst.gp.buttons[13] = pressed;
+  const chord = lFirst.poll(1);
+  assert.deepEqual([chord.settings, chord.remove, chord.sprint, chord.navY], [true, false, false, 1]);
+  assert.equal(lFirst.poll(2).settings, false, 'once per chord');
+  const downFirst = controller();
+  downFirst.gp.buttons[13] = pressed;
+  const alone = downFirst.poll(0);
+  assert.deepEqual([alone.remove, alone.settings], [true, false]);
+  downFirst.gp.buttons[6] = { value: 1 };
+  const late = downFirst.poll(1);
+  assert.deepEqual([late.settings, late.sprint, late.remove], [true, false, false]);
 });
 
 test('LT + D-pad up opens blueprints in either order, and is neither Sprint nor Build mode', () => {

@@ -24,14 +24,14 @@ const NEUTRAL = {
   connected: false, active: false, mx: 0, my: 0, aim: null, fire: false, use: false,
   q: false, r: false, pause: false, draft: false, place: false, cancel: false,
   buildToggle: false, remove: false, buildDelta: 0,
-  sprint: false, pingWheel: false, pingVec: null, scoreboard: false, blueprint: false,
+  sprint: false, pingWheel: false, pingVec: null, scoreboard: false, blueprint: false, settings: false,
   navX: 0, navY: 0, confirm: false, back: false,
 };
 
 /**
  * Poll the first connected standard controller once per frame.
  * options.scoreboardButton (default 16, Guide) is held for the scoreboard; options.blueprintButton
- * (default 17) opens blueprints, as does LT + D-pad up. The menu fields (navX, navY, confirm, back)
+ * (default 17) opens blueprints, as does LT + D-pad up; LT + D-pad down opens Settings. The menu fields (navX, navY, confirm, back)
  * are rising edges read from the same buttons as the game's, for the caller to use while a sheet is open.
  */
 export function createGamepad(nav = globalThis.navigator, options = {}) {
@@ -71,17 +71,18 @@ export function createGamepad(nav = globalThis.navigator, options = {}) {
     const back = rising(8), yButton = rising(3);
     const draft = back || yButton;
     const place = rising(0), cancel = rising(1);
-    const up = rising(12), remove = rising(13);
+    const up = rising(12), down = rising(13);
     const left = rising(14), right = rising(15);
     const buildDelta = held[14] && held[15] ? 0 : Number(right) - Number(left);
 
-    // LT is Sprint, and the modifier for LT + D-pad up (blueprints), so pressing up while it is held is not Build mode.
+    // LT is Sprint, and the modifier for LT + D-pad up (blueprints) and down (Settings), so those are not Build mode and Remove while it is held.
     const lt = pulled(gp.buttons?.[6]), ltEdge = lt && !ltHeld;
     ltHeld = lt;
     const l3 = rising(10), blueButton = rising(blueprintButton);
-    const sprint = l3 || (ltEdge && !held[12]);
+    const sprint = l3 || (ltEdge && !held[12] && !held[13]);
     const blueprint = blueButton || (lt && up) || (ltEdge && held[12]);
-    const buildToggle = up && !lt;
+    const buildToggle = up && !lt, remove = down && !lt;
+    const settings = (lt && down) || (ltEdge && held[13]);
 
     const pingWheel = gp.buttons?.[11]?.pressed === true;
     const pingVec = pingWheel ? (stick ? { dx: rx, dy: ry } : { dx: 0, dy: 0 }) : null;
@@ -89,16 +90,16 @@ export function createGamepad(nav = globalThis.navigator, options = {}) {
     const scoreboard = gp.buttons?.[scoreboardButton]?.pressed === true;
 
     const navX = buildDelta;
-    const navY = held[12] && held[13] ? 0 : Number(remove) - Number(up);
+    const navY = held[12] && held[13] ? 0 : Number(down) - Number(up);
 
     if (speed > 0 || aim !== null || fire || use || q || r || pause || draft ||
-        place || cancel || up || remove || left || right || lt || l3 || blueButton || pingWheel || scoreboard) {
+        place || cancel || up || down || left || right || lt || l3 || blueButton || pingWheel || scoreboard) {
       lastActiveAt = now;
     }
     return {
       connected: true, active: now - lastActiveAt < ACTIVE_MS, mx, my, aim, fire, use,
       q, r, pause, draft, place, cancel, buildToggle, remove, buildDelta,
-      sprint, pingWheel, pingVec, scoreboard, blueprint,
+      sprint, pingWheel, pingVec, scoreboard, blueprint, settings,
       navX, navY, confirm: place, back: cancel,
     };
   }

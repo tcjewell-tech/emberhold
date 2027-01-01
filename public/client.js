@@ -1642,13 +1642,20 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyU' && !e.repeat && $('settings').hidden && $('help').hidden) return void showCodex($('achievements').hidden);
   if (theater) return void theaterKey(e); // a replay playing has the keys: space, the arrows, WASD for the free camera
   if (e.code === 'KeyK' && !e.repeat && (slot >= 0 || !$('bpSheet').hidden) && !(modal && $('bpSheet').hidden)) return void toggleBlueprints();
+  if (e.code === 'KeyO' && !e.repeat && (!$('settings').hidden || (!modal && $('gear').checkVisibility()))) return void $('gear').click();
   if (slot < 0) return;
   if (e.key === '?' && !e.repeat && $('settings').hidden && $('achievements').hidden) return void showHelp($('help').hidden);
   if (modal) return; // keep Tab and gameplay keys out of an open Codex, Settings or Help sheet
   if (e.code === 'KeyP' && !e.repeat) return void togglePause();
   if (e.code === 'KeyN' && !e.repeat) return void skipDay();
+  // Enter goes to the Relic cards, where Tab walks them and Enter takes one. Held down it must not take the first.
+  if (e.key === 'Enter' && !$('draft').hidden && !openSheet() && (e.repeat || !$('draft').contains(document.activeElement))) {
+    e.preventDefault();
+    if (!e.repeat) $('draftCards').firstElementChild?.focus();
+    return;
+  }
   if (e.code === 'Tab') {
-    if (openSheet()) return; // the end, pause and debrief screens have buttons to walk, and no use for the scores
+    if (openSheet() || $('draft').contains(document.activeElement)) return; // the end, pause and debrief screens have buttons to walk, and no use for the scores; so have the Relic cards
     e.preventDefault();
     if ($('scores').hidden && latest) $('scores').firstElementChild.replaceChildren(scoreTable(latest));
     $('scores').hidden = !latest;
@@ -1742,6 +1749,7 @@ function padPress(gp, padReroll = false) {
   if (gp.cancel) return void (draftOpen ? toggleDraft() : back()); // B
   if (slot < 0) return; // as for the keys: nothing happens before a hero is chosen
   if (gp.pause) togglePause(); // Start
+  if (gp.settings) return void $('gear').click(); // LT with D-pad down
   if (gp.draft) toggleDraft(); // Back or Y
   if (gp.q || gp.r) spectate(gp.r ? 1 : -1) || sendInput({ q: gp.q, r: gp.r }); // the bumpers
   if (draftOpen) {
@@ -2012,18 +2020,18 @@ function showHelp(open) {
     el('h3', '', 'Keys'),
     cols(
       line('Shift', `sprint: ${more(SPRINT.mult)}% faster for ${SPRINT.dur} s, once every ${SPRINT.cd} s. The Shift button beside your health bar does the same.`), line('1 to 9, 0 and -', 'pick a structure to build; the same again on your own upgrades it.'),
-      line('B', 'the Dawn Relic Draft tray, shown or hidden.'), line('T', 'auto-fire on or off.'),
+      line('B', 'the Dawn Relic Draft tray, shown or hidden. Enter goes to its cards, Tab to the next one, and Enter takes it.'), line('T', 'auto-fire on or off.'),
       line('Z, X, C, V, G, H', `call your bots, for a few seconds: ${PINGS.map((id) => CALLS[id].replace(/^Bots called /, '')).join('; ')}. Build, heal and boss are made where the cursor points.`), line('M', 'sound effects on or off.'),
       line('Alt (held)', 'the ping wheel round the cursor: point at a call and let go (or drag with the middle mouse button).'),
       line('` (held, left of 1)', 'the build wheel round the cursor: point at a structure and let go, or click it. Right-click or Esc drops it.'), line('K', 'the blueprint library: capture, turn, mirror and stamp a layout.'),
       line('Tab', 'the scores.'),
       line('F', 'scavenge the wreck beside you. Standing near one does it too.'), line('N', 'skip the rest of the day and start nightfall.'),
-      line('?', 'this sheet.'), line('Settings', 'Field of view: Low, Medium or High.'),
+      line('?', 'this sheet.'), line('O', 'Settings. Field of view: Low, Medium or High.'),
       line('U', 'your trophies.'), line('P', 'pause, while you are the one player in the match.'),
     ),
     el('h3', '', 'Gamepad'),
     line('Left stick', 'moves, the right stick aims, the right trigger fires and X scavenges. The bumpers are Q and R, Start pauses, Back or Y is the Relic tray. While the Relic tray is open, D-pad left and right pick a card, A takes it, X rerolls and B hides it. D-pad up starts building, left and right change the piece, A builds or upgrades the cell ahead of your hero, D-pad down removes it, B stops.'),
-    line('L3 or the left trigger', 'sprints. Hold R3 and point the right stick for the ping wheel; let go to call. In build mode the same R3 hold opens the build wheel. The Guide button holds the scores open, and LT with D-pad up opens the blueprints (or stamps the one chosen). On hero select and in a menu sheet the D-pad moves between the buttons (left and right move a slider), A presses one and B closes the sheet.'),
+    line('L3 or the left trigger', 'sprints. Hold R3 and point the right stick for the ping wheel; let go to call. In build mode the same R3 hold opens the build wheel. The Guide button holds the scores open, and LT with D-pad up opens the blueprints (or stamps the one chosen). LT with D-pad down opens Settings. On hero select and in a menu sheet the D-pad moves between the buttons (left and right move a slider), A presses one and B closes the sheet.'),
   );
 }
 $('helpOpen').onclick = () => showHelp(true);
