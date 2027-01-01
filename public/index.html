@@ -248,6 +248,8 @@
   #modes label { cursor: pointer; white-space: nowrap; }
   #modes input[type="checkbox"] { width: 16px; height: 16px; vertical-align: -3px; margin: 0 var(--s4) 0 0; accent-color: var(--gold); }
   #select .sheet { grid-template-columns: minmax(0, 1fr); } /* a wide row must not stretch the page */
+  /* the corner's buttons stand still while the page scrolls: a strip of their own at the top, which nothing scrolls into */
+  #select { border-top: 44px solid transparent; padding-top: 0; }
   #modes select, #playerName { font: inherit; color: var(--text); background: var(--well); border: var(--in) solid var(--edge); padding: var(--s2) var(--s4); max-width: min(264px, 60vw); } /* a locked Stake's line says what opens it, and is long: the list shows it whole */
   #modes em { color: var(--gold); }
   #playerName { width: 152px; cursor: text; }
@@ -258,6 +260,7 @@
 
   /* end screen and scoreboard */
   #select .sheet, #end .sheet, #achievements .sheet, #draftSheet .sheet, #lbSheet .sheet, #bpSheet .sheet, #scenarioSheet .sheet, #campaignHub .sheet, #campaignDebrief .sheet, #expeditionSheet .sheet, #expeditionCamp .sheet { max-height: calc(100vh - 32px); overflow: auto; } /* taller than a short window: the sheet scrolls, so its top is never out of reach */
+  #select .sheet { max-height: calc(100vh - 60px); } /* less the strip over it */
   /* the score table is wider than a phone: it scrolls by itself, so it cannot stretch the rest of the sheet off the screen */
   #end .sheet { grid-template-columns: minmax(0, 1fr); }
   #endScores { overflow-x: auto; }
@@ -493,6 +496,7 @@
   .th-medal-badge { font-weight: 700; } .th-medal-count { color: var(--gold); }
   .th-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4) var(--s8); }
   .th-field { display: inline-flex; align-items: center; gap: var(--s4); }
+  .th-card-sandbox { grid-template-columns: minmax(0, 1fr); } /* a list as wide as its longest hero must not push the card out */
   .forge { display: grid; gap: var(--s8); }
   .forgeGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: var(--s4) var(--s16); }
   .forgeGrid .th-field { justify-content: space-between; }
@@ -798,6 +802,7 @@
     #hud, #corner, .overlay .sheet, #killFeed, #spectatorBar, #tutorialPanel, #sandboxDrawer, #theater, #campaignHud { zoom: 0.6; } .overlay { place-items: start center; }
     .campHud .campObj.optional { display: none; } /* no room for the bonus goals: the briefing and the debrief have them */
     #select .sheet, #end .sheet, #achievements .sheet, #draftSheet .sheet, #lbSheet .sheet, #bpSheet .sheet, #scenarioSheet .sheet, #campaignHub .sheet, #campaignDebrief .sheet, #expeditionSheet .sheet, #expeditionCamp .sheet { max-height: none; } #achievements { grid-template-rows: max-content auto; align-content: start; } /* the overlay scrolls here, from the top */
+    #select { border-top-width: 28px; } /* the corner is zoomed out too */
     /* a trophy's toast is cut down to its name, well clear of the hero in the middle of the screen */
     #achToast { top: 104px; width: 208px; grid-template-columns: 32px minmax(0, 1fr); gap: 0 var(--s8); padding: var(--s4) var(--s8); }
     #achToast canvas { width: 32px; height: 32px; } #achToast small { display: none; } #achToast b { font-size: var(--s); }
@@ -811,6 +816,9 @@
     #tutorialPanel { max-height: 150vh; } #tutorialPanel .th-steps { display: none; }
     @media (max-width: 760px) { #tutorialPanel { top: 55%; } } /* clear of the build bar: there is no minimap under it here */
   }
+
+  /* a short window: the tutorial between the squad and the minimap, with the step we are on, as on a phone */
+  @media (min-height: 521px) and (max-height: 740px), (min-height: 521px) and (max-height: 780px) and (max-width: 1345px) { body:not(.touch) #tutorialPanel { width: min(296px, calc(100% - 16px)); top: 172px; transform: none; max-height: calc(100vh - 172px - 212px); } body:not(.touch) #tutorialPanel .th-steps { display: none; } }
 
   /* the one desktop breakpoint. One row along the bottom needs me + 2 x (build + gap) + 2 x edge. Measured in Chrome with
      Silkscreen loaded, each at its widest: the build bar of eleven pieces (six over five, a Scrap count of four figures)
