@@ -2694,6 +2694,7 @@ const debriefUI = createDebriefUI({
       if (launch) send({ ...launch, key, playerName: playerName() });
       else campaignAct(action); // no save here, or the mission is not open in it
     },
+    onExportReplay: () => send({ t: 'getReplay' }),
     onLeave: () => { hubNext = true; send({ t: 'leaveRoom' }); }, // out of the mission's room, then the War Table
   },
 });

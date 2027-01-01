@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { CAMPAIGN_ACTS, CAMPAIGN_FILMS, HOLD_UPGRADES, RECORD_IDS, createCampaignStore, loadMissionPacks, getMission } from '../public/campaign.js';
+import { CAMPAIGN_ACTS, CAMPAIGN_FILMS, HOLD_UPGRADES, MISSION_IDS, RECORD_IDS, createCampaignStore, loadMissionPacks, getMission } from '../public/campaign.js';
 import { warTableLayout } from '../public/campaign-art.js';
 import { SPEAKERS, MISSION_SCRIPTS } from '../public/campaign-lore.js';
 import { HERO_IDS, HEROES } from '../public/sim.js';
@@ -259,6 +259,9 @@ test('the briefing: script, region lore and the story\'s mantle', () => {
   assert.ok(v.lines.every((l) => l.text && l.speaker.name));
   assert.ok(v.region.name && v.region.lore);
   assert.deepEqual([v.locked, v.ready, v.tale], [false, true, false]);
+  const goals = ui.briefingView(store, 'c01_landfall').bonus;
+  assert.ok(['Keep a hand on the lamp', 'Relight the low lamp'].every((l) => goals.includes(l)), 'a phase\'s optional objectives count for the medal');
+  assert.ok(ui.briefingView(store, 'c04_blood_moon').bonus.includes('Kneel at the Blood Altar'), 'and so do its errands of the day');
   assert.equal(ui.briefingView(store, 'p2_first_night').locked, true);
   assert.equal(ui.briefingView(store, 'nope'), null);
   assert.deepEqual(ui.mantleChoices(false).map((c) => c.kind), HERO_IDS);
@@ -277,6 +280,7 @@ test('debriefView and formatCampaignSummary', () => {
   assert.match(ui.formatCampaignSummary(outcome, gains), /Objectives 1\/2 · 12:34 · 87 kills · 2 falls · Ember 93%\n\+100 Salvage · Salvage Record: /);
   // The same mission again pays nothing more, and says so.
   assert.equal(ui.debriefView(outcome, store.recordResult(outcome)).rewards[0].text, 'Already paid for this medal');
+  assert.ok(!ui.debriefView(outcome, store.recordResult(outcome)).rewards.some((r) => r.kind === 'upgrade'), 'its upgrade opened the first time');
   // A guest has no save: what was earned is shown, and that it was not kept.
   assert.match(ui.formatCampaignSummary(outcome, null), /not saved: no save slot$/);
   const lost = ui.debriefView({ ...outcome, outcome: 'defeat', medal: 'none', failure: 'The cradle broke' });
@@ -387,6 +391,45 @@ test('War Table: two books, the second shut until the first is done and then ope
   button(root, 'Book I').click();
   assert.match(note(root), /Book II, The Long Thaw, is open/);
   assert.deepEqual(acts(root), ['Prologue', 'Act I', 'Act II', 'Act III', 'Act IV', "Travelers' Tales"]);
+});
+
+test('War Table: with the story told Book II opens on its last act, and an erased save goes back to the Prologue', () => {
+  const store = storeWith(...MISSION_IDS);
+  store.chooseDoctrine('alloy');
+  const { root } = table(store), act = () => text(byClass(root, 'campActTitle')[0]);
+  assert.match(act(), /^Act VI /);
+  button(root, 'Erase').click();
+  button(root, 'Erase for good?').click();
+  assert.match(act(), /^Prologue /);
+});
+
+test('War Table: a win puts the old briefing away; a refresh without one keeps it', () => {
+  const store = storeWith('p1_cradle'), { hub, root } = table(store);
+  button(root, `2. ${getMission('p2_first_night').title}`).click();
+  hub.update({ refresh: true });
+  assert.equal(byClass(root, 'campBriefing').length, 1);
+  store.recordResult(won('p2_first_night'));
+  hub.update({ refresh: true });
+  assert.equal(byClass(root, 'campBriefing').length, 0);
+  assert.match(text(byClass(root, 'next')[0]), new RegExp(getMission('p3_sundering').title));
+});
+
+test('debrief: a tale whose chapter is not done yet is no Next Mission', () => {
+  const store = storeWith('p1_cradle', 'p2_first_night', 'p3_sundering', 'c01_landfall', 'c02_the_count', 'c03_the_mantle');
+  store.configure({ travelerPack: true });
+  const debrief = ui.createDebriefUI({ container: new FakeNode('div'), store, callbacks: {} }), tale = won('t01_sunken_causeway');
+  debrief.update(tale, store.recordResult(tale), { isHost: true });
+  assert.equal(button(debrief.root, 'Next Mission'), undefined);
+  for (const id of ['c04_blood_moon', 'c05_wellfire']) store.recordResult(won(id));
+  debrief.update(tale, store.recordResult(tale), { isHost: true });
+  assert.ok(button(debrief.root, 'Next Mission'));
+});
+
+test('debrief: Export Replay asks the client for the file', () => {
+  const onExportReplay = spy(), debrief = ui.createDebriefUI({ container: new FakeNode('div'), callbacks: { onExportReplay } });
+  debrief.update(won('p1_cradle'), null);
+  button(debrief.root, 'Export Replay').click();
+  assert.equal(onExportReplay.calls.length, 1);
 });
 
 test('War Table: the three captains ask before Act VI, and one press answers them', () => {
