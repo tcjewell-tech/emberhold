@@ -67,7 +67,7 @@ The third Aspect adds something new:
 ## Maps
 
 The arena is round, ringed by water. Each match is played on one of seven maps; pick one on the hero
-select screen (Random leaves it to the server, which plays Glacier Basin).
+select screen (Random lets the server choose; a Cradle March then plays Glacier Basin).
 
 | Map | What is different |
 |---|---|

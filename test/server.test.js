@@ -1907,3 +1907,16 @@ test('a draft goes on past a dropped player, a late joiner gets a seat after it,
   assert.deepEqual(Object.keys((await again).view.players), [String(slot)], 'the player whose line dropped is not in it');
   await late.close();
 });
+
+test('Random picks a map for the open match, and a join that names none keeps the first', async (t) => {
+  const maps = [];
+  for (const map of ['', '', undefined]) {
+    const { port } = await withServer(t, { newGame: (seed, opts) => (maps.push(opts.map), createGame(seed, opts)), seed: 8 + maps.length });
+    const c = await connect(port);
+    c.send({ t: 'join', slot: 0, map });
+    await c.next(isState, 'the match');
+    await c.close();
+  }
+  assert.ok(maps[0] && maps[1] && maps[0] !== maps[1], String(maps));
+  assert.equal(maps[2], undefined);
+});
