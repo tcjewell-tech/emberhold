@@ -428,6 +428,8 @@ export async function startServer({
     rt.seats.set(slot, newSeat(ws, key, playerName));
   }
 
+  /** The live connections of an address. */
+  const linesOf = (addr) => [...wss.clients].filter((o) => o.addr === addr && o.readyState === 1).length;
   /** The seats kept for players whose line dropped, but not the one of whoever has this key. */
   const held = (rt, key) => [...rt.rec.away].flatMap(([k, place]) => (k !== key && place.slot >= 0 ? [place.slot] : []));
 
@@ -439,11 +441,13 @@ export async function startServer({
   function hold(rt, ws) {
     const { key, slot } = ws, { away, members } = rt.rec, now = performance.now(), camp = rt.expedition?.status === 'waystation';
     if (away.has(key)) return; // they were back in the room but not in the seat
+    const kept = [...runtimes.values()].flatMap((r) => [...r.rec.away.values()]).filter((p) => p.addr === ws.addr).length;
+    if (kept + linesOf(ws.addr) >= maxPerIp) return; // an address takes up no more places than it may have connections, or one could fill a room by coming and going
     const until = (camp && rt.waits.get(key)) || now + grace * 1000;
     if (camp) rt.waits.set(key, until);
     if (until <= now) return;
     const host = isHost(ws) && ![...away.values()].some((p) => p.host); // whoever wears it for an away host only minds it
-    const place = { slot, until, host, waits: camp && slot >= 0 && !rt.ready.has(slot), playerName: members.get(key)?.playerName ?? 'Player' };
+    const place = { addr: ws.addr, slot, until, host, waits: camp && slot >= 0 && !rt.ready.has(slot), playerName: members.get(key)?.playerName ?? 'Player' };
     away.set(key, place);
     setTimeout(() => away.get(key) === place && release(rt, key), until - now).unref();
   }
@@ -874,6 +878,12 @@ export async function startServer({
       : typeof m.targetKey === 'string' ? m.targetKey : Number.isInteger(m.slot) ? rt.seats.get(m.slot)?.key ?? [...rt.rec.away].find(([, place]) => place.slot === m.slot)?.[0] : undefined;
     if (!target) return deny(ws, 'missing');
     if (target === ws.key) return deny(ws, 'self');
+    const place = rt.rec.away.get(target);
+    if (place?.host && !rt.rec.members.has(target)) { // the host's own: a stand-in may stop waiting for them and free the seat, but the crown is theirs until the deadline
+      Object.assign(place, { slot: -1, waits: false });
+      resolveReady(rt);
+      return tellRoom(rt);
+    }
     const away = release(rt, target);
     if (!manager.kick(rt.code, ws.key, target) && !away) return deny(ws, 'missing');
     for (const o of [...rt.clients]) if (o.key === target) toMain(o, { t: 'kicked', room: rt.code });
@@ -1004,7 +1014,7 @@ export async function startServer({
   wss.on('connection', (ws, req) => {
     ws.on('error', () => {}); // e.g. an oversized message; ws then closes the socket and 'close' cleans up
     const addr = addrOf(req);
-    if (wss.clients.size > maxClients || [...wss.clients].filter(o => o.addr === addr && o.readyState === 1).length >= maxPerIp) return ws.close(1013, 'full');
+    if (wss.clients.size > maxClients || linesOf(addr) >= maxPerIp) return ws.close(1013, 'full');
     Object.assign(ws, {
       slot: -1, alive: true, msgs: 0, orders: 0, addr, replayAt: -1e9, rt: null, key: '',
       up: slowLine(lag / 2, jitter), down: slowLine(lag / 2, jitter), z: createDeflateRaw(), out: [],

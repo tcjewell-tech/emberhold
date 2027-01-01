@@ -1587,6 +1587,25 @@ test('a page closed before it took a seat keeps no place: its key went with it',
   await Promise.all([host.close(), reloaded.close()]);
 });
 
+test('one address cannot fill a room with the places of players who came and went', async (t) => {
+  const { port } = await withServer(t, { trustProxy: true, maxPerIp: 2 }), from = (ip) => connect(port, { 'cf-connecting-ip': ip });
+  const host = await from('1.1.1.1');
+  host.send({ t: 'createRoom', key: 'h', mutators: { maxPlayers: 4 } });
+  const { code } = (await host.next(isRoomJoined)).room;
+  for (const key of ['x1', 'x2', 'x3']) {
+    const x = await from('2.2.2.2');
+    x.send({ t: 'joinRoom', code, key });
+    await x.next(isRoomJoined);
+    const gone = host.next((m) => isLobby(m) && m.info.players === 1, `${key} to drop`);
+    await x.close();
+    await gone;
+  }
+  const friend = await from('3.3.3.3');
+  friend.send({ t: 'joinRoom', code, key: 'f' });
+  assert.equal((await friend.next((m) => isRoomJoined(m) || isDenied(m))).t, 'roomJoined');
+  await Promise.all([host.close(), friend.close()]);
+});
+
 test('asking a locked room in without a passcode is not a wrong guess', async (t) => {
   const { port } = await withServer(t);
   const a = await connect(port), b = await connect(port);
