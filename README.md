@@ -139,7 +139,7 @@ npm start -- --lag=150 --jitter=40
 Every server has the open match, and up to 31 rooms beside it, each running its own match. The
 room browser on the hero select screen lists the public ones. **Create** a room with a name, an
 optional passcode, public or unlisted, and a map; it gets a four-letter code. Others join from the
-list (a locked room asks for its passcode). **Share link** copies the page's address with
+list (a locked room asks for its passcode). **Copy link** copies the page's address with
 `?room=CODE` on the end: opening it joins that room, asking for a name if you have not set one, and for the passcode if it has one. Whoever
 makes a room is asked for a name too. Names show in the scores, on the end screen, in the squad panel and in the kill feed. An
 unlisted room is reached only by its link.
