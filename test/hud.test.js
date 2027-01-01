@@ -698,6 +698,13 @@ test('blueprints: preview, transform, save, rename, delete, export and import', 
   button(capturing.root, 'Capture near me').click();
   assert.equal(capturing.draft.name, 'Pylon');
   assert.equal(byClass(capturing.root, 'bpCell-frost').length, 1);
+  ui.select('turret_corner');
+  ui.update({ live: false });
+  const needs = [button(ui.root, 'Stamp'), button(ui.root, 'Capture near me')];
+  assert.deepEqual(needs.map((b) => b.disabled), [true, true], 'nowhere to stamp or capture before a match');
+  assert.match(ui.root.textContent, /take a seat first/);
+  ui.update({ live: true });
+  assert.deepEqual(needs.map((b) => b.disabled), [false, false]);
   const empty = hud.createBlueprintUI({ callbacks: { onCapture: () => ({ items: [] }) } });
   button(empty.root, 'Capture near me').click();
   assert.ok(byClass(empty.root, 'status')[0].classList.contains('bad'));

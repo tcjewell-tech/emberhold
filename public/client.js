@@ -1783,7 +1783,7 @@ function toggleBlueprints(open = $('bpSheet').hidden) {
   $('bpSheet').hidden = !open;
   if (open) {
     const h = latest?.heroes[slot];
-    bpUI.update({ heroKind: h?.kind ?? null, hero: h ?? null });
+    bpUI.update({ heroKind: h?.kind ?? null, hero: h ?? null, live: Boolean(h) });
     sound.play('Click', 0.6);
   }
 }

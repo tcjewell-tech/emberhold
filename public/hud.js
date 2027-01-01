@@ -1097,14 +1097,15 @@ export function createBlueprintUI({ container = null, store = null, callbacks = 
   const root = el('section', 'blueprints');
   root.setAttribute('role', 'dialog');
   root.setAttribute('aria-label', 'Blueprints');
-  let draft = null, dirty = false, armedDelete = false, who = { heroKind: null, hero: null };
+  let draft = null, dirty = false, armedDelete = false, who = { heroKind: null, hero: null, live: true };
   const library = () => (store ? store.list() : STARTER_BLUEPRINTS.map((bp) => ({ ...bp, items: bp.items.map((i) => ({ ...i })) })));
 
   const status = statusLine();
   const listEl = el('ul', 'bpList');
   const capName = input('text', 'bpCaptureName', { maxlength: 40, placeholder: 'Name for a new capture', autocomplete: 'off' });
   const capture = el('div', 'bpCapture');
-  capture.append(capName, btn('Capture near me', doCapture));
+  const captureBtn = btn('Capture near me', doCapture), needsMatch = el('p', 'note', 'Stamp and Capture near me work in a match: take a seat first.');
+  capture.append(capName, captureBtn, needsMatch);
 
   const title = el('h3', 'bpTitle');
   const meta = el('p', 'bpMeta');
@@ -1194,7 +1195,10 @@ export function createBlueprintUI({ container = null, store = null, callbacks = 
 
   function drawDetail() {
     const info = draft && blueprintCardInfo(draft, who.heroKind, who.hero);
-    for (const b of [rotate, mirrorX, mirrorY, stamp, exportBtn]) b.disabled = !info;
+    for (const b of [rotate, mirrorX, mirrorY, exportBtn]) b.disabled = !info;
+    stamp.disabled = !info || !who.live;
+    captureBtn.disabled = !who.live;
+    needsMatch.hidden = who.live;
     const saved = Boolean(info) && !draft.builtIn && Boolean(store);
     saveBtn.disabled = !info || !store || (saved && !dirty);
     setText(saveBtn, draft?.builtIn ? 'Save copy' : 'Save');
@@ -1310,9 +1314,9 @@ export function createBlueprintUI({ container = null, store = null, callbacks = 
     setStatus(`Captured ${kept.name}.`, 'good');
   }
 
-  /** who: { heroKind, hero } for the costs shown (Cog builds for less, a Fortifier Relic too). */
+  /** who: { heroKind, hero } for the costs shown (Cog builds for less, a Fortifier Relic too); live: whether we are in a match, with ground to stamp and capture. */
   function update(next = {}) {
-    who = { heroKind: next.heroKind ?? who.heroKind, hero: next.hero ?? who.hero };
+    who = { heroKind: next.heroKind ?? who.heroKind, hero: next.hero ?? who.hero, live: next.live ?? who.live };
     render();
   }
 
