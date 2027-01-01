@@ -27,7 +27,7 @@ A story mode over the same sim: 23 main missions in two books (Book I: `p1` to `
 - `client.js`: nothing is predicted during a cutscene.
 
 ## Messages
-- `startCampaign` is rebuilt by `sanitizeCampaignLaunch` and makes a room. From a campaign room's host it starts the next mission in that same room, which the per-address room limit does not count.
+- `startCampaign` is rebuilt by `sanitizeCampaignLaunch` and makes a room. From a campaign room's host it starts the next mission in that same room, which the per-address room limit does not count. Its `maxPlayers` is then the room's, so a launch without the War Table must send the room's own.
 - Next Mission sends `startCampaign` from the host's save, so new upgrades and Relics come along. With no save it falls back to `requestNext`, which answers `doctrine` when the next mission needs one the room has not got. After `c16` the debrief itself asks for it, so a co-op crew stays in its room.
 - **War Table on a debrief.** With others in the room (`hasCrew`) it opens over the debrief and nobody leaves: the host's Set out is the `startCampaign` above, and a friend may look and shop but not launch. Alone, it leaves the room as before.
 - `joined` comes again at each mission, and the player's team may change.

@@ -2944,7 +2944,7 @@ const debriefUI = createDebriefUI({
   callbacks: {
     onAction: (action) => { // the host's: the next mission, or the checkpoint again
       // The next mission starts from our save as it stands now, with what this one earned; the server's own requestNext repeats the old launch.
-      const launch = action === 'requestNext' && room?.campaign ? campaignStore.launch(nextMissionId(campOutcome?.missionId)) : null;
+      const launch = action === 'requestNext' && room?.campaign ? campaignStore.launch(nextMissionId(campOutcome?.missionId), { maxPlayers: room.maxPlayers }) : null; // as many seats as the room has
       if (launch) campSave = { room: room.code, ...campaignStore.place() };
       if (launch) send({ ...launch, key, playerName: playerName() });
       else campaignAct(action); // no save here, or the mission is not open in it

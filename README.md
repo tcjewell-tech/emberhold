@@ -215,7 +215,8 @@ five heroes may also take their third Aspect.
 a room: friends join by its link (`?room=CODE`), before or during a mission. The host alone moves
 dialogue on, skips cutscenes, retries the checkpoint, starts the next mission and switches the
 Traveler's Pack (for the next mission). After a mission **War Table** opens over the result and the crew stays
-together: a mission the host picks there takes everyone along in the same room. **Leave room** leaves it. Anyone seated can blow a **horn call** to the bots, one call
+together: a mission the host picks there takes everyone along in the same room, with the **Seats for players** chosen there (never fewer
+than the players in it). **Leave room** leaves it. Anyone seated can blow a **horn call** to the bots, one call
 for the crew every 10 seconds: **Hearth** (come home), **Well** (the Wellfire), **Raid**, and from
 chapter 12 on, **Level**.
 

@@ -825,13 +825,18 @@ test('a crew stays together: War Table on the debrief leaves nobody, Leave room 
   assert.equal(onLeave.calls.length, 1);
 
   const { root, callbacks, hub } = table(storeWith('p1_cradle'));
-  hub.update({ room: { code: 'ABCD' }, guest: true });
+  hub.update({ room: { code: 'ABCD', players: 3, maxPlayers: 4 }, guest: true });
   button(root, `2. ${getMission('p2_first_night').title}`).click();
   assert.equal(button(root, 'Set out with the crew').disabled, true);
   assert.match(text(root), /The host of your room picks the mission\./);
   hub.update({ guest: false }); // the crown passed on
+  const seats = byClass(root, 'campPlayers')[0];
+  assert.deepEqual([seats.value, seats.children.map((o) => o.value)], ['4', ['3', '4', '5']], 'the room\'s seats, and no fewer than its players');
+  seats.value = '5';
+  seats.dispatch('change');
   button(root, 'Set out with the crew').click();
-  assert.equal(callbacks.onLaunch.calls[0][0].missionId, 'p2_first_night');
+  const { missionId, maxPlayers } = callbacks.onLaunch.calls[0][0];
+  assert.deepEqual([missionId, maxPlayers], ['p2_first_night', 5]);
 });
 
 test('debrief: defeat offers the checkpoint to the host, and a guest is told nothing was saved', () => {

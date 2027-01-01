@@ -798,18 +798,22 @@ export function createWarTableUI({ container, store, art, callbacks = {} } = {})
 
   function partyPicker() {
     const box = el('div', 'campParty'), row = el('div', 'row');
-    if (room) return box.append(el('h4', '', 'Company'), el('p', 'note', `Everyone in room ${plain(room.code, 8)} goes along. The code stays the same.`)), box;
-    row.append(pressed(btn('Solo', does(() => { pick.coop = false; }), 'campSolo'), !pick.coop), pressed(btn('Drop-in Co-op', does(() => { pick.coop = true; }), 'campCoop'), pick.coop));
-    box.append(el('h4', '', 'Company'), row);
-    if (!pick.coop) return box.append(el('p', 'note', 'You and four bots. You can pause.')), box;
     const players = el('select', 'campPlayers');
-    for (let n = 2; n <= HERO_IDS.length; n++) {
+    for (let n = Math.max(2, count(room?.players)); n <= HERO_IDS.length; n++) {
       const option = el('option', '', `${n} players`);
       option.value = String(n);
       players.append(option);
     }
     players.value = String(pick.players);
     players.addEventListener('change', () => { pick.players = Math.min(HERO_IDS.length, Math.max(2, Number(players.value) || 2)); });
+    if (room) {
+      box.append(el('h4', '', 'Company'));
+      if (!guest) box.append(field('Seats for players', players));
+      return box.append(el('p', 'note', `Everyone in room ${plain(room.code, 8)} goes along. The code stays the same.`)), box;
+    }
+    row.append(pressed(btn('Solo', does(() => { pick.coop = false; }), 'campSolo'), !pick.coop), pressed(btn('Drop-in Co-op', does(() => { pick.coop = true; }), 'campCoop'), pick.coop));
+    box.append(el('h4', '', 'Company'), row);
+    if (!pick.coop) return box.append(el('p', 'note', 'You and four bots. You can pause.')), box;
     const code = textInput('campPasscode', { maxlength: PASSCODE_MAX, placeholder: 'none', autocomplete: 'off', 'aria-label': 'Passcode (optional)' });
     code.value = pick.passcode;
     code.addEventListener('input', () => { pick.passcode = code.value; });
@@ -821,7 +825,7 @@ export function createWarTableUI({ container, store, art, callbacks = {} } = {})
   function launch() {
     const v = briefingView(store, selected);
     if (!v || v.locked || !v.ready) return;
-    const message = store.launch(selected, { slot: pick.seat, heroKind: pick.kind, aspect: pick.aspect, maxPlayers: pick.coop ? pick.players : 1, public: pick.coop && pick.open });
+    const message = store.launch(selected, { slot: pick.seat, heroKind: pick.kind, aspect: pick.aspect, maxPlayers: room || pick.coop ? pick.players : 1, public: pick.coop && pick.open });
     if (!message) return void say('That mission is not open yet.', 'bad');
     say(`Setting out: ${v.title}.`, 'good');
     call(callbacks.onLaunch, { ...message, passcode: pick.coop ? pick.passcode.slice(0, PASSCODE_MAX) : '' });
@@ -1015,6 +1019,7 @@ export function createWarTableUI({ container, store, art, callbacks = {} } = {})
     if (state.refresh || code !== room?.code || visitor !== guest) {
       if (state.room !== undefined) room = state.room;
       guest = visitor;
+      if (room?.maxPlayers > 1) pick.players = room.maxPlayers;
       armed = -1;
       if (state.refresh && (!selected || countWins() !== wins || store?.needsDoctrine?.())) resetView();
       refresh();

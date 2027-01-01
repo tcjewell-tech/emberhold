@@ -800,8 +800,10 @@ export async function startServer({
       const k = ws.slot >= 0 ? ws.slot % TEAM_SIZE : [launch.slot % TEAM_SIZE, 0, 1, 2, 3, 4].find((i) => !taken.includes(i));
       if (k === undefined) return deny(ws, 'full');
       if (ws.slot < 0) sit(rt, ws, k, ws.key);
-      // The room keeps who may be in it; the rest of the launch is the new mission's.
-      launchMission(rt, { ...launch, slot: launch.slot - launch.slot % TEAM_SIZE + k, maxPlayers: rt.campaign.maxPlayers, public: rt.rec.public });
+      // The room keeps its listing and passcode; the rest of the launch is the new mission's, with no fewer seats than players.
+      const maxPlayers = Math.max(launch.maxPlayers, summarizeRoom(rt.rec).players);
+      manager.updateConfig(rt.code, ws.key, { mutators: { maxPlayers } });
+      launchMission(rt, { ...launch, slot: launch.slot - launch.slot % TEAM_SIZE + k, maxPlayers, public: rt.rec.public });
       return tellRoom(rt);
     }
     if (!goodKey(m.key)) return deny(ws, 'key');

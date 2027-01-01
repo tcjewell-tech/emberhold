@@ -536,7 +536,7 @@ test('icons, manifest, social metadata, banners and splash art exist with declar
 test('the campaign wiring: packs before the auto-join, the next mission from the save, and a refusal in words', () => {
   const join = client.slice(client.indexOf('room?.campaign && slot < 0 && m.running'), client.indexOf("m.t === 'joined'"));
   assert.match(join, /campAsked = true;\s+campaignPacks\(\)\.then\([\s\S]*ws\.readyState !== 1[\s\S]*slot >= 0\) return;[\s\S]*t: 'join'/);
-  assert.match(client, /campaignStore\.launch\(nextMissionId\(campOutcome\?\.missionId\)\)/);
+  assert.match(client, /campaignStore\.launch\(nextMissionId\(campOutcome\?\.missionId\), \{ maxPlayers: room\.maxPlayers \}\)/);
   const denials = /const LAUNCH_DENIALS = \[(.*?)\]/.exec(client)[1].match(/\w+/g);
   assert.ok(denials.includes('rooms'));
   for (const why of denials) assert.ok(Object.hasOwn(CAMPAIGN_NOTES, why), `no words for ${why}`);
