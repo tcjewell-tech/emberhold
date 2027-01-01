@@ -614,12 +614,39 @@ test('a Solar Flare is told on its day, and is over at dusk', () => {
   assert.equal(nightEclipse({ phase: 'day', eclipse: null }), null);
 });
 
-test('the night an Ember fell in does not count as held', () => {
-  const held = new Function('s', 'seen', 'team', 'count', `return ${client.match(/held = (count\(.+?\)\)); \/\//)[1]};`), nights = (wave, winner, phase) => held({ wave, winner }, { phase }, 0, (n) => n);
-  assert.equal(nights(5, -1, 'night'), 4);
-  assert.equal(nights(1, -1, 'night'), 0);
-  assert.equal(nights(5, -1, 'day'), 5, 'lost to a raid by day: every night so far was held');
-  assert.equal(nights(5, 0, 'night'), 5, 'an Expedition stage is won at dawn, in the tick that ends its last night');
+test('the night an Ember fell in does not count as held, for any viewer', async () => {
+  const sim = await import('../public/sim.js'), { createExpedition, stagePlan, STAGE_NIGHTS } = await import('../public/expedition.js');
+  const held = new Function('s', 'team', 'seen', 'count', `return ${client.match(/held = (count\(.+?\)\)); \/\//)[1]};`);
+  const over = (wave, opts, end) => { // the nights each team's player reads, from the snapshot of a match played to its end by the sim
+    const g = sim.createGame(7, opts);
+    for (const T of g.teams.slice(1)) T.ember.hp = 0;
+    sim.step(g, []);
+    for (let n = 0; n < wave; n++) { sim.startDay(g); sim.startNight(g); }
+    end(g);
+    sim.step(g, []);
+    assert.equal(g.phase, 'over');
+    const shot = JSON.parse(sim.snapshot(g));
+    return [0, 1, 2].map((team) => held(shot, team, { phase: 'night' }, (n) => n));
+  };
+  const falls = (g) => { g.teams[0].ember.hp = 0; }, atDawn = (g) => { Object.assign(g, { spawn: [], enemies: [] }); };
+  assert.deepEqual(over(5, { endless: true }, falls), [4, 4, 4], 'the last Ember wins an endless match, and still did not hold its last night');
+  assert.deepEqual(over(1, { endless: true }, falls), [0, 0, 0]);
+  assert.deepEqual(over(5, { endless: true }, (g) => { sim.startDay(g); falls(g); }), [5, 5, 5], 'lost by day: every night so far was held');
+  assert.equal(over(STAGE_NIGHTS, stagePlan(createExpedition({ seed: 5 })).opts, atDawn)[0], STAGE_NIGHTS, 'an Expedition stage is won at dawn, in the tick that ends its last night');
+});
+
+test('on touch a Q is drawn down the aim that goes out with it', () => {
+  const at = client.indexOf('function sendInput('), source = client.slice(at, client.indexOf('\n/**', at));
+  const order = (auto, move) => { // the aim the cast was drawn with, and the one sent
+    const me = { aim: 0, known: false, sent() {} }, seen = [];
+    const names = { slot: 0, paused: false, theater: null, latest: { heroes: [{}] }, moveVec: () => move, cast: () => seen.push(me.aim), me, seq: 0, prefs: {}, targetInRange: () => false,
+      mouse: {}, pad: null, buildType: null, wheel: null, keys: new Set(), $: () => ({}), nearWreck: () => false, touch: { used: true }, botInput: () => auto, firing: false, ws: { readyState: 1 },
+      send: (m) => seen.push(m.aim), timeline: { aimTick: () => 0 } };
+    new Function(...Object.keys(names), `${source}; sendInput({ q: true });`)(...Object.values(names));
+    return seen;
+  };
+  assert.deepEqual(order({ fire: true, aim: -1.5 }, [0, 0]), [-1.5, -1.5], 'its target');
+  assert.deepEqual(order({ fire: false }, [0, 1]), [Math.PI / 2, Math.PI / 2], 'the way it walks');
 });
 
 test('a predicted Ricochet looks for its next target as far as the sim does, empowered too', async () => {

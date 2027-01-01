@@ -997,7 +997,7 @@ function onState(s) {
   if (s.endless && left === 1 && seen.left > 1 && s.teams[team].alive) say('Yours is the last Ember. Hold out as long as you can.');
   seen.left = left;
   if (s.phase === 'over' && seen.phase !== 'over') {
-    const count = (n) => `${n} ${n === 1 ? 'night' : 'nights'}`, nights = count(s.wave), held = count(s.winner === team || seen.phase === 'day' ? s.wave : Math.max(0, s.wave - 1)); // the night it fell in was not held
+    const count = (n) => `${n} ${n === 1 ? 'night' : 'nights'}`, nights = count(s.wave), held = count(s.timer > 0 ? s.wave : Math.max(0, s.wave - 1)); // the night it fell in was not held, whoever won: the clock stands at nothing all night, and dawn winds it up
     const played = Boolean(seen.phase); // only a match we saw being played counts
     $('result').textContent = s.citadel ? (s.winner === team ? 'The Citadel stands' : 'The Citadel has fallen') : s.winner < 0 ? 'No Ember survives' : `Team ${TEAMS[s.winner].name} ${s.endless ? 'held out longest' : 'wins'}`;
     const sub = [s.citadel ? `Citadel: your Ember held for ${held}` : s.endless ? `Endless mode: the last Ember held for ${held}` : s.winner === team ? 'Your Ember holds' : 'Your Ember is lost'];
@@ -1358,6 +1358,10 @@ function sendInput(extra) {
   if (slot < 0 || paused || theater) return; // a paused server reads no input: an order sent now would be shown and never happen; a replay playing takes the keys
   if (latest?.campaign?.cutscene) return; // a cutscene holds the match still: an order sent under it would be drawn and not happen
   const [mx, my] = moveVec();
+  // On touch the hero aims, fires and scavenges by itself, picking targets as the bots do, so thumbs are free to move and build.
+  const auto = touch.used && latest ? botInput(latest, slot, false) : null;
+  if (auto?.fire) me.aim = auto.aim; // before the cast: it is drawn down the aim that goes out
+  else if (auto && (mx || my)) me.aim = Math.atan2(my, mx); // nothing to shoot: face the way we walk
   if (extra?.q || extra?.r) cast(extra, mx, my); // before me.sent: a predicted Dash is part of where we say we were
   me.sent(++seq);
   const autoFire = prefs.autofire && latest && targetInRange(latest, latest.heroes[slot]);
@@ -1366,13 +1370,9 @@ function sendInput(extra) {
     const h = latest.heroes[slot], at = me.known ? { ...h, x: me.x, y: me.y } : h;
     if (nearWreck(latest, at) || nearWreck(latest, h)) use = true; // auto-scavenge on both web and touch
   }
-  if (touch.used && latest) {
-    // On touch the hero aims, fires and scavenges by itself, picking targets as the bots do, so thumbs are free to move and build.
-    const h = latest.heroes[slot], auto = botInput(latest, slot, false);
+  if (auto) {
     fire = auto.fire;
-    use = nearWreck(latest, h);
-    if (fire) me.aim = auto.aim;
-    else if (mx || my) me.aim = Math.atan2(my, mx); // nothing to shoot: face the way we walk
+    use = nearWreck(latest, latest.heroes[slot]);
   }
   firing = fire && ws.readyState === 1; // nothing fires on screen while the connection is down
   send({ t: 'input', seq, mx, my, aim: me.aim, use, aimTick: timeline.aimTick(), ...extra }); // aimTick: the tick we were drawing as we aimed, for the server's lag compensation

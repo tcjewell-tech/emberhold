@@ -36,9 +36,12 @@ test('tutorial tracks five interactive goals across snapshots without mutating p
   h.stats.scrap = 20;
   check(1);
   const at = { type: 'wall', cx: Math.floor(h.x / 40), cy: Math.floor(h.y / 40) };
-  addStruct(s, 'wall', 0, at.cx, at.cy);
+  const wall = addStruct(s, 'wall', 0, at.cx, at.cy);
+  wall.by = 3;
   check(1); // a teammate's Wall beside us is not ours
-  check(1, [{ ...at, tier: 2 }]); // nor is raising it
+  check(1, [at]); // nor where we ordered one too, if they were first
+  wall.by = 0;
+  check(1, [{ ...at, tier: 2 }]); // nor is raising one
   check(2, [at]);
   h.relics.push('salvager');
   check(3);
@@ -54,6 +57,18 @@ test('tutorial tracks five interactive goals across snapshots without mutating p
   check(5);
   assert.equal(evaluateTutorial(s, 5, progress).stepIndex, 0);
   assert.equal(evaluateTutorial(null, 0).done, false);
+});
+
+test('two teammates order the same Wall in one tick: only the one who built it ends the tutorial step', () => {
+  const s = createGame(2), [first, second] = s.heroes, spot = { type: 'wall', cx: Math.floor(first.x / 40) + 1, cy: Math.floor(first.y / 40) };
+  Object.assign(second, { x: first.x, y: first.y });
+  s.teams[0].scrap = 500;
+  step(s, [{ build: spot }, { build: spot }]);
+  const wall = structAt(s, spot.cx, spot.cy);
+  assert.equal(wall?.type, 'wall');
+  const ends = [0, 1].map((slot) => evaluateTutorial(s, slot, {}, [spot]).nextProgress.built);
+  assert.deepEqual(ends, [wall.by === 0, wall.by === 1]);
+  assert.ok(ends.includes(true));
 });
 
 test('tutorial credits an earlier dawn and a finished Core even after its ring is gone', () => {

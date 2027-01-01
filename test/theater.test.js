@@ -279,6 +279,7 @@ test('tutorialViewModel follows evaluateTutorial step by step to the completion 
   h.stats.scrap = 20;
   assert.match(next().hint, /Still missing: a defense/);
   const wall = addStruct(s, 'wall', 0, Math.floor(h.x / 40), Math.floor(h.y / 40));
+  wall.by = 0;
   vm = next([wall]);
   assert.equal(vm.currentId, 'relic_draft');
   assert.equal(vm.completed, 2);
