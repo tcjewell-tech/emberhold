@@ -316,7 +316,7 @@ function connect() {
       if (slot >= 0 && !(stood && frozen)) killFeed.observe(snaps.at(-2)?.s ?? null, m.s, teamOf(slot)); // our own match only, and not a paused one's repeats: those would replay the last change
       for (const p of pingTracker.ingestTeamPings(m.s.teams)) if (slot >= 0 && p.team === teamOf(slot) && p.by !== slot) sound.play(sliceById(p.kind)?.urgent ? 'PingUrgent' : 'Ping', 0.7);
       if (slot >= 0 && m.s.scenario === 'tutorial') {
-        const r = evaluateTutorial(m.s, slot, tutorialProgress);
+        const r = evaluateTutorial(m.s, slot, tutorialProgress, builder.list());
         tutorialProgress = r.nextProgress;
         const sig = JSON.stringify(r);
         if (sig !== tutorialSig) tutorialUI.update(r); // 30 snapshots a second, and nearly all of them say the same

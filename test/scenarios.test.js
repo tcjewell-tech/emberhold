@@ -16,9 +16,9 @@ test('tutorial tracks five interactive goals across snapshots without mutating p
   const s = createGame(2);
   const h = s.heroes[0];
   let progress = {};
-  function check(index) {
+  function check(index, orders) {
     const before = JSON.stringify([s, progress]);
-    const result = evaluateTutorial(s, 0, progress);
+    const result = evaluateTutorial(s, 0, progress, orders);
     assert.equal(JSON.stringify([s, progress]), before);
     assert.equal(result.totalSteps, 5);
     assert.equal(result.completedCount, index);
@@ -35,8 +35,11 @@ test('tutorial tracks five interactive goals across snapshots without mutating p
   h.sprintCd = 0;
   h.stats.scrap = 20;
   check(1);
-  addStruct(s, 'wall', 0, Math.floor(h.x / 40), Math.floor(h.y / 40));
-  check(2);
+  const at = { type: 'wall', cx: Math.floor(h.x / 40), cy: Math.floor(h.y / 40) };
+  addStruct(s, 'wall', 0, at.cx, at.cy);
+  check(1); // a teammate's Wall beside us is not ours
+  check(1, [{ ...at, tier: 2 }]); // nor is raising it
+  check(2, [at]);
   h.relics.push('salvager');
   check(3);
   s.core = { x: h.x, y: h.y, team: -1, prog: 0 };
@@ -361,7 +364,14 @@ test('tutorial guide selects the closest live wreck, then points back to the Emb
   result.guide.target.x = 1;
   assert.equal(s.wrecks[1].x, h.x + 35);
   h.stats.scrap++;
-  assert.equal(evaluateTutorial(s, 0, result.nextProgress).guide.action, 'build');
+  const build = evaluateTutorial(s, 0, result.nextProgress).guide;
+  assert.equal(build.action, 'build');
+  assert.match(build.hint, /missing: a defense/);
+  const only = { moved: true, sprinted: true, built: true };
+  h.stats.scrap--;
+  assert.match(evaluateTutorial(s, 0, only).guide.hint, /missing: a salvage/);
+  s.wrecks = [];
+  assert.match(evaluateTutorial(s, 0, only).guide.hint, /No wrecks/);
 });
 
 test('minimal sandbox worlds can use phase transitions and spawn without a global id counter', () => {

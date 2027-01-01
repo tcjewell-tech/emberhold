@@ -27,7 +27,9 @@ function clearedNight(s) {
 
 // The caller carries nextProgress from observation to observation. Record
 // achievements even out of order so the player can learn while exploring.
-function observeTutorial(s, slot, past) {
+// orders: the structures this player has ordered (the build predictor's list).
+// A structure carries no builder, so it is theirs when it stands where they ordered it.
+function observeTutorial(s, slot, past, orders = []) {
   const h = s?.heroes?.[slot];
   if (!h) return { ...past };
   const team = s.teams?.[h.team];
@@ -36,9 +38,8 @@ function observeTutorial(s, slot, past) {
   const sprinted = past.sprinted || h.sprint > 0 || h.sprintCd > 0;
   const moved = past.moved || distance(h, origin) >= 32 || stats.distance >= 32;
   const scavenged = past.scavenged || stats.scavenged > 0 || stats.scrap > 0;
-  const built = past.built || stats.builds > 0 || (s.structs ?? []).some(st =>
-    st.team === h.team && !st.dead && !(st.ttl > 0) &&
-    (st.owner == null ? distance(st, h) <= sim.BUILD_RANGE + 16 : st.owner === slot));
+  const built = past.built || orders.some(o => (o.tier ?? 1) === 1 && (s.structs ?? []).some(st =>
+    st.team === h.team && !st.dead && st.type === o.type && st.cx === o.cx && st.cy === o.cy));
   const drafted = past.drafted || h.relics?.length > 0;
   const captured = past.captured || team?.coreBuff > 0 || stats.captures > 0 || inContest(s, h);
   const survived = !!(past.survived || (hasEmber(team) && clearedNight(s) >= 1));
@@ -70,7 +71,7 @@ export const TUTORIAL_STEPS = Object.freeze([
   lesson(
     1, 'scavenge_build', 'From scrap to shelter',
     'Salvage a wreck and build a permanent defense.',
-    'Stand by a wreck and hold F until the bar fills. Place a Wall nearby.',
+    'Stand by a wreck and hold F until the ring fills, then place a Wall near your Ember. Only the hero who fills it first is paid, so be quick.',
     'wall',
     p => p.scavenged && p.built,
   ),
@@ -114,7 +115,10 @@ function tutorialGuide(s, slot, step, progress) {
       };
     case 'scavenge_build': {
       if (progress.scavenged) {
-        return { action: 'build', progress: 0.5, target: point(home) };
+        return {
+          action: 'build', progress: 0.5, target: point(home),
+          hint: 'Your salvage is done. Still missing: a defense you place yourself, such as a Wall near your Ember.',
+        };
       }
       const wrecks = (s.wrecks ?? []).filter(w => !w.dead);
       wrecks.sort((a, b) => distance(a, h) - distance(b, h) ||
@@ -124,6 +128,9 @@ function tutorialGuide(s, slot, step, progress) {
         action: 'scavenge',
         progress: (Number(progress.built) + channel) / 2,
         target: point(wrecks[0]),
+        hint: !wrecks.length ? 'No wrecks are left right now. More come with each night: salvage one yourself.'
+          : progress.built ? 'Your defense is done. Still missing: a salvage of your own. If a teammate empties a wreck first, go to another one.'
+            : undefined,
       };
     }
     case 'relic_draft':
@@ -147,9 +154,9 @@ function tutorialGuide(s, slot, step, progress) {
   }
 }
 
-export function evaluateTutorial(state, slot, progress = {}) {
+export function evaluateTutorial(state, slot, progress = {}, orders = []) {
   const prior = progress?.slot === slot || progress?.slot == null ? progress ?? {} : {};
-  const nextProgress = observeTutorial(state, slot, prior);
+  const nextProgress = observeTutorial(state, slot, prior, orders);
   const steps = TUTORIAL_STEPS.map(step => ({
     ...step,
     completed: step.check(state, slot, nextProgress),

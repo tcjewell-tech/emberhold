@@ -242,7 +242,7 @@ export function tutorialViewModel(evalResult) {
     currentId: current?.id ?? null,
     title: current?.title ?? 'Tutorial complete',
     objective: current?.objective ?? 'You know the basics. Try a challenge next.',
-    hint: current?.hint ?? '',
+    hint: guide?.hint ?? current?.hint ?? '', // the guide's own says which half of a step is missing
     stepPct: Math.round(clamp(finite(guide?.progress), 0, 1) * 100),
   };
 }

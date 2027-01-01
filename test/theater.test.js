@@ -242,8 +242,8 @@ test('tutorialViewModel follows evaluateTutorial step by step to the completion 
   const s = createGame(2);
   const h = s.heroes[0];
   let progress = {};
-  const next = () => {
-    const result = evaluateTutorial(s, 0, progress);
+  const next = (orders) => {
+    const result = evaluateTutorial(s, 0, progress, orders);
     progress = result.nextProgress;
     return tutorialViewModel(result);
   };
@@ -257,8 +257,9 @@ test('tutorialViewModel follows evaluateTutorial step by step to the completion 
   assert.equal(vm.currentId, 'scavenge_build');
   assert.equal(vm.hint, TUTORIAL_STEPS[1].hint);
   h.stats.scrap = 20;
-  addStruct(s, 'wall', 0, Math.floor(h.x / 40), Math.floor(h.y / 40));
-  vm = next();
+  assert.match(next().hint, /Still missing: a defense/);
+  const wall = addStruct(s, 'wall', 0, Math.floor(h.x / 40), Math.floor(h.y / 40));
+  vm = next([wall]);
   assert.equal(vm.currentId, 'relic_draft');
   assert.equal(vm.completed, 2);
 
