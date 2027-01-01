@@ -1285,8 +1285,10 @@ test('a host whose line dropped at the rules comes back to a full vote, and play
   await full;
   assert.equal(games.length, 1);
   const back = await connect(port);
-  back.send({ t: 'joinRoom', code, key: 'h' });
+  back.send({ t: 'join', slot: 7, code, key: 'h' }); // asking for another seat as they come: they have their old one, and only that
   assert.equal((await back.next(isJoined)).slot, 0);
+  assert.equal((await back.first(isDenied)).reason, 'seated');
+  assert.deepEqual((await back.first((m) => isLobby(m) && m.info?.status === 'playing')).info.seats.map((s) => s.slot), [0, 1, 2, 3, 4]);
   assert.equal(games.length, 2);
   await Promise.all([back, ...all.slice(1)].map((c) => c.close()));
 });

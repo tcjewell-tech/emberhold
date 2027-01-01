@@ -1006,6 +1006,7 @@ export async function startServer({
     if (ws.slot >= 0 && !waiting(ws.rt)) return deny(ws, 'seated');
     if (back && !back.startsWith(boot)) return deny(ws, 'restarted');
     if (request.code !== undefined && formatRoomCode(request.code) !== ws.rt.code && !enterRoom(ws, request)) return;
+    if (ws.slot >= 0 && !waiting(ws.rt)) return deny(ws, 'seated'); // a host's way in may have begun the match a full vote waited for, with them in it
     const rt = ws.rt, game = ended(rt) && !back ? null : rt.game;
     if (rt.draft) return deny(ws, ws.slot >= 0 ? 'seated' : 'draft'); // back in the seat they draft in (redraft); a newcomer watches, and gets one when the match starts
     key = rt === main ? (typeof key === 'string' ? key.slice(0, 64) : '') : ws.key; // in a room, the key it was let in with
