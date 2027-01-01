@@ -607,6 +607,21 @@ test('a Shockwave and a Surge are drawn in the shape the sim hits: an Aspect\'s 
   }
 });
 
+test('a Solar Flare is told on its day, and is over at dusk', () => {
+  const nightEclipse = new Function(`return ${client.match(/const nightEclipse = (.+?);\r?\n/)[1]};`)();
+  assert.equal(nightEclipse({ phase: 'night', eclipse: 'solar_flare' }), null);
+  assert.equal(nightEclipse({ phase: 'night', eclipse: 'iron_tide' }), 'iron_tide');
+  assert.equal(nightEclipse({ phase: 'day', eclipse: null }), null);
+});
+
+test('the night an Ember fell in does not count as held', () => {
+  const held = new Function('s', 'seen', 'team', 'count', `return ${client.match(/held = (count\(.+?\)\)); \/\//)[1]};`), nights = (wave, winner, phase) => held({ wave, winner }, { phase }, 0, (n) => n);
+  assert.equal(nights(5, -1, 'night'), 4);
+  assert.equal(nights(1, -1, 'night'), 0);
+  assert.equal(nights(5, -1, 'day'), 5, 'lost to a raid by day: every night so far was held');
+  assert.equal(nights(5, 0, 'night'), 5, 'an Expedition stage is won at dawn, in the tick that ends its last night');
+});
+
 test('a predicted Ricochet looks for its next target as far as the sim does, empowered too', async () => {
   const S = await import('../public/sim.js');
   const range = new Function('sh', 'def', 'h', 'RELICS', 'isEmpowered', `return ${client.match(/const range = (sh\.bounces > .+?);\r?\n/)[1]};`);

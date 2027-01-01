@@ -770,7 +770,8 @@ function hear(s) {
       else if (s.phase === 'over' && !s.campaign) sound.stinger(s.winner === team); // Victory or Defeat (a mission has its own, among its cues)
     }
     // On a mission's held day a fire may burn low by itself: with nothing near it, nobody is attacking.
-    const attacked = ember.hp < heard.hp && !(s.campaign?.clock === 'held' && !s.enemies.some((e) => Math.hypot(e.x - ember.x, e.y - ember.y) < 600));
+    // And the health of a match or a connection that is over says nothing about this one's (juice, below, notes the change).
+    const attacked = s.t >= prevT && !reconnected && ember.hp < heard.hp && !(s.campaign?.clock === 'held' && !s.enemies.some((e) => Math.hypot(e.x - ember.x, e.y - ember.y) < 600));
     if (attacked && now > heard.hitAt + 900) {
       heard.hitAt = now;
       sound.play('Ember hit', 0.8);
@@ -917,14 +918,17 @@ function badge(text, ms = 4000, cls = '') {
   b.timer = setTimeout(() => b.remove(), ms);
 }
 
-/** How a March was won or lost, for the end screen: its headline and the line under it. */
-function marchResult(s, nights) {
+/** How a March was won or lost, for the end screen: its headline and the line under it. nights: how long it lasted; held: without the night it was lost in. */
+function marchResult(s, nights, held) {
   const M = s.march, how = marchEnd(s)?.how, name = TEAMS[s.winner]?.name;
-  if (s.citadel) return how === 'home' ? ['The Ember is home', `Cradle March: hauled home after ${nights}`] : ['The Cradle is broken', `Cradle March: it held for ${nights}`];
+  if (s.citadel) return how === 'home' ? ['The Ember is home', `Cradle March: hauled home after ${nights}`] : ['The Cradle is broken', `Cradle March: it held for ${held}`];
   if (how === 'home') return [`Team ${name} wins`, `They hauled the Cradle home after ${nights}`];
   if (s.winner < 0) return ['Nobody takes the Ember home', `The Cradle stood in the middle after ${nights}: a draw`];
   return [`Team ${name} wins`, `After ${nights} the Cradle stood on their leg, ${Math.round((M.along / MARCH.leg) * 100)}% of the way home`];
 }
+
+/** The Eclipse that lies on this night, if any: a Solar Flare keeps its name until dawn, but it was over at dusk. */
+const nightEclipse = (s) => (s.phase === 'night' && s.eclipse !== 'solar_flare' ? s.eclipse : null);
 
 /** React to changes between snapshots: phase banners, fallen teams, the end screen. */
 function onState(s) {
@@ -932,10 +936,12 @@ function onState(s) {
   const team = teamOf(slot), first = !seen.phase;
   if (hudKey(s) !== hudKind) setupHud(); // a new match may give this seat another hero, or be a March
   if (s.phase !== seen.phase || s.wave !== seen.wave) {
-    if (s.expedition && s.phase !== 'over') say(`${stageLabel(s)}: ${s.phase === 'day' ? 'scavenge and build' : s.eclipse ? ECLIPSES[s.eclipse].text : 'defend your Ember'}`);
-    else if (s.phase === 'night') say(s.eclipse ? `Night ${s.wave}, ${ECLIPSES[s.eclipse].name}: ${ECLIPSES[s.eclipse].text}` : `Night ${s.wave}: defend ${s.march ? 'the Cradle' : 'your Ember'}`);
+    const eclipse = ECLIPSES[s.solar ? 'solar_flare' : nightEclipse(s)]; // a Solar Flare is told on its day, any other at its dusk
+    if (s.expedition && s.phase !== 'over') say(`${stageLabel(s)}: ${eclipse ? eclipse.text : s.phase === 'day' ? 'scavenge and build' : 'defend your Ember'}`);
+    else if (eclipse && s.phase !== 'over') say(`${s.phase === 'night' ? `Night ${s.wave}` : `Day ${s.wave + 1}`}, ${eclipse.name}: ${eclipse.text}`);
+    else if (s.phase === 'night') say(`Night ${s.wave}: defend ${s.march ? 'the Cradle' : 'your Ember'}`);
     else if (s.phase === 'day') say(s.march ? `Day ${s.wave + 1}: haul the Cradle home` : s.citadel ? `Day ${s.wave + 1}: scavenge and build` : `Day ${s.wave + 1}: scavenge, build, raid`);
-    if (s.phase === 'night' && s.eclipse) badge(`Eclipse dusk: ${ECLIPSES[s.eclipse].name}`);
+    if (s.phase === 'night' && eclipse) badge(`Eclipse dusk: ${eclipse.name}`);
   }
   const call = s.teams[team].ping; // a teammate's call shows here as our own does
   if (call && call.ttl > (seen.call ?? 0)) badge(CALLS[call.kind], call.ttl * 1000); // its clock has gone up, not down: made, or made again
@@ -956,10 +962,11 @@ function onState(s) {
   if (s.endless && left === 1 && seen.left > 1 && s.teams[team].alive) say('Yours is the last Ember. Hold out as long as you can.');
   seen.left = left;
   if (s.phase === 'over' && seen.phase !== 'over') {
-    const nights = `${s.wave} ${s.wave === 1 ? 'night' : 'nights'}`, played = Boolean(seen.phase); // only a match we saw being played counts
+    const count = (n) => `${n} ${n === 1 ? 'night' : 'nights'}`, nights = count(s.wave), held = count(s.winner === team || seen.phase === 'day' ? s.wave : Math.max(0, s.wave - 1)); // the night it fell in was not held
+    const played = Boolean(seen.phase); // only a match we saw being played counts
     $('result').textContent = s.citadel ? (s.winner === team ? 'The Citadel stands' : 'The Citadel has fallen') : s.winner < 0 ? 'No Ember survives' : `Team ${TEAMS[s.winner].name} ${s.endless ? 'held out longest' : 'wins'}`;
-    const sub = [s.citadel ? `Citadel: your Ember held for ${nights}` : s.endless ? `Endless mode: the last Ember fell after ${nights}` : s.winner === team ? 'Your Ember holds' : 'Your Ember is lost'];
-    if (s.march) [$('result').textContent, sub[0]] = marchResult(s, nights);
+    const sub = [s.citadel ? `Citadel: your Ember held for ${held}` : s.endless ? `Endless mode: the last Ember fell after ${nights}` : s.winner === team ? 'Your Ember holds' : 'Your Ember is lost'];
+    if (s.march) [$('result').textContent, sub[0]] = marchResult(s, nights, held);
     if (s.stake > 0) sub.push(STAKES[s.stake].name);
     if (s.daily) { // the Daily Run: the furthest night this computer reached in that day's match
       const best = dailyBest(s.daily), beaten = played && s.wave > best;
@@ -1009,7 +1016,7 @@ function hud() {
   // standard one says so in a short tag at the line's end (its Ember Stake, Citadel, the Daily Run), spelled out in the tooltip.
   const tags = [s.stake > 0 && `S${s.stake}`, s.citadel && !s.expedition && 'CIT', s.march && 'MARCH', s.daily && 'DAILY'].filter(Boolean).join(' ').replace(/^CIT$/, 'CITADEL'), tag = tags && ` · ${tags}`;
   $('phase').title = [s.stake > 0 && STAKES[s.stake].name, s.expedition ? 'Expedition' : s.citadel && 'Citadel', s.march && 'Cradle March', s.daily && `Daily Run ${s.daily}`].filter(Boolean).join(' · ');
-  $('phaseInfo').textContent = s.phase === 'night' ? (s.eclipse ? `${ECLIPSES[s.eclipse].name} · ${left} left` : tags ? `${left} left${tag}` : `${left} AI ${left === 1 ? 'enemy' : 'enemies'} left`)
+  $('phaseInfo').textContent = s.phase === 'night' ? (nightEclipse(s) ? `${ECLIPSES[s.eclipse].name} · ${left} left` : tags ? `${left} left${tag}` : `${left} AI ${left === 1 ? 'enemy' : 'enemies'} left`)
     : s.phase === 'day' ? (s.campaign?.clock === 'held' ? (tags ? `Day held${tag}` : 'The day holds') : tags ? `${tags.length > 6 ? 'Dusk' : 'Night in'} ${Math.ceil(s.timer)}s${tag}` : `Night falls in ${Math.ceil(s.timer)}s`) : ''; // with all three tags the line is cut to 23 letters: the top panel stays inside the HUD's 12%
 
   if (s.march) {
@@ -1035,11 +1042,11 @@ function hud() {
     const row = $('squad').children[k], o = s.heroes[i];
     row.classList.toggle('down', !o.alive);
     row.title = who(i) === 'Bot' ? 'Played by a bot' : 'Played by a player';
-    row.children[1].textContent = o.out ? 'out' : o.alive ? `R ${Math.floor(o.ult)}%` : `down ${Math.ceil(o.respawn)}s`;
+    row.children[1].textContent = o.out ? 'out' : o.alive ? `R ${Math.floor(o.ult)}%` : o.respawn > 99 ? 'down' : `down ${Math.ceil(o.respawn)}s`; // a mission's story can keep a hero down for good
     width(row, o.hp / o.max);
   });
 
-  $('meHp').textContent = h.out ? 'Out' : h.alive ? `${Math.ceil(h.hp)}/${h.max}${h.shieldMax ? ` +${Math.ceil(h.shield)}` : ''}` : `Back in ${Math.ceil(h.respawn)}s`;
+  $('meHp').textContent = h.out ? 'Out' : h.alive ? `${Math.ceil(h.hp)}/${h.max}${h.shieldMax ? ` +${Math.ceil(h.shield)}` : ''}` : h.respawn > 99 ? 'Down' : `Back in ${Math.ceil(h.respawn)}s`;
   width($('hp'), h.hp / h.max);
   // Under the health bar: the Relics we carry, the Duo Synergies they make, and what is on us for a few seconds.
   const worn = [...['rush', 'fury'].filter((k) => h[k] > 0).map((k) => `${POWERUPS[k].name} ${Math.ceil(h[k])}s`), ...(h.chill > 0 ? ['Chilled'] : []), ...(h.burn > 0 ? ['Burning'] : []), ...(h.root > 0 || h.snared > 0 ? ['Rooted'] : []), ...(h.streak >= 3 ? [`Streak ${h.streak}`] : [])];
