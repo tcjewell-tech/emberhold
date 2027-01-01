@@ -1113,6 +1113,11 @@ test('only the host configures or kicks; the crown passes on when the host leave
   const configured = await guest.next((m) => isLobby(m) && m.info.name === 'Keep Two', 'the new rules');
   assert.equal(configured.info.mutators.dayLength, 40);
 
+  host.send({ t: 'roomConfig', mutators: { maxPlayers: 1 } });
+  assert.equal((await host.next(isDenied)).reason, 'crowd', 'two are in the room');
+  host.send({ t: 'roomConfig', name: '' });
+  assert.equal((await host.next(isDenied)).reason, 'bad');
+
   host.send({ t: 'join', slot: 0 });
   guest.send({ t: 'join', slot: AMBER_DART });
   const over = await guest.next((m) => isState(m) && m.s.phase === 'over' && m.humans[AMBER_DART], 'the first match to end');
@@ -1431,6 +1436,77 @@ test('challenges and the sandbox get solo rooms; sandbox commands run only for t
   await Promise.all([p1.close(), p2.close()]);
 });
 
+test('a challenge keeps its player in its own hero\'s seat, whichever they come back to', async (t) => {
+  const { port } = await withServer(t);
+  const a = await connect(port);
+  a.send({ t: 'startScenario', id: 'zero_turrets', key: 'a' });
+  assert.equal((await a.next(isJoined)).slot, 3);
+  a.send({ t: 'leave' });
+  await a.next((m) => m.t === 'left');
+  a.send({ t: 'join', slot: 0, key: 'a' });
+  assert.equal((await a.next(isJoined)).slot, 3, 'in a new match');
+  await a.close();
+});
+
+test('a sandbox holds a late wave back, so that one room does not slow the rest', async (t) => {
+  let game;
+  const { port } = await withServer(t, { newGame: (seed, opts) => (game = createGame(seed, opts)) });
+  const a = await connect(port);
+  a.send({ t: 'startScenario', id: 'sandbox', key: 'a' });
+  await a.next(isJoined);
+  for (const T of game.teams) T.ember.hp = T.ember.max = 1e9;
+  a.send({ t: 'sandboxCmd', cmd: { id: 'jump_wave', wave: 999 } });
+  assert.equal((await a.next((m) => m.t === 'sandboxResult')).ok, true);
+  const all = game.spawn.length, until = game.t + 1.5;
+  assert.ok(all > 2000, `${all} to come`);
+  let most = 0;
+  while (game.t < until) {
+    await a.next(isState, 'play', 10000);
+    most = Math.max(most, game.enemies.length);
+  }
+  assert.ok(most > 20 && most <= 512, `${most} on the field`);
+  assert.ok(game.spawn.length > all / 2, 'the rest still waits');
+  for (let n = 0; n < 130; n++) a.send({ t: 'sandboxCmd', cmd: 'heal_all' });
+  assert.equal((await a.next((m) => m.t === 'error')).error, 'busy');
+  await a.close();
+});
+
+test('one key holds one seat: a second connection with it takes the first one\'s place', async (t) => {
+  const { port } = await withServer(t);
+  const a = await connect(port), b = await connect(port);
+  a.send({ t: 'createRoom', key: 'k' });
+  const { code } = (await a.next(isRoomJoined)).room;
+  a.send({ t: 'join', slot: 0 });
+  await a.next(isJoined);
+  const gone = new Promise((resolve) => a.ws.addEventListener('close', resolve));
+  b.send({ t: 'joinRoom', code, key: 'k' });
+  await b.next(isRoomJoined);
+  b.send({ t: 'join', slot: 1 });
+  await b.next(isJoined);
+  await gone;
+  const { humans } = await b.next(isState);
+  assert.deepEqual(humans.flatMap((h, i) => (h ? [i] : [])), [1]);
+  await b.close();
+});
+
+test('a room of one stands still while its player is away, and is theirs again with the same key', async (t) => {
+  const { port } = await withServer(t, { grace: 5 });
+  const a = await connect(port);
+  a.send({ t: 'startScenario', id: 'tutorial', key: 'a' });
+  const { room } = await a.next(isRoomJoined), { slot } = await a.first(isJoined);
+  const { match } = await a.first((m) => isLobby(m) && m.info?.code === room.code && m.match);
+  a.send({ t: 'pause' });
+  const { s } = await a.next((m) => isState(m) && m.paused);
+  await a.close();
+  await new Promise((r) => setTimeout(r, 300));
+  const b = await connect(port);
+  b.send({ t: 'join', slot, key: 'a', match, code: room.code });
+  assert.equal((await b.next(isJoined)).slot, slot);
+  const back = await b.next((m) => isState(m) && m.s.scenario === 'tutorial');
+  assert.deepEqual([back.paused, back.s.t], [true, s.t]);
+  await b.close();
+});
+
 test('a forged challenge is read by the server from its code, played solo and never ranked', async (t) => {
   let match;
   const { port } = await withServer(t, { newGame: (seed, opts) => (match = createGame(seed, opts)) });
@@ -1584,6 +1660,15 @@ test('a Daily Run is ranked and the board is written to disk atomically, survive
   await c.next((m) => isState(m) && m.s.phase === 'over' && m.s.daily === date, 'the easy run to end');
   assert.deepEqual((await getJson(easy.port, `/api/leaderboard?board=${board}`)).body.entries, []);
   await c.close();
+
+  // Nor is a Citadel, which has one team. Another map cannot be asked for.
+  const lone = await withServer(t, { newGame: (seed, opts) => { const g = createGame(seed, opts); g.teams[0].ember.hp = 0; return g; } });
+  const d = await connect(lone.port);
+  d.send({ t: 'join', slot: 0, daily: date, citadel: true, map: 'caldera', mutators: { map: 'caldera' } });
+  const { s: day } = await d.next((m) => isState(m) && m.s.phase === 'over' && m.s.daily === date, 'the Citadel to end');
+  assert.equal(day.map, createGame(1).map, 'the day has one map');
+  assert.deepEqual((await getJson(lone.port, `/api/leaderboard?board=${board}`)).body.entries, []);
+  await d.close();
 
   const second = await withServer(t, { leaderboardPath: path });
   const loaded = await getJson(second.port, `/api/leaderboard?board=${board}`);
@@ -1815,9 +1900,10 @@ test('a draft goes on past a dropped player, a late joiner gets a seat after it,
   assert.equal(Math.floor(slot / TEAM_SIZE), 1, 'on a team with the fewest players');
   await host.first((m) => isState(m) && m.s.phase === 'over', 'the first match to end');
 
-  host.send({ t: 'rematchVote' });
-  const again = host.next((m) => m.t === 'draft' && m.view?.phase === 'map', 'a new draft');
   late.send({ t: 'rematchVote' });
-  await again;
-  await Promise.all([host.close(), late.close()]);
+  await late.next((m) => isLobby(m) && m.info.rematch.votes === 1, 'the vote');
+  const again = late.next((m) => m.t === 'draft' && m.view?.phase === 'map', 'a new draft');
+  await host.close();
+  assert.deepEqual(Object.keys((await again).view.players), [String(slot)], 'the player whose line dropped is not in it');
+  await late.close();
 });

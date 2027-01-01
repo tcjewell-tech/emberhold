@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HEROES } from '../public/sim.js';
-import { createTimeline, createPredictor, createGunPredictor, createBuildPredictor, createFxPredictor, createRemovePredictor, createHiddenFireClock } from '../public/net.js';
+import { createTimeline, createPredictor, createGunPredictor, createBuildPredictor, createFxPredictor, createRemovePredictor, createHiddenFireClock, storeSeat, takeStoredSeat } from '../public/net.js';
 
 // ---------------------------------------------------------------- timeline
 
@@ -524,4 +524,21 @@ test('the hidden-tab fire clock keeps the gun\'s beat and never bursts after a l
   assert.ok(doubled === 80 || doubled === 81, `twice as fast under a multiplier: ${doubled}`);
   fast.setRate(0);
   assert.equal(fast.tick(1000), 0, 'no rate, no shots');
+});
+
+test('a seat left behind by a page is taken over once, soon after, and only whole', () => {
+  const box = new Map(), storage = { getItem: (k) => box.get(k) ?? null, setItem: (k, v) => box.set(k, v), removeItem: (k) => box.delete(k) };
+  const seat = { key: '1-2-3-4', slot: 2, match: 'm', room: 'ABCD', menu: 'Campaign' };
+  storeSeat(storage, seat, 1000);
+  assert.deepEqual(takeStoredSeat(storage, 2000), { ...seat, at: 1000 });
+  assert.equal(takeStoredSeat(storage, 2000), null, 'a second tab does not find it');
+  storeSeat(storage, seat, 1000);
+  assert.equal(takeStoredSeat(storage, 1_000_000), null, 'too late');
+  for (const bad of [{ ...seat, key: '' }, { ...seat, slot: '2' }, { ...seat, room: 7 }]) {
+    storeSeat(storage, bad, 1000);
+    assert.equal(takeStoredSeat(storage, 1000), null);
+  }
+  storeSeat(storage, null, 1000);
+  assert.equal(box.size, 0, 'nothing to keep');
+  assert.equal(takeStoredSeat({ getItem() { throw new Error('blocked'); } }), null);
 });

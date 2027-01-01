@@ -351,3 +351,22 @@ export function createUnpacker(onMessage) {
   })().catch(() => {}); // a broken stream means a dead connection, which reconnects anyway
   return (data) => writer.write(new Uint8Array(data)).catch(() => {});
 }
+
+const SEAT_KEY = 'emberhold-seat';
+const SEAT_TIME = 120_000; // ms a seat left behind is asked for again: the server keeps an empty match a minute
+/**
+ * Our seat in a room ({ key, slot, match, room, menu }) for this browser's next page: a reload, Back and Forward, or the tab closed and the
+ * game opened again. storage: localStorage, which no other player can read. Write it only as the page goes, and take it out as the
+ * next one comes: while a page lives its key is not there to be found, so a second tab cannot push the first one out of its seat.
+ */
+export function storeSeat(storage, seat, now = Date.now()) {
+  try { if (seat) storage.setItem(SEAT_KEY, JSON.stringify({ ...seat, at: now })); } catch { /* not remembered */ }
+}
+/** The seat the last page to go left behind, or null. It is there only once. */
+export function takeStoredSeat(storage, now = Date.now()) {
+  try {
+    const seat = JSON.parse(storage.getItem(SEAT_KEY));
+    storage.removeItem(SEAT_KEY);
+    return Number.isInteger(seat?.slot) && Math.abs(now - seat.at) < SEAT_TIME && ['key', 'match', 'room'].every((k) => typeof seat[k] === 'string' && seat[k]) ? seat : null;
+  } catch { return null; }
+}

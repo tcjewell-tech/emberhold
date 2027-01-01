@@ -679,7 +679,7 @@ function cleanCampaign(value) {
       missions[id] = { medal: medalName(m.medal), clears: integer(m.clears, 0, MAX_INT), best: integer(m.best, 0, MAX_INT), ironVow: m.ironVow === true, paid: integer(m.paid, 0, MAX_INT) };
     }
     return {
-      name: label(slot.name, 24), difficulty: identifier(slot.difficulty), travelerPack: slot.travelerPack === true,
+      name: label(slot.name, 24), born: integer(slot.born, 0, 2 ** 32), difficulty: identifier(slot.difficulty), travelerPack: slot.travelerPack === true,
       salvage: integer(slot.salvage, 0, MAX_INT), missions, records: ids(slot.records), upgrades: ids(slot.upgrades),
       vault: ids(slot.vault), equipped: ids(slot.equipped), pack: ids(slot.pack), doctrine: ids([slot.doctrine])[0] ?? null,
     };

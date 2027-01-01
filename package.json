@@ -14,7 +14,7 @@
     "bundle": "node scripts/bundle-review.mjs"
   },
   "dependencies": {
-    "ws": "^8.22.2"
+    "ws": "^8.23.4"
   },
   "engines": {
     "node": ">=24.2"

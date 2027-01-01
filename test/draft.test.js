@@ -41,6 +41,7 @@ test('out of turn, banned and repeated heroes are refused', () => {
   assert.equal(draftAct(d, first, { type: 'lock', kind: HERO_IDS[0], aspect: 99 }), false);
   assert.ok(lock(d, HERO_IDS[0]));
   assert.equal(lock(d, HERO_IDS[0]), false, 'already banned');
+  assert.equal(draftAct(d, other, { type: 'choose', kind: HERO_IDS[0] }), false, 'nor pointed at, or a ban that times out is wasted on it');
   assert.ok(lock(d, HERO_IDS[1]));
   assert.equal(lock(d, HERO_IDS[1]), false, 'banned for everybody');
   assert.ok(lock(d, HERO_IDS[2]));

@@ -1381,7 +1381,7 @@ function cleanSlot(raw) {
   }
   const upgrades = known(raw.upgrades, HOLD_UPGRADE_IDS), vault = known(raw.vault, sim.RELIC_IDS);
   return {
-    name: line(raw.name, 24) || 'Keeper', difficulty: difficultyId(raw.difficulty),
+    name: line(raw.name, 24) || 'Keeper', born: whole(raw.born, 0, 2 ** 32), difficulty: difficultyId(raw.difficulty),
     travelerPack: raw.travelerPack === true, salvage: count(raw.salvage), missions, records: known(raw.records, ALL_RECORDS), upgrades, vault,
     equipped: known(raw.equipped, vault, vaultSize(upgrades)), pack: known(raw.pack, PACK_IDS),
     doctrine: missions[DOCTRINE_FROM] && DOCTRINE_IDS.includes(raw.doctrine) ? raw.doctrine : null,
@@ -1407,16 +1407,28 @@ function mergeSlots(a, b) {
 
 /**
  * The player's campaign saves. storage: something with localStorage's getItem and setItem; without one it still works and
- * forgets. Every method that changes something saves at once. `slot` below is the active one; null when it is empty.
+ * forgets. Every method that changes something takes in what other tabs have saved (sync), then saves at once. `slot` below
+ * is the active one; null when it is empty.
  */
 export function createCampaignStore(storage) {
   if (storage === undefined) try { storage = globalThis.localStorage; } catch { /* not allowed to look: do without */ }
-  let data;
-  try {
-    const text = storage.getItem(CAMPAIGN_KEY);
-    data = cleanSave(typeof text === 'string' && text.length <= SAVE_MAX ? JSON.parse(text) : null);
-  } catch { data = cleanSave(null); }
-  const save = () => { try { storage.setItem(CAMPAIGN_KEY, JSON.stringify(data)); } catch { /* not remembered */ } };
+  const read = () => {
+    try {
+      const text = storage.getItem(CAMPAIGN_KEY);
+      return typeof text === 'string' && text.length <= SAVE_MAX ? cleanSave(JSON.parse(text)) : null;
+    } catch { return null; }
+  };
+  let data = read() ?? cleanSave(null), kept = true; // kept: the storage took our last write, so what it holds is no older than what we know
+  const save = () => { try { storage.setItem(CAMPAIGN_KEY, JSON.stringify(data)); kept = true; } catch { kept = false; } };
+  /**
+   * Takes in what another tab has saved since, so a write changes only what it is asked to. Which slot is active stays this
+   * tab's own. False if slot `index` no longer holds the campaign this tab knew (erased, or another begun there): it is not ours to change.
+   */
+  function sync(index = data.active) {
+    const born = data.slots[index]?.born, disk = kept ? read() : null;
+    if (disk) data = { ...disk, active: data.active };
+    return data.slots[index]?.born === born;
+  }
   const slot = () => data.slots[data.active];
   const copy = v => structuredClone(v);
   const points = o => Object.values(o.missions).reduce((n, m) => n + MEDALS.indexOf(m.medal), 0);
@@ -1460,27 +1472,28 @@ export function createCampaignStore(storage) {
     list: () => data.slots.map((o, index) => (o ? { index, empty: false, name: o.name, difficulty: o.difficulty, done: Object.keys(o.missions).length, medals: points(o), records: o.records.length, active: index === data.active } : { index, empty: true, active: index === data.active })),
     select(index) {
       if (!Number.isInteger(index) || index < 0 || index >= SAVE_SLOTS) return false;
+      sync();
       data.active = index;
       save();
       return true;
     },
-    /** Starts a save in a slot, over whatever was there, and makes it active. */
+    /** Starts a save in a slot, over whatever this tab knew to be there, and makes it active. */
     create(index, { name, difficulty, travelerPack } = {}) {
-      if (!Number.isInteger(index) || index < 0 || index >= SAVE_SLOTS) return null;
-      data.slots[index] = cleanSlot({ name, difficulty, travelerPack });
+      if (!Number.isInteger(index) || index < 0 || index >= SAVE_SLOTS || !sync(index)) return null;
+      data.slots[index] = cleanSlot({ name, difficulty, travelerPack, born: globalThis.crypto.getRandomValues(new Uint32Array(1))[0] + 1 });
       data.active = index;
       save();
       return copy(slot());
     },
     erase(index) {
-      if (!data.slots[index]) return false;
+      if (!sync(index) || !data.slots[index]) return false;
       data.slots[index] = null;
       save();
       return true;
     },
     /** Change the active slot's settings: { name, difficulty, travelerPack }. */
     configure(patch = {}) {
-      if (!slot()) return false;
+      if (!sync() || !slot()) return false;
       const kept = Object.fromEntries(['name', 'difficulty', 'travelerPack'].filter(k => own(patch, k) !== undefined).map(k => [k, patch[k]]));
       data.slots[data.active] = cleanSlot({ ...slot(), ...kept });
       save();
@@ -1491,7 +1504,7 @@ export function createCampaignStore(storage) {
     nextMission: () => (slot() ? MISSION_IDS.find(id => !isDone(id)) ?? null : null),
     upgradeError,
     buyUpgrade(id) {
-      const error = upgradeError(id);
+      const error = sync() ? upgradeError(id) : 'empty';
       if (error) return { ok: false, error };
       slot().salvage -= HOLD_UPGRADES.find(u => u.id === id).cost;
       slot().upgrades = known([...slot().upgrades, id], HOLD_UPGRADE_IDS);
@@ -1502,7 +1515,7 @@ export function createCampaignStore(storage) {
     /** Whether the story waits for the choice: the captains have been heard, and none of them is chosen. */
     needsDoctrine: () => !!slot() && isDone(DOCTRINE_FROM) && !slot().doctrine,
     chooseDoctrine(id) {
-      const error = doctrineError(id);
+      const error = sync() ? doctrineError(id) : 'empty';
       if (error) return { ok: false, error };
       slot().doctrine = id;
       save();
@@ -1510,7 +1523,7 @@ export function createCampaignStore(storage) {
     },
     /** The Relics of the Vault to carry, as many as there are shelves. Returns what was taken. */
     equip(ids) {
-      if (!slot()) return [];
+      if (!sync() || !slot()) return [];
       slot().equipped = known(ids, slot().vault, vaultSize(slot().upgrades));
       save();
       return [...slot().equipped];
@@ -1520,6 +1533,7 @@ export function createCampaignStore(storage) {
      * for the best result only, so playing a mission again pays the difference. Returns what is new, or null.
      */
     recordResult(result, index = data.active) {
+      if (!sync(index)) return null;
       const o = data.slots[index];
       if (!o || result?.outcome !== 'victory' || !getMission(result.missionId) || !MEDALS.includes(result.medal) || result.medal === 'none') return null;
       const was = o.missions[result.missionId], paid = Math.max(was?.paid ?? 0, count(result.salvage)), seconds = count(result.stats?.seconds);
@@ -1547,6 +1561,7 @@ export function createCampaignStore(storage) {
       if (!isRecord(block)) return false;
       const theirs = cleanSave(block);
       if (!theirs.slots.some(Boolean)) return false;
+      sync();
       const fresh = !data.slots.some(Boolean);
       data.slots = data.slots.map((o, i) => mergeSlots(o, theirs.slots[i]));
       if (fresh) data.active = theirs.active;

@@ -1,9 +1,9 @@
 // Emberhold browser client: sends this player's input and draws the snapshots the server
 // sends back. No rules live here: canBuild, moveHero and shotHit are the sim's own, imported
 // to colour the build ghost and to predict this player's own steps, shots and builds.
-import { WORLD, CELL, TEAMS, HEROES, HERO_IDS, HERO_R, EMBER_R, STRUCTS, structBaseHp, ENEMIES, BOSS_IDS, BUILD_RANGE, NO_BUILD_NEAR_RIVAL, SCAV_TIME, scavRange, visible, enemyShieldMax, canBuild, buildCost, refundAmount, structAt, TIER2, TIER3, upgradeCost, lampBuildRadius, SPRINT, CORE_BUFF, SCRAP_DROP, PICKUP_TTL, ECLIPSES, CORE_DEF, LORE_FRAGMENT_DEF, SHRINES, SHRINE_DEF, STAKES, coreContestants, sovereignStep, moveHero, dash, shotHit, heroFireMult, heroSpeed, canCast, harpoonReach, nearestHostile, inArena, ARENA, POWERUPS, RELICS, SYNERGIES, MASTERY_CHOICES, UNITY_BUFF, vanguardLunge, ELITES, heroSynergies, hasRelic, isEmpowered, TEAM_SIZE, teamOf, clamp, dist2, cellOf, ALL_HERO_IDS, heroDef, PINGS, MAP_IDS, MAPS, ECLIPSE_IDS, RELIC_IDS, SHRINE_IDS, HERO_ASPECTS, aspectExtra, computeAdjacencies, ADJACENCY_SYNERGIES, computeTrioResonances, TRIO_RESONANCES, createGame, step, tideArcs } from './sim.js';
+import { WORLD, CELL, TEAMS, HEROES, HERO_IDS, HERO_R, EMBER_R, STRUCTS, structBaseHp, ENEMIES, BOSS_IDS, BUILD_RANGE, NO_BUILD_NEAR_RIVAL, SCAV_TIME, scavRange, visible, enemyShieldMax, canBuild, buildCost, refundAmount, structAt, TIER2, TIER3, upgradeCost, lampBuildRadius, SPRINT, CORE_BUFF, SCRAP_DROP, PICKUP_TTL, ECLIPSES, CORE_DEF, LORE_FRAGMENT_DEF, SHRINES, SHRINE_DEF, STAKES, coreContestants, sovereignStep, moveHero, dash, shotHit, heroFireMult, heroSpeed, canCast, harpoonReach, nearestHostile, inArena, ARENA, POWERUPS, RELICS, SYNERGIES, MASTERY_CHOICES, UNITY_BUFF, vanguardLunge, ELITES, heroSynergies, hasRelic, isEmpowered, TEAM_SIZE, teamOf, clamp, dist2, cellOf, ALL_HERO_IDS, heroDef, PINGS, MAP_IDS, MAPS, ECLIPSE_IDS, RELIC_IDS, SHRINE_IDS, HERO_ASPECTS, aspectExtra, computeAdjacencies, ADJACENCY_SYNERGIES, computeTrioResonances, TRIO_RESONANCES, createGame, step, tideArcs, MUTATOR_DEFAULTS } from './sim.js';
 import { interpolate } from './interp.js';
-import { createTimeline, createPredictor, createGunPredictor, createBuildPredictor, createFxPredictor, createRemovePredictor, createHiddenFireClock, createUnpacker } from './net.js';
+import { createTimeline, createPredictor, createGunPredictor, createBuildPredictor, createFxPredictor, createRemovePredictor, createHiddenFireClock, createUnpacker, storeSeat, takeStoredSeat } from './net.js';
 import { PX, TILE, MOODS, GOLD, ALARM, PIPS, setPalette, ground, heroSprite, relicIcon, trioCrestIcon, achievementIcon, createArt } from './art.js';
 import { createSound, panFromWorld } from './sound.js';
 import { createTouch } from './touch.js';
@@ -79,7 +79,14 @@ const WHEEL_R = 44, BUILD_WHEEL_R = 64; // the radius of the ping wheel and of t
 const HERO_HOLD = 30; // how near our hero a thumb must rest to open the build wheel, in screen pixels
 
 let ws, slot = -1, lobby = null, latest = null, humans = [], seq = 0, timeline = createTimeline();
-const key = crypto.getRandomValues(new Uint32Array(4)).join('-'); // proves a reconnecting player is the one who held the seat
+// Our seat in a room ({ key, slot, match, room, menu }), for the page that comes after this one: see storeSeat. Null in the open match, where the seat is simply picked again.
+// Until the server has answered for it, it is the one the page before this left. menu: the button that starts such a match.
+let kept = takeStoredSeat(localStorage);
+const key = kept?.key ?? crypto.getRandomValues(new Uint32Array(4)).join('-'); // proves a reconnecting player is the one who held the seat
+addEventListener('pagehide', () => storeSeat(localStorage, kept));
+addEventListener('pageshow', (ev) => { // the browser kept this very page and shows it again: its seat is its own unless another tab has taken it over since
+  if (ev.persisted && kept && takeStoredSeat(localStorage)?.key !== key) location.reload();
+});
 const snaps = []; // recent snapshots, each with the server time (ms) it shows
 const cam = { x: WORLD.w / 2, y: WORLD.h / 2, scale: 1 };
 let watch = -1; // once our Ember is lost: the hero slot the camera follows, 100 + team for that team's Ember, or -1 to fly free
@@ -109,6 +116,7 @@ let roomPass = '', roomTried = '', myPicks = {};
 let matchId = null, matchRoom; // the server's name for the match we hold a seat in and the code of its room (none for the open match), to ask for that same one after a dropped line
 // Rooms: the room we are in (the server's roomView) or null for the open match, the heroes picked for each slot, and the seat the roster is choosing for.
 let room = null, heroChoices = {}, rosterSlot = 0, roomAsked = false, tutorialShut = false, roomParam = new URLSearchParams(location.search).get('room') || '';
+if (roomParam && roomParam !== kept?.room) kept = null; // a link to another room is where we want to be now
 // The campaign: the saves (kept in this browser); the mission snapshot last heard, the outcome on the debrief and what it added to the save;
 // the horn call asked for; whether a friend's mission was asked for a place; whether the War Table opens once we are out of the room;
 // the mission a film is playing for; the mission packs, loaded once; and the camera a cutscene is easing.
@@ -177,6 +185,7 @@ const ROOM_DENIALS = {
   rooms: 'Too many rooms are open on your network. Join one, or try again soon.',
   key: 'Could not join: reload the page.', not_host: 'Only the host can do that.', scenario: 'A scenario room cannot be changed.',
   self: 'You cannot kick yourself.', member: 'Join the room first.', not_over: 'The match is not over yet.', no_room: 'Not in a room.',
+  crowd: 'There are too many players in the room for that.',
   draft: 'A draft is running: you get a seat when it ends.', turn: 'The draft refused that: it is not your turn, or the hero is gone.',
   expedition: 'The Expedition sets the rules of this room.',
 };
@@ -242,6 +251,7 @@ function connect() {
   /** Out of our seat (left, kicked or moved to another room): back to the hero select screen. */
   const unseat = () => {
     slot = -1;
+    kept = null;
     seated = confirmed = false;
     trophySnap = null;
     localPinged = false;
@@ -283,7 +293,7 @@ function connect() {
         snaps.push({ at, s: m.s });
         if (snaps.length > 30) snaps.shift();
       }
-      if (slot < 0 && $('mapPick').disabled) $('mapPick').value = m.s.map;
+      if (slot < 0 && lobby?.running) $('mapPick').value = m.s.map;
       setPaused(slot >= 0 && frozen); // only a match we are in: the hero select screen is not paused by someone else's
       if (slot >= 0 && m.s.heroes[slot].alive) me.heard(m.acks[slot], m.s.heroes[slot]);
       if (slot >= 0) gun.heard(m.s.shots, slot, m.s.nextId - 1, now); // not while watching: Turret and AI shots have owner -1
@@ -330,7 +340,10 @@ function connect() {
       $('offline').hidden = true;
       lobby = m;
       if (m.seat >= 0) rosterSlot = m.seat; // waiting for a draft: the roster chooses for the seat we wait in
-      if (confirmed) [matchId, matchRoom] = [m.match, m.info?.code];
+      if (confirmed) {
+        [matchId, matchRoom] = [m.match, m.info?.code];
+        kept = m.info ? { key, slot, match: matchId, room: matchRoom, menu: m.info.campaign ? 'Campaign' : m.info.expedition ? 'Expedition' : m.info.scenario ? 'Scenarios' : '' } : null;
+      }
       humans = m.humans;
       const was = room?.code; // a new connection starts in the open match: remember the room it dropped out of
       if (m.info) room = m.info;
@@ -355,10 +368,20 @@ function connect() {
         seated = true; // reconnected: ask for our hero back, once (a new connection starts in the open match, so name the room and show its passcode)
         send({ t: 'join', slot, key, match: matchId, playerName: playerName(), ...(matchRoom && { code: matchRoom, passcode: roomPass }) });
       } else if (slot < 0 && was && !room) send({ t: 'joinRoom', code: was, key, passcode: roomTried = roomPass, playerName: playerName() }); // dropped while still choosing a seat: back into the room all the same
+      else if (kept && slot < 0 && !seated) { // the page before this one held a seat: back into it, the same way
+        seated = roomAsked = true; // its address may name that same room
+        campaignPacks().then(() => { // as for a friend's mission below
+          if (ws.readyState === 1 && kept && slot < 0) send({ t: 'join', slot: kept.slot, key, match: kept.match, code: kept.room, playerName: playerName() });
+        });
+      }
       renderSelect();
       showCamp();
       if (roomParam && !room && slot < 0 && !roomAsked) { // a shared link (?room=CODE): into its room, once
         roomAsked = true;
+        if (!playerName()) { // a friend's run or mission seats them at once, past the Name box
+          $('playerName').value = prompt('Your name, for the others in the room:') ?? '';
+          $('playerName').onchange();
+        }
         send({ t: 'joinRoom', code: roomParam, key, passcode: '', playerName: playerName() });
       }
       if (room?.campaign && slot < 0 && m.running && !campAsked) { // a friend's mission (a shared link, or its row in the browser): straight into the first free place of its crew, once
@@ -407,17 +430,15 @@ function connect() {
       tutorialShut = false;
       roomUI.setStatus(m.room.scenario ? '' : `Joined ${m.room.name || m.room.code}.`, 'good'); // a scenario starts at once, over this panel
       if (m.scenario) sound.play('ScenarioStart');
-      history.replaceState(null, '', m.room.code && !m.room.scenario && m.room.code !== 'MAIN' ? `?room=${encodeURIComponent(m.room.code)}` : location.pathname);
+      history.replaceState(null, '', m.room.maxPlayers > 1 && m.room.code !== 'MAIN' ? `?room=${encodeURIComponent(m.room.code)}` : location.pathname);
       campAsked = false;
       if (m.expedition) { // our own run: its sheet steps aside. Friends need the room's code
         $('expeditionSheet').hidden = true;
         if (room.maxPlayers > 1) badge(`Room ${room.code}: this page's address invites friends`, 12000);
-        else history.replaceState(null, '', location.pathname);
       }
-      if (m.campaign) { // our own mission's room: the War Table steps aside, and a mission played alone has no link to share
+      if (m.campaign) { // our own mission's room: the War Table steps aside
         room.campaign ??= { missionId: m.campaign };
         $('campaignHub').hidden = true;
-        if (!(room.maxPlayers > 1)) history.replaceState(null, '', location.pathname);
       }
     } else if (m.t === 'leftRoom') {
       moved(null);
@@ -431,10 +452,11 @@ function connect() {
       history.replaceState(null, '', location.pathname);
       roomUI.setStatus('The host removed you from the room.', 'bad');
       hubNext = false;
-    } else if (m.t === 'denied' && (MATCH_GONE[m.why] || (m.why === 'missing' && slot >= 0 && !confirmed))) { // back from a dropped line, but our match (or its whole room) is gone
+    } else if (m.t === 'denied' && (MATCH_GONE[m.why] || (m.why === 'missing' && (slot >= 0 || kept) && !confirmed))) { // back from a dropped line, but our match (or its whole room) is gone
+      const menu = kept?.menu;
       moved(room);
       if (!room) history.replaceState(null, '', location.pathname); // its share link leads nowhere now
-      $('note').textContent = MATCH_GONE[m.why] ?? MATCH_GONE.ended;
+      $('note').textContent = (MATCH_GONE[m.why] ?? MATCH_GONE.ended).replace('Pick a hero', menu ? `Open ${menu}` : 'Pick a hero');
       $('note').scrollIntoView({ block: 'center' }); // hero select is longer than a screen
     } else if (m.t === 'rooms') {
       roomUI.renderRooms(m.rooms);
@@ -473,19 +495,15 @@ function connect() {
       // coming back, and as a friend with a link (both in the lobby handler). This answers the second.
     } else if (m.t === 'denied' && ROOM_DENIALS[m.why]) {
       if (confirmed) badge(ROOM_DENIALS[m.why], 6000, 'bad'); // in a match, where the room panel is out of sight
-      else roomUI.setStatus(ROOM_DENIALS[m.why], 'bad');
-      if (slot >= 0 && !confirmed) unseat(); // the room would not have us back after a dropped line: choose again, rather than wait at a HUD nothing reaches
+      else {
+        roomUI.setStatus(ROOM_DENIALS[m.why], 'bad');
+        $('roomLobby').querySelector('.status')?.scrollIntoView({ block: 'nearest' }); // far down hero select, where a shared link that fails is not looked for
+      }
+      if (room) roomUI.update(room, Boolean(room.host)); // a setting the server refused goes back to what it was
+      if ((slot >= 0 || (kept && !(m.why === 'passcode' && roomParam))) && !confirmed) unseat(); // the room would not have us back after a dropped line: choose again, rather than wait at a HUD nothing reaches
       if (m.why === 'passcode' && roomParam) offerRoom(roomParam); // a shared link to a locked room: show its row, whose Join asks for the passcode
     } else if (m.t === 'denied') {
-      confirmed = false;
-      trophySnap = null;
-      localPinged = false;
-      if (slot >= 0) { // our hero was not there to take back: choose again
-        slot = -1;
-        $('select').hidden = false;
-        $('hud').hidden = true;
-        setPaused(false, true);
-      }
+      if ((slot >= 0 || kept) && !confirmed) unseat(); // our hero was not there to take back: choose again, with the last match's sheets out of the way
       $('note').textContent =
         m.why === 'taken' ? 'Someone just took that hero. Pick another.' : m.why === 'out' ? 'That team has already fallen. Pick another.' : m.why === 'canon' ? campaignNote(m.why) : 'Could not join that slot.';
     }
@@ -552,22 +570,33 @@ const stakeLock = (k) => `${STAKE_THRESHOLDS[k]} trophies, or clear ${STAKES[k -
 
 let mapWanted = ''; // the map picked for the next match, while the box shows the one being played
 $('mapPick').onchange = () => { mapWanted = $('mapPick').value; };
+let ownModes = null; // the modes this player had chosen, while the boxes show a running match's
 /**
  * The mode bar over the teams: Endless, Citadel, the Daily Run and the Ember Stake. While a match is running they show
  * what it was started with and cannot be changed; before one, whoever joins first starts it with what they show.
  */
 function renderModes() {
   const run = lobby.running, open = unlockedStakes(trophies), date = run && lobby.daily ? lobby.daily : today(), best = dailyBest(date);
-  if (run) for (const id of ['endless', 'citadel', 'march', 'daily']) $(id).checked = Boolean(lobby[id]);
+  const boxes = ['endless', 'citadel', 'march', 'daily'];
+  if (run) {
+    ownModes ??= [...boxes.map((id) => $(id).checked), $('stake').value];
+    for (const id of boxes) $(id).checked = Boolean(lobby[id]);
+  } else if (ownModes) {
+    boxes.forEach((id, i) => { $(id).checked = ownModes[i]; });
+    $('stake').value = ownModes.at(-1);
+    ownModes = null;
+  }
   const stake = run ? lobby.stake : Math.min(Number($('stake').value) || 0, open);
   $('stake').replaceChildren(...STAKES.map((S, k) => Object.assign(new Option(k > open ? `${S.name} (locked: ${stakeLock(k)})` : S.name, k), { disabled: k > open && k !== stake })));
   $('stake').value = stake;
   $('stake').title = STAKES[stake].text;
-  for (const id of ['endless', 'citadel', 'march', 'daily', 'stake', 'mapPick']) $(id).disabled = run;
-  $('mapPick').value = run ? latest?.map ?? '' : mapWanted; // the lobby does not name the map: the match's own snapshots do
+  for (const id of [...boxes, 'stake', 'mapPick']) $(id).disabled = run;
+  if ($('daily').checked) $('mapPick').disabled = true; // the day's match has a map of its own
+  $('mapPick').value = run ? latest?.map ?? '' : $('daily').checked ? MUTATOR_DEFAULTS.map : mapWanted; // the lobby does not name the map: the match's own snapshots do
   $('dailyInfo').textContent = `${date}${best ? ` · best night ${best}` : ''}`;
   $('modeText').textContent = [
     run && 'A match is in progress: join it as it was started.',
+    $('daily').checked && 'Daily Run: today\'s match, on the same map for everyone.',
     $('endless').checked && 'Endless: play on until every Ember has fallen; each night is harder than the last.',
     $('march').checked && ($('citadel').checked ? 'Cradle March, as a Citadel: co-op against the AI alone. Haul the one Ember home to Team Amber\'s Hearthstone; if its Cradle breaks, the run is over.'
       : 'Cradle March: there is one Ember, in a chain cradle. Stand by it to haul it to your Hearthstone by day, and guard it at night.'),
@@ -1461,7 +1490,7 @@ function togglePause() {
 }
 /** Leave the current match and return to hero/mode select. */
 function leaveMatch() {
-  if (slot >= 0 && room?.expedition) send({ t: 'leaveRoom' }); // a run's room is nothing without the run
+  if (slot >= 0 && (room?.expedition || room?.maxPlayers === 1)) send({ t: 'leaveRoom' }); // a run's room is nothing without the run, and the next match in a room of one is the same mission or scenario again
   else if (slot >= 0) send({ t: 'leave' });
 }
 /** N or the Start night button: skip the rest of the day timer (solo starts immediately; multiplayer votes). */
@@ -2398,11 +2427,11 @@ function startScenario(id, extra = {}) {
   $('settings').hidden = true;
   send({ t: 'startScenario', id, key, slot: 0, playerName: playerName(), ...extra });
 }
-/** A shared link to a locked room: ask for its passcode once (an unlisted room has no row in the browser to ask from). */
+/** A shared link to a locked room: ask for its passcode (an unlisted room has no row in the browser to ask from). */
 function offerRoom(code) {
-  roomParam = ''; // asked once: a wrong passcode is not asked again and again
-  const passcode = prompt(`Room ${code} is locked. Passcode:`);
-  if (passcode) send({ t: 'joinRoom', code, key, passcode: roomTried = passcode, playerName: playerName() });
+  const passcode = prompt(`${roomTried ? 'Wrong passcode.' : `Room ${code} is locked.`} Passcode:`); // asked until it is right or Cancel
+  if (!passcode) roomParam = '', kept = null;
+  else send({ ...(kept ? { t: 'join', slot: kept.slot, match: kept.match } : { t: 'joinRoom' }), code, key, passcode: roomTried = passcode, playerName: playerName() });
 }
 /** Hand the browser a file to save. */
 function download({ filename, text, mime }) {
@@ -2792,6 +2821,7 @@ const expeditionCampUI = createExpeditionCamp({
     onAction: (action) => send({ t: 'expeditionAction', action }),
     onNewRun: () => send({ t: 'rematchVote' }),
     onLeave: leaveMatch,
+    onKick: (i) => send({ t: 'kick', slot: i }),
   },
 });
 /** The Waystation or the run's end, while the run of the room we are seated in stands between two matches. */
@@ -2799,7 +2829,7 @@ function showCamp() {
   const run = lobby?.expedition, on = Boolean(run && slot >= 0 && run.status !== 'stage');
   $('expeditionCamp').hidden = !on;
   if (!on) return;
-  const names = run.kit.map((_, i) => (i === slot ? 'You' : lobby.humans[i] ? room?.seats?.find((seat) => seat.slot === i)?.playerName || 'Player' : ''));
+  const names = run.kit.map((_, i) => (i === slot ? 'You' : lobby.humans[i] ? room?.seats?.find((seat) => seat.slot === i)?.playerName || 'Player' : run.away?.includes(i) ? 'Away' : ''));
   expeditionCampUI.update(run, { slot, host: hosting(), names, invite: room?.maxPlayers > 1 ? room.code : '', baseUrl: location.href, rematch: room?.rematch });
 }
 function openExpedition() {

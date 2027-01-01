@@ -405,7 +405,9 @@ test('a dropped line comes back to the same run, and a leaver is not waited for'
   const lobby = b.next((m) => m.t === 'lobby' && m.humans[0], 'the seat');
   b.send({ t: 'join', slot: 0 });
   const { match } = await lobby;
+  const gone = a.next((m) => m.t === 'lobby' && !m.humans[0], 'the drop');
   await b.close(); // the line drops in stage 1, and the run goes on to stage 2 without it
+  await gone; // or the server may see the drop only at the Waystation, where it waits for the player
   let camp = a.run('waystation', 0);
   server.end();
   await camp;
@@ -424,6 +426,55 @@ test('a dropped line comes back to the same run, and a leaver is not waited for'
   const third = a.run('stage', 2);
   back.send({ t: 'leaveRoom' });
   await third;
+});
+
+test('a short drop at the Waystation: the run waits for the player, and the host is the host again', async (t) => {
+  const server = await serve(t, { grace: 1.5 }), a = await connect(server.port), b = await connect(server.port);
+  const room = a.next((m) => m.t === 'roomJoined', 'the room');
+  a.send(start({ maxPlayers: 3, public: true }));
+  const { code } = (await room).room;
+  const seat = b.next((m) => m.t === 'joined', 'the seat');
+  b.send({ t: 'join', slot: 0, code, key: 'guest', playerName: 'Ash' });
+  await seat;
+  const listed = b.next((m) => m.t === 'rooms', 'the list');
+  b.send({ t: 'listRooms' });
+  const row = (await listed).rooms.find((r) => r.code === code);
+  assert.deepEqual([row.mutators.map, row.expedition], [server.game().map, 1], 'the list names the map being played');
+  const camp = b.run('waystation', 0);
+  server.end();
+  const { match } = await camp;
+
+  await b.order({ type: 'ready', on: true });
+  const alone = b.next((m) => m.t === 'lobby' && !m.humans[2], 'the host to drop');
+  await a.close();
+  const waits = await alone;
+  assert.deepEqual([waits.expedition.status, waits.expedition.away, waits.info.host], ['waystation', [2], true], 'nobody sets out without them');
+  const back = await connect(server.port), again = back.next((m) => m.t === 'lobby' && m.humans[2], 'the seat back');
+  back.send({ t: 'join', slot: 2, key: 'host', match, code });
+  const now = await again;
+  assert.deepEqual([now.expedition.status, now.expedition.away, now.info.host], ['waystation', [], true]);
+
+  const second = b.run('stage', 1);
+  await back.close();
+  await second; // gone for longer than that: the others go on
+  await b.close();
+});
+
+test('the host can kick a player the Waystation waits for', async (t) => {
+  const server = await serve(t), a = await connect(server.port), b = await connect(server.port);
+  const room = a.next((m) => m.t === 'roomJoined', 'the room');
+  a.send(start({ maxPlayers: 3 }));
+  const { code } = (await room).room;
+  const seat = b.next((m) => m.t === 'joined', 'the seat');
+  b.send({ t: 'join', slot: 0, code, key: 'guest' });
+  await seat;
+  const camp = a.run('waystation', 0);
+  server.end();
+  await camp;
+  await a.order({ type: 'ready', on: true });
+  const off = a.run('stage', 1);
+  a.send({ t: 'kick', slot: 0 });
+  await off;
 });
 
 test('Waystation orders are limited, and a start that makes no sense is refused', async (t) => {

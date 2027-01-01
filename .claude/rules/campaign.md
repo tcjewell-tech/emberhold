@@ -46,6 +46,7 @@ A story mode over the same sim: 23 main missions in two books (Book I: `p1` to `
 - What acts while the match runs is read with `doctrineEffect(s, team, key)` or `holdEffect(s, team, key)`: 0 in any other match, and never a draw from `rand(s)`. The client asks `doctrineEffect` too, for the Hearth Lamp's rings and light.
 - Cheaper works are the hero's own `buildMult`, on the wire, so `buildCost(kind, type, h)` agrees on both sides. Pass `h`.
 - Rowers' Line runs the respawn clock faster and does not shorten the wait: some packs tell a fresh fall by `h.respawn` near `RESPAWN`.
+- **Two tabs.** Every write of `createCampaignStore` first reads the disk (`sync`) and changes only what it was asked to. `born` names the campaign in a slot: a tab that knew another one there may not write to it, so a deleted or restarted save never comes back. A new method that writes must call `sync` too.
 - A new field of a save slot goes in `cleanSlot`, `mergeSlots` and also `cleanCampaign` in `rooms.js`, or a profile string loses it.
 - Who may be played is `missionHeroes(mission, travelerPack)`, for the launch, the server and the War Table alike. That a tale must give Kestrel, Loom or Vesper first is checked only in the War Table.
 

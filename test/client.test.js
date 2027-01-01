@@ -336,11 +336,11 @@ test('the match insights, the trend chart, a blueprint\'s thumbnail and the map\
 
 test('a dropped line goes back to its room, typing is not playing, and the small review fixes hold', () => {
   assert.ok(client.includes('const was = room?.code;') && client.includes("send({ t: 'join', slot, key, match: matchId, playerName: playerName(), ...(matchRoom && { code: matchRoom, passcode: roomPass }) });"), 'a reconnect names its match, its player and the room it fell out of, with its passcode');
-  assert.ok(client.includes('if (confirmed) [matchId, matchRoom] = [m.match, m.info?.code];'), 'the match to come back to, and its room, are those we hold a seat in, however often the line drops');
+  assert.ok(/if \(confirmed\) \{\s+\[matchId, matchRoom\] = \[m\.match, m\.info\?\.code\];/.test(client), 'the match to come back to, and its room, are those we hold a seat in, however often the line drops');
   for (const why of ['restarted', 'ended']) assert.match(client, new RegExp(`\\n  ${why}: '[^']+Pick a hero`), `a match that is gone (${why}) is explained, with what to do next`);
   assert.ok(client.includes("else if (slot < 0 && was && !room) send({ t: 'joinRoom', code: was, key, passcode: roomTried = roomPass"), 'so does one who had not picked a seat');
   assert.ok(client.includes("roomPass = m.room.locked ? roomTried : ''") && (client.match(/roomPass = '';/g) ?? []).length === 2, 'the passcode is kept only while in a locked room');
-  assert.ok(client.includes('if (slot >= 0 && !confirmed) unseat();'), 'a room that will not have us back sends us to hero select');
+  assert.ok(client.includes('if ((slot >= 0 || kept) && !confirmed) unseat();'), 'a room that will not have us back sends us to hero select');
   assert.ok(client.includes('if (slot >= 0 && !(stood && frozen)) killFeed.observe('), 'the kill feed reads our own running match only');
   assert.ok(client.includes("on?.tagName === 'INPUT' && !/^(checkbox|radio|range|button|submit)$/.test(on.type)"), 'keys typed into a field are the field\'s');
   assert.ok(client.includes('else myPicks = { ...myPicks, [i]: { kind, aspect } }') && client.includes('.filter(([i]) => !m.humans[i])'), 'a hero picked for the open match outlives its lobby messages');

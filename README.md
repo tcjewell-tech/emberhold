@@ -139,7 +139,7 @@ Every server has the open match, and up to 31 rooms beside it, each running its 
 room browser on the hero select screen lists the public ones. **Create** a room with a name, an
 optional passcode, public or unlisted, and a map; it gets a four-letter code. Others join from the
 list (a locked room asks for its passcode). **Share link** copies the page's address with
-`?room=CODE` on the end: opening it joins that room, asking once for the passcode if it has one. An
+`?room=CODE` on the end: opening it joins that room, asking for a name if you have not set one, and for the passcode if it has one. An
 unlisted room is reached only by its link.
 
 The player who made the room is its host and sets its rules for the next match (mutators): one, two
@@ -149,7 +149,8 @@ Stake, a fixed seed,
 lag compensation, and how many players fit (up to 15). The host can remove a player. When the match
 ends, Play again is a vote: more than half the room starts the next match with the same heroes and
 seats. A player whose team the host has removed goes back to hero select when the next match
-starts. When the host leaves, another member becomes host. **Leave** goes back to the open match.
+starts. When the host leaves, another member becomes host; a host whose line only dropped is the
+host again on coming back within 60 seconds. **Leave** goes back to the open match.
 
 With **Draft** on (off at first), the match does not start when the first player sits down. Everyone
 takes a seat, then the host presses **Start draft**:
@@ -241,8 +242,8 @@ A Daily Run and each challenge scenario have a board on the server, kept across 
 ranks what it played itself: a medal first (challenges), then the night reached, then the score
 (kills, rival kills, Scrap, damage and healing, raised 10% for each Stake), then the time. A Daily
 Run is ranked only within a day and a half of its date, and not when it was played in a room whose
-teams, starting Scrap, day length, rival heroes or bot skill were changed. **Leaderboards** on the hero select screen
-shows them.
+teams, starting Scrap, day length, rival heroes, map or bot skill were changed, nor as a Citadel, which has
+one team. **Leaderboards** on the hero select screen shows them.
 
 ## Endless mode
 
@@ -263,7 +264,7 @@ the one Ember from three sides, the nights climb as they do in Endless mode, and
 when the Ember falls. Citadel and Endless are one or the other.
 
 **Daily Run** plays today's match: the same map, wrecks, Relic offers and Eclipses for everyone
-who ticks it that day. The day turns at midnight UTC, and the date is shown beside the box with
+who ticks it that day, so **Map** cannot be changed while it is ticked. The day turns at midnight UTC, and the date is shown beside the box with
 the furthest night you have reached in it on that computer.
 
 **Ember Stakes** make a match harder, each on top of the ones below it:
@@ -315,7 +316,8 @@ stay behind. A quarter of the Scrap you leave, up to 60, becomes **Salvage**, on
 Stage 2 starts with 200 more Scrap, and stage 3 with 400, to raise a new base with.
 
 Between stages you rest at a **Waystation**. The clock stands still until every player has pressed
-**Set out**. Each player reforges their own hero. The host does the rest, for everybody:
+**Set out**; one whose line drops is waited for up to 60 seconds, and the host can **Kick** one who never
+presses it. Each player reforges their own hero. The host does the rest, for everybody:
 
 - **Relic Reforge**: swap one of your Relics for one of three on offer. Free, once for each hero at each stop.
 - **Kindling**: 25 Salvage mends the Ember by 300.
