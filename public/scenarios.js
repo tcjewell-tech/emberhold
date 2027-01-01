@@ -128,7 +128,7 @@ function tutorialGuide(s, slot, step, progress) {
         action: 'scavenge',
         progress: (Number(progress.built) + channel) / 2,
         target: point(wrecks[0]),
-        hint: !wrecks.length ? 'No wrecks are left right now. More come with each night: salvage one yourself.'
+        hint: !wrecks.length ? 'No wrecks are left right now. More come at dawn: salvage one yourself.'
           : progress.built ? 'Your defense is done. Still missing: a salvage of your own. If a teammate empties a wreck first, go to another one.'
             : undefined,
       };

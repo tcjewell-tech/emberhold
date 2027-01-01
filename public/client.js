@@ -15,7 +15,7 @@ import { buildMatchInsights } from './analytics.js';
 import { PING_WHEEL, BUILD_WHEEL, sliceById, sliceFromVector, createPingTracker, createKillFeed } from './pings.js';
 import { generateMap, groveStatus } from './maps.js';
 import { MARCH, emberOf, marchEnd, openAnchors, trackPoint } from './march.js';
-import { captureBlueprint, previewBlueprint, createBlueprintQueue, createBlueprintStore } from './blueprints.js';
+import { captureBlueprint, previewBlueprint, stampCoverage, createBlueprintQueue, createBlueprintStore } from './blueprints.js';
 import { parseReplay, createReplayPlayer, createHighlightReel, createReplayLibrary } from './replay.js';
 import { SCENARIO_IDS, SCENARIOS, evaluateTutorial, evaluateScenarioMedal, createScenarioStore } from './scenarios.js';
 import { createForgeStore, encodeForge } from './challenge-forge.js';
@@ -1521,11 +1521,11 @@ const stampPlan = (bp, cx, cy) => previewBlueprint(latest, slot, bp, cx, cy, { c
 /** Stamp the chosen blueprint at a cell: its pieces queue as build orders, one a tick (see stampNext). */
 function stamp(cx, cy) {
   if (!bpStamp || !latest || slot < 0 || paused) return;
-  const plan = stampPlan(bpStamp, cx, cy), n = bpQueue.enqueue(plan.orders);
-  if (!n) return void badge('Nothing to build there');
+  const plan = stampPlan(bpStamp, cx, cy), { covered, wanted } = stampCoverage(plan, latest.teams[teamOf(slot)].scrap - builder.cost()), n = bpQueue.enqueue(plan.orders);
+  if (!n) return void badge(wanted ? 'Not enough Scrap for any piece' : 'Nothing to build there');
   if (latest.scenario !== 'forge' && !latest.sandbox) award(trophies.recordExternal('blueprint_stamp')); // where a match gives no trophies (see observe)
   sound.play('Blueprint');
-  badge(`${bpStamp.name}: ${n} ${n === 1 ? 'piece' : 'pieces'} queued`);
+  badge(covered < wanted ? `${bpStamp.name}: Scrap for only ${covered} of ${wanted} pieces` : `${bpStamp.name}: ${n} ${n === 1 ? 'piece' : 'pieces'} queued`);
   bpStamp = null;
 }
 /** One queued blueprint piece a tick, each placed as a click would place it (and skipped if it no longer fits). */
