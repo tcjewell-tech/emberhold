@@ -679,8 +679,8 @@ export function createAchievementStore(storage, onPooled = () => {}) {
         // A Duel is a match that began with two Embers: known only to a store that saw its first day.
         else run = { ...newRun(slot), levelIn: run.levelIn, duel: next.citadel !== true && next.wave === 0 && next.teams.filter((t) => t.alive).length === 2 };
         run.slot = slot;
-        run.streakBase = count(me.streak);
       }
+      if (!cont) run.streakBase = count(me.streak);
       const { pinged, emberLow, levelIn } = run;
       Object.assign(run, { t: next.t, mood: next.mood ?? run.mood, wave: next.wave ?? run.wave, lastKills: st.kills, lastPvp: st.pvp, lastHeal: st.heal, lastDeaths: st.deaths });
       const since = held ? held.since : cont ? prev.wave : next.wave;
@@ -767,8 +767,7 @@ export function createAchievementStore(storage, onPooled = () => {}) {
       } else if (T.ping) run.pinged = true; // bots never call, so a call on our team is a player's
       // Two may blow Level at once and the sim takes one: ours was the one if the team's fresh call, moments later, has our name.
       if (meta.level) run.levelAsk = next.t;
-      const call = T.ping, heard = prev?.teams?.[me.team]?.ping;
-      if (run.levelAsk >= 0 && next.t - run.levelAsk <= 0.5 && call?.kind === 'defend' && call.by === slot && !(heard?.by === slot && heard.kind === 'defend' && heard.ttl >= call.ttl)) Object.assign(run, { levelIn: next.mapSeed, levelAsk: -1 });
+      if (run.levelAsk >= 0 && next.t - run.levelAsk <= 0.5 && next.campaign?.levelBy === slot) Object.assign(run, { levelIn: next.mapSeed, levelAsk: -1 });
       const ember = next.march ?? T.ember; // a March's one Ember rides its Cradle
       if (T.alive && ember.hp < ember.max * 0.25) run.emberLow = true;
       seats.set(seat, { since, stage, over: next.phase === 'over', run });
@@ -781,7 +780,7 @@ export function createAchievementStore(storage, onPooled = () => {}) {
       if (!me.alive) run.alone = false;
       else if (cont && next.phase === 'night' && next.heroes.some((h) => h !== me && h.team === me.team && !h.out) && // a hero on the bench did not fall
         next.heroes.every((h) => h === me || h.team !== me.team || !h.alive)) run.alone = true;
-      const gone = cont ? (prev.enemies ?? []).filter((e) => BOSS_IDS.includes(e.type) && !(next.enemies ?? []).some((n) => n.id === e.id)) : [];
+      const gone = cont && prev.phase === 'night' ? (prev.enemies ?? []).filter((e) => BOSS_IDS.includes(e.type) && !(next.enemies ?? []).some((n) => n.id === e.id)) : [];
       const at = (f, e) => Math.hypot(f.x - e.x, f.y - e.y) <= f.r;
       const bossPops = fresh.filter((f) => f.kind === 'pop' && f.r >= BOSS_POP && f.tag !== 'mini'); // only a boss bursts that wide, and a Twin Moon's mini-Colossus
       // After a gap the burst may have come and gone. Outside a mission a whole Boss leaves the field only by falling; a mini or a Void Weaver's mirage is none.
@@ -853,7 +852,7 @@ export function createAchievementStore(storage, onPooled = () => {}) {
         tier2: works.filter((st) => (st.tier ?? 1) >= 2).length,
         endlessNight: !story && next.endless && !next.citadel && T.alive ? next.wave : 0,
         citadelNight: !story && next.citadel && T.alive ? next.wave : 0,
-        tier3: works.filter((st) => st.tier === 3).length,
+        tier3: works.filter((st) => st.tier === 3 && !(story && st.by < 0)).length,
         goldrush: fresh.some((f) => f.kind === 'goldrush' && f.team === me.team) || (cont && (T.goldrush ?? 0) > 0 && !((prev?.teams?.[me.team]?.goldrush ?? 0) > 0)),
         unity: fresh.some((f) => f.kind === 'unity' && f.team === me.team && (!story || f.owner !== undefined)) || (cont && (T.unity ?? 0) > 0 && !((prev?.teams?.[me.team]?.unity ?? 0) > 0)),
         empowered: cont && size(me.empowered) > size(was.empowered),

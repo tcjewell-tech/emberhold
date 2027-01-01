@@ -674,7 +674,7 @@ An import cannot be undone.
 Only what your own hero does while you are in its seat counts: not what a bot did there before
 you joined, and nothing while the connection is down. Trophies for your team ("Be on the team
 that ...", or structures of your team standing) also count what your teammates do while you are in the
-match, and a night trophy still comes if your line dropped as that night fell and you return to your seat. A win counts if you
+match. Works of your team that already stand when you take your seat count too, and a night trophy still comes if your line dropped as that night fell and you return to your seat. A win counts if you
 held your seat from day 1 or saw a night fall from it, and it still does after a dropped line or a reload.
 Official Challenges give trophies, but a win in Hollow Eclipse clears no Stake and gives neither Stake Climber
 nor Unscathed Hearth: inside, it is a Citadel match. In a mission, what the story itself raises, captures or

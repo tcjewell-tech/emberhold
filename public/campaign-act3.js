@@ -80,7 +80,7 @@ function fire(st, tier) {
   if (tier <= was) return;
   st.hp = st.max = st.max / mult[was] * mult[tier];
   st.tier = tier;
-  st.by = undefined; // the mission's work now, even on a player's own piece
+  if (st.by !== undefined) st.by = -1; // the mission's work now, even on a player's own piece
 }
 
 /** Bots share out the dark markers. The Engineer is left to build when `free` is true. */

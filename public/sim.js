@@ -3458,7 +3458,7 @@ function updateShrine(s, dt) {
       const [st] = pool.splice(Math.floor(rand(s) * pool.length), 1);
       const baseHp = st.max / tier(st);
       st.tier = (st.tier ?? 1) + 1;
-      st.by = undefined; // the altar's work, nobody's order
+      if (st.by !== undefined) st.by = -1; // the altar's work, nobody's order
       st.hp = st.max = baseHp * tier(st) * (st.tier === 3 ? trio(h, s).tier3HpMult ?? 1 : 1); // as tryBuild does
     }
   }

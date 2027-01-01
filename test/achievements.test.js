@@ -32,7 +32,7 @@ function memory(kept) {
   return box;
 }
 /** The team's call as the sim leaves it when `slot` 0 blows Level. */
-const blow = (s) => (s.teams[0].ping = { kind: 'defend', ttl: 8, by: 0 });
+const blow = (s) => { s.teams[0].ping = { kind: 'defend', ttl: 8, by: 0 }; if (s.campaign) s.campaign.levelBy = 0; };
 const fx = (g, kind, at, team, r = 30, owner) => g.fx.push({ id: g.nextId++, kind, x: at.x, y: at.y, r, team, ttl: 0.45, owner });
 const boss = (g, type) => g.enemies.push({ id: g.nextId++, type, x: 0, y: 0, hp: 1, max: 1 });
 const unlockedAt = (ids, at = 1) => Object.fromEntries(ids.map((id) => [id, at]));
@@ -2320,7 +2320,7 @@ test('what was done in this match goes on after a dropped line or a reload, and 
   assert.deepEqual(rest('left'), ['duel_champion'], 'a newcomer, here on the first day');
 
   const storage = memory(), look = (t, more) => Object.assign(createGame(1), { t, campaign: {}, ...more });
-  createAchievementStore(storage).observe(null, look(5, { teams: [{ ...createGame(1).teams[0], ping: { kind: 'defend', ttl: 8, by: 0 } }, ...createGame(1).teams.slice(1)] }), 0, { ...meta, level: true });
+  createAchievementStore(storage).observe(null, look(5, { campaign: { levelBy: 0 } }), 0, { ...meta, level: true });
   assert.ok(createAchievementStore(storage).observe(null, look(50, { phase: 'over', winner: 0 }), 0, meta).some((a) => a.id === 'level_call'), 'the Level horn, then a reload, and the mission won meanwhile');
 });
 
@@ -2407,7 +2407,7 @@ test('Interlocked: in a mission only a link with a piece a hero ordered, and an 
 test('The Fourth Call: two blow Level at once, and only the one the sim took has it', () => {
   const won = (by, kept) => {
     const p = play({ setup: (g) => { g.campaign = { missionId: 'c14_mooring' }; if (kept) g.teams[0].ping = { kind: 'defend', ttl: 5, by: 0 }; } });
-    p.step((s, h, T) => { if (by !== undefined) T.ping = { kind: 'defend', ttl: 8, by }; }, { level: true });
+    p.step((s, h, T) => { if (by !== undefined) { T.ping = { kind: 'core', ttl: 8, by: 3 }; s.campaign.levelBy = by; } }, { level: true });
     return p.win().includes('level_call');
   };
   assert.deepEqual([won(0), won(1), won(undefined, true)], [true, false, false], 'and an older call of ours is not it');
@@ -2420,5 +2420,25 @@ test('a mission that upgrades a player\'s own piece takes it over', async () => 
   st.by = 12; // a hero's order
   for (let k = 0; k < 90 * 60 && st.tier !== 3 && !st.dead; k++) sim.step(g, g.heroes.map((h) => botInput(g, h.i, false)), 1 / 60);
   assert.equal(st.tier, 3, 'the red line went up');
-  assert.equal(st.by, undefined);
+  assert.equal(st.by, -1);
+});
+
+test('Streak Master: after a dropped line the bot\'s kills in our seat are not our streak', () => {
+  const p = play();
+  p.step((s, h) => (h.streak = 2));
+  const after = structuredClone(createGame(1)); // the first snapshot back: the bot took the streak to 9
+  Object.assign(after, { t: 20 });
+  after.heroes[0].streak = 9;
+  assert.deepEqual(p.store.observe(null, after, 0, { now: 1e6 }), []);
+  const more = structuredClone(after);
+  more.t += 1 / 30;
+  more.heroes[0].streak = 10;
+  assert.deepEqual(p.store.observe(after, more, 0, { now: 1.1e6 }), [], 'one kill of ours, not ten');
+});
+
+test('Fortress Architect counts a player\'s works the mission raised, and Red Citadel does not', () => {
+  const p = play({ setup: (g) => { g.campaign = { missionId: 'c09_matriarch' }; for (let i = 0; i < 20; i++) addStruct(g, 'wall', 0, 40 + i, 30); } });
+  p.step((s) => s.structs.forEach((st) => { st.by = -1; }));
+  const ids = p.step((s) => s.structs.forEach((st) => { st.tier = 3; }));
+  assert.ok(p.has('fortress_architect') && !p.has('fortress_titan'), ids.join());
 });

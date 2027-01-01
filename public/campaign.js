@@ -1092,7 +1092,7 @@ export function campaignSnapshot(s) {
     comms: c.comms && { ...c.comms, ttl: r2(c.comms.ttl), maxTtl: r2(c.comms.maxTtl) },
     cutscene: x && { ...x, ttl: r2(x.ttl) }, film: c.film, clock: c.clock,
     checkpointPhase: c.checkpointPhase, checkpointReady: c.checkpointReady, outcome: c.outcome, failure: c.failure, medal: c.medal,
-    unlockedRecords: c.unlockedRecords, travelerPack: c.travelerPack, upgrades: c.upgrades, canonLock: c.canonLock, doctrine: c.doctrine,
+    unlockedRecords: c.unlockedRecords, travelerPack: c.travelerPack, upgrades: c.upgrades, canonLock: c.canonLock, doctrine: c.doctrine, levelBy: c.levelBy,
   };
 }
 
@@ -1142,7 +1142,7 @@ export function createCampaignGame(seed = 1, opts = {}) {
     objectives: mission.bonus.map(o => ({ ...row(o), optional: true })),
     cradle: undefined, beacons: undefined, comms: undefined, cutscene: undefined, film: undefined, clock: undefined, // undefined while off, never deleted (sim.js)
     checkpointPhase: 0, checkpointReady: false, outcome: null, failure: undefined, medal: 'none', unlockedRecords: [],
-    travelerPack: launch.travelerPack, upgrades: launch.upgrades, canonLock: !launch.travelerPack, doctrine: launch.doctrine,
+    travelerPack: launch.travelerPack, upgrades: launch.upgrades, canonLock: !launch.travelerPack, doctrine: launch.doctrine, levelBy: undefined,
     rt: { vars: {}, clock: 0, time: 0, sky: 'day', events: [], queue: [], lines: 0, waves: [], fired: [], seen: {}, missed: {}, results: [], retries: 0, hornCd: 0, scrap0: 0, go: null, emberHp: 0 },
   };
   const ctx = contextFor(s), em = ctx.ember;
@@ -1300,6 +1300,7 @@ export function applyCampaignAction(s, slot, raw, isHost = false) {
     case 'triggerHorn': {
       const fx = holdEffects(c.upgrades);
       s.teams[c.team].ping = { kind: HORN_CALLS[action.call], ttl: sim.PING_TTL + (fx.hornTtl ?? 0), by: slot };
+      if (action.call === 'level') c.levelBy = slot;
       c.rt.hornCd = HORN_CD + (fx.hornCd ?? 0);
       campaignEvent(s, 'horn', { call: action.call, by: slot });
       result.call = action.call;
