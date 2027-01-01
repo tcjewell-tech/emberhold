@@ -1589,6 +1589,71 @@ test('a page closed before it took a seat keeps no place: its key went with it',
   await Promise.all([host.close(), reloaded.close()]);
 });
 
+test('a page reloaded while it waits for a draft, or is in one, has its seat and its crown again', async (t) => {
+  const { port } = await withServer(t), guest = await connect(port);
+  let page = new WS(`ws://127.0.0.1:${port}`); // a browser closes with 1001 on a reload, which only this client can do
+  await new Promise((resolve) => page.on('open', resolve));
+  page.send(JSON.stringify({ t: 'createRoom', key: 'h', name: 'Draft', mutators: { draftPick: true } }));
+  page.send(JSON.stringify({ t: 'join', slot: 0 }));
+  let code;
+  while (!code) {
+    guest.send({ t: 'listRooms' });
+    code = (await guest.next((m) => m.t === 'rooms')).rooms.find((r) => r.name === 'Draft')?.code;
+  }
+  guest.send({ t: 'joinRoom', code, key: 'g' });
+  await guest.next(isRoomJoined);
+  guest.send({ t: 'join', slot: 1 });
+  for (const drafting of [false, true]) {
+    if (drafting) {
+      const begun = guest.next((m) => m.t === 'draft' && m.view, 'the draft');
+      page.send(JSON.stringify({ t: 'startDraft' }));
+      await begun;
+    }
+    const gone = guest.next((m) => isLobby(m) && m.away.includes(0), 'the reload');
+    page.close(1001);
+    await gone;
+    const back = guest.next((m) => isLobby(m) && m.humans[0], 'the seat back');
+    page = new WS(`ws://127.0.0.1:${port}`);
+    await new Promise((resolve) => page.on('open', resolve));
+    page.send(JSON.stringify({ t: 'join', slot: 0, key: 'h', match: '', code }));
+    const { info, away } = await back;
+    assert.deepEqual([away, info.seats.map((s) => [s.slot, s.host])], [[], [[0, true], [1, false]]]);
+  }
+  page.close();
+  await guest.close();
+});
+
+test('a player away when a match ended hears how it did, though the others have begun the next one', async (t) => {
+  const games = [], { port } = await withServer(t, { newGame: (seed, opts) => (games.push(createGame(seed, opts)), games.at(-1)) });
+  for (const mission of [false, true]) {
+    const host = await connect(port), guest = await connect(port), launch = { t: 'startCampaign', key: 'h', difficulty: 'keeper', maxPlayers: 2 };
+    host.send(mission ? { ...launch, missionId: 'p1_cradle' } : { t: 'createRoom', key: 'h' });
+    const { code } = (await host.next(isRoomJoined)).room;
+    if (!mission) host.send({ t: 'join', slot: 0 });
+    const { slot } = await host.first(isJoined), at = slot - slot % TEAM_SIZE + (slot + 1) % TEAM_SIZE;
+    guest.send({ t: 'join', slot: at, code, key: 'g' });
+    await guest.next(isJoined);
+    const { match } = await guest.first((m) => isLobby(m) && m.room === code && m.match);
+    const gone = host.next((m) => isLobby(m) && m.away.length, 'the drop');
+    await guest.close();
+    await gone;
+    const over = host.next((m) => isState(m) && m.s.phase === 'over', 'the end'), game = games.at(-1);
+    Object.assign(game, { phase: 'over', winner: game.heroes[slot].team });
+    if (mission) game.campaign.outcome = 'victory';
+    await over;
+    const next = host.next((m) => isLobby(m) && m.match !== match, 'the next match');
+    host.send(mission ? { ...launch, missionId: 'c01_landfall' } : { t: 'rematchVote' });
+    await next;
+    const back = await connect(port);
+    back.send({ t: 'join', slot: at, code, key: 'g', match });
+    await back.next(isJoined);
+    const missed = back.inbox.find((m) => m.t === 'missed');
+    assert.deepEqual([missed.match, missed.slot, missed.s.phase, missed.s.winner, missed.outcome?.outcome], [match, at, 'over', game.winner, mission ? 'victory' : undefined]);
+    assert.ok(back.inbox.indexOf(missed) < back.inbox.findIndex((m) => isState(m) && m.s.phase !== 'over' && m.s.mapSeed === games.at(-1).mapSeed || isJoined(m)), 'before the match running now');
+    await Promise.all([host.close(), back.close()]);
+  }
+});
+
 test('one address cannot fill a room with the places of players who came and went', async (t) => {
   const { port } = await withServer(t, { trustProxy: true, maxPerIp: 2 }), from = (ip) => connect(port, { 'cf-connecting-ip': ip });
   const host = await from('1.1.1.1');
