@@ -42,7 +42,9 @@ Only the picture is predicted, never an outcome. Damage, kills, healing and Scra
 - `follow` walks with `moveHero` and the predicted hero position, so Sprint, `tempo`, `haste`, Triage and ice match. `cast` runs `dash` and `vanguardLunge`.
 
 ## Connections and abuse limits
-- A client makes a `key`; showing it again takes its seat back.
+- A client makes a `key`; showing it again takes its seat back. One key holds one seat: a second connection that sits down with it puts the first one out.
+- **The next page.** A page in a room leaves its seat behind (`storeSeat`) for a reload, Back and Forward, or the tab opened again, and the next page asks for it as after a dropped line. It is written only on `pagehide` and taken out as it is read. Never write it while the page lives: a second tab would find the key and push the first out. A browser that crashes, or a phone that kills the tab, leaves nothing.
+- A server restart ends every match and run. Nothing is kept on the server, so the client can only say so (`MATCH_GONE`).
 - Each match has a name (`rt.match`). A client sends the one it had (`matchId`) with the `join` after a dropped line. If that match is gone, the server answers `denied` with `restarted` or `ended` and starts nothing, and the client shows the reason (`MATCH_GONE`) at hero select.
 - Wrong passcodes and unknown room codes are limited per room and address, not per connection, so reconnecting does not reset the count.
 - `addrOf(req)`: with `trustProxy` (Render) use only `cf-connecting-ip`, which the edge always writes itself. Read no other header: a client can write `true-client-ip` or the head of `x-forwarded-for`. **`trustProxy` must stay off on a server reached directly.**
@@ -69,13 +71,14 @@ Only the picture is predicted, never an outcome. Damage, kills, healing and Scra
 - A run's week comes from the server's clock. The client's own clock only names the board its sheet asks for. `saveBoard` drops boards older than five weeks.
 
 ## Solo pause
-- Allowed only with exactly one seat and a live match; a second join clears it. A paused server runs no ticks, drops inputs and repeats the same state with the same `n`.
+- Allowed only with exactly one seat and a live match; a second join clears it. In a room of one it outlives a dropped line: nobody else can come in, so the match waits for its player until `grace` runs out. A paused server runs no ticks, drops inputs and repeats the same state with the same `n`.
 - The client must send no input or `place` while paused (it would draw an order that never happens), and steps predictions by 0.
 - `frozen` does not feed repeated snapshots to the timeline and makes a new one on resume. Without that the offset stays a pause behind and nothing interpolates for minutes.
 
 ## Leaderboards, scenarios, static files
-- `finish` submits each seated human's run, `verified` because the server played it. A Daily Run ranks only near its date and without the house rules that make it easier (`HOUSE_RULES`).
+- `finish` submits each seated human's run, `verified` because the server played it. A Daily Run ranks only near its date and without the house rules that make it easier (`HOUSE_RULES`), with every team in it and on the default map. The open match drops a map asked for with it.
 - Boards are written to a temp file and renamed. An oversize file is set aside, not loaded or overwritten.
 - `startScenario` makes an unlisted one-player room. A client `seed` is taken only for tutorial and sandbox: a challenge board ranks only server seeds.
-- `sandboxCmd` works only in a sandbox match whose one seat is the sender's.
+- `sandboxCmd` works only in a sandbox match whose one seat is the sender's. All rooms share one process, so `tick` holds the rest of a late wave back (`SANDBOX_ENEMIES`).
+- A challenge has one hero for its player: every way into a seat goes through `seatIn`.
 - The server serves only literal file names directly in `public/` with allowed extensions, plus images directly in `public/assets/`. A new asset type or folder needs that check changed.
