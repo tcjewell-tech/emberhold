@@ -6,7 +6,8 @@ import assert from 'node:assert/strict';
 import * as sim from '../public/sim.js';
 import { createGame, addStruct, teamOf, ENEMIES, ECLIPSE_IDS, HERO_IDS, ALL_HERO_IDS, BOSS_IDS, MAP_IDS, TEAM_SIZE, SYNERGIES } from '../public/sim.js';
 import { encodeProfile, decodeProfile } from '../public/rooms.js';
-import { CAMPAIGN_ACTS, RECORD_IDS } from '../public/campaign.js';
+import { CAMPAIGN_ACTS, RECORD_IDS, PLACES, loadMissionPacks } from '../public/campaign.js';
+import { botInput } from '../public/bots.js';
 import { ACHIEVEMENTS, ACHIEVEMENT_CATEGORIES, CATEGORY_LABELS, TITLES, STAKE_THRESHOLDS, LORE_CATEGORIES, LORE_CATEGORY_LABELS, unlockedTitles, unlockedStakes, selectedTitle, createAchievementStore } from '../public/achievements.js';
 import * as lore from '../public/lore.js';
 import { LORE_IDS, LORE_GROUPS, LORE_ENTRIES } from '../public/lore.js';
@@ -30,6 +31,8 @@ function memory(kept) {
   const box = { writes: 0, getItem: (k) => m.get(k) ?? null, setItem: (k, v) => { box.writes += k === KEY; m.set(k, String(v)); }, removeItem: (k) => m.delete(k), has: (k) => m.has(k) };
   return box;
 }
+/** The team's call as the sim leaves it when `slot` 0 blows Level. */
+const blow = (s) => (s.teams[0].ping = { kind: 'defend', ttl: 8, by: 0 });
 const fx = (g, kind, at, team, r = 30, owner) => g.fx.push({ id: g.nextId++, kind, x: at.x, y: at.y, r, team, ttl: 0.45, owner });
 const boss = (g, type) => g.enemies.push({ id: g.nextId++, type, x: 0, y: 0, hp: 1, max: 1 });
 const unlockedAt = (ids, at = 1) => Object.fromEntries(ids.map((id) => [id, at]));
@@ -41,11 +44,11 @@ const unlockedAt = (ids, at = 1) => Object.fromEntries(ids.map((id) => [id, at])
 function play({ slot = 0, storage = memory(), endless = false, citadel = false, stake = 0, seed = 1, setup = () => {} } = {}) {
   const store = createAchievementStore(storage), team = teamOf(slot);
   let g, clock = 0;
-  const step = (change = () => {}, meta = {}) => {
+  const step = (change = () => {}, { orders = [], ...meta } = {}) => {
     const prev = structuredClone(g);
     g.t += 1 / 30;
     change(g, g.heroes[slot], g.teams[team]);
-    for (const o of meta.orders ?? []) { const st = g.structs.find((b) => b.cx === o.cx && b.cy === o.cy); if (st) st.by ??= slot; } // the sim names who ordered it
+    for (const o of orders) { const st = g.structs.find((b) => b.cx === o.cx && b.cy === o.cy && b.type === o.type && b.team === team); if (st) st.by ??= slot; } // the sim names who ordered it
     return store.observe(prev, g, slot, { now: (clock += 5000), ...meta }).map((a) => a.id);
   };
   /** A new match on the same server: its clock starts again. */
@@ -273,9 +276,11 @@ test('Fortress Architect: ten of our team\'s structures at Tier 2 at once', () =
 });
 
 test('Fortress Architect: what a mission opens on is nobody\'s work, what is raised in it is', () => {
-  const p = play(), walls = (s, row, placedAt) => { for (let k = 0; k < 10; k++) Object.assign(addStruct(s, 'wall', p.team, 40 + k, row), { tier: 2, placedAt }); };
-  assert.deepEqual(p.step((s) => { s.campaign = { missionId: 'c13_pear_whip' }; walls(s, 30, 0); }), []);
-  assert.deepEqual(p.step((s) => walls(s, 31, 12)), ['fortress_architect']);
+  const p = play(), walls = (s, row, by) => { for (let k = 0; k < 10; k++) Object.assign(addStruct(s, 'wall', p.team, 40 + k, row), { tier: 2, by }); };
+  assert.deepEqual(p.step((s) => { s.campaign = { missionId: 'c13_pear_whip' }; walls(s, 30); }), []);
+  assert.deepEqual(p.step((s) => walls(s, 31)), [], 'nor what its script raises later');
+  assert.deepEqual(p.step((s) => walls(s, 32, 1)), ['fortress_architect', 'adjacency_craft'].filter((id) => p.has(id)));
+  assert.ok(p.has('fortress_architect'));
 });
 
 test('Heart of the Arena: our team takes the Core', () => {
@@ -1878,15 +1883,15 @@ test('Called It: a win in a match that began with a draft', () => {
 test('The Fourth Call: Level blown by this player, and the mission won, checkpoints and all', () => {
   const mission = (seed = 7) => play({ seed, setup: (g) => (g.campaign = { missionId: 'c12_citadel' }) });
   const p = mission();
-  assert.deepEqual(thaw(p.step(() => {}, { level: true })), [], 'not until the win');
+  assert.deepEqual(thaw(p.step(blow, { level: true })), [], 'not until the win');
   assert.deepEqual(thaw(p.win()), ['level_call']);
   assert.deepEqual(thaw(mission().win()), [], 'nobody blew it');
   const lost = mission();
-  lost.step(() => {}, { level: true });
+  lost.step(blow, { level: true });
   assert.deepEqual(thaw(lose(lost)), []);
   const again = mission();
   again.step((s) => Object.assign(s, { t: 90 }));
-  again.step(() => {}, { level: true });
+  again.step(blow, { level: true });
   again.step((s) => Object.assign(s, { t: 40 }));
   assert.deepEqual(thaw(again.win()), ['level_call'], 'the match went back to its checkpoint, and the call still counts');
   const store = createAchievementStore(memory());
@@ -2086,12 +2091,12 @@ test('two teammates order the same piece on the same cell: only the one who got 
   const [a, b] = g.heroes, order = { type: 'jumppad', cx: Math.floor(a.x / sim.CELL) + 2, cy: Math.floor(a.y / sim.CELL) + 2 };
   Object.assign(b, { x: a.x, y: a.y });
   g.teams[0].scrap = 500;
-  const see = (tier) => {
+  const see = () => {
     const prev = structuredClone(g);
     sim.step(g, [{ build: order }, { build: order }]);
-    stores.forEach((s, slot) => s.observe(prev, g, slot, { orders: [{ ...order, tier }] }));
+    stores.forEach((s, slot) => s.observe(prev, g, slot));
   };
-  see(1);
+  see();
   assert.equal(g.structs.length, 1);
   assert.deepEqual(stores.map((s) => s.state.stats.built), [1, 0]);
   assert.equal(JSON.parse(sim.snapshot(g)).structs[0].by, 0, 'and the client is told whose it is');
@@ -2280,7 +2285,7 @@ test('what was done in this match goes on after a dropped line or a reload, and 
     store.observe(null, g, 0, meta);
     for (let i = 0; i < 4; i++) step(sprint);
     step((s, h) => { frag(s, h, 'wreck'); frag(s, h, 'wreck'); });
-    step(() => {}, { level: true });
+    step(blow, { level: true });
     if (how === 'reload') store = createAchievementStore(storage);
     if (how === 'left') store.leaveSeat('m1', 0);
     store.resetRun();
@@ -2295,7 +2300,7 @@ test('what was done in this match goes on after a dropped line or a reload, and 
   assert.deepEqual(rest('left'), ['duel_champion'], 'a newcomer, here on the first day');
 
   const storage = memory(), look = (t, more) => Object.assign(createGame(1), { t, campaign: {}, ...more });
-  createAchievementStore(storage).observe(null, look(5), 0, { ...meta, level: true });
+  createAchievementStore(storage).observe(null, look(5, { teams: [{ ...createGame(1).teams[0], ping: { kind: 'defend', ttl: 8, by: 0 } }, ...createGame(1).teams.slice(1)] }), 0, { ...meta, level: true });
   assert.ok(createAchievementStore(storage).observe(null, look(50, { phase: 'over', winner: 0 }), 0, meta).some((a) => a.id === 'level_call'), 'the Level horn, then a reload, and the mission won meanwhile');
 });
 
@@ -2347,4 +2352,53 @@ test('Junkyard Scavenger: the Salvage Cache card is no scavenging after a gap in
     store.observe(prev, g, 0);
     assert.equal(store.state.stats.scrap, g.heroes[0].stats.scrap - 45, `${gap} s`);
   }
+});
+
+test('a mission gives no trophy for what its script raised, captured or burst, and still gives one for the real thing', () => {
+  const mission = () => play({ setup: (g) => (g.campaign = { missionId: 'c12_citadel' }) });
+  const reds = (by, row = 30) => (s) => { for (let k = 0; k < 5; k++) Object.assign(addStruct(s, 'wall', 0, 40 + 2 * k, row), { tier: 3, by }); };
+  const p = mission();
+  assert.deepEqual(p.step((s) => fx(s, 'capture', s.teams[0].ember, 0, 240)), [], 'the Well bows');
+  assert.ok(p.step((s, h, T) => { fx(s, 'capture', h, 0, 135); T.coreBuff = 1; }).includes('core_claimer'), 'a real Core');
+  assert.deepEqual(p.step((s) => fx(s, 'unity', s.teams[0].ember, 0, 260)), [], 'a light, not a power-up');
+  assert.deepEqual(p.step((s) => fx(s, 'unity', s.heroes[1], 0, 64, 1)), ['ember_unity']);
+  assert.deepEqual(p.step(reds()), []);
+  assert.ok(p.step(reds(1, 34)).includes('fortress_titan'), 'a teammate ordered these');
+
+  const q = mission();
+  q.night(1);
+  q.step((s) => fx(s, 'pop', s.teams[0].ember, -1, 90));
+  assert.ok(!q.dawn().includes('colossus_bane'), 'no Boss was there');
+  q.night(2);
+  q.step((s) => boss(s, 'colossus'));
+  q.step((s) => { s.enemies = []; fx(s, 'pop', { x: 0, y: 0 }, -1, 90); });
+  assert.ok(q.dawn().includes('colossus_bane'));
+});
+
+test('Interlocked: in a mission only a link with a piece a hero ordered, and an upgrade makes no new link', () => {
+  const p = play({ setup: (g) => (g.campaign = { missionId: 'c13_pear_whip' }) });
+  const pair = (row, by) => (s) => { addStruct(s, 'frost', 0, 40, row).wait = 0; Object.assign(addStruct(s, 'turret', 0, 41, row), { wait: 0, by }); };
+  assert.ok(sim.computeAdjacencies((() => { const g = createGame(1); pair(30)(g); return g.structs; })()).links.length, 'the two do link');
+  assert.deepEqual(p.step(pair(30)), []);
+  assert.deepEqual(p.step((s) => Object.assign(s.structs[1], { tier: 2, by: 1 })), []);
+  assert.deepEqual(p.step(pair(34, 1)), ['adjacency_craft']);
+});
+
+test('The Fourth Call: two blow Level at once, and only the one the sim took has it', () => {
+  const won = (by, kept) => {
+    const p = play({ setup: (g) => { g.campaign = { missionId: 'c14_mooring' }; if (kept) g.teams[0].ping = { kind: 'defend', ttl: 5, by: 0 }; } });
+    p.step((s, h, T) => { if (by !== undefined) T.ping = { kind: 'defend', ttl: 8, by }; }, { level: true });
+    return p.win().includes('level_call');
+  };
+  assert.deepEqual([won(0), won(1), won(undefined, true)], [true, false, false], 'and an older call of ours is not it');
+});
+
+test('a mission that upgrades a player\'s own piece takes it over', async () => {
+  await loadMissionPacks();
+  const g = createGame(11, { campaign: { missionId: 'c09_matriarch', difficulty: 'keeper' } }), at = PLACES.greenstep, cell = (v, d) => Math.floor(v / sim.CELL) + d;
+  const [cx, cy] = [cell(at.x, 6), cell(at.y, 0)], st = sim.structAt(g, cx, cy) ?? addStruct(g, 'wall', g.campaign.team, cx, cy);
+  st.by = 12; // a hero's order
+  for (let k = 0; k < 90 * 60 && st.tier !== 3 && !st.dead; k++) sim.step(g, g.heroes.map((h) => botInput(g, h.i, false)), 1 / 60);
+  assert.equal(st.tier, 3, 'the red line went up');
+  assert.equal(st.by, undefined);
 });

@@ -279,7 +279,7 @@ the furthest night you have reached in it on that computer.
 | V · Ember's Edge | AI enemies are 10% faster, and each team starts with 45 Scrap, not 60 |
 
 Stake I is open from the start. The rest open with trophies (2, 5, 10 and 15 of them) or by
-clearing the Stake below: win a match on it (an official Challenge on that Stake counts), or reach
+clearing the Stake below: win a match on it (an official Challenge on that Stake counts, all but Hollow Eclipse), or reach
 night 10 of an Endless or Citadel
 match with your Ember standing. A locked Stake says in the list what opens it. The match's
 Stake, Citadel and Daily Run show as a short tag beside the clock (S3, CITADEL, DAILY; CIT when it
@@ -674,7 +674,9 @@ you joined, and nothing while the connection is down. Trophies for your team ("B
 that ...", or structures of your team standing) also count what your teammates do while you are in the
 match, and a night trophy still comes if your line dropped as that night fell and you return to your seat. A win counts if you
 held your seat from day 1 or saw a night fall from it, and it still does after a dropped line or a reload.
-Official Challenges give trophies. A Challenge a player made gives none, and neither does the sandbox.
+Official Challenges give trophies, but a win in Hollow Eclipse clears no Stake and gives neither Stake Climber
+nor Unscathed Hearth: inside, it is a Citadel match. In a mission, what the story itself raises, captures or
+bursts counts for nobody. A Challenge a player made gives none, and neither does the sandbox.
 
 ### Lore Fragments and the Chronicles
 

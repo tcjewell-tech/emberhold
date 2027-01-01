@@ -1051,19 +1051,25 @@ function bestOf(id, row = {}) {
 
 export function createScenarioStore(storage = null, { key = 'emberhold-scenarios-v1' } = {}) {
   let rows = {};
-  try {
-    const json = storage?.getItem(key);
-    if (json && json.length < 65536) {
-      const parsed = JSON.parse(json);
-      if (object(parsed)) {
-        for (const id of SCENARIO_IDS) {
-          if (Object.hasOwn(parsed, id)) rows[id] = bestOf(id, parsed[id]);
+  /** Another tab may have written since: the higher of what is stored and what we hold. */
+  function sync() {
+    try {
+      const json = storage?.getItem(key);
+      if (json && json.length < 65536) {
+        const parsed = JSON.parse(json);
+        if (object(parsed)) {
+          for (const id of SCENARIO_IDS) {
+            if (!Object.hasOwn(parsed, id)) continue;
+            const disk = bestOf(id, parsed[id]), own = bestOf(id, rows[id]);
+            rows[id] = bestOf(id, Object.fromEntries(['attempts', 'completions', 'bestMetric'].map((k) => [k, Math.max(disk[k], own[k])])));
+          }
         }
       }
+    } catch {
+      // Disabled storage and broken JSON add nothing to the scorecard.
     }
-  } catch {
-    // Disabled storage and broken JSON both start with an empty scorecard.
   }
+  sync();
 
   function persist() {
     if (!storage) return true;
@@ -1085,6 +1091,7 @@ export function createScenarioStore(storage = null, { key = 'emberhold-scenarios
     const def = scenarioFor(id);
     if (!def || !object(result) || (result.id != null && result.id !== id)) return null;
     if (!Number.isSafeInteger(result.value) || result.value < 0) return null;
+    sync();
     const old = get(id);
     const passed = resultFor(def, result.value).passed;
     rows[id] = bestOf(id, {

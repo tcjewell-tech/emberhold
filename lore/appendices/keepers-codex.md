@@ -107,11 +107,11 @@ second click within four seconds.
 | **Heart of the Arena** | The Wellfire drawn home, and the Blessing on the hold till dawn. | Be on the team that takes the Core (grants Core Blessing until dawn) |
 | **Under Dark Skies** | A night under one of the Shroud's moons, kept to dawn. | Survive an Eclipse night |
 | **Eclipse Master** | Every band of the Shroud, outlasted. | Survive all nine Eclipses |
-| **Tactician** | The horn blown, and the vigil won. | Call your bots (Z, X or C) and win the match |
+| **Tactician** | The horn blown, and the vigil won. | Call your bots (a call key or the ping wheel) and win the match |
 | **Shrine Seeker** | An offering made at the stone where the Five died, or at Maren's anvil. | Be on the team that activates a shrine of any kind |
 | **Boss Trinity** | Three Tyrants faced, each one's night kept to dawn. | Survive Boss nights against three different Bosses |
-| **Goldrush** | The star's metal remembered: a tear that makes the whole hold rich for a while. | Activate a Goldrush power-up for your team |
-| **One Flame** | A crumb from before the Sundering, taken, and the hold made the hearth-crew again. | Activate Ember Unity for your team |
+| **Goldrush** | The star's metal remembered: a tear that makes the whole hold rich for a while. | Be on the team that activates a Goldrush power-up |
+| **One Flame** | A crumb from before the Sundering, taken, and the hold made the hearth-crew again. | Be on the team that activates Ember Unity |
 | **Red Citadel** | Five heart-fired pieces standing at once. | Have 5 structures of your team at Tier 3 standing at once |
 
 ### Heroes
@@ -131,8 +131,8 @@ second click within four seconds.
 | **Night Owl** | The tenth night of a Long Vigil, with the Keeper's own fire still lit. | Reach Night 10 in Endless mode with your Ember standing |
 | **Eternal Flame** | The fifteenth night of a Long Vigil, with the Keeper's own fire still lit. | Reach Night 15 in Endless mode with your Ember standing |
 | **Citadel Bastion** | The tenth night round a whole Ember, and the Citadel still standing. | Reach Night 10 in Citadel mode with your Ember standing |
-| **Stake Climber** | A vow kept: a vigil won, or ten nights held, with iron driven round the hearth. | On Ember Stake I or higher, win a match. In Endless or Citadel, reach Night 10 |
-| **Unscathed Hearth** | Secret. The Codex keeps it hidden. | *Hint:* Win a match without letting your Ember lose a quarter of its flame. |
+| **Stake Climber** | A vow kept: a vigil won, or ten nights held, with iron driven round the hearth. | On Ember Stake I or higher, win a match. In Endless or Citadel, reach Night 10. The Hollow Eclipse Challenge does not count |
+| **Unscathed Hearth** | Secret. The Codex keeps it hidden. | *Hint:* Win a match with at least three quarters of your Ember's health left. The Hollow Eclipse Challenge does not count. |
 | **From Dying Coals** | Secret. The Codex keeps it hidden. | *Hint:* Win a match after your Ember burned below a quarter health. |
 | **Masterwork** | Secret. The Codex keeps it hidden. | *Hint:* Empower a Relic during a match. |
 | **Emberlord** | Secret. The Codex keeps it hidden. | *Hint:* Master every trial in the Codex. |
@@ -204,7 +204,8 @@ the vows beneath it too.
 
 *In play:* Ember Stakes, chosen on the hero select screen by whoever starts the match, each adding
 to the ones below it. Stake I is open from the start. Each of the rest opens with a number of
-trophies, or by clearing the Stake below it: win a match on it, or reach night 10 of an
+trophies, or by clearing the Stake below it: win a match on it (an official Challenge on it counts, all but
+Hollow Eclipse, which gives no Unscathed Hearth either), or reach night 10 of an
 Endless or Citadel match on it with your Ember standing. The match's Stake shows beside the clock
 (S1 to S5).
 

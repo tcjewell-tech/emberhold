@@ -698,6 +698,7 @@
   .campHorn { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
   .campHornLabel { color: var(--dim); margin-right: auto; }
   .ui .campRetry { justify-self: end; background: var(--panel); border-color: var(--bad); color: var(--bad); }
+  body:not(.touch) .campRetry { position: absolute; right: 100%; top: 0; margin-right: var(--s4); white-space: nowrap; } /* beside the strip: under it is the build bar */
   /* the debrief */
   .campDebriefHead { display: flex; align-items: center; justify-content: space-between; gap: var(--s16); }
   .campDebriefHead h2 { font-size: var(--l); line-height: 1.1; letter-spacing: 0.04em; text-shadow: var(--drop); }
@@ -713,6 +714,7 @@
     #campaignHud { width: min(176px, calc(100% - 16px)); }
     .campHud .campObj.optional { display: none; } /* a phone shows the phase's own objectives only */
   }
+  @media (min-width: 640px) and (max-width: 1345px) { body:not(.touch) #campaignHud { width: 248px; top: calc(50% - 12px); } } /* the build bar is two rows high here: wider, so the strip is short enough to end above it */
 
   /* ---- the Expedition: the sheet that starts a run, the Waystation and the run's end (expedition-ui.js) */
   .expSalvage { color: var(--gold); margin-left: auto; }

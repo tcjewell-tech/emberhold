@@ -146,6 +146,17 @@ test('a forged match is the same from the same seed, and its replay plays back e
   assert.equal(snapshot(player.getState()), snapshot(live));
 });
 
+test('two open tabs each keep the other\'s medals, and the higher best for one code', () => {
+  const data = new Map();
+  const storage = { getItem: (k) => data.get(k) ?? null, setItem: (k, v) => data.set(k, v) };
+  const [one, two] = [1, 2].map((stake) => encodeForge({ stake })), a = createForgeStore(storage), b = createForgeStore(storage);
+  a.record(one, 5);
+  b.record(two, 6);
+  b.record(one, 3);
+  const kept = createForgeStore(storage);
+  assert.deepEqual([kept.get(one).best, kept.get(two).best], [5, 6]);
+});
+
 test('the newest fifty bests are kept in the browser, one a code', () => {
   const data = new Map();
   const storage = { getItem: (k) => data.get(k) ?? null, setItem: (k, v) => data.set(k, v) };
