@@ -1862,7 +1862,25 @@ test('whoever is in the room without a seat when a draft starts gets a bot\'s se
   const seats = [(await watcher.first(isJoined, 'the watcher\'s seat')).slot, (await cut.first((m) => isJoined(m) && m.slot < TEAM_SIZE, 'the cut player\'s seat')).slot];
   assert.deepEqual(seats.map((slot) => slot > 0 && slot < TEAM_SIZE), [true, true], String(seats));
   assert.notEqual(seats[0], seats[1]);
+  await host.first((m) => isLobby(m) && m.running && m.drafted, 'the lobby says that the match began with a draft');
+  const off = host.next((m) => isLobby(m) && !m.info.mutators.draftPick, 'Draft switched off');
+  host.send({ t: 'roomConfig', mutators: { draftPick: false } });
+  assert.equal((await off).drafted, true, 'which is for the next match');
   await Promise.all([host.close(), watcher.close(), cut.close()]);
+});
+
+test('a match that began without a draft is not drafted, though the host ticks Draft while it runs', async (t) => {
+  const { port } = await withServer(t);
+  const host = await connect(port);
+  host.send({ t: 'createRoom', key: 'h' });
+  await host.next(isRoomJoined);
+  host.send({ t: 'join', slot: 0 });
+  await host.first((m) => isLobby(m) && m.running && m.info, 'the match');
+  const on = host.next((m) => isLobby(m) && m.info?.mutators.draftPick, 'Draft switched on');
+  host.send({ t: 'roomConfig', mutators: { draftPick: true } });
+  const { running, drafted } = await on;
+  assert.deepEqual([running, drafted], [true, false]);
+  await host.close();
 });
 
 test('a draft goes on past a dropped player, a late joiner gets a seat after it, and a rematch drafts again', async (t) => {

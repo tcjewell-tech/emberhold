@@ -117,14 +117,15 @@ export function createExpeditionSheet({ container, art, callbacks }) {
 }
 
 /**
- * createExpeditionCamp({ container, art, callbacks }) -> { update(run, { slot, host, names, invite, baseUrl, rematch }) }
+ * createExpeditionCamp({ container, unlocks, art, callbacks }) -> { update(run, { slot, host, names, invite, baseUrl, rematch }) }
  *   run      the lobby's expedition: the run's record and `ready`, the slots ready to set out
  *   names    who plays each of the five heroes: 'You', a player's name, or '' for a bot
  *   invite   the room's code when friends may join, else ''
+ *   unlocks  the client's own strip of the trophies this run unlocked, which it keeps up to date
  *   art      portrait as above, and relicBadge(id, kit) -> canvas
  *   callbacks: onAction(action), onNewRun(), onLeave(), onKick(slot) (the host's, of a player the Waystation waits for)
  */
-export function createExpeditionCamp({ container, art, callbacks }) {
+export function createExpeditionCamp({ container, unlocks, art, callbacks }) {
   let shown = '', at = '', give = null, take = null, view = null;
   const act = (action) => callbacks.onAction(action);
 
@@ -265,7 +266,8 @@ export function createExpeditionCamp({ container, art, callbacks }) {
 
   function draw() {
     const held = container.contains(document.activeElement) ? document.activeElement.dataset.id : undefined;
-    clear(container).append(...(view.run.status === 'waystation' ? waystation() : ending()));
+    const [head, stops, ...rest] = view.run.status === 'waystation' ? waystation() : ending();
+    clear(container).append(head, stops, unlocks, ...rest);
     if (held) [...container.querySelectorAll('button')].find((b) => b.dataset.id === held)?.focus(); // a redraw leaves the keyboard where it was
   }
 

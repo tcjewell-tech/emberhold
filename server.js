@@ -340,6 +340,7 @@ export async function startServer({
     return {
       t: 'lobby', humans: humans(rt), running: game !== null, match: rt.match, endless: game?.endless ?? false,
       citadel: game?.citadel ?? false, march: game?.march !== undefined, stake: game?.stake ?? 0, daily: game?.daily ?? '', paused: rt.paused,
+      drafted: game !== null && rt.plan.drafted === true, // this match, whatever the room's rules say of the next
       out: game && game.phase !== 'over' && !rt.campaign ? game.teams.map((T) => !T.alive) : TEAMS.map((_, k) => shut(k, opts, game)),
       ...(rt.expedition && game && { expedition: { ...rt.expedition, ready: [...rt.ready], away: [...rt.away.keys()] } }),
       room: rt.code, heroChoices: Object.fromEntries(rt.heroChoices), ...(rt !== main && { info: roomView(rt, ws) }),
@@ -393,7 +394,7 @@ export async function startServer({
     rt.draft = null;
     for (const [slot, pick] of Object.entries(d.picks)) rt.heroChoices.set(Number(slot), { ...pick });
     for (const ws of rt.clients) send(ws, { t: 'draft', view: null });
-    begin(rt, { ...plan, opts: { ...plan.opts, map: d.map } });
+    begin(rt, { ...plan, drafted: true, opts: { ...plan.opts, map: d.map } });
     for (const [slot, seat] of rt.seats) send(seat.ws, { t: 'joined', slot });
     for (const ws of late) {
       if (ws.slot >= 0 || !rt.clients.has(ws)) continue;

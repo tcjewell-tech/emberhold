@@ -1126,14 +1126,15 @@ export function createCampaignHudUI({ container, callbacks = {} } = {}) {
 
 /**
  * The sheet a mission ends on: Victory or Defeat, the medal, the objectives, what was gained, and what its people say.
- * createDebriefUI({ container, store, callbacks }) -> { root, update(outcome, gains, { isHost, doctrine }), destroy() }
+ * createDebriefUI({ container, unlocks, store, callbacks }) -> { root, update(outcome, gains, { isHost, doctrine }), destroy() }
+ *   unlocks    optional: the client's own strip of the trophies this mission unlocked, which it keeps up to date
  *   store      optional, createCampaignStore's: when its save must choose a doctrine before the next mission, Next Mission
  *              shows the three here and goes on once one is chosen, so a co-op crew stays together in its room.
  *   callbacks  onAction('requestNext' | 'retryCheckpoint'): the host's. onLeave(): back to the War Table. onExportReplay(): optional.
  *   update     outcome: the server's campaignOutcome (nothing hides the sheet). gains: store.recordResult's answer,
  *              or null for a guest, who is shown what was earned and that it was not saved. doctrine: the match's own, if it has one.
  */
-export function createDebriefUI({ container, store = null, callbacks = {} } = {}) {
+export function createDebriefUI({ container, unlocks = null, store = null, callbacks = {} } = {}) {
   const root = el('div', 'campDebrief ui');
   root.hidden = true;
   container?.append(root);
@@ -1189,6 +1190,7 @@ export function createDebriefUI({ container, store = null, callbacks = {} } = {}
       if (!v.saved) root.append(el('p', 'note', 'Not saved: you have no save here. Start one at the War Table to keep what you earn.'));
     }
 
+    if (unlocks) root.append(unlocks);
     if (v.lines.length) {
       const talk = el('div', 'campDialogue');
       for (const line of v.lines) talk.append(dialogueRow(line, COMMS_FACE));

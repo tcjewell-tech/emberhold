@@ -278,7 +278,8 @@ the furthest night you have reached in it on that computer.
 | V · Ember's Edge | AI enemies are 10% faster, and each team starts with 45 Scrap, not 60 |
 
 Stake I is open from the start. The rest open with trophies (2, 5, 10 and 15 of them) or by
-clearing the Stake below: win a normal match on it, or reach night 10 of an Endless or Citadel
+clearing the Stake below: win a match on it (an official Challenge on that Stake counts), or reach
+night 10 of an Endless or Citadel
 match with your Ember standing. A locked Stake says in the list what opens it. The match's
 Stake, Citadel and Daily Run show as a short tag beside the clock (S3, CITADEL, DAILY; CIT when it
 stands beside another).
@@ -651,7 +652,8 @@ Salvage Records, its last chapter on Iron Vow and the first four Tales; Book II'
 First Thaw on Iron Vow, its 10 Salvage Records and its two Tales; and a mission won after you blow
 Level), Chronicles (the lore you have read), and Endless + Secrets. Ten of them are secret and show
 only a hint until they are unlocked. Emberlord, for every other trophy, needs the other 123. One
-unlocked slides in at the side of the screen, and the end screen lists the ones that match unlocked.
+unlocked slides in at the side of the screen, and the end screen lists the ones that match unlocked
+(a mission's debrief and an Expedition's Waystation and score do the same).
 **Trophies** (top right, or U, on hero select too) opens the Codex: how far along you are, the three
 trophies nearest to done, every trophy by category with its progress, and the Ember Stakes you have
 opened.
@@ -669,8 +671,9 @@ An import cannot be undone.
 Only what your own hero does while you are in its seat counts: not what a bot did there before
 you joined, and nothing while the connection is down. Trophies for your team ("Be on the team
 that ...", or structures of your team standing) also count what your teammates do while you are in the
-match, and a night trophy still comes if your line dropped as that night fell and you return to your seat. A Challenge a player made gives no trophies,
-and neither does the sandbox.
+match, and a night trophy still comes if your line dropped as that night fell and you return to your seat. A win counts if you
+held your seat from day 1 or saw a night fall from it, and it still does after a dropped line or a reload.
+Official Challenges give trophies. A Challenge a player made gives none, and neither does the sandbox.
 
 ### Lore Fragments and the Chronicles
 

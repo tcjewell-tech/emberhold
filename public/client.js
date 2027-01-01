@@ -308,12 +308,12 @@ function connect() {
       spells.heard(m.s.fx, heard.id, now);
       if (slot >= 0 && confirmed) { // what we did since the last snapshot, for the trophies and the end screen's chart: before onState, so a win's are on the end screen it puts up
         if (trophySnap && m.s.t < trophySnap.t) { // the clock went back: another match, with a medal and a tutorial of its own
-          newRun();
+          newRun(Boolean(m.s.campaign || m.s.expedition?.stage)); // but a mission taken back to its checkpoint, or a run's next stage, adds to the same list
           medalDone = false;
           tutorialProgress = {};
         }
         telemetry.observe(trophySnap, m.s, slot);
-        award(trophies.observe(trophySnap, m.s, slot, { orders: builder.list(), pinged: localPinged, level: localLevel, drafted: room?.mutators?.draftPick, weekly: Boolean(lobby?.expedition?.week), match: matchId ?? undefined }));
+        award(trophies.observe(trophySnap, m.s, slot, { orders: builder.list(), pinged: localPinged, level: localLevel, drafted: lobby?.drafted, weekly: Boolean(lobby?.expedition?.week), match: matchId ?? undefined }));
         const discovered = trophies.consumeLore(); // Chronicles entries this snapshot opened: a badge each, and the Codex rewritten if it is open
         if (discovered.length) {
           for (const entry of discovered) badge(`Lore: ${entry.title}`, 4000);
@@ -1652,7 +1652,7 @@ function pickBuild(type) {
 const SHEETS = ['lbSheet', 'bpSheet', 'scenarioSheet', 'campaignHub', 'expeditionSheet']; // the sheets the new menus open in, over everything but the corner
 const modalOpen = () => !$('achievements').hidden || !$('settings').hidden || !$('help').hidden || !$('expeditionCamp').hidden || SHEETS.some((id) => !$(id).hidden) || !$('draftSheet').hidden;
 /** The sheet a controller's D-pad walks through: the one on top. */
-const openSheet = () => [...SHEETS, 'help', 'achievements', 'settings', 'expeditionCamp', 'draftSheet', 'campaignDebrief', 'end', 'pauseOverlay', ...(slot < 0 ? ['theater', 'select'] : [])].map($).find((n) => !n.hidden) ?? null; // the draft after the sheets that open over it, hero select under everything
+const openSheet = () => ['achievements', ...SHEETS, 'help', 'settings', 'expeditionCamp', 'draftSheet', 'campaignDebrief', 'end', 'pauseOverlay', ...(slot < 0 ? ['theater', 'select'] : [])].map($).find((n) => !n.hidden) ?? null; // the draft after the sheets that open over it, hero select under everything
 // A sheet that opens takes the focus, so Tab starts inside it and not in the page behind. The sheet itself takes it, not a button: a key still held from play must not press one.
 // Closed, it gives the focus back to the button it was opened from, or if that sat on a sheet that has gone too, to the one that opened that. Not in play, where Enter and Space are the game's.
 const openedFrom = new Map();
@@ -2151,7 +2151,8 @@ function showTrophies() {
   else if (lobby) renderModes(); // a trophy may have opened an Ember Stake
   if (!$('achievements').hidden) showCodex(true);
 }
-/** The trophies this match unlocked, as a strip on the end screen. */
+/** The trophies this match unlocked (or this mission, or Expedition), as a strip on the sheet it ends on: the end screen, the debrief, the Waystation. */
+const missionUnlocks = el('div', 'unlocks'), stageUnlocks = el('div', 'unlocks');
 function showRun() {
   const chip = (a) => {
     const box = el('span');
@@ -2159,14 +2160,14 @@ function showRun() {
     box.append(trophyIcon(a.icon), a.name);
     return box;
   };
-  $('endUnlocks').replaceChildren(...(runUnlocks.length ? [el('b', '', 'Unlocked this run'), ...runUnlocks.map(chip)] : []));
+  for (const strip of [$('endUnlocks'), missionUnlocks, stageUnlocks]) strip.replaceChildren(...(runUnlocks.length ? [el('b', '', 'Unlocked this run'), ...runUnlocks.map(chip)] : []));
 }
-/** Another match, or none: what the last one unlocked is no longer this run's, and nothing of it is compared with what comes next. */
-function newRun() {
+/** Another match, or none: what the last one unlocked is no longer this run's (unless `same`), and nothing of it is compared with what comes next. */
+function newRun(same = false) {
   trophySnap = null;
   localPinged = false;
   if (!room?.campaign) trophies.resetRun(); // a mission rejoined keeps its counts
-  runUnlocks.length = 0;
+  if (!same) runUnlocks.length = 0;
   showRun();
 }
 
@@ -2807,6 +2808,7 @@ const campaignHudUI = createCampaignHudUI({
   },
 });
 const debriefUI = createDebriefUI({
+  unlocks: missionUnlocks,
   container: $('debriefBox'),
   store: campaignStore, // the host's save: after chapter 16 the debrief asks it for a doctrine
   callbacks: {
@@ -2858,6 +2860,7 @@ const expeditionUI = createExpeditionSheet({
 });
 const expeditionCampUI = createExpeditionCamp({
   container: $('expeditionCampBox'),
+  unlocks: stageUnlocks,
   art: { portrait, relicBadge },
   callbacks: {
     onAction: (action) => send({ t: 'expeditionAction', action }),

@@ -30,6 +30,7 @@ paths:
 - **End screen.** The snapshot's `matchStats` is authoritative; without it the structure share is an estimate. Only `client.js` calls `analytics.js` and hands results to `hud.js`.
 - **Timeline.** `createTimelineUI` draws it on the end screen, the Waystation and the mission debrief. The chart gives every wave the same width, so a time is placed inside its wave's slot, not along the whole match. The sheets are filled while hidden, so the lanes are worked out again once there is a width.
 - **Milestones** (`telemetry.js`) are marked only between two snapshots in a row. What came before we joined, or in a gap, is known but not marked: its time is unknown, and a bot may have done it.
+- **Trophy toast.** It lies over every sheet, so each sheet needs it where it has no buttons: the top of the debrief and the Waystation, the foot of the end screen.
 - **Trophies and telemetry** are fed only for a `confirmed` seat with a `trophySnap` (null after join, close, refusal, new match), so a bot's work never counts as the player's.
 - **Expedition sheets.** `#expeditionCamp` (Waystation and the run's end) is in `modalOpen` and `openSheet` but not in `SHEETS`, so Escape and a controller's B cannot close it and strand the player.
 - **DOM builders** (`hud.js`, `theater.js`, `expedition-ui.js`) keep formatting in pure functions that tests call.
