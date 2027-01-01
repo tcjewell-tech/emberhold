@@ -585,5 +585,6 @@ test('an end of a match is counted once in a browser, and only the last ones are
   assert.equal(JSON.parse(storage.getItem('emberhold-ends')).length, 16);
   storage.setItem('emberhold-ends', '{"a":1}');
   assert.equal(firstSight(storage, 'x'), true, 'a broken list starts again');
-  assert.equal(firstSight({ getItem() { throw new Error('blocked'); }, setItem() { throw new Error('blocked'); } }, 'x'), true);
+  const blocked = { getItem() { throw new Error('blocked'); }, setItem() { throw new Error('blocked'); } };
+  assert.deepEqual([firstSight(blocked, 'x'), firstSight(blocked, 'x'), firstSight(null, 'x')], [true, false, false], 'the page itself remembers what the storage cannot');
 });

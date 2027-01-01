@@ -387,12 +387,12 @@ export function takeStoredSeat(storage, tab, { room = '', key = '' } = {}, now =
   } catch { return null; }
 }
 
-const ENDS_KEY = 'emberhold-ends', ENDS_KEPT = 16;
+const ENDS_KEY = 'emberhold-ends', ENDS_KEPT = 16, unkept = new Set(); // unkept: the ends the storage had no room for, for as long as the page stands
 /** Whether this end of a match is new to this browser. It is not from then on, so a page that comes back to it does not count it again. end: a name for it. */
 export function firstSight(storage, end) {
   let ends = [];
   try { ends = JSON.parse(storage.getItem(ENDS_KEY)).filter((e) => typeof e === 'string'); } catch { /* none yet */ }
-  if (ends.includes(end)) return false;
-  try { storage.setItem(ENDS_KEY, JSON.stringify([...ends, end].slice(-ENDS_KEPT))); } catch { /* not remembered */ }
+  if (ends.includes(end) || unkept.has(end)) return false;
+  try { storage.setItem(ENDS_KEY, JSON.stringify([...ends, end].slice(-ENDS_KEPT))); } catch { unkept.add(end); }
   return true;
 }

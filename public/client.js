@@ -79,8 +79,8 @@ const PLACED_CALLS = ['build', 'heal', 'boss']; // calls that carry the point th
 const WHEEL_R = 44, BUILD_WHEEL_R = 64; // the radius of the ping wheel and of the build wheel, in art pixels
 const HERO_HOLD = 30; // how near our hero a thumb must rest to open the build wheel, in screen pixels
 
-// The browser's storage, or null where site data is blocked and even a look at it throws: the game then plays, and remembers nothing.
-const [localStorage, sessionStorage] = ['localStorage', 'sessionStorage'].map((k) => { try { return window[k]; } catch { return null; } });
+// The browser's storage, or null where site data is blocked and a look at it or in it throws: the game then plays, and remembers nothing.
+const [localStorage, sessionStorage] = ['localStorage', 'sessionStorage'].map((k) => { try { window[k].getItem(k); return window[k]; } catch { return null; } });
 
 let ws, slot = -1, lobby = null, latest = null, humans = [], seq = 0, timeline = createTimeline();
 // Our seat in a room ({ key, slot, match, room, menu }), for the page that comes after this one: see storeSeat. Null in the open match, where the seat is simply picked again.
