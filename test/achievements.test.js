@@ -348,6 +348,15 @@ test('Night Owl and Eternal Flame: nights reached in Endless mode with our Ember
   assert.deepEqual(q.night(15), ['first_chronicle', 'night_owl', 'eternal_flame', 'first_ember_echo']);
 });
 
+test('night trophies: joining a match already past the night gives none, and the next one still to come does', () => {
+  const at = (state) => play({ ...state, setup: (g) => Object.assign(g, { wave: 12 }) }), ids = ['night_owl', 'eternal_flame', 'citadel_defender'];
+  const e = at({ endless: true }), c = at({ citadel: true });
+  for (const p of [e, c]) assert.deepEqual([...p.step(() => {}), ...p.night(13)].filter((id) => ids.includes(id)), []);
+  assert.equal(e.progress('night_owl'), 9);
+  assert.equal(c.progress('citadel_defender'), 9);
+  assert.deepEqual(e.night(15).filter((id) => ids.includes(id)), ['eternal_flame']);
+});
+
 test('Unscathed Hearth: a normal win with the Ember at three quarters or more', () => {
   const hurt = play();
   hurt.step((s, h, T) => (T.ember.hp = T.ember.max * 0.74));
@@ -942,7 +951,7 @@ test('Other Face: a win with the alternate Aspect, not the standard one', () => 
   assert.deepEqual(lost.step((s) => Object.assign(s, { phase: 'over', winner: 1 })), ['first_chronicle'], 'a loss with it is not');
 });
 
-test('Boss Pentad: all seven Bosses survived, and Boss Trinity still opens at three of them', () => {
+test('Seven Tyrants: all seven Bosses survived, and Boss Trinity still opens at three of them', () => {
   assert.equal(BOSS_IDS.length, 7);
   assert.equal(ACHIEVEMENTS.find((a) => a.id === 'boss_pentad').target, 7);
   const p = play();

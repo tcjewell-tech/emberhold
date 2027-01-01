@@ -382,6 +382,10 @@ function connect() {
       }
       campAsked = true; // seated: leaving the seat later is not undone for us
       seated = confirmed = true;
+      if (slot < 0) { // a seat taken, not one come back to after a dropped line: what was unlocked at hero select is not this match's
+        runUnlocks.length = 0;
+        showRun();
+      }
       slot = m.slot;
       seen.phase = '';
       seen.wave = -1;
