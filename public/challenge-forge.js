@@ -105,10 +105,11 @@ export function forgeOpts(def, pick) {
   return { scenario: 'forge', forge: sanitizeForge(def), ...(pick && { pick: { kind: pick.kind, aspect: pick.aspect ?? 0 } }) };
 }
 
-/** Bronze at the goal, silver half as far again, gold twice as far. */
+/** Bronze at the goal, silver half as far again, gold twice as far, and always past silver. */
 export function forgeMedals(def) {
   const n = sanitizeForge(def).target;
-  return { bronze: n, silver: n + Math.ceil(n / 2), gold: n * 2 };
+  const silver = n + Math.ceil(n / 2);
+  return { bronze: n, silver, gold: Math.max(n * 2, silver + 1) };
 }
 
 const amount = (n, goal) => `${n} ${n === 1 ? FORGE_GOALS[goal].one : FORGE_GOALS[goal].many}`;
