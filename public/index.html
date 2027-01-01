@@ -308,7 +308,7 @@
   /* under the corner, whichever way that is laid out; it takes no clicks, so nothing beneath it is blocked */
   #achToast { position: fixed; top: 128px; right: var(--s8); width: min(330px, calc(100% - 16px)); display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 0 var(--s12); align-items: center; pointer-events: none; box-shadow: inset 0 0 0 var(--in) var(--gold), var(--drop); transform: translateX(calc(100% + 24px)); opacity: 0; transition: transform 0.3s, opacity 0.3s; }
   #achToast.show { transform: none; opacity: 1; }
-  /* over every sheet, and clear of its buttons: at the top of the debrief and the Waystation, which have only headings there, and at the foot of the end screen, whose buttons are at the top */
+  /* over every sheet, and clear of its buttons: at the foot of the debrief, the Waystation and the end screen; on a phone at the head of the Waystation, whose Vows reach the foot */
   #achievements, #achToast { z-index: 2; }
   #campaignDebrief:not([hidden]) ~ #achievements[hidden] ~ #achToast, #expeditionCamp:not([hidden]) ~ #achievements[hidden] ~ #achToast, #end:not([hidden]) ~ #achievements[hidden] ~ #achToast { top: auto; bottom: var(--s8); } /* clear of the result */
   #achToast canvas { width: 48px; height: 48px; }
@@ -848,6 +848,7 @@
   #campaignHud:not([hidden]) ~ #achToast { left: var(--s8); right: auto; top: auto; bottom: 164px; }
   #campaignHud:not([hidden]) ~ #achToast:not(.show) { transform: translateX(calc(-100% - 24px)); }
   @media (max-width: 1345px) { body:not(.touch) #campaignHud:not([hidden]) ~ #achToast { bottom: 236px; } }
+  @media (max-height: 520px) { #expeditionCamp:not([hidden]) ~ #achievements[hidden] ~ #achToast { top: var(--s8); bottom: auto; } }
   @media (max-height: 520px) { #campaignHud:not([hidden]) ~ #achToast { bottom: 100px; } }
   @media (max-height: 520px) and (max-width: 760px) { body:not(.scene) #campaignHud:not([hidden]) ~ #achToast { bottom: 66px; } } /* no minimap: just above the player panel, but clear of a scene's bottom bar */
 </style>
