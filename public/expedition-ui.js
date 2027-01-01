@@ -122,7 +122,7 @@ export function createExpeditionSheet({ container, art, callbacks }) {
  *   names    who plays each of the five heroes: 'You', a player's name, or '' for a bot
  *   invite   the room's code when friends may join, else ''
  *   art      portrait as above, and relicBadge(id, kit) -> canvas
- *   callbacks: onAction(action), onNewRun(), onLeave()
+ *   callbacks: onAction(action), onNewRun(), onLeave(), onKick(slot) (the host's, of a player the Waystation waits for)
  */
 export function createExpeditionCamp({ container, art, callbacks }) {
   let shown = '', at = '', give = null, take = null, view = null;
@@ -166,7 +166,12 @@ export function createExpeditionCamp({ container, art, callbacks }) {
       relics.append(...kit.relics.map((id) => art.relicBadge(id, kit)));
       if (!kit.relics.length) relics.append(el('em', '', 'No Relics'));
       row.append(art.portrait(kit.kind, 0, 0, kit.aspect), el('b', '', HEROES[kit.kind].name), el('span', '', names[i] || 'Bot'), relics);
-      if (ready) row.append(el('em', !names[i] || ready.includes(i) ? 'good' : '', !names[i] || ready.includes(i) ? 'Ready' : 'Not ready'));
+      if (ready) {
+        const state = el('div', 'expRow');
+        if (view.host && names[i] && i !== view.slot && !run.away?.includes(i)) state.append(btn('Kick', () => callbacks.onKick(i), 'kick'));
+        state.append(el('em', !names[i] || ready.includes(i) ? 'good' : '', !names[i] || ready.includes(i) ? 'Ready' : 'Not ready'));
+        row.append(state);
+      }
       list.append(row);
     });
     return list;

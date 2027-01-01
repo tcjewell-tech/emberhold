@@ -57,7 +57,7 @@ Only the picture is predicted, never an outcome. Damage, kills, healing and Scra
 - `MAIN` is hostless; a client that never names a room plays as before. A room's match starts on the first human and is dropped a while after the last leaves; a leaver's hero goes to a bot.
 - A room view never holds the passcode or anyone's key.
 - Mutators apply from the next match. `diffMutators` sends `createGame` only what differs from `MUTATOR_DEFAULTS`, so a Stake still sets day length.
-- If the host cuts `teams` below a taken seat, `begin` unseats that player. A leaver re-counts the rematch vote, or the rest wait forever. The host's crown passes on when the host leaves. An empty room is dropped at once when its last member left on purpose, and after `grace` when the line dropped.
+- If the host cuts `teams` below a taken seat, `begin` unseats that player. A leaver re-counts the rematch vote, or the rest wait forever. The host's crown passes on when the host leaves, and comes back (`rt.crown`) to one whose line dropped if they return within `grace`. An empty room is dropped at once when its last member left on purpose, and after `grace` when the line dropped.
 - On `roomJoined`, `leftRoom` and `kicked` the client resets its timeline, every predictor, `trophySnap` and `dropBorn`, since the new room's `n` is unrelated.
 - A reconnect starts in `MAIN`, so the client names its old room: `matchRoom` in `join` when it held a seat, `was` in `joinRoom` when it had not picked one. `roomPass` is kept in memory only.
 - A room with Draft on (`draft.js`): `join` only takes a seat until the host sends `startDraft`, so such a client has no slot and learns its seat from the lobby's `seat`. `play` (not `begin`) starts every next match, so a rematch drafts again. A seated member is found again by their key; anyone else who enters mid-draft is seated when the match starts. The draft's chance comes from the match's seed, on its own stream.
@@ -67,7 +67,7 @@ Only the picture is predicted, never an outcome. Damage, kills, healing and Scra
 - The run lives in `rt.expedition`, and `lobby` carries it with the slots that are `ready`. The Waystation is the time between two matches: the last stage's match stays in `phase` over until all are ready.
 - All stages of a run share one `rt.match`, so a dropped line finds its seat whichever stage the run has reached.
 - `expeditionActionError` is the one judge of an order, on the server and for the buttons. Orders have their own limit for each heartbeat, because each that works is told to the whole room.
-- Whoever leaves must be counted out (`resolveReady`), or the rest wait for ever.
+- Whoever leaves must be counted out (`resolveReady`), or the rest wait for ever. One whose line dropped at the Waystation before they were ready is still waited for (`rt.away`) until `grace` runs out. For one who is there and does nothing, the host has Kick.
 - A run's week comes from the server's clock. The client's own clock only names the board its sheet asks for. `saveBoard` drops boards older than five weeks.
 
 ## Solo pause

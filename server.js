@@ -234,6 +234,7 @@ export async function startServer({
       campaign: null, // the launch of a campaign room's mission
       draft: null, // the draft before the room's next match: { d, plan, keys (member key -> slot), late, sent }
       expedition: null, weekly: false, ready: new Set(), // an Expedition room's run, whether it is the week's, and the seats ready to leave the Waystation
+      away: new Map(), crown: null, // seats (to their player, { key }) the Waystation still waits for after a dropped line; and the host whose line dropped, { key, until }
     };
     runtimes.set(rec.code, rt);
     return rt;
@@ -255,7 +256,9 @@ export async function startServer({
   const statusOf = (rt) => (!rt.game ? 'lobby' : rt.game.phase === 'over' ? 'over' : 'playing');
   const publicRooms = () => manager.listPublic().map((r) => {
     const rt = runtimes.get(r.code);
-    return rt ? { ...r, players: playersIn(rt), status: statusOf(rt) } : r;
+    if (!rt) return r;
+    const set = rt.game && fixed(rt) && { mutators: { ...r.mutators, map: rt.game.map } }; // not a map the host chose
+    return { ...r, players: playersIn(rt), status: statusOf(rt), ...set, ...(rt.expedition && { expedition: rt.expedition.stage + 1 }) };
   }).filter((r) => r.code === MAIN || r.players || r.status !== 'lobby'); // an empty lobby is only kept for its host to come back to
   const boardView = (board, limit) => {
     const name = typeof board === 'string' ? board.slice(0, 80) : '';
@@ -337,7 +340,7 @@ export async function startServer({
       t: 'lobby', humans: humans(rt), running: game !== null, match: rt.match, endless: game?.endless ?? false,
       citadel: game?.citadel ?? false, march: game?.march !== undefined, stake: game?.stake ?? 0, daily: game?.daily ?? '', paused: rt.paused,
       out: game && game.phase !== 'over' && !rt.campaign ? game.teams.map((T) => !T.alive) : TEAMS.map((_, k) => shut(k, opts, game)),
-      ...(rt.expedition && game && { expedition: { ...rt.expedition, ready: [...rt.ready] } }),
+      ...(rt.expedition && game && { expedition: { ...rt.expedition, ready: [...rt.ready], away: [...rt.away.keys()] } }),
       room: rt.code, heroChoices: Object.fromEntries(rt.heroChoices), ...(rt !== main && { info: roomView(rt, ws) }),
       ...(ws && waiting(rt) && { seat: ws.slot }), // the seat they wait in; -1 for none
     };
@@ -460,9 +463,22 @@ export async function startServer({
   const again = (rt) => (rt.expedition ? beginRun(rt) : play(rt, replan(rt)));
   /** Off to the next stage once every seated player is ready; a leaver may have been the last one waited for. */
   function resolveReady(rt) {
-    if (rt.expedition?.status !== 'waystation' || !rt.seats.size || rt.ready.size < rt.seats.size) return;
+    if (rt.expedition?.status !== 'waystation' || !rt.seats.size || rt.away.size || rt.ready.size < rt.seats.size) return;
     rt.expedition = setOut(rt.expedition);
     beginStage(rt);
+  }
+
+  /** A player's line dropped at the Waystation before they were ready: they are waited for as long as a match is kept. */
+  function waitFor(rt, slot, key) {
+    if (!key || rt.expedition?.status !== 'waystation' || rt.ready.has(slot)) return;
+    const gone = { key };
+    rt.away.set(slot, gone);
+    setTimeout(() => {
+      if (rt.away.get(slot) !== gone) return; // back, or another has the seat
+      rt.away.delete(slot);
+      resolveReady(rt);
+      tellRoom(rt);
+    }, grace * 1000).unref();
   }
 
   function begin(rt, plan) {
@@ -615,6 +631,10 @@ export async function startServer({
       return deny(ws, res.error), false;
     }
     enter(ws, rt, m.key);
+    if (rt.crown?.key === m.key) {
+      if (now < rt.crown.until) manager.transferHost(rt.code, m.key);
+      rt.crown = null;
+    }
     if (rt.draft) redraft(rt, ws);
     send(ws, { t: 'roomJoined', room: roomView(rt, ws) });
     tellRoom(rt);
@@ -904,6 +924,7 @@ export async function startServer({
     }
     if (!game) rt.expedition ? beginRun(rt) : begin(rt, plan); // a run everybody left is over; whoever starts the match picks its mode
     slot = seatIn(rt, slot); // of the match just made
+    for (const [at, gone] of rt.away) if (at === slot || gone.key === key) rt.away.delete(at);
     ws.slot = slot;
     rt.seats.set(slot, newSeat(ws, key, rt === main ? nameOf(request.playerName) : rt.rec.members.get(key)?.playerName ?? 'Player'));
     if (rt.seats.size > 1) rt.paused = false;
@@ -999,8 +1020,11 @@ export async function startServer({
       if (closing || !ws.rt) return;
       const rt = ws.rt, seated = ws.slot >= 0;
       rt.clients.delete(ws);
+      const host = isHost(ws), now = performance.now();
       let changed = removeMember(rt, ws);
+      if (changed && host && !(rt.crown?.until > now)) rt.crown = { key: ws.key, until: now + grace * 1000 }; // theirs again if they are soon back
       if (seated) {
+        waitFor(rt, ws.slot, ws.key);
         unseat(rt, ws); // a bot takes the hero over (or a draft stops waiting for them)
         if (!rt.seats.size && rt.rec.mutators.maxPlayers > 1) rt.paused = false; // a room of one stands still until its player is back, or the room goes
         else resolveReady(rt);

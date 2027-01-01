@@ -241,6 +241,7 @@ export function roomTags(room) {
   if (m.stake) tags.push(stakeShort(m.stake));
   if (m.daily) tags.push('Daily');
   if (!m.pvp) tags.push('PvE');
+  if (Number.isInteger(room?.expedition)) tags.push(`Expedition, stage ${room.expedition}`);
   if (room?.status && room.status !== 'lobby') tags.push('In match');
   return tags;
 }

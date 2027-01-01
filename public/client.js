@@ -377,6 +377,10 @@ function connect() {
       showCamp();
       if (roomParam && !room && slot < 0 && !roomAsked) { // a shared link (?room=CODE): into its room, once
         roomAsked = true;
+        if (!playerName()) { // a friend's run or mission seats them at once, past the Name box
+          $('playerName').value = prompt('Your name, for the others in the room:') ?? '';
+          $('playerName').onchange();
+        }
         send({ t: 'joinRoom', code: roomParam, key, passcode: '', playerName: playerName() });
       }
       if (room?.campaign && slot < 0 && m.running && !campAsked) { // a friend's mission (a shared link, or its row in the browser): straight into the first free place of its crew, once
@@ -491,7 +495,7 @@ function connect() {
         $('roomLobby').querySelector('.status')?.scrollIntoView({ block: 'nearest' }); // far down hero select, where a shared link that fails is not looked for
       }
       if (room) roomUI.update(room, Boolean(room.host)); // a setting the server refused goes back to what it was
-      if ((slot >= 0 || kept) && !confirmed) unseat(); // the room would not have us back after a dropped line: choose again, rather than wait at a HUD nothing reaches
+      if ((slot >= 0 || (kept && !(m.why === 'passcode' && roomParam))) && !confirmed) unseat(); // the room would not have us back after a dropped line: choose again, rather than wait at a HUD nothing reaches
       if (m.why === 'passcode' && roomParam) offerRoom(roomParam); // a shared link to a locked room: show its row, whose Join asks for the passcode
     } else if (m.t === 'denied') {
       if ((slot >= 0 || kept) && !confirmed) unseat(); // our hero was not there to take back: choose again, with the last match's sheets out of the way
@@ -2394,8 +2398,8 @@ function startScenario(id, extra = {}) {
 /** A shared link to a locked room: ask for its passcode (an unlisted room has no row in the browser to ask from). */
 function offerRoom(code) {
   const passcode = prompt(`${roomTried ? 'Wrong passcode.' : `Room ${code} is locked.`} Passcode:`); // asked until it is right or Cancel
-  if (!passcode) roomParam = '';
-  else send({ t: 'joinRoom', code, key, passcode: roomTried = passcode, playerName: playerName() });
+  if (!passcode) roomParam = '', kept = null;
+  else send({ ...(kept ? { t: 'join', slot: kept.slot, match: kept.match } : { t: 'joinRoom' }), code, key, passcode: roomTried = passcode, playerName: playerName() });
 }
 /** Hand the browser a file to save. */
 function download({ filename, text, mime }) {
@@ -2765,6 +2769,7 @@ const expeditionCampUI = createExpeditionCamp({
     onAction: (action) => send({ t: 'expeditionAction', action }),
     onNewRun: () => send({ t: 'rematchVote' }),
     onLeave: leaveMatch,
+    onKick: (i) => send({ t: 'kick', slot: i }),
   },
 });
 /** The Waystation or the run's end, while the run of the room we are seated in stands between two matches. */
@@ -2772,7 +2777,7 @@ function showCamp() {
   const run = lobby?.expedition, on = Boolean(run && slot >= 0 && run.status !== 'stage');
   $('expeditionCamp').hidden = !on;
   if (!on) return;
-  const names = run.kit.map((_, i) => (i === slot ? 'You' : lobby.humans[i] ? room?.seats?.find((seat) => seat.slot === i)?.playerName || 'Player' : ''));
+  const names = run.kit.map((_, i) => (i === slot ? 'You' : lobby.humans[i] ? room?.seats?.find((seat) => seat.slot === i)?.playerName || 'Player' : run.away?.includes(i) ? 'Away' : ''));
   expeditionCampUI.update(run, { slot, host: hosting(), names, invite: room?.maxPlayers > 1 ? room.code : '', baseUrl: location.href, rematch: room?.rematch });
 }
 function openExpedition() {
