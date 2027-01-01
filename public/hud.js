@@ -1553,7 +1553,8 @@ export function createTimelineUI({ container = null, art = null, badge = null } 
   }
 
   // The sheet is filled before it is shown, and a window can change: the lanes are worked out again for the width there is.
-  if (typeof ResizeObserver === 'function') new ResizeObserver(() => chart.clientWidth && place(chart.clientWidth)).observe(chart);
+  // It watches the trend, whose size the lanes do not change, and waits a frame: taller lanes can still bring the sheet a scroll bar, which narrows the trend.
+  if (typeof ResizeObserver === 'function') new ResizeObserver(() => requestAnimationFrame(() => chart.clientWidth && place(chart.clientWidth))).observe(trend);
   update(null);
   return { root, update };
 }

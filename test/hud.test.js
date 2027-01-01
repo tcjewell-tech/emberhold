@@ -892,6 +892,23 @@ test('timeline: every mark on the chart is a line of the list too, and a match w
   assert.equal(ui.root.hidden, false, 'but the list still says what happened');
 });
 
+test('timeline: a new width moves the marks a frame later, and never the height of what is watched', (t) => {
+  const was = [globalThis.ResizeObserver, globalThis.requestAnimationFrame], frames = [];
+  t.after(() => { [globalThis.ResizeObserver, globalThis.requestAnimationFrame] = was; });
+  let watched, resized;
+  globalThis.ResizeObserver = class { constructor(fn) { resized = fn; } observe(node) { watched = node; } };
+  globalThis.requestAnimationFrame = (fn) => frames.push(fn);
+  const ui = hud.createTimelineUI({ art: () => ({ analyticsChart: () => {} }) });
+  ui.update({ waves: [{ wave: 0 }, { wave: 1 }], waveMarkers: [{ wave: 0, t: 0 }, { wave: 1, t: 40 }], seenTo: 80, milestones: [50, 51, 52].map((at) => ({ kind: 'down', id: null, t: at, wave: 1 })) });
+  const marks = byClass(ui.root, 'timelineMarks')[0], before = marks.style.height;
+  byClass(ui.root, 'timelineChart')[0].clientWidth = 2000;
+  assert.equal(byClass(watched, 'timelineMarks').length, 0, 'the lanes are no part of it');
+  resized();
+  assert.equal(marks.style.height, before, 'not inside the observer');
+  frames.forEach((fn) => fn());
+  assert.notEqual(marks.style.height, before);
+});
+
 test('profile transfer: export, a checked paste, and an import that asks once', () => {
   const storage = memoryStorage();
   const store = createAchievementStore(storage);
