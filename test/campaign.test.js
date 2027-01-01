@@ -603,10 +603,51 @@ test('a damaged or old save is read as far as it can be', () => {
   for (const kept of ['{', '[]', 'null', '7', 'x'.repeat(70000), { slots: 'x' }]) assert.equal(createCampaignStore(memory(kept)).active(), null);
   const bad = createCampaignStore(memory({ active: 9, slots: [{ name: 7, difficulty: 'x', salvage: -4, missions: { p1_cradle: { medal: 'platinum' }, nope: { medal: 'gold' }, p2_first_night: { medal: 'gold', clears: 'x' } }, upgrades: ['nope'], vault: ['thorns'], equipped: ['pierce'] }] }));
   bad.select(0);
-  assert.deepEqual(bad.active(), { name: 'Keeper', difficulty: 'veteran', travelerPack: false, salvage: 0, missions: { p2_first_night: { medal: 'gold', clears: 1, best: 0, ironVow: false, paid: 0 } }, records: [], upgrades: [], vault: ['thorns'], equipped: [], pack: [], doctrine: null });
+  assert.deepEqual(bad.active(), { name: 'Keeper', born: 0, difficulty: 'veteran', travelerPack: false, salvage: 0, missions: { p2_first_night: { medal: 'gold', clears: 1, best: 0, ironVow: false, paid: 0 } }, records: [], upgrades: [], vault: ['thorns'], equipped: [], pack: [], doctrine: null });
   assert.equal(createCampaignStore(memory({ name: 'Bare', missions: { p1_cradle: { medal: 'bronze', clears: 1 } } })).active().name, 'Bare', 'one bare save becomes the first slot');
   const store = createCampaignStore({ getItem() { throw new Error('no'); }, setItem() { throw new Error('no'); } });
   assert.ok(store.create(0), 'without storage it works and forgets');
+});
+
+test('two tabs: an older one never undoes what a newer one saved, whatever it writes', () => {
+  const begun = (...names) => { // a browser with these saves, open in two tabs
+    const disk = memory(), a = createCampaignStore(disk);
+    names.forEach((name, i) => a.create(i, { name }));
+    a.select(0);
+    return { a, b: createCampaignStore(disk), now: () => createCampaignStore(disk) };
+  };
+  const writes = {
+    win: (s) => s.recordResult(won('p1_cradle', { salvage: 10, medal: 'bronze' })), purchase: (s) => s.buyUpgrade('oiled_chain'), select: (s) => s.select(1),
+    rename: (s) => s.configure({ name: 'New' }), difficulty: (s) => s.configure({ difficulty: 'iron_vow' }), equip: (s) => s.equip([]),
+    'delete of another slot': (s) => s.erase(1), 'a new save in another slot': (s) => s.create(2, { name: 'Third' }), import: (s) => s.importCampaignBlock({ slots: [null, null, { name: 'Came' }] }),
+  };
+  for (const [what, write] of Object.entries(writes)) {
+    const { a, b, now } = begun('Wren', 'Other');
+    a.recordResult(won('p1_cradle', { salvage: 100 }));
+    a.recordResult(won('p2_first_night'));
+    write(b);
+    const block = now().exportCampaignBlock().slots[0];
+    assert.deepEqual([Object.keys(block.missions), block.missions.p1_cradle.medal], [['p1_cradle', 'p2_first_night'], 'silver'], what);
+    assert.equal(block.salvage, what === 'purchase' ? 110 : 150, `${what}: the Salvage too, less only what was spent`);
+  }
+
+  const gone = begun('Wren');
+  gone.a.erase(0);
+  assert.deepEqual([gone.b.recordResult(won('p1_cradle')), gone.b.configure({ name: 'Back' }), gone.b.buyUpgrade('oiled_chain').ok, gone.b.select(1)], [null, false, false, true]);
+  assert.equal(gone.now().exportCampaignBlock(), null, 'an erased save stays erased');
+
+  const anew = begun('Wren');
+  anew.a.erase(0);
+  anew.a.create(0, { name: 'Robin' });
+  assert.equal(anew.b.recordResult(won('p1_cradle')), null, 'a win of the old story is not written into the new one');
+  assert.deepEqual(anew.now().list()[0], { index: 0, empty: false, name: 'Robin', difficulty: 'veteran', done: 0, medals: 0, records: 0, active: true });
+  const late = begun('Wren');
+  late.a.create(0, { name: 'Robin' });
+  assert.equal(late.b.erase(0), false, 'nor is a save begun there since erased by a tab that never saw it');
+  const empty = begun();
+  empty.a.create(0, { name: 'Robin' });
+  assert.equal(empty.b.create(0, { name: 'Over' }), null);
+  assert.equal(empty.now().active().name, 'Robin');
 });
 
 test('the saves go through an EHP1 profile and join the ones already there', () => {
