@@ -242,6 +242,28 @@ function snapshotPair() {
   return { prev, next };
 }
 
+test('feed names the players it is given names for, and the other heroes by their kind', () => {
+  const { prev, next } = snapshotPair();
+  next.heroes[0].stats = { kills: 3, pvp: 2 };
+  assert.equal(createKillFeed().observe(prev, next, 0, { 0: 'Bea' })[0].text, 'Bea (Dart) · 1 rival down');
+  assert.equal(createKillFeed().observe(prev, next, 0, { 0: '' })[0].text, 'Dart · 1 rival down');
+});
+
+test('AI kills do not push the news out: one line for our own, none for the others', () => {
+  const feed = createKillFeed(), { prev } = snapshotPair();
+  prev.heroes.push({ ...structuredClone(prev.heroes[0]), i: 1, kind: 'cog' });
+  feed.push({ kind: 'ember', team: 1, text: 'Azure Ember fell' });
+  let last = prev;
+  for (let k = 1; k <= 8; k++) {
+    const next = structuredClone(last);
+    next.t += 0.1;
+    for (const h of next.heroes) h.stats.kills++;
+    feed.observe(last, next, 0, {}, 0);
+    last = next;
+  }
+  assert.deepEqual(feed.items().map((e) => e.text), ['Dart · 8 kills', 'Azure Ember fell']);
+});
+
 test('feed aggregates skipped counters, matches streak cadence and does not infer victims', () => {
   const feed = createKillFeed();
   const { prev, next } = snapshotPair();

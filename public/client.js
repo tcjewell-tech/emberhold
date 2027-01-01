@@ -115,6 +115,7 @@ let bpStamp = null;
 // The Replay Theater: saved replays, and the one playing ({ id, player, camera, follow, replay }) or null.
 const replays = createReplayLibrary(localStorage);
 let theater = null;
+let watching = null; // the replay of our last match, on its way to the theater: 'asked', then { replay, slot } until we are out of the seat
 // Scenarios: the medals won (kept in this browser), and the tutorial's progress.
 const scenarioStore = createScenarioStore(localStorage);
 const forgeStore = createForgeStore(localStorage);
@@ -269,6 +270,7 @@ function connect() {
       trophies.leaveSeat(matchId, slot);
       runSeat = playedIn = '';
       campSave = null;
+      $('campaignHub').hidden = true; // it was open over the debrief
     }
     slot = -1;
     kept = spare = null;
@@ -291,6 +293,8 @@ function connect() {
     $('select').hidden = Boolean(theater); // a replay playing keeps the screen: closing it brings hero select back
     $('note').textContent = '';
     if (lobby) renderSelect();
+    if (watching?.replay) setTimeout((w) => { openTheater(); openReplay(null, w.replay, w.slot); }, 0, watching); // once whatever put us out is through
+    watching = null;
   };
   /** Into another room (or back to the open match): its match is not the one our timeline and predictors know. */
   const moved = (next) => {
@@ -343,7 +347,7 @@ function connect() {
         trophySnap = m.s;
       }
       hear(m.s);
-      if (slot >= 0 && !(stood && frozen)) killFeed.observe(snaps.at(-2)?.s ?? null, m.s, teamOf(slot)); // our own match only, and not a paused one's repeats: those would replay the last change
+      if (slot >= 0 && !(stood && frozen)) killFeed.observe(snaps.at(-2)?.s ?? null, m.s, teamOf(slot), { ...lobby?.names, [slot]: '' }, slot); // our own match only, and not a paused one's repeats: those would replay the last change
       for (const p of pingTracker.ingestTeamPings(m.s.teams)) if (slot >= 0 && p.team === teamOf(slot) && p.by !== slot) sound.play(sliceById(p.kind)?.urgent ? 'PingUrgent' : 'Ping', 0.7);
       if (slot >= 0 && m.s.scenario === 'tutorial') {
         const r = evaluateTutorial(m.s, slot, tutorialProgress, builder.list(), document.body.classList.contains('touch') ? 'touch' : padLast ? 'pad' : 'keys');
@@ -399,12 +403,10 @@ function connect() {
       renderSelect();
       showCamp();
       if (campOutcome) showDebrief(campOutcome, campGains); // its buttons are the host's, and the crown may have passed on
+      if (!$('campaignHub').hidden) warTableUI.update({ room: campaignRoom(), guest: !hosting() });
       if (roomParam && !room && slot < 0 && !roomAsked) { // a shared link (?room=CODE): into its room, once
         roomAsked = true;
-        if (!playerName()) { // a friend's run or mission seats them at once, past the Name box
-          $('playerName').value = prompt('Your name, for the others in the room:') ?? '';
-          $('playerName').onchange();
-        }
+        askName(); // a friend's run or mission seats them at once, past the Name box
         send({ t: 'joinRoom', code: roomParam, key, passcode: '', playerName: playerName() });
       }
       if (room?.campaign && slot < 0 && m.running && !campAsked) { // a friend's mission (a shared link, or its row in the browser): straight into the first free place of its crew, once
@@ -426,7 +428,7 @@ function connect() {
         resetNet();
         campHeard = campOutcome = campGains = sceneCam = null;
         $('campaignDebrief').hidden = $('campaignHub').hidden = true;
-        if (campSave?.room !== room.code) campSave = { room: room.code, ...campaignStore.place() };
+        if (campSave?.room !== room.code || !campSave.born) campSave = { room: room.code, ...campaignStore.place() }; // or a friend with no save has begun one since
       }
       campAsked = true; // seated: leaving the seat later is not undone for us
       seated = confirmed = true;
@@ -437,10 +439,13 @@ function connect() {
       localPinged = localLevel = false;
       pickAt = rerollAt = sprintAt = -1e9;
       me.known = false;
+      if (theater) closeTheater(); // the next match takes the screen from a replay
+      if (!$('select').hidden) for (const id of SHEETS) $(id).hidden = true; // a host at the room's rules is taken along by the others' vote
       $('select').hidden = true;
       $('hud').hidden = false;
       placeBadges(); // one may have come just before the seat (countMissed)
       setupHud();
+      if (campSave && !campSave.born) badge('No campaign save yet: press Start a save to keep what you earn', 12000);
     } else if (m.t === 'left') {
       unseat();
     } else if (m.t === 'roomJoined') {
@@ -513,9 +518,7 @@ function connect() {
     } else if (m.t === 'campaignOutcome') {
       if (slot >= 0) { // a won mission goes into the save it was started from; with no save it is shown and not kept
         listRun(m.match); // we may hear of it before the lobby names the match
-        const gains = campaignStore.recordResult(m, campSave ?? undefined);
-        if (gains) award(trophies.recordExternal('campaign_progress', campaignStore.progress()));
-        showDebrief(m, gains);
+        keepOutcome(m);
       }
     } else if (m.t === 'denied' && (m.why === 'campaign' || (LAUNCH_DENIALS.includes(m.why) && !($('campaignHub').hidden && $('campaignDebrief').hidden)))) {
       if ($('campaignHub').hidden) badge(campaignNote(m.why)); // a mission sets its room's rules; or the debrief's Next Mission was turned down
@@ -547,7 +550,9 @@ function connect() {
   ws.onmessage = (ev) => feed(ev.data);
 }
 
-const who = (i) => (i === slot ? 'You' : humans[i] ? 'Player' : 'Bot');
+/** Who plays a slot. A name is another player's own text: it goes on the page as text only. */
+const who = (i) => (i === slot ? 'You' : humans[i] ? lobby?.names?.[i] || 'Player' : 'Bot');
+const whoIn = (i) => (i !== slot && humans[i] ? who(i) : who(i).toLowerCase()); // inside a sentence: a name keeps its capitals
 /** A team's name, led in high contrast by the shape that marks what is its own on the map. */
 const teamName = (k) => (prefs.contrast ? `${PIPS[k]} ` : '') + TEAMS[k].name;
 /** A rival this match never had: it has not lost. */
@@ -595,6 +600,12 @@ function portrait(kind, team, f = 0, aspect = 0) {
   return c;
 }
 const playerName = () => $('playerName').value.trim().slice(0, 24);
+/** On the way into company with no name given yet: ask for one. */
+function askName() {
+  if (playerName()) return;
+  $('playerName').value = prompt('Your name, for the others in the room:') ?? '';
+  $('playerName').onchange();
+}
 
 /** Today's date as the Daily Run counts it: UTC, so everyone's day turns at the same moment and plays the same match. */
 const today = () => new Date().toISOString().slice(0, 10);
@@ -659,6 +670,7 @@ for (const [id, ...others] of [['endless', 'citadel', 'march'], ['citadel', 'end
 /** What this computer remembers of the matches played on it, in a line on hero select once there is one to remember. */
 function showCareer() {
   $('career').hidden = !career.runs;
+  $('tutorialBtn').hidden = career.runs > 0 || campaignStore.progress().missions.length > 0; // only for someone who has played nothing here yet
   const parts = [`${career.runs} ${career.runs === 1 ? 'match' : 'matches'}`, `${career.wins} won`, `most AI kills ${career.bestKills}`, `longest streak ${career.bestStreak}`];
   if (career.bestEndless) parts.push(`longest endless match ${career.bestEndless} ${career.bestEndless === 1 ? 'night' : 'nights'}`);
   $('career').replaceChildren(el('b', '', 'Career'), ` ${parts.join(' · ')}`);
@@ -1073,7 +1085,7 @@ function onState(s) {
     $('resultSub').textContent = sub.join(' · ');
     // The match's MVP, the same one the Overview's awards name; then what we carried, and any record of ours this match broke.
     const h = s.heroes[slot], report = telemetry.buildReport(), insights = buildMatchInsights(s, report, slot), mvp = s.heroes[insights.mvp?.slot];
-    $('mvp').replaceChildren(...(mvp ? [el('b', '', 'MVP'), ` ${TEAMS[mvp.team].name} ${HEROES[mvp.kind].name} (${who(mvp.i).toLowerCase()}): ${insights.mvp.label}, ${Math.round(mvp.stats.dmg)} damage, ${Math.round(mvp.stats.heal)} healed or repaired`] : []));
+    $('mvp').replaceChildren(...(mvp ? [el('b', '', 'MVP'), ` ${TEAMS[mvp.team].name} ${HEROES[mvp.kind].name} (${whoIn(mvp.i)}): ${insights.mvp.label}, ${Math.round(mvp.stats.dmg)} damage, ${Math.round(mvp.stats.heal)} healed or repaired`] : []));
     $('bests').replaceChildren(...(counts ? recordRun(s, slot) : []).map((text) => el('b', '', text)));
     $('endRelics').replaceChildren(
       ...h.relics.map((id) => { const one = el('span'); one.append(relicBadge(id, h), RELICS[id]?.name ?? id); return one; }),
@@ -1136,7 +1148,9 @@ function hud() {
   mates().forEach((i, k) => { // the same four, in the same order, as setupHud made rows for
     const row = $('squad').children[k], o = s.heroes[i];
     row.classList.toggle('down', !o.alive);
-    row.title = who(i) === 'Bot' ? 'Played by a bot' : 'Played by a player';
+    row.title = `${defAt(i).name}, played by ${humans[i] ? who(i) : 'a bot'}`;
+    const name = humans[i] ? who(i) : defAt(i).name; // no room for both
+    if (row.firstChild.textContent !== name) row.firstChild.textContent = name;
     row.children[1].textContent = o.out ? 'out' : o.alive ? `R ${Math.floor(o.ult)}%` : o.respawn > 99 ? 'down' : `down ${Math.ceil(o.respawn)}s`; // a mission's story can keep a hero down for good
     width(row, o.hp / o.max);
   });
@@ -1587,7 +1601,7 @@ function spectate(dir) {
   if (!list.length) return false;
   const k = list.indexOf(watch);
   watch = list[k < 0 ? (dir > 0 ? 0 : list.length - 1) : (k + dir + list.length) % list.length];
-  say(watch >= 100 ? `Watching Team ${TEAMS[watch - 100].name}'s Ember` : `Watching ${TEAMS[teamOf(watch)].name} ${HEROES[latest.heroes[watch].kind].name} (${who(watch).toLowerCase()})`);
+  say(watch >= 100 ? `Watching Team ${TEAMS[watch - 100].name}'s Ember` : `Watching ${TEAMS[teamOf(watch)].name} ${HEROES[latest.heroes[watch].kind].name} (${whoIn(watch)})`);
   return true;
 }
 
@@ -2592,7 +2606,14 @@ function download({ filename, text, mime }) {
 /** The server's replay of this match: kept in the Theater's library and downloaded as an .ehrep file. */
 function gotReplay(m) {
   const parsed = m.replay ? parseReplay(m.replay) : { ok: false };
+  const watch = watching === 'asked';
+  watching = null;
   if (!parsed.ok) return void badge('No replay of this match yet');
+  if (watch) {
+    if (slot < 0 || latest?.phase !== 'over') return void badge('The next match has begun'); // too late: nobody is taken out of a live one
+    watching = { replay: parsed.replay, slot };
+    return leaveMatch();
+  }
   const name = `${latest?.map ? MAPS[latest.map]?.name ?? 'Match' : 'Match'}, night ${(latest?.wave ?? 0) + Number(latest?.phase === 'day')}`;
   const kept = replays.save(parsed.replay, { name, ...(slot >= 0 && { slot }) });
   download(replayDownload(parsed.replay, `emberhold-${new Date().toISOString().slice(0, 10)}`));
@@ -2640,7 +2661,7 @@ function openTheater() {
   theaterUI.renderLibrary(replays.list());
   $('theater').hidden = false;
 }
-async function openReplay(id, replay = replays.get(id)) {
+async function openReplay(id, replay = replays.get(id), at = replays.list().find((r) => r.id === id)?.meta?.slot ?? 0) {
   if (slot >= 0) return void badge('Leave the match to watch a replay');
   if (replay?.opts?.campaign) await campaignPacks(); // a mission is replayed through its own pack
   let player = null;
@@ -2650,7 +2671,7 @@ async function openReplay(id, replay = replays.get(id)) {
     id, replay, player, camera: 'director', follow: 0, overview: null,
     reel: createHighlightReel(player, replay.tickRate), search: player.findHighlights(), finding: 0, highlights: [],
   };
-  followHero(replays.list().find((r) => r.id === id)?.meta?.slot ?? 0); // our own hero, in a replay saved from our match
+  followHero(at); // our own hero, in a replay saved from our match
   $('select').hidden = true;
   player.play();
   award(trophies.recordExternal('replay_watch'));
@@ -2754,8 +2775,14 @@ const roomUI = createRoomLobbyUI({
   container: $('roomLobby'),
   callbacks: {
     onListRooms: () => send({ t: 'listRooms' }),
-    onCreateRoom: ({ name, passcode, public: listed, map }) => send({ t: 'createRoom', key, name, passcode: roomTried = passcode ?? '', public: listed, mutators: map ? { map } : undefined, playerName: playerName() }),
-    onJoinRoom: (code, passcode) => send({ t: 'joinRoom', code, passcode: roomTried = passcode ?? '', key, playerName: playerName() }),
+    onCreateRoom: ({ name, passcode, public: listed, map }) => {
+      askName();
+      send({ t: 'createRoom', key, name, passcode: roomTried = passcode ?? '', public: listed, mutators: map ? { map } : undefined, playerName: playerName() });
+    },
+    onJoinRoom: (code, passcode) => {
+      if (code !== 'MAIN') askName();
+      send({ t: 'joinRoom', code, passcode: roomTried = passcode ?? '', key, playerName: playerName() });
+    },
     onLeaveRoom: () => send({ t: 'leaveRoom' }),
     onKick: (target) => send(Number.isInteger(target) ? { t: 'kick', slot: target } : { t: 'kick', targetId: target?.targetId }), // a seated member by slot, one still choosing by the room's id for them
     onUpdateConfig: (patch) => send({ t: 'roomConfig', mutators: patch }), // only what changed: the server lays it over the room's set (so turning on Endless or changing the teams can clear a Citadel), cleans it and sends the room back
@@ -2899,7 +2926,8 @@ const postUI = createPostMatchUI({
   badge: milestoneBadge,
   profileStore: profile,
   callbacks: {
-    onExportReplay: () => send({ t: 'getReplay' }),
+    onExportReplay: () => { watching = null; send({ t: 'getReplay' }); },
+    onWatchReplay: () => { watching = 'asked'; send({ t: 'getReplay' }); },
   },
 });
 createProfileTransferUI({ container: $('profileBox'), store: profile, onImported: () => showTrophies() });
@@ -2907,6 +2935,7 @@ createProfileTransferUI({ container: $('profileBox'), store: profile, onImported
 const makeCampaignArt = (c) => createCampaignArt(c.getContext('2d'));
 const campaignRoom = () => (room?.campaign && room.maxPlayers > 1 ? room : null); // a crew's room has a code to share; a mission played alone shows none
 const hosting = () => Boolean(room?.host);
+const hasCrew = () => room?.members?.length > 1; // someone else is in the room, or may be back
 const campaignAct = (action, call) => send({ t: 'campaignAction', action, ...(call && { call }) });
 const warTableUI = createWarTableUI({
   container: $('campaignBox'),
@@ -2916,6 +2945,8 @@ const warTableUI = createWarTableUI({
     onLaunch: (message) => { // the save's own startCampaign message: ours to sign and send
       const sent = ws.readyState === 1;
       roomTried = message.passcode;
+      if (slot >= 0) campSave = { room: room.code, ...campaignStore.place() }; // from the debrief: the same room's next mission, and maybe another save
+      if (sent && message.maxPlayers > 1) askName();
       if (sent) send({ ...message, key, playerName: playerName() });
       warTableUI.update(sent ? { status: 'Starting the mission…', kind: 'good' } : { status: 'No line to the server yet. Try again in a moment.', kind: 'bad' });
     },
@@ -2930,6 +2961,7 @@ const campaignHudUI = createCampaignHudUI({
       if (action === 'triggerHorn') hornAsked = call; // sounded when the server says it was blown
       campaignAct(action, call);
     },
+    onSave: startSave,
   },
 });
 const debriefUI = createDebriefUI({
@@ -2940,21 +2972,36 @@ const debriefUI = createDebriefUI({
   callbacks: {
     onAction: (action) => { // the host's: the next mission, or the checkpoint again
       // The next mission starts from our save as it stands now, with what this one earned; the server's own requestNext repeats the old launch.
-      const launch = action === 'requestNext' && room?.campaign ? campaignStore.launch(nextMissionId(campOutcome?.missionId)) : null;
+      const launch = action === 'requestNext' && room?.campaign ? campaignStore.launch(nextMissionId(campOutcome?.missionId), { maxPlayers: room.maxPlayers }) : null; // as many seats as the room has
       if (launch) campSave = { room: room.code, ...campaignStore.place() };
       if (launch) send({ ...launch, key, playerName: playerName() });
       else campaignAct(action); // no save here, or the mission is not open in it
     },
     onExportReplay: () => send({ t: 'getReplay' }),
-    onLeave: () => { hubNext = true; send({ t: 'leaveRoom' }); }, // out of the mission's room, then the War Table
+    onSave: startSave,
+    onTable: () => openCampaign(), // with friends in the room the War Table opens over the debrief, and the next mission takes them along
+    onLeave: () => { hubNext = !hasCrew(); send({ t: 'leaveRoom' }); }, // alone: out of the mission's room, then the War Table
   },
 });
 const cutsceneUI = createCutscenePlayer({ container: document.body, callbacks: { onSkip: () => campaignAct('skipCutscene') } });
+/** A mission's end, into the save it was started from and onto the debrief. */
+function keepOutcome(m) {
+  const gains = campaignStore.recordResult(m, campSave ?? undefined);
+  if (gains) award(trophies.recordExternal('campaign_progress', campaignStore.progress()));
+  showDebrief(m, gains);
+}
+/** For a friend who came to a mission with no save: one begun here, and the mission counts for it, won already or not. */
+function startSave() {
+  if (!campaignStore.active()) campaignStore.create(campaignStore.activeIndex, { name: playerName() });
+  campSave = { room: room.code, ...campaignStore.place() };
+  badge(campSave.born ? 'Save started: what you earn is kept' : 'That save could not be started');
+  if (campOutcome) keepOutcome(campOutcome);
+}
 /** The debrief over a finished mission: what campaignOutcome said and what it added to the save; null takes it away. */
 function showDebrief(outcome, gains = null) {
   campOutcome = outcome;
   campGains = outcome ? gains : null;
-  debriefUI.update(campOutcome, campGains, { isHost: hosting(), doctrine: latest?.campaign?.doctrine });
+  debriefUI.update(campOutcome, campGains, { isHost: hosting(), crew: hasCrew(), doctrine: latest?.campaign?.doctrine });
   $('campaignDebrief').hidden = !campOutcome;
 }
 /** Every mission pack, loaded once: before the War Table opens, and before a mission is replayed. */
@@ -2963,10 +3010,10 @@ const campaignPacks = () => (packs ??= loadMissionPacks().catch(() => null));
 async function openCampaign() {
   hubNext = false;
   await campaignPacks();
-  if (slot >= 0) return; // seated while the packs came
+  if (slot >= 0 && !campOutcome) return; // seated while the packs came
   for (const id of SHEETS) $(id).hidden = true;
   $('settings').hidden = true;
-  warTableUI.update({ refresh: true, room: campaignRoom(), now: performance.now(), baseUrl: location.href, status: '' });
+  warTableUI.update({ refresh: true, room: campaignRoom(), guest: !hosting(), now: performance.now(), baseUrl: location.href, status: '' });
   $('campaignHub').hidden = false;
   sound.play('Click', 0.6);
 }
@@ -2980,6 +3027,7 @@ const expeditionUI = createExpeditionSheet({
     onLaunch: (run) => {
       if (ws.readyState !== 1) return expeditionUI.status('No line to the server yet. Try again in a moment.');
       roomTried = run.passcode;
+      if (run.maxPlayers > 1) askName();
       send({ t: 'startExpedition', key, playerName: playerName(), ...run, ...choiceOf(run.slot) });
     },
     onClose: () => { $('expeditionSheet').hidden = true; },
@@ -3011,6 +3059,7 @@ function openExpedition() {
   $('expeditionSheet').hidden = false;
 }
 $('expeditionBtn').onclick = openExpedition;
+$('tutorialBtn').onclick = () => startScenario('tutorial');
 const theaterUI = createReplayTheaterUI({
   container: $('theaterBox'),
   callbacks: {
@@ -3033,7 +3082,8 @@ const theaterUI = createReplayTheaterUI({
       if (r.error === 'too_large' || r.error === 'storage_full') {
         badge('Too big to keep in the library, so it plays from the file', 5000);
         openReplay(null, replay);
-      } else if (!r.ok) theaterUI.showImportError(r.error);
+      } else if (r.ok) openReplay(r.id); // kept, and shown at once like the big one
+      else theaterUI.showImportError(r.error);
     },
     onExportReplay: (id) => {
       const replay = id ? replays.get(id) : theater?.replay;
@@ -3597,7 +3647,7 @@ setInterval(() => {
   $('spectatorBar').hidden = !out; // our Ember is lost: Prev, Next, Free Cam, Exit
   if (out) specUI.update(latest, { slot, spectator: true, watch });
   const mission = h ? latest.campaign ?? null : null; // a mission's strip (hidden in any other match), and its cutscene over everything
-  campaignHudUI.update(mission, { isHost: hosting(), slot, room: campaignRoom(), baseUrl: location.href });
+  campaignHudUI.update(mission, { isHost: hosting(), slot, room: campaignRoom(), baseUrl: location.href, unsaved: Boolean(campSave && !campSave.born) });
   $('campaignHud').hidden = !mission || Boolean(mission.outcome);
   cutsceneUI.update(mission?.cutscene, { isHost: hosting(), now: performance.now() });
   document.body.classList.toggle('scene', Boolean(mission?.cutscene));

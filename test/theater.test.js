@@ -7,6 +7,8 @@ import {
   SANDBOX_GROUPS, groupSandboxCommands, validateSandboxArgs, sandboxResultText, REGULAR_ENEMY_IDS,
   drawSparkline, createReplayTheaterUI, createTutorialUI, createScenariosUI, createSandboxUI,
 } from '../public/theater.js';
+import { createForgeUI } from '../public/forge-ui.js';
+import { encodeForge, sanitizeForge } from '../public/challenge-forge.js';
 import { createReplayRecorder, parseReplay, REPLAY_SPEEDS, CAMERA_MODES } from '../public/replay.js';
 import {
   TUTORIAL_STEPS, SCENARIO_IDS, SANDBOX_COMMANDS, evaluateTutorial, createScenarioStore, applySandboxCommand,
@@ -757,6 +759,15 @@ test('challenge browser lists tutorial, sandbox and all fourteen challenge cards
 });
 
 // ---- Sandbox drawer ------------------------------------------------------------
+
+test('Enter in the challenge code box loads the code, as Load code does', () => {
+  const ui = createForgeUI({ container: fakeDom() }), box = act(ui.root, 'forge-code');
+  box.value = encodeForge(sanitizeForge({ title: 'Long Night' }));
+  box.dispatch('keydown', { key: 'a' });
+  assert.equal(act(ui.root, 'forge-status').textContent, '');
+  box.dispatch('keydown', { key: 'Enter' });
+  assert.equal(act(ui.root, 'forge-status').textContent, 'Loaded Long Night. Press Play.');
+});
 
 test('sandbox drawer stays hidden outside the sandbox and only a literal true shows it', () => {
   const container = fakeDom();

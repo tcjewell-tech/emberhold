@@ -139,8 +139,9 @@ npm start -- --lag=150 --jitter=40
 Every server has the open match, and up to 31 rooms beside it, each running its own match. The
 room browser on the hero select screen lists the public ones. **Create** a room with a name, an
 optional passcode, public or unlisted, and a map; it gets a four-letter code. Others join from the
-list (a locked room asks for its passcode). **Share link** copies the page's address with
-`?room=CODE` on the end: opening it joins that room, asking for a name if you have not set one, and for the passcode if it has one. An
+list (a locked room asks for its passcode). **Copy link** copies the page's address with
+`?room=CODE` on the end: opening it joins that room, asking for a name if you have not set one, and for the passcode if it has one. Whoever
+makes a room is asked for a name too. Names show in the scores, on the end screen, in the squad panel and in the kill feed. An
 unlisted room is reached only by its link.
 
 The player who made the room is its host and sets its rules for the next match (mutators): one, two
@@ -149,7 +150,8 @@ heroes on or off, bot skill (Casual, Standard or Veteran), the map, Endless, the
 Stake, a fixed seed,
 lag compensation, and how many players fit (up to 15). The host can remove a player. When the match
 ends, Play again is a vote: more than half the room starts the next match with the same heroes and
-seats. A player whose team the host has removed goes back to hero select when the next match
+seats. A host who went to **Main menu** to change the rules comes along in the old seat; if only the host's
+vote is missing, the match starts after 60 seconds. A player whose team the host has removed goes back to hero select when the next match
 starts. When the host leaves, another member becomes host; a host whose line only dropped is the
 host again on coming back within 60 seconds. A dropped player's seat is kept for those 60 seconds, unless
 the host removes them: then they are told so, and may join again. **Leave** goes back to the open match.
@@ -211,9 +213,12 @@ has given them. With it off, a mission keeps to the chronicle. From Three Captai
 five heroes may also take their third Aspect.
 
 **Play it alone or in co-op** (1 to 5 players; bots take the empty places). **Drop-in Co-op** makes
-a room: friends join by its link (`?room=CODE`), before or during a mission. The host alone moves
+a room: friends join by its link (`?room=CODE`), before or during a mission. A friend
+with no campaign save gets a **Start a save** button in the mission, and again on its result. The host alone moves
 dialogue on, skips cutscenes, retries the checkpoint, starts the next mission and switches the
-Traveler's Pack (for the next mission). Anyone seated can blow a **horn call** to the bots, one call
+Traveler's Pack (for the next mission). After a mission **War Table** opens over the result and the crew stays
+together: a mission the host picks there takes everyone along in the same room, with the **Seats for players** chosen there (never fewer
+than the players in it). **Leave room** leaves it. Anyone seated can blow a **horn call** to the bots, one call
 for the crew every 10 seconds: **Hearth** (come home), **Well** (the Wellfire), **Raid**, and from
 chapter 12 on, **Level**.
 
@@ -585,7 +590,7 @@ controller, hold the right stick's click while in build mode. On touch, rest a f
 
 ## Kill feed and spectating
 
-The kill feed lists what just happened: kills, bosses, fallen Embers, Cores, shrines,
+The kill feed lists what just happened: your AI kills (one line that counts up), rivals downed, bosses, fallen Embers, Cores, shrines,
 convoys, Eclipses, streaks and calls. Once your Ember is lost, a strip at the bottom follows the
 Embers and heroes still in the match: Prev, Next, Free Cam (W A S D flies the camera) and Exit.
 
@@ -639,7 +644,8 @@ empowered, each Duo and Trio, your team's first Tier 2 and Tier 3 structure, and
 milestones follow as a list with their times. An Expedition's Waystation and a mission's debrief show them too.
 
 The end screen's tabs add a heatmap of where heroes went down (yours and rivals', each on or off),
-the damage by source, and an export: **Export Replay** downloads the match as a `.ehrep` file, and
+the damage by source, and an export: **Export Replay** downloads the match as a `.ehrep` file,
+**Leave and watch the replay** gives up your seat and plays the match in the Replay Theater, and
 the wave-by-wave table copies as CSV, or the match as a short summary to share. The Overview tab
 opens with your grade for the match (S, A, B or C, measured against what your hero's role is for),
 the match's awards (Siegebreaker, Guardian Angel, Scrap Baron, Team MVP and the rest, yours in
@@ -709,7 +715,8 @@ are kept on that computer.
 **Scenarios** on the hero select screen starts a match of your own, alone:
 
 - **Tutorial**: five steps (get moving, scrap to shelter, a Relic at dawn, hold the Core, first
-  light) in a Citadel, with a panel that says what to do next.
+  light) in a Citadel, with a panel that says what to do next. Until you have finished a match,
+  **New here? Play the tutorial** beside **Campaign** and **Expedition** starts it too.
 - **Challenges**, each with a bronze, silver and gold medal kept on that computer and ranked on its
   leaderboard: Boss Rush, Zero Turrets, Last Medic, Glass Cannon, Core Blitz, Iron Siege, Volatile
   Gauntlet, Relic Rush and six more:
@@ -733,7 +740,7 @@ are kept on that computer.
 
 Every match but a sandbox's is recorded on the server as its inputs, so a replay is small and plays
 back exactly, skipped days included. **Replay Theater** keeps replays in your browser (twelve at most, within about 1.5 MB) and imports and
-exports `.ehrep` files. A file too big to keep, as a whole match often is, plays when you import it. Play, pause, seek, change speed (half, 1, 2 or 4 times) or step a tick at a
+exports `.ehrep` files. A file plays as soon as you import it, even one too big to keep, as a whole match often is. Play, pause, seek, change speed (half, 1, 2 or 4 times) or step a tick at a
 time, with markers for waves, bosses, fallen Embers, captures and Eclipses, and a camera that
 directs itself, follows one hero, or flies free. Watching plays the match in your browser; nothing
 is sent to the server meanwhile.

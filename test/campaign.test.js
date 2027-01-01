@@ -1024,6 +1024,24 @@ test('a friend drops in by the room\'s code, may blow the horn, and only the hos
   await left;
 });
 
+test('the host\'s next launch sets the seats of the room that is there, never below the players in it', async (t) => {
+  const port = await serve(t);
+  stage(t, PLAYABLE);
+  const host = await connect(port), guests = [await connect(port), await connect(port)];
+  const { room: { code } } = await host.ask(begin({ maxPlayers: 2 }), 'roomJoined');
+  await guests[0].ask({ t: 'joinRoom', code, key: 'g0' }, 'roomJoined');
+  assert.equal((await guests[1].ask({ t: 'joinRoom', code, key: 'g1' }, 'denied')).why, 'full');
+  const seats = (n) => host.next((m) => m.t === 'lobby' && m.info?.maxPlayers === n, `${n} seats`);
+  const more = seats(3);
+  host.send(begin({ maxPlayers: 3 }));
+  await more;
+  await guests[1].ask({ t: 'joinRoom', code, key: 'g1' }, 'roomJoined');
+  await Promise.all([host.ask(begin({ maxPlayers: 4 }), 'joined'), seats(4)]);
+  const fewer = seats(3);
+  host.send(begin({ maxPlayers: 1 }));
+  assert.equal((await fewer).info.players, 3);
+});
+
 test('a guest who leaves with calls still waiting takes them along: the host can still move the story', async (t) => {
   const port = await serve(t);
   stage(t, PLAYABLE);
@@ -1121,7 +1139,7 @@ test('an address may open only so many mission rooms, and the next mission in on
 
   // The debrief's Next Mission: a launch from the host's save, with what it has bought since.
   const moved = guest.next((m) => m.t === 'joined'), entered = guest.next((m) => m.t === 'lobby' && m.info?.campaign.missionId === next);
-  assert.equal((await host.ask(begin({ missionId: next, upgrades: ['seed_oil'], maxPlayers: 1, public: false }), 'joined')).slot, 1);
+  assert.equal((await host.ask(begin({ missionId: next, upgrades: ['seed_oil'], maxPlayers: 3, public: false }), 'joined')).slot, 1);
   assert.equal((await moved).slot, 2, 'the guest keeps their place in the crew');
   const { room, info } = await entered;
   assert.deepEqual([room, info.maxPlayers, info.public, info.players], [code, 3, true, 2], 'the same room, as open as it was');

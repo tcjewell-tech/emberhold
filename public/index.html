@@ -119,6 +119,7 @@
   #squad { grid-area: squad; justify-self: start; align-self: start; min-width: 148px; display: grid; gap: var(--s2); }
   .mate { display: grid; grid-template-columns: 1fr auto; column-gap: var(--s8); white-space: nowrap; }
   .mate .bar { grid-column: 1 / -1; height: 4px; margin: 0; }
+  .mate b { max-width: 80px; overflow: hidden; text-overflow: ellipsis; } /* a player's name may be long */
   .mate em { color: var(--dim); }
   .mate.down b { color: var(--fallen); } .mate.down em { color: var(--bad); }
 
@@ -689,6 +690,7 @@
   .campHud button { pointer-events: auto; padding: var(--s2) var(--s4); }
   .campStrip { display: grid; gap: var(--s4); }
   .campPhase { color: var(--gold); }
+  .campSaveTag { justify-self: start; }
   .campRoomTag { justify-self: start; color: var(--dim); }
   .campComms { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s4) var(--s8); align-items: start; border-color: var(--speaker, var(--line)); }
   .campWords { display: grid; gap: var(--s2); min-width: 0; }
@@ -928,7 +930,7 @@
       <header><img class="brandIcon" src="/assets/icon-48.png" width="36" height="36" alt=""><h1>Emberhold</h1><h2 id="selectTitle">Choose your hero and team</h2></header>
     </div>
     <p id="tip">Three teams each guard an Ember. AI enemies attack every night; rival heroes can attack any time. The last Ember standing wins. Bots play every hero nobody picks. From the second dawn you draft a Relic (Day 1 has none: the first comes after Night 1), and a draft you miss waits for you rather than being lost. Two that match make a Duo Synergy.</p>
-    <div id="campaignRow" class="row"><button id="campaignBtn" class="btn primary" title="The story of the Ember, from the Sundering to the Long Thaw">Campaign</button><button id="expeditionBtn" class="btn primary" title="Three stages on three maps, with your Relics carried from one to the next. A new one every week, with a board">Expedition</button><span id="campaignInfo">Campaign: the story of the Ember, a prologue, two books in six acts, and the Travelers' Tales. Expedition: three stages on three maps, and your Relics go with you. Play each alone, or with friends who drop in.</span></div>
+    <div id="campaignRow" class="row"><button id="campaignBtn" class="btn primary" title="The story of the Ember, from the Sundering to the Long Thaw">Campaign</button><button id="expeditionBtn" class="btn primary" title="Three stages on three maps, with your Relics carried from one to the next. A new one every week, with a board">Expedition</button><button id="tutorialBtn" class="btn" title="Five short steps in a match of your own" hidden>New here? Play the tutorial</button><span id="campaignInfo">Campaign: the story of the Ember, a prologue, two books in six acts, and the Travelers' Tales. Expedition: three stages on three maps, and your Relics go with you. Play each alone, or with friends who drop in.</span></div>
     <div id="modes">
       <label title="Play on until every Ember has fallen. Each night is harder than the last."><input type="checkbox" id="endless"> Endless mode</label>
       <label title="Co-op against the AI alone: every player defends Team Amber's Ember, for as many nights as it lasts."><input type="checkbox" id="citadel"> Citadel</label>
@@ -1000,8 +1002,8 @@
 <section id="lbSheet" class="overlay" aria-label="Leaderboards" hidden><div class="sheet panel medium"><div id="lbBox" class="ui"></div></div></section>
 <section id="bpSheet" class="overlay" aria-label="Blueprint library" hidden><div class="sheet panel medium"><div id="bpBox" class="ui"></div></div></section>
 <section id="scenarioSheet" class="overlay" aria-label="Scenarios" hidden><div class="sheet panel medium"><div id="scenarioBox" class="ui"></div></div></section>
-<section id="campaignHub" class="overlay" aria-label="Campaign" hidden><div class="sheet panel"><div id="campaignBox"></div></div></section>
 <section id="campaignDebrief" class="overlay" aria-label="Mission debrief" hidden><div class="sheet panel medium"><div id="debriefBox"></div><div id="missionTimeline" class="ui"></div></div></section>
+<section id="campaignHub" class="overlay" aria-label="Campaign" hidden><div class="sheet panel"><div id="campaignBox"></div></div></section>
 <section id="expeditionSheet" class="overlay" aria-label="Expedition" hidden><div class="sheet panel medium"><div id="expeditionBox" class="ui"></div></div></section>
 <section id="expeditionCamp" class="overlay" aria-label="Waystation" hidden><div class="sheet panel"><div id="expeditionCampBox" class="ui" tabindex="-1"></div><div id="stageTimeline" class="ui"></div></div></section>
 <div id="corner">

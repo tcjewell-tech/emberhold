@@ -350,6 +350,7 @@ export async function startServer({
       drafted: game !== null && rt.plan.drafted === true, // this match, whatever the room's rules say of the next
       out: ended(rt) ? TEAMS.map(() => false) : game && game.phase !== 'over' && !rt.campaign ? game.teams.map((T) => !T.alive) : TEAMS.map((_, k) => shut(k, opts, game)),
       ...(rt.expedition && game && { expedition: { ...rt.expedition, ready, away } }),
+      names: Object.fromEntries([...rt.seats].map(([slot, seat]) => [slot, seat.playerName])), // here and not in a snapshot: a replay and a kept end carry no names
       away, room: rt.code, heroChoices: Object.fromEntries(rt.heroChoices), ...(rt !== main && { info: roomView(rt, ws) }),
       ...(ws && (waiting(rt) || rt.draft) && { seat: ws.slot }), // the seat they wait or draft in; -1 for none
     };
@@ -509,8 +510,21 @@ export async function startServer({
     rt.expedition = createExpedition(rt.weekly ? { week: isoWeek(Date.now()) } : { seed: seed++ });
     beginStage(rt);
   }
-  /** What a room plays when its players ask for another match. */
-  const again = (rt) => (rt.expedition ? beginRun(rt) : play(rt, replan(rt)));
+  /** The host, gone from this match's end screen to the room's rules (Main menu), with the seat they left. */
+  const atRules = (rt) => [...rt.clients].find((ws) => isHost(ws) && ws.slot < 0 && ws.rules?.match === rt.match);
+  /** What a room plays when its players ask for another match. A host at the rules comes along in the old seat. */
+  function again(rt) {
+    const host = atRules(rt), slot = host?.rules.slot;
+    if (host && !rt.seats.has(slot) && !held(rt, host.key).includes(slot)) sit(rt, host, slot, host.key);
+    if (rt.expedition) beginRun(rt);
+    else play(rt, replan(rt));
+    if (host?.slot >= 0 && !rt.draft) send(host, { t: 'joined', slot });
+  }
+  /** Everyone but a host at the rules has voted: the host gets `grace` to come and vote, and then the match begins. */
+  function waitHost(rt) {
+    const { match, rec } = rt, ready = () => rt.match === match && atRules(rt) && rec.rematchVotes.size >= rec.members.size - 1;
+    if (ready()) setTimeout(() => ready() && (again(rt), tellRoom(rt)), grace * 1000).unref();
+  }
   /** Off to the next stage once every seated player is ready; a leaver may have been the last one waited for. */
   function resolveReady(rt) {
     if (rt.expedition?.status !== 'waystation' || !rt.seats.size || [...rt.rec.away.values()].some((place) => place.waits) || rt.ready.size < rt.seats.size) return;
@@ -788,8 +802,10 @@ export async function startServer({
       const k = ws.slot >= 0 ? ws.slot % TEAM_SIZE : [launch.slot % TEAM_SIZE, 0, 1, 2, 3, 4].find((i) => !taken.includes(i));
       if (k === undefined) return deny(ws, 'full');
       if (ws.slot < 0) sit(rt, ws, k, ws.key);
-      // The room keeps who may be in it; the rest of the launch is the new mission's.
-      launchMission(rt, { ...launch, slot: launch.slot - launch.slot % TEAM_SIZE + k, maxPlayers: rt.campaign.maxPlayers, public: rt.rec.public });
+      // The room keeps its listing and passcode; the rest of the launch is the new mission's, with no fewer seats than players.
+      const maxPlayers = Math.max(launch.maxPlayers, summarizeRoom(rt.rec).players);
+      manager.updateConfig(rt.code, ws.key, { mutators: { maxPlayers } });
+      launchMission(rt, { ...launch, slot: launch.slot - launch.slot % TEAM_SIZE + k, maxPlayers, public: rt.rec.public });
       return tellRoom(rt);
     }
     if (!goodKey(m.key)) return deny(ws, 'key');
@@ -928,6 +944,7 @@ export async function startServer({
     const status = manager.voteRematch(rt.code, ws.key);
     if (!status) return deny(ws, 'member');
     if (status.ready) again(rt); // same seats, same mutators, same heroes (or a new draft)
+    else waitHost(rt);
     tellRoom(rt);
     if (rt.draft) tellDraft(rt, true);
   }
@@ -1038,7 +1055,9 @@ export async function startServer({
       if (rt.skipVotes.has(ws.slot)) rt.skipVotes.delete(ws.slot);
       else rt.skipVotes.add(ws.slot);
     } else if (m.t === 'leave') {
+      if (game?.phase === 'over' && isHost(ws)) ws.rules = { slot: ws.slot, match: rt.match };
       leaveMatch(rt, ws);
+      if (rt.seats.size && rt.rec.rematchVotes.size) waitHost(rt);
       send(ws, { t: 'left' });
       tellRoom(rt);
     } else if (m.t === 'restart' && rt !== main) rematch(ws); // in a room, Play again is a vote
@@ -1053,7 +1072,7 @@ export async function startServer({
     const addr = addrOf(req);
     if (wss.clients.size > maxClients || linesOf(addr) >= maxPerIp) return ws.close(1013, 'full');
     Object.assign(ws, {
-      slot: -1, alive: true, msgs: 0, orders: 0, addr, replayAt: -1e9, missed: null, rt: null, key: '',
+      slot: -1, alive: true, msgs: 0, orders: 0, addr, replayAt: -1e9, missed: null, rules: null, rt: null, key: '',
       up: slowLine(lag / 2, jitter), down: slowLine(lag / 2, jitter), z: createDeflateRaw(), out: [],
     });
     ws.z.on('data', (chunk) => ws.out.push(chunk));
