@@ -303,7 +303,7 @@ test('campaignNote puts the server\'s refusals in words', () => {
 // ---- The War Table -------------------------------------------------------------------------------
 
 function table(store = createCampaignStore(memoryStorage()), extra = {}) {
-  const container = new FakeNode('div'), callbacks = { onLaunch: spy(), onFilm: spy(), onClose: spy() };
+  const container = new FakeNode('div'), callbacks = { onLaunch: spy(), onFilm: spy(), onClose: spy(), onCreate: spy() };
   const hub = ui.createWarTableUI({ container, store, callbacks, ...extra });
   return { hub, root: hub.root, store, callbacks, container };
 }
@@ -323,6 +323,7 @@ test('War Table: a save is made, renamed, selected and erased only on the second
   const pack = byTag(root, 'input').find((n) => n.type === 'checkbox');
   assert.equal(pack.checked, false, 'the Traveler\'s Pack is off on a new save');
   button(root, 'Begin the vigil').click();
+  assert.equal(callbacks.onCreate.calls.length, 1, 'the page hears of a new save');
   assert.deepEqual([store.activeIndex, store.active().name, store.active().difficulty, store.active().travelerPack], [1, 'Wren <b>Odell</b>', 'iron_vow', false]);
   assert.match(text(byClass(root, 'campSlot')[1]), /Wren <b>Odell<\/b>/, 'a name is text, never markup');
   assert.ok(byClass(root, 'campSlot')[1].classList.contains('active'));

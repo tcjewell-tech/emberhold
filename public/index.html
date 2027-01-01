@@ -699,6 +699,7 @@
   .campStrip { display: grid; gap: var(--s4); }
   .campPhase { color: var(--gold); }
   .campSaveTag { justify-self: start; }
+  body.touch .campSaveTag { padding: var(--s8); } /* asked for by a badge, so it must be easy to hit */
   .campRoomTag { justify-self: start; color: var(--dim); }
   .campComms { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s4) var(--s8); align-items: start; border-color: var(--speaker, var(--line)); }
   .campWords { display: grid; gap: var(--s2); min-width: 0; }
@@ -991,6 +992,7 @@
   <div class="sheet panel">
     <div class="row ends"><h1 id="result"></h1><div class="row"><button id="endMenuBtn" class="btn">Main menu</button><button id="again" class="btn primary">Play again</button></div></div>
     <h2 id="resultSub"></h2>
+    <p class="note" id="voteNote" hidden>You voted. The next match starts when everybody has; a player who left this screen is waited for a minute at most.</p>
     <p id="mvp"></p>
     <div id="bests"></div>
     <div id="endRelics"></div>

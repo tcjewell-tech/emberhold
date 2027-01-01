@@ -557,7 +557,7 @@ const PASSCODE_MAX = 24;
  *   art        optional: (canvas) => a kit with warTable(w, h, state, now), as createCampaignArt gives. Without it
  *              the island is drawn with drawIslandWarTable on the canvas's own context.
  *   callbacks  onLaunch(message): a startCampaign message, with `passcode`; the client adds its key and name and sends.
- *              onFilm(id): play one of CAMPAIGN_FILMS. onClose().
+ *              onFilm(id): play one of CAMPAIGN_FILMS. onClose(). onCreate(): a save was begun.
  *   update({ now, room, guest, status, kind, refresh, baseUrl }): now is a clock in ms for the map; room the campaign room
  *              we are in ({ code }): a mission begun here is that room's next one, and its host's to begin; guest: we are not
  *              its host; status a line to show (kind 'good' or 'bad'); refresh: true
@@ -625,7 +625,10 @@ export function createWarTableUI({ container, store, art, callbacks = {} } = {})
       Object.assign(draft, { name: '', difficulty: 'veteran', travelerPack: false });
       editing = -1;
       resetView();
-      if (made) say('Save started.', 'good');
+      if (made) {
+        say('Save started.', 'good');
+        call(callbacks.onCreate);
+      }
       else say('That save could not be started: the slot has changed in another tab.', 'bad');
     }), 'primary');
     const row = el('div', 'row');

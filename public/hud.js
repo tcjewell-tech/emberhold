@@ -1504,7 +1504,7 @@ export function formatMatchInsights(insights, slot = -1) {
     gradeNote: g ? `${count(g.score)} ${count(g.score) === 1 ? 'point' : 'points'} · ${plain(g.roleMetric?.label, 60)} ${finite(g.roleMetric?.value)}` : '',
     awards: (Array.isArray(insights.awards) ? insights.awards : []).filter(isRecord).map((a) => ({
       name: plain(a.name, 40),
-      text: `${TEAMS[a.team]?.name ?? 'Team'} ${own(HEROES, a.kind)?.name ?? 'Hero'} · ${plain(a.label, 80)}`,
+      text: `${TEAMS[a.team]?.name ?? 'Team'} ${own(HEROES, a.kind)?.name ?? 'Hero'}${a.who ? ` (${plain(a.who, 24)})` : ''} · ${plain(a.label, 80)}`,
       mine: a.slot === slot,
     })),
     lines: (Array.isArray(insights.lines) ? insights.lines : []).map((l) => plain(l, 200)).filter(Boolean),

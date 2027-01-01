@@ -378,6 +378,7 @@ function connect() {
       roomUI.update(room, Boolean(room?.host));
       const vote = room?.rematch; // in a room with company Play again is a vote: say how it stands, and that ours is in
       $('again').textContent = vote?.needed > 1 ? `${vote.voted ? 'Voted' : 'Play again'} (${vote.votes}/${vote.needed})` : 'Play again';
+      $('voteNote').hidden = !(vote?.needed > 1 && vote.voted);
       if (!m.running || (m.over && slot < 0)) { // over: the open match has ended, and its end screen is only for those who played it
         latest = null;
         prevT = Infinity;
@@ -1098,7 +1099,7 @@ function onState(s) {
     );
     showRun();
     showBreakdown();
-    postUI.update(report, { team, slot, won: s.winner === team, hero: latest.heroes[slot]?.kind, insights }); // the grade, the awards and what happened, at the head of the Overview
+    postUI.update(report, { team, slot, won: s.winner === team, hero: latest.heroes[slot]?.kind, insights: { ...insights, awards: insights.awards.map((a) => ({ ...a, who: humans[a.slot] ? who(a.slot) : '' })) } }); // the grade, the awards and what happened, at the head of the Overview
     if (s.expedition) stageTimeline.update(report); // these two end on sheets of their own
     if (s.campaign) missionTimeline.update(report);
     $('endBreakdown').hidden = true; // the Overview draws the waves and the damage by source: the older chart stays only as a fallback
@@ -2959,6 +2960,7 @@ const warTableUI = createWarTableUI({
     },
     onFilm: (id) => playCampaignFilm(id),
     onClose: () => { $('campaignHub').hidden = true; },
+    onCreate: () => { if (campOutcome && campSave && !campSave.born) startSave(); }, // from the debrief of a mission played with no save: it counts for this one
   },
 });
 const campaignHudUI = createCampaignHudUI({
