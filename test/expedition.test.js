@@ -556,6 +556,18 @@ test('a Waystation waits for a player until one deadline, however often their li
   assert.deepEqual([(await next).expedition.status, (await next).expedition.stage], ['stage', 1], 'the others go on at once');
 });
 
+test('a player who was ready when their line dropped is still ready when they are back', async (t) => {
+  const { host, guest, back } = await atWaystation(t, 2), alone = host.next(empty(0), 'the drop');
+  await guest.order({ type: 'ready', on: true });
+  await guest.close();
+  await alone;
+  const off = host.run('stage', 1);
+  const [, lobby] = await back('guest', 0);
+  assert.deepEqual([lobby.expedition.status, lobby.expedition.ready], ['waystation', [0]], 'and waits for the host');
+  await host.order({ type: 'ready', on: true });
+  await off;
+});
+
 test('a host who drops again at the same Waystation, after that deadline, is still the host', async (t) => {
   const grace = 2.5, { host, guest, back } = await atWaystation(t, 2, { grace });
   await host.close();

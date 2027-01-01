@@ -449,7 +449,7 @@ export async function startServer({
     const first = camp ? rt.waits.get(key) : undefined, until = first > now ? first : now + grace * 1000;
     if (camp && !first) rt.waits.set(key, until);
     const host = isHost(ws) && ![...away.values()].some((p) => p.host); // whoever wears it for an away host only minds it
-    const place = { addr: ws.addr, slot, until, host, waits: camp && slot >= 0 && !rt.ready.has(slot) && !(first <= now), playerName: members.get(key)?.playerName ?? 'Player' };
+    const place = { addr: ws.addr, slot, until, host, ready: camp && rt.ready.has(slot), waits: camp && slot >= 0 && !rt.ready.has(slot) && !(first <= now), playerName: members.get(key)?.playerName ?? 'Player' };
     away.set(key, place);
     setTimeout(() => away.get(key) === place && release(rt, key), until - now).unref();
   }
@@ -496,6 +496,7 @@ export async function startServer({
     const { match } = rt;
     rt.ready.clear();
     rt.waits.clear();
+    for (const place of rt.rec.away.values()) place.ready = false; // for the Waystation behind us
     begin(rt, { ...stagePlan(rt.expedition), mode: null });
     if (rt.expedition.stage) rt.match = match; // a run is one match to a player whose line dropped, whichever stage it has reached
   }
@@ -953,10 +954,15 @@ export async function startServer({
     }
     if (!game) rt.expedition ? beginRun(rt) : begin(rt, plan); // a run everybody left is over; whoever starts the match picks its mode
     slot = seatIn(rt, slot); // of the match just made
+    const ready = kept === slot && rt.rec.away.get(key).ready; // they had said so before their line dropped
     sit(rt, ws, slot, key, rt === main ? nameOf(request.playerName) : undefined);
     if (rt.seats.size > 1) rt.paused = false;
     send(ws, { t: 'joined', slot });
     if (game?.campaign && rt.matchRecorded) send(ws, outcomeOf(rt)); // back after the mission ended: the debrief, and the win for their save
+    if (ready) {
+      rt.ready.add(slot);
+      resolveReady(rt);
+    }
     tellRoom(rt);
   }
 

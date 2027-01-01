@@ -471,6 +471,7 @@ function connect() {
     } else if (m.t === 'denied' && (MATCH_GONE[m.why] || (m.why === 'missing' && (slot >= 0 || kept) && !confirmed))) { // back from a dropped line, but our match (or its whole room) is gone
       const menu = kept?.menu;
       moved(room);
+      roomUI.setStatus(''); // no "Joined" under that
       if (!room) history.replaceState(null, '', location.pathname); // its share link leads nowhere now
       $('note').textContent = (MATCH_GONE[m.why] ?? MATCH_GONE.ended).replace('Pick a hero', menu ? `Open ${menu}` : 'Pick a hero');
       $('note').scrollIntoView({ block: 'center' }); // hero select is longer than a screen
