@@ -1994,3 +1994,116 @@ test('an old 92-trophy save keeps all it had: Emberlord, its title and the meani
   for (const id of ['campaign_complete', 'campaign_records', 'campaign_iron_vow']) assert.ok(book1.state.unlocked[id], `${id} still asks for Book I alone`);
   assert.deepEqual(thaw(Object.keys(book1.state.unlocked)), []);
 });
+
+// ---------------------------------------------------------------- the trophy audit: shared storage, dropped lines and whose work it was
+
+test('two tabs: kills and builds of both add up, once each, and an import still keeps the higher count', () => {
+  const shared = memory(), a = play({ storage: shared }), b = play({ storage: shared, slot: 1 });
+  for (let k = 0; k < 3; k++) for (const p of [a, b]) p.step((s, h) => h.stats.kills++);
+  for (const p of [a, b, a, b]) p.step((s, h) => h.stats.heal++); // writes that bring no kills
+  assert.equal(createAchievementStore(shared).state.stats.kills, 6);
+  a.store.importProfile(a.store.exportProfile());
+  b.step((s, h) => h.stats.kills++);
+  assert.equal(createAchievementStore(shared).state.stats.kills, 7, 'our own profile back in adds nothing');
+});
+
+test('two tabs: a tab whose write was lost or overwritten puts its counts back, never lower and never twice', () => {
+  const shared = memory(), a = play({ storage: shared });
+  a.step((s, h) => h.stats.kills++);
+  const old = shared.getItem(KEY), write = shared.setItem;
+  a.step((s, h) => (h.stats.kills += 2));
+  write(KEY, old); // another tab wrote over it in the same moment
+  a.step((s, h) => h.stats.kills++);
+  assert.equal(createAchievementStore(shared).state.stats.kills, 4);
+  shared.setItem = () => { throw new Error('full'); };
+  a.step((s, h) => h.stats.kills++);
+  a.step((s, h) => h.stats.kills++);
+  assert.equal(a.store.state.stats.kills, 6, 'kept in the tab while storage is full');
+  shared.setItem = write;
+  a.step((s, h) => h.stats.kills++);
+  assert.equal(createAchievementStore(shared).state.stats.kills, 7);
+});
+
+test('two tabs: the title chosen last stays when the other tab saves', () => {
+  const shared = memory({ unlocked: unlockedAt(['first_blood']) }), a = play({ storage: shared }), b = createAchievementStore(shared);
+  a.store.selectTitle('kindled');
+  b.selectTitle('spark');
+  a.step((s, h) => h.stats.kills++);
+  assert.equal(createAchievementStore(shared).snapshot().titleId, 'spark');
+  assert.equal(a.store.snapshot().titleId, 'spark');
+});
+
+test('Hollow Eclipse: the win is the last dawn, for its Star, its Eclipse and its Boss', () => {
+  const run = (scenario) => {
+    const p = play({ citadel: true, setup: (g) => (g.scenario = scenario) });
+    p.night(8, 'iron_tide');
+    p.step((s) => boss(s, 'hollow_star'));
+    p.step((s) => { s.enemies = []; fx(s, 'pop', { x: 0, y: 0 }, -1, 80); });
+    p.win();
+    return p;
+  };
+  const p = run('hollow_eclipse');
+  assert.ok(p.has('hollow_star_bane'));
+  assert.deepEqual([p.store.state.stats.eclipsesSeen, p.store.state.stats.bossesSeen], [['iron_tide'], ['hollow_star']]);
+  assert.ok(!run('glass_cannon').has('hollow_star_bane'), 'any other match that ends at night has no dawn');
+});
+
+test('Gem Hunter: a gem a teammate beside us takes in the real match is theirs', () => {
+  const take = (slot) => {
+    const g = createGame(1), store = createAchievementStore(memory()), [me, mate] = g.heroes;
+    Object.assign(me, { x: 1200, y: 1200 });
+    Object.assign(mate, { x: 1250, y: 1200 });
+    const h = g.heroes[slot];
+    g.pickups = [{ id: g.nextId++, kind: 'rush', x: h.x + (slot ? 5 : -5), y: h.y, ttl: 9 }];
+    const prev = structuredClone(g);
+    sim.step(g, []);
+    assert.ok(g.fx.some((f) => f.kind === 'power'), 'it was taken');
+    store.observe(prev, g, 0);
+    return store.state.stats.powerups;
+  };
+  assert.deepEqual([take(0), take(1)], [1, 0]);
+  const p = play();
+  p.step((s, h) => { fx(s, 'power', h, p.team); s.fx.at(-1).owner = 1; });
+  assert.equal(p.progress('spark_of_power'), 0, 'a burst that names its owner is believed');
+});
+
+test('a Citadel that is also endless, as No-Wall Bastion is, gives Citadel Bastion and no Endless trophy', () => {
+  const got = play({ citadel: true, endless: true }).night(20);
+  assert.ok(got.includes('citadel_defender'));
+  for (const id of ['night_owl', 'eternal_flame', 'endless_twenty']) assert.ok(!got.includes(id), id);
+});
+
+test('Junkyard Scavenger: the Salvage Cache card is no scavenging', () => {
+  const g = createGame(1), store = createAchievementStore(memory());
+  g.heroes[0].draft = { mastery: true, choices: ['scrap', 'mend_ember'] };
+  const prev = structuredClone(g);
+  sim.step(g, [{ pick: 0 }]);
+  assert.equal(g.heroes[0].stats.scrap, 45, 'the card paid');
+  store.observe(prev, g, 0);
+  assert.equal(store.state.stats.scrap, 0);
+});
+
+test('importProfile: the maps, Eclipses and Bosses of two browsers settle at once, and only what neither had is `earned`', () => {
+  const half = (from, to) => ({ mapsSeen: MAP_IDS.slice(from, to), eclipsesSeen: ECLIPSE_IDS.slice(from, to), bossesSeen: BOSS_IDS.slice(from, to) });
+  const store = createAchievementStore(memory({ unlocked: unlockedAt(['eclipse_survivor', 'boss_trinity', 'shroud_fall_survivor', 'king_tide_survivor']), stats: half(0, 4) }));
+  const res = store.importProfile(encodeProfile({ achievements: { unlocked: { first_blood: 1 }, stats: half(4) } }));
+  assert.deepEqual(res.earned.sort(), ['boss_pentad', 'eclipse_master', 'map_explorer']);
+  assert.ok(res.unlocked.includes('first_blood'));
+});
+
+test('a night that falls while our line is down still counts on our return, and never for a newcomer', () => {
+  const look = (wave, t) => Object.assign(createGame(1), { endless: true, stake: 1, phase: 'night', wave, t });
+  const back = (first, second, slot = 0) => {
+    const store = createAchievementStore(memory());
+    store.observe(null, look(9, 500), 0, { match: first });
+    store.resetRun(); // a new connection starts in the open match, which may not be running
+    return store.observe(null, look(10, 530), slot, { match: second }).map((a) => a.id);
+  };
+  assert.deepEqual(back('m1', 'm1'), ['first_chronicle', 'night_owl', 'stake_climber', 'first_ember_echo']);
+  assert.deepEqual(back('m1', 'm2'), [], 'another match');
+  assert.deepEqual(back('m1', 'm1', 1), [], 'another seat');
+  const reset = createAchievementStore(memory());
+  reset.observe(null, look(9, 500), 0);
+  reset.reset();
+  assert.deepEqual(reset.observe(null, look(10, 530), 0), [], 'a reset forgets the seat too');
+});
