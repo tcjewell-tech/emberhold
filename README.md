@@ -920,7 +920,7 @@ runs Turrets, Flame Mortars, Arc Beacons, Frost Pylons, Spikes and Shield Genera
 | Q | Ability |
 | R | Ultimate (when charged) |
 | F (or stand near wreck) | Auto-scavenge a wreck for Scrap (holding F also works) |
-| N | Skip the remaining day timer and start nightfall (unanimous vote in multiplayer) |
+| N | Skip the remaining day timer and start nightfall (in multiplayer every player still in the match must vote) |
 | 1 to 9, 0 and - | Build Wall / Turret / Spikes / Shield Generator / Frost Pylon / Flame Mortar / Scrap Relay / Jump Pad / Arc Beacon / Hearth Lamp / Scrap Press: left-click places (drag to paint), left-click on your own structure upgrades it (to Tier 2, then Tier 3), right-click removes, Esc stops |
 | K | Blueprint library: save, turn, mirror and stamp whole bases |
 | B | Show or hide the Dawn Relic Draft tray |

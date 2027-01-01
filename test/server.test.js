@@ -887,6 +887,23 @@ test('skipDay starts night immediately when solo, requires unanimous vote in mul
   await p1.close();
 });
 
+test('a player who is out of the match and watches does not hold up the vote to skip the day', async (t) => {
+  let game;
+  const { port } = await withServer(t, { newGame: (seed, opts) => (game = createGame(seed, opts)) });
+  const a = await connect(port), b = await connect(port);
+  for (const [c, slot] of [[a, AMBER_DART], [b, AZURE_DART]]) {
+    c.send({ t: 'join', slot });
+    await c.next(isJoined);
+  }
+  for (const h of game.heroes.filter((o) => o.team === 1)) h.hp = 0;
+  game.teams[1].ember.hp = 0;
+  const alone = await a.next((m) => isState(m) && m.skip[1] === 1, 'one voter');
+  assert.deepEqual([alone.s.phase, alone.s.heroes[AZURE_DART].out, alone.skip], ['day', true, [0, 1]]);
+  a.send({ t: 'skipDay' });
+  await a.next((m) => isState(m) && m.s.phase === 'night', 'the night');
+  await Promise.all([a.close(), b.close()]);
+});
+
 test('a replay with two skipped days and shots aimed in the past ends in the very state of the match', async (t) => {
   // A few weak enemies, so the first night is over in seconds. The player that replays it starts from the same world.
   const begin = (seed, opts) => {

@@ -593,6 +593,12 @@ export async function startServer({
     if (rt === main) rt.heroChoices.clear(); // MAIN starts afresh, as it always has
   }
 
+  /** [votes, voters] for skipping the day. Who is out of the match only watches: they have no button, and are not waited for. */
+  function skipTally(rt) {
+    const voters = [...rt.seats.keys()].filter((slot) => !rt.game.heroes[slot].out);
+    return [voters.filter((slot) => rt.skipVotes.has(slot)).length, voters.length];
+  }
+
   function unseat(rt, ws) {
     if (rt.draft) draftGone(rt.draft.d, ws.slot, true);
     rt.seats.delete(ws.slot);
@@ -1153,7 +1159,7 @@ export async function startServer({
    */
   function tick(rt) {
     const { game, seats } = rt;
-    const skip = seats.size > 0 && maySkip(game) && rt.skipVotes.size >= seats.size; // counted each tick, so a voter who leaves may settle it
+    const [votes, voters] = skipTally(rt), skip = voters > 0 && maySkip(game) && votes === voters; // counted each tick, so a voter who leaves may settle it
     let crewed = 0; // bitmask of teams with a human on them
     for (const [i, seat] of seats) {
       crewed |= 1 << teamOf(i);
@@ -1273,7 +1279,7 @@ export async function startServer({
       const seat = rt.seats.get(i);
       return seat ? doneTo(seat) : 0;
     });
-    const msg = `{"t":"state","n":${rt.tickCount},"paused":${rt.paused},"skip":[${rt.skipVotes.size},${rt.seats.size}],"acks":${JSON.stringify(acks)},"done":${JSON.stringify(done)},"humans":${JSON.stringify(humans(rt))},"s":${snapshot(game)}}`;
+    const msg = `{"t":"state","n":${rt.tickCount},"paused":${rt.paused},"skip":${JSON.stringify(skipTally(rt))},"acks":${JSON.stringify(acks)},"done":${JSON.stringify(done)},"humans":${JSON.stringify(humans(rt))},"s":${snapshot(game)}}`;
     // Skip clients that cannot keep up, and any whose last snapshot still waits to be compressed (bufferedAmount does not
     // count that): on a busy host those piled up until it ran out of memory. Each is the whole state, so the next one makes up for it.
     for (const ws of rt.clients) if (ws.bufferedAmount < 1e6 && !ws.z.writableLength) post(ws, msg);
