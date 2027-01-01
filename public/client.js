@@ -367,7 +367,7 @@ function connect() {
       }
       if (slot >= 0 && !seated) {
         seated = true; // reconnected: ask for our hero back, once (a new connection starts in the open match, so name the room and show its passcode)
-        send({ t: 'join', slot, key, match: matchId, playerName: playerName(), ...(matchRoom && { code: matchRoom, passcode: roomPass }) });
+        send({ t: 'join', slot, key, match: matchId, playerName: playerName(), ...(matchRoom && { code: matchRoom, passcode: roomTried = roomPass }) });
       } else if (slot < 0 && was && !room) send({ t: 'joinRoom', code: was, key, passcode: roomTried = roomPass, playerName: playerName() }); // dropped while still choosing a seat: back into the room all the same
       else if (kept && slot < 0 && !seated) { // the page before this one held a seat: back into it, the same way
         seated = roomAsked = true; // its address may name that same room
@@ -377,6 +377,7 @@ function connect() {
       }
       renderSelect();
       showCamp();
+      if (campOutcome) showDebrief(campOutcome, campGains); // its buttons are the host's, and the crown may have passed on
       if (roomParam && !room && slot < 0 && !roomAsked) { // a shared link (?room=CODE): into its room, once
         roomAsked = true;
         if (!playerName()) { // a friend's run or mission seats them at once, past the Name box
@@ -390,13 +391,13 @@ function connect() {
         campAsked = true;
         campaignPacks().then(() => { // the mission's own pack first: a touch player's aim asks it where to go (campaignBotDirective)
           if (ws.readyState !== 1 || !room?.campaign || room.code !== code || slot >= 0) return; // gone elsewhere, or seated by hand, meanwhile
-          const i = lobby.humans.findIndex((taken, k) => !taken && !lobby.out[teamOf(k)]); // the places as they are now
+          const i = freePlace(); // as the places are now
           if (i >= 0) send({ t: 'join', slot: i, key, playerName: playerName() }); // no hero named: the place keeps the mantle the story gives it
         });
       }
       if (room?.expedition && slot < 0 && m.running && !campAsked) { // a friend's Expedition, the same way: the place comes with the hero and kit the run has there
         campAsked = true;
-        const i = m.humans.findIndex((taken, k) => !taken && !m.out[teamOf(k)]);
+        const i = freePlace();
         if (i >= 0) send({ t: 'join', slot: i, key, playerName: playerName() });
       }
     } else if (m.t === 'joined') {
@@ -424,6 +425,7 @@ function connect() {
     } else if (m.t === 'left') {
       unseat();
     } else if (m.t === 'roomJoined') {
+      const back = seated && !confirmed; // we asked for the seat we had: the answer to that comes next, and if it is no, another seat is ours to choose
       moved(m.room);
       roomPass = m.room.locked ? roomTried : ''; // an open room has none, whatever was last tried elsewhere
       myPicks = {};
@@ -432,7 +434,7 @@ function connect() {
       roomUI.setStatus(m.room.scenario ? '' : `Joined ${m.room.name || m.room.code}.`, 'good'); // a scenario starts at once, over this panel
       if (m.scenario) sound.play('ScenarioStart');
       history.replaceState(null, '', m.room.maxPlayers > 1 && m.room.code !== 'MAIN' ? `?room=${encodeURIComponent(m.room.code)}` : location.pathname);
-      campAsked = false;
+      campAsked = back;
       if (m.expedition) { // our own run: its sheet steps aside. Friends need the room's code
         $('expeditionSheet').hidden = true;
         if (room.maxPlayers > 1) badge(`Room ${room.code}: this page's address invites friends`, 12000);
@@ -492,8 +494,9 @@ function connect() {
     } else if (m.t === 'denied' && LAUNCH_DENIALS.includes(m.why) && !$('expeditionSheet').hidden) {
       expeditionUI.status(expeditionNote(m.why));
     } else if (m.t === 'denied' && m.why === 'seated') {
-      // We hold a seat already, so there is nothing to do. Back in a mission's room after a dropped line we ask twice: as a player
-      // coming back, and as a friend with a link (both in the lobby handler). This answers the second.
+      // We hold a seat already (a second press, say), so there is nothing to do.
+    } else if (m.t === 'denied' && m.why === 'passcode' && !confirmed && (kept || roomParam)) { // a shared link to a locked room, or our own seat in one
+      if (!offerRoom(kept?.room ?? roomParam)) unseat();
     } else if (m.t === 'denied' && ROOM_DENIALS[m.why]) {
       if (confirmed) badge(ROOM_DENIALS[m.why], 6000, 'bad'); // in a match, where the room panel is out of sight
       else {
@@ -501,8 +504,7 @@ function connect() {
         $('roomLobby').querySelector('.status')?.scrollIntoView({ block: 'nearest' }); // far down hero select, where a shared link that fails is not looked for
       }
       if (room) roomUI.update(room, Boolean(room.host)); // a setting the server refused goes back to what it was
-      if ((slot >= 0 || (kept && !(m.why === 'passcode' && roomParam))) && !confirmed) unseat(); // the room would not have us back after a dropped line: choose again, rather than wait at a HUD nothing reaches
-      if (m.why === 'passcode' && roomParam) offerRoom(roomParam); // a shared link to a locked room: show its row, whose Join asks for the passcode
+      if ((slot >= 0 || kept) && !confirmed) unseat(); // the room would not have us back after a dropped line: choose again, rather than wait at a HUD nothing reaches
     } else if (m.t === 'denied') {
       if ((slot >= 0 || kept) && !confirmed) unseat(); // our hero was not there to take back: choose again, with the last match's sheets out of the way
       $('note').textContent =
@@ -533,7 +535,7 @@ function renderSelect() {
     head.style.setProperty('--team', T.color);
     cells.push(head);
     for (let k = 0; k < TEAM_SIZE; k++) {
-      const i = team * TEAM_SIZE + k, { kind, aspect } = choiceOf(i), state = citadel && team ? 'Closed' : lobby.out[team] ? gone : lobby.seat === i ? 'Yours' : lobby.humans[i] ? 'Taken' : 'Open';
+      const i = team * TEAM_SIZE + k, { kind, aspect } = choiceOf(i), state = citadel && team ? 'Closed' : lobby.out[team] ? gone : lobby.seat === i ? 'Yours' : lobby.humans[i] ? 'Taken' : lobby.away.includes(i) ? 'Away' : 'Open';
       const join = el('button', 'panel join');
       join.style.setProperty('--team', T.color);
       join.disabled = state !== 'Open';
@@ -544,9 +546,11 @@ function renderSelect() {
     }
   });
   $('teams').replaceChildren(...cells);
-  rosterUI.update({ heroChoices, slot: rosterSlot, mutators: room?.mutators ?? (citadel ? { citadel: true, march: $('march').checked } : null), taken: lobby.humans.map((h, i) => h && i !== lobby.seat) });
+  rosterUI.update({ heroChoices, slot: rosterSlot, mutators: room?.mutators ?? (citadel ? { citadel: true, march: $('march').checked } : null), taken: lobby.humans.map((h, i) => (h && i !== lobby.seat) || lobby.away.includes(i)) });
   showCareer();
 }
+/** The first seat of this room's match that is open: neither taken nor kept for a player whose line dropped. -1 for none. */
+const freePlace = () => lobby.humans.findIndex((taken, i) => !taken && !lobby.away.includes(i) && !lobby.out[teamOf(i)]);
 /** The hero a slot will play: the one picked for it on the roster (the server's lobby echoes every pick), else the slot's own. */
 const choiceOf = (i) => heroChoices[i] ?? { kind: HERO_IDS[i % TEAM_SIZE], aspect: 0 };
 /** A copy of a hero's cached sprite, so one sprite can stand in several places on the page. */
@@ -2462,11 +2466,16 @@ function startScenario(id, extra = {}) {
   $('settings').hidden = true;
   send({ t: 'startScenario', id, key, slot: 0, playerName: playerName(), ...extra });
 }
-/** A shared link to a locked room: ask for its passcode (an unlisted room has no row in the browser to ask from). */
+/** A shared link to a locked room, or our own seat in one: ask for its passcode (an unlisted room has no row in the browser to ask from). False if it was not given. */
 function offerRoom(code) {
-  const passcode = prompt(`${roomTried ? 'Wrong passcode.' : `Room ${code} is locked.`} Passcode:`); // asked until it is right or Cancel
-  if (!passcode) roomParam = '', kept = null;
-  else send({ ...(kept ? { t: 'join', slot: kept.slot, match: kept.match } : { t: 'joinRoom' }), code, key, passcode: roomTried = passcode, playerName: playerName() });
+  const why = roomTried ? 'Wrong passcode.' : `Room ${code} is locked.`, passcode = prompt(`${why} Passcode:`); // asked until it is right or Cancel
+  if (!passcode) {
+    roomParam = '';
+    roomUI.setStatus(why, 'bad');
+    return false;
+  }
+  send({ ...(kept ? { t: 'join', slot: kept.slot, match: kept.match } : { t: 'joinRoom' }), code, key, passcode: roomTried = passcode, playerName: playerName() });
+  return true;
 }
 /** Hand the browser a file to save. */
 function download({ filename, text, mime }) {
@@ -2791,6 +2800,7 @@ const warTableUI = createWarTableUI({
   callbacks: {
     onLaunch: (message) => { // the save's own startCampaign message: ours to sign and send
       const sent = ws.readyState === 1;
+      roomTried = message.passcode;
       if (sent) send({ ...message, key, playerName: playerName() });
       warTableUI.update(sent ? { status: 'Starting the mission…', kind: 'good' } : { status: 'No line to the server yet. Try again in a moment.', kind: 'bad' });
     },

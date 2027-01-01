@@ -150,7 +150,8 @@ lag compensation, and how many players fit (up to 15). The host can remove a pla
 ends, Play again is a vote: more than half the room starts the next match with the same heroes and
 seats. A player whose team the host has removed goes back to hero select when the next match
 starts. When the host leaves, another member becomes host; a host whose line only dropped is the
-host again on coming back within 60 seconds. **Leave** goes back to the open match.
+host again on coming back within 60 seconds. A dropped player's seat is kept for those 60 seconds, unless
+the host removes them. **Leave** goes back to the open match.
 
 With **Draft** on (off at first), the match does not start when the first player sits down. Everyone
 takes a seat, then the host presses **Start draft**:
