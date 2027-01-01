@@ -3705,7 +3705,9 @@ export function step(s, inputs, dt = 1 / 60) {
   for (const f of s.fx) f.ttl -= dt;
   compact(s.fx, hasTtl);
 
-  if (s.phase === 'night' && !s.spawn.length && !s.enemies.length) startDay(s);
+  // The last AI enemy can take the last Ember with it. That is a loss, settled below: no dawn comes to mend it first.
+  const fallen = () => s.march ? s.march.hp <= 0 : s.teams.every((T) => !T.alive || T.ember.hp <= 0);
+  if (s.phase === 'night' && !s.spawn.length && !s.enemies.length && !fallen()) startDay(s);
 
   if (s.scenarioProgress || s.sandbox) scenarioStepHook(s, dt, scenarioHelpers);
   if (s.campaign) campaignStepHook(s, dt, campaignHelpers);

@@ -473,3 +473,54 @@ test("the Weekly Expedition is ranked on its week's board, a free run is not, an
   }
   assert.deepEqual(boards.sort(), [kept, board].sort());
 });
+
+test('a Tyrant felled on the night the Ember falls still counts in the score', () => {
+  const run = createExpedition({ seed: 20 }), s = play(run);
+  for (let n = 0; n < STAGE_NIGHTS; n++) { s.enemies.length = s.spawn.length = 0; if (s.phase === 'night') startDay(s); startNight(s); }
+  const lose = (left) => { // the Ember falls with these still about
+    const end = structuredClone(s);
+    end.spawn = [];
+    end.enemies = left;
+    Object.assign(end, { phase: 'over', winner: -1 });
+    return scoreExpedition(finishStage(run, end)).parts[1];
+  };
+  const type = run.tyrants[0];
+  assert.deepEqual(lose([{ type: 'breaker' }, { type, mini: true }, { type, mirage: 4 }]), { label: '1 of 3 Tyrants felled', points: 500 });
+  assert.equal(lose([{ type }]).points, 0, 'it still stands');
+  const early = structuredClone(s);
+  Object.assign(early, { phase: 'over', winner: -1, wave: 2, spawn: [], enemies: [] });
+  assert.equal(finishStage(run, early).slain, false, 'and it had not come yet');
+});
+
+test('the last enemy takes the Ember or the Cradle with it: the run is lost, and no dawn mends it first', () => {
+  const tinder = play({ ...createExpedition({ seed: 9 }), blessings: ['tinder'] }), escort = createGame(5, { march: true, citadel: true });
+  for (const s of [tinder, escort]) {
+    s.wave = 2;
+    startNight(s);
+    s.spawn.length = s.enemies.length = 0;
+    const ember = s.march ?? s.teams[0].ember, e = spawnEnemy(s, 'sapper', 0, ember.x + 60, ember.y);
+    ember.hp = 10;
+    for (const h of s.heroes) Object.assign(h, { x: ember.x + 900, y: ember.y });
+    e.fuse = 0.05;
+    for (let n = 0; n < 10 && s.phase !== 'over'; n++) step(s, [], 1 / 60);
+    assert.deepEqual([s.phase, s.winner, ember.hp], ['over', -1, 0]);
+  }
+});
+
+test('two Eclipse nights in a row differ across stages too', () => {
+  let asked = 0;
+  for (let seed = 1; seed <= 60; seed++) {
+    let run = createExpedition({ seed }), last = null;
+    for (let stage = 0; stage < STAGES; stage++) {
+      const s = play(run);
+      s.wave = (stage + 1) * STAGE_NIGHTS - 1;
+      startNight(s);
+      assert.notEqual(s.eclipse, last, `seed ${seed}, stage ${stage + 1}`);
+      last = s.eclipse;
+      asked++;
+      Object.assign(s, { phase: 'over', winner: 0, spawn: [], enemies: [] });
+      run = setOut(finishStage(run, s));
+    }
+  }
+  assert.equal(asked, 60 * STAGES);
+});
