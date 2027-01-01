@@ -260,6 +260,7 @@ test('the briefing: script, region lore and the story\'s mantle', () => {
   assert.ok(v.lines.every((l) => l.text && l.speaker.name));
   assert.ok(v.region.name && v.region.lore);
   assert.deepEqual([v.locked, v.ready, v.tale], [false, true, false]);
+  for (const id of MISSION_IDS) { const b = ui.briefingView(store, id); assert.ok(!b.summary.includes(b.era), `${id}: the year is in the line above`); }
   const goals = ui.briefingView(store, 'c01_landfall').bonus;
   assert.ok(['Keep a hand on the lamp', 'Relight the low lamp'].every((l) => goals.includes(l)), 'a phase\'s optional objectives count for the medal');
   assert.ok(ui.briefingView(store, 'c04_blood_moon').bonus.includes('Kneel at the Blood Altar'), 'and so do its errands of the day');

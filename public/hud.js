@@ -489,13 +489,12 @@ export function filterDeaths(deaths, { ally = true, enemy = true } = {}) {
 }
 
 /** A one-line summary of a run to paste anywhere: no names but the game's own. */
-export function formatShareSummary(report, { team = null, won = null, wave = null, hero = null } = {}) {
+export function formatShareSummary(report, { team = null, won = null, hero = null } = {}) {
   const r = isRecord(report) ? report : {};
   const parts = ['Emberhold'];
   if (TEAMS[team]) parts.push(`Team ${TEAMS[team].name}`);
   if (own(HEROES, hero)) parts.push(HEROES[hero].name);
-  const nights = Number.isFinite(wave) ? wave : r.wavesSurvived;
-  if (Number.isFinite(nights)) parts.push(`Reached night ${count(nights)}`);
+  if (Number.isFinite(r.nightsHeld)) parts.push(`Held ${plural(count(r.nightsHeld), 'night')}`);
   if (won === true) parts.push('Victory');
   if (won === false) parts.push('Defeat');
   parts.push(`${formatScrap(r.totalMyDmg)} damage`, `${formatScrap(r.totalScrapEarned)} Scrap`);
@@ -966,11 +965,25 @@ export function createLeaderboardUI({ container = null, callbacks = {}, today = 
 // ---- Roster -------------------------------------------------------------------------------------
 
 /**
+ * The seat Play takes: on the team with the fewest players that has one open, the chosen seat's own team where
+ * they are equal. There the seat of the same number, else the first open one. open, players: true by slot. -1 for none.
+ */
+export function bestSeat(open, players, from = 0) {
+  const own = teamOf(from), seats = (team) => Array.from({ length: TEAM_SIZE }, (_, k) => team * TEAM_SIZE + k);
+  const count = (team) => seats(team).filter((i) => players[i]).length;
+  const [team] = TEAMS.map((_, k) => k).filter((k) => seats(k).some((i) => open[i]))
+    .sort((a, b) => count(a) - count(b) || (b === own) - (a === own) || a - b);
+  if (team === undefined) return -1;
+  const same = team * TEAM_SIZE + from % TEAM_SIZE;
+  return open[same] ? same : seats(team).find((i) => open[i]);
+}
+
+/**
  * The heroes as cards, each with its Standard and other Aspects, above a seat picker for the teams
  * the match allows. art: optional, { heroSprite(kind, team, f, aspect) } from art.js for the portraits.
- * callbacks: onSelectHero(slot, kind, aspect), onSelectSeat(slot).
- * update({ heroChoices, slot, mutators, taken }): heroChoices by slot as createGame takes them; taken[slot]
- * true for a seat another player holds.
+ * callbacks: onSelectHero(slot, kind, aspect), onSelectSeat(slot), onPlay(seat, kind, aspect).
+ * update({ heroChoices, slot, mutators, taken, play }): heroChoices by slot as createGame takes them; taken[slot]
+ * true for a seat another player holds; play: the seat the chosen hero's Play button takes, -1 for no button.
  */
 export function createRosterUI({ container = null, art = null, callbacks = {} } = {}) {
   const cb = callbacks;
@@ -980,7 +993,7 @@ export function createRosterUI({ container = null, art = null, callbacks = {} } 
   const grid = el('div', 'heroGrid');
   root.append(seats, grid);
   container?.append(root);
-  let view = { heroChoices: [], slot: 0, mutators: null, taken: [] };
+  let view = { heroChoices: [], slot: 0, mutators: null, taken: [], play: -1 };
   const showing = {}; // the aspect each unchosen card is showing, by kind
 
   const openSeat = (teams) => {
@@ -1034,7 +1047,14 @@ export function createRosterUI({ container = null, art = null, callbacks = {} } 
     const box = el('article', 'heroCard');
     toggleClass(box, 'selected', card.selected);
     box.dataset.kind = card.kind;
-    box.append(portrait(card.kind, team, aspect), el('h3', '', card.name), el('p', 'role', a.roleTag && a.roleTag !== card.role ? `${card.role} · ${a.roleTag}` : card.role),
+    const head = el('div', 'heroTop');
+    head.append(portrait(card.kind, team, aspect));
+    if (card.selected && view.play >= 0) {
+      const play = btn('Play', () => cb.onPlay?.(view.play, card.kind, aspect), 'primary play');
+      play.append(el('em', '', `Team ${TEAMS[teamOf(view.play)].name}`));
+      head.append(play);
+    }
+    box.append(head, el('h3', '', card.name), el('p', 'role', a.roleTag && a.roleTag !== card.role ? `${card.role} · ${a.roleTag}` : card.role),
       el('p', 'stats', `${Math.ceil(card.hp)} health · speed ${short(card.speed)} · ${card.gun}`),
       line('Passive', card.passive), line(`Q ${card.q.name}`, card.q.text), line(`R ${card.r.name}`, card.r.text));
     const switcher = el('div', 'aspectSwitch');
@@ -1098,14 +1118,15 @@ export function createBlueprintUI({ container = null, store = null, callbacks = 
   const root = el('section', 'blueprints');
   root.setAttribute('role', 'dialog');
   root.setAttribute('aria-label', 'Blueprints');
-  let draft = null, dirty = false, armedDelete = false, who = { heroKind: null, hero: null };
+  let draft = null, dirty = false, armedDelete = false, who = { heroKind: null, hero: null, live: true };
   const library = () => (store ? store.list() : STARTER_BLUEPRINTS.map((bp) => ({ ...bp, items: bp.items.map((i) => ({ ...i })) })));
 
   const status = statusLine();
   const listEl = el('ul', 'bpList');
   const capName = input('text', 'bpCaptureName', { maxlength: 40, placeholder: 'Name for a new capture', autocomplete: 'off' });
   const capture = el('div', 'bpCapture');
-  capture.append(capName, btn('Capture near me', doCapture));
+  const captureBtn = btn('Capture near me', doCapture), needsMatch = el('p', 'note', 'Stamp and Capture near me work in a match: take a seat first.');
+  capture.append(capName, captureBtn, needsMatch);
 
   const title = el('h3', 'bpTitle');
   const meta = el('p', 'bpMeta');
@@ -1195,7 +1216,10 @@ export function createBlueprintUI({ container = null, store = null, callbacks = 
 
   function drawDetail() {
     const info = draft && blueprintCardInfo(draft, who.heroKind, who.hero);
-    for (const b of [rotate, mirrorX, mirrorY, stamp, exportBtn]) b.disabled = !info;
+    for (const b of [rotate, mirrorX, mirrorY, exportBtn]) b.disabled = !info;
+    stamp.disabled = !info || !who.live;
+    captureBtn.disabled = !who.live;
+    needsMatch.hidden = who.live;
     const saved = Boolean(info) && !draft.builtIn && Boolean(store);
     saveBtn.disabled = !info || !store || (saved && !dirty);
     setText(saveBtn, draft?.builtIn ? 'Save copy' : 'Save');
@@ -1311,9 +1335,9 @@ export function createBlueprintUI({ container = null, store = null, callbacks = 
     setStatus(`Captured ${kept.name}.`, 'good');
   }
 
-  /** who: { heroKind, hero } for the costs shown (Cog builds for less, a Fortifier Relic too). */
+  /** who: { heroKind, hero } for the costs shown (Cog builds for less, a Fortifier Relic too); live: whether we are in a match, with ground to stamp and capture. */
   function update(next = {}) {
-    who = { heroKind: next.heroKind ?? who.heroKind, hero: next.hero ?? who.hero };
+    who = { heroKind: next.heroKind ?? who.heroKind, hero: next.hero ?? who.hero, live: next.live ?? who.live };
     render();
   }
 
@@ -1500,7 +1524,7 @@ export function createTimelineUI({ container = null, art = null, badge = null } 
   trend.setAttribute('aria-label', 'Scrap earned and Ember health, wave by wave');
   const nights = el('div', 'timelineNights'), marks = el('div', 'timelineMarks');
   for (const row of [nights, marks]) row.setAttribute('aria-hidden', 'true');
-  chart.append(trend, nights, marks);
+  chart.append(trend, nights, marks, el('p', 'note', 'Bars: Scrap. Line: Ember health. D: day, N: night. Dots: red Boss, violet Eclipse.'));
   const story = el('div', 'milestoneBox'), items = el('ol', 'milestones'), earlier = el('p', 'note');
   story.append(el('h3', '', 'Your milestones'), el('p', 'note', 'Each time counts from the start of the match.'), items, earlier);
   root.append(chart, story);
@@ -1568,7 +1592,7 @@ export function createTimelineUI({ container = null, art = null, badge = null } 
  * art: an art object with heatmap(deaths, w, h) drawing on this panel's canvas, or a function that makes one
  * from that canvas (canvas => createArt(canvas.getContext('2d'))). callbacks: onExportReplay(), onCopyCsv(csv),
  * onCopySummary(text), onTab(name), onProfileImported(result).
- * update(report, { team, won, wave, hero, slot, insights }): insights is analytics.js's buildMatchInsights, shown
+ * update(report, { team, won, hero, slot, insights }): insights is analytics.js's buildMatchInsights, shown
  * at the head of the Overview; the trend chart (art.analyticsChart) is drawn only when art is a factory. badge: as createTimelineUI's.
  */
 export function createPostMatchUI({ container = null, art = null, badge = null, callbacks = {}, profileStore = null } = {}) {
@@ -1630,7 +1654,7 @@ export function createPostMatchUI({ container = null, art = null, badge = null, 
     setText(authBadge, b.authoritative ? 'Server totals' : 'Estimated from snapshots');
     toggleClass(authBadge, 'good', b.authoritative);
     const r = report ?? {};
-    const pairs = [['Nights reached', String(count(r.wavesSurvived))], ['Team damage', formatScrap(r.totalTeamDmg)],
+    const pairs = [['Nights held', String(count(r.nightsHeld))], ['Team damage', formatScrap(r.totalTeamDmg)],
       ['Your damage', formatScrap(r.totalMyDmg)], ['Scrap earned', formatScrap(r.totalScrapEarned)],
       ['Your peak DPS', formatScrap(r.myPeakDps)]];
     stats.replaceChildren(...pairs.map(([k, v]) => {

@@ -10,7 +10,7 @@ import { createTouch } from './touch.js';
 import { botInput, nextPiece } from './bots.js';
 import { ACHIEVEMENTS, ACHIEVEMENT_CATEGORIES, CATEGORY_LABELS, LORE_CATEGORIES, LORE_CATEGORY_LABELS, STAKE_THRESHOLDS, unlockedStakes, selectedTitle, createAchievementStore } from './achievements.js';
 import { createGamepad, menuStep } from './gamepad.js';
-import { createRunTelemetry } from './telemetry.js';
+import { createRunTelemetry, nightsHeld } from './telemetry.js';
 import { buildMatchInsights } from './analytics.js';
 import { PING_WHEEL, BUILD_WHEEL, sliceById, sliceFromVector, createPingTracker, createKillFeed } from './pings.js';
 import { generateMap, groveStatus, terrainBlockingCells } from './maps.js';
@@ -20,7 +20,7 @@ import { parseReplay, createReplayPlayer, createHighlightReel, createReplayLibra
 import { SCENARIO_IDS, SCENARIOS, evaluateTutorial, evaluateScenarioMedal, createScenarioStore } from './scenarios.js';
 import { createForgeStore, encodeForge } from './challenge-forge.js';
 import { createForgeUI } from './forge-ui.js';
-import { createRoomLobbyUI, createLeaderboardUI, createRosterUI, createBlueprintUI, createKillFeedUI, createSpectatorUI, createPostMatchUI, createProfileTransferUI, createTimelineUI, abilityText } from './hud.js';
+import { createRoomLobbyUI, createLeaderboardUI, createRosterUI, bestSeat, createBlueprintUI, createKillFeedUI, createSpectatorUI, createPostMatchUI, createProfileTransferUI, createTimelineUI, abilityText } from './hud.js';
 import { replayDownload, replayOverview, createReplayTheaterUI, createTutorialUI, createScenariosUI, createSandboxUI } from './theater.js';
 import { CAMPAIGN_FILMS, classicKit, createCampaignStore, doctrineEffect, getMission, loadMissionPacks, nextMissionId } from './campaign.js';
 import { campaignNote, createCampaignHudUI, createDebriefUI, createWarTableUI } from './campaign-ui.js';
@@ -558,6 +558,9 @@ const teamName = (k) => (prefs.contrast ? `${PIPS[k]} ` : '') + TEAMS[k].name;
 /** A rival this match never had: it has not lost. */
 const absent = (s, k) => (s.campaign ? k !== s.campaign.team && !getMission(s.campaign.missionId).rivals.includes(k) : s.citadel && k > 0);
 
+/** Is there a rival left to raid? Not in a mission of our own team alone, nor in a Citadel, nor with rivals at peace. */
+const canRaid = (s, team) => s.pvp !== false && s.teams.some((T, k) => k !== team && T.alive && !absent(s, k));
+
 // ---------------------------------------------------------------- screens
 
 /**
@@ -567,6 +570,7 @@ const absent = (s, k) => (s.campaign ? k !== s.campaign.team && !getMission(s.ca
 function renderSelect() {
   renderModes();
   const citadel = $('citadel').checked; // only Team Amber is played in a Citadel
+  const open = [];
   const cells = [el('span')]; // the corner over the team names
   for (let k = 0; k < TEAM_SIZE; k++) cells.push(el('div', 'hero', `Seat ${k + 1}`)); // which hero a seat plays is its own choice (the roster above)
   TEAMS.forEach((T, team) => {
@@ -576,19 +580,23 @@ function renderSelect() {
     cells.push(head);
     for (let k = 0; k < TEAM_SIZE; k++) {
       const i = team * TEAM_SIZE + k, { kind, aspect } = choiceOf(i), state = citadel && team ? 'Closed' : lobby.out[team] ? gone : lobby.seat === i ? 'Yours' : lobby.humans[i] ? 'Taken' : lobby.away.includes(i) ? 'Away' : 'Open';
+      open[i] = state === 'Open';
       const join = el('button', 'panel join');
       join.style.setProperty('--team', T.color);
       join.disabled = state !== 'Open';
       join.setAttribute('aria-label', `${HEROES[kind].name}, Team ${T.name}, ${state.toLowerCase()}`);
       join.append(portrait(kind, team, 0, aspect), el('em', '', state));
-      join.onclick = () => takeSeat({ t: 'join', slot: i, key, endless: $('endless').checked, citadel: $('citadel').checked, march: $('march').checked, stake: Number($('stake').value) || 0, daily: $('daily').checked ? today() : '', kind: choiceOf(i).kind, aspect: choiceOf(i).aspect, map: $('mapPick').value, playerName: playerName() });
+      join.onclick = () => joinSeat(i, choiceOf(i));
       cells.push(join);
     }
   });
   $('teams').replaceChildren(...cells);
-  rosterUI.update({ heroChoices, slot: rosterSlot, mutators: room?.mutators ?? (citadel ? { citadel: true, march: $('march').checked } : null), taken: lobby.humans.map((h, i) => (h && i !== lobby.seat) || lobby.away.includes(i)) });
+  const players = lobby.humans.map((h, i) => h || lobby.away.includes(i));
+  rosterUI.update({ heroChoices, slot: rosterSlot, mutators: room?.mutators ?? (citadel ? { citadel: true, march: $('march').checked } : null), taken: players.map((h, i) => h && i !== lobby.seat), play: lobby.seat >= 0 ? -1 : bestSeat(open, players, rosterSlot) });
   showCareer();
 }
+/** Join at seat i as that hero, in the modes the page shows. */
+const joinSeat = (i, { kind, aspect }) => takeSeat({ t: 'join', slot: i, key, endless: $('endless').checked, citadel: $('citadel').checked, march: $('march').checked, stake: Number($('stake').value) || 0, daily: $('daily').checked ? today() : '', kind, aspect, map: $('mapPick').value, playerName: playerName() });
 /** The first seat of this room's match that is open: neither taken nor kept for a player whose line dropped. -1 for none. */
 const freePlace = () => lobby.humans.findIndex((taken, i) => !taken && !lobby.away.includes(i) && !lobby.out[teamOf(i)]);
 /** The hero a slot will play: the one picked for it on the roster (the server's lobby echoes every pick), else the slot's own. */
@@ -675,9 +683,6 @@ function showCareer() {
   if (career.bestEndless) parts.push(`longest endless match ${career.bestEndless} ${career.bestEndless === 1 ? 'night' : 'nights'}`);
   $('career').replaceChildren(el('b', '', 'Career'), ` ${parts.join(' · ')}`);
 }
-
-/** The nights an Ember was held, at the end of a match. The one it fell in was not, whoever won: the clock stands at nothing all night, and dawn winds it up. */
-const nightsHeld = (s) => (s.timer > 0 ? s.wave : Math.max(0, s.wave - 1));
 
 /** The match is over: count it, keep whatever records of ours it broke, and return a line for each of those. */
 function recordRun(s, slot) {
@@ -1045,7 +1050,7 @@ function onState(s) {
     if (s.expedition && s.phase !== 'over') say(`${stageLabel(s)}: ${eclipse ? eclipse.text : s.phase === 'day' ? 'scavenge and build' : 'defend your Ember'}`);
     else if (eclipse && s.phase !== 'over') say(`${s.phase === 'night' ? `Night ${s.wave}` : `Day ${s.wave + 1}`}, ${eclipse.name}: ${eclipse.text}`);
     else if (s.phase === 'night') say(`Night ${s.wave}: defend ${s.march ? 'the Cradle' : 'your Ember'}`);
-    else if (s.phase === 'day') say(s.march ? `Day ${s.wave + 1}: haul the Cradle home` : s.citadel ? `Day ${s.wave + 1}: scavenge and build` : `Day ${s.wave + 1}: scavenge, build, raid`);
+    else if (s.phase === 'day') say(s.march ? `Day ${s.wave + 1}: haul the Cradle home` : `Day ${s.wave + 1}: ${canRaid(s, team) ? 'scavenge, build, raid' : 'scavenge and build'}`);
     if (s.phase === 'night' && eclipse) badge(`Eclipse dusk: ${eclipse.name}`);
   }
   const call = s.teams[team].ping; // a teammate's call shows here as our own does
@@ -1093,7 +1098,7 @@ function onState(s) {
     );
     showRun();
     showBreakdown();
-    postUI.update(report, { team, slot, won: s.winner === team, wave: s.wave, hero: latest.heroes[slot]?.kind, insights }); // the grade, the awards and what happened, at the head of the Overview
+    postUI.update(report, { team, slot, won: s.winner === team, hero: latest.heroes[slot]?.kind, insights }); // the grade, the awards and what happened, at the head of the Overview
     if (s.expedition) stageTimeline.update(report); // these two end on sheets of their own
     if (s.campaign) missionTimeline.update(report);
     $('endBreakdown').hidden = true; // the Overview draws the waves and the damage by source: the older chart stays only as a fallback
@@ -1786,7 +1791,7 @@ function toggleBlueprints(open = $('bpSheet').hidden) {
   $('bpSheet').hidden = !open;
   if (open) {
     const h = latest?.heroes[slot];
-    bpUI.update({ heroKind: h?.kind ?? null, hero: h ?? null });
+    bpUI.update({ heroKind: h?.kind ?? null, hero: h ?? null, live: Boolean(h) });
     sound.play('Click', 0.6);
   }
 }
@@ -2423,6 +2428,7 @@ function showCodex(open) {
       ...head,
       bar(t.loreCount / t.loreTotal),
       el('b', 'num', `${t.loreCount} / ${t.loreTotal} Lore Collected · ${Math.round((t.loreCount / t.loreTotal) * 100)}%`),
+      el('p', 'note', 'Entries count outside the campaign, which keeps its own Salvage Record.'),
       row('row', shelf('all', 'All', t.lore), ...LORE_CATEGORIES.map((id) => shelf(id, LORE_CATEGORY_LABELS[id], t.lore.filter((e) => e.category === id)))),
       row('loreGrid', ...t.lore.filter((e) => loreTab === 'all' || e.category === loreTab).map(loreCard)),
     );
@@ -2807,6 +2813,7 @@ const rosterUI = createRosterUI({
   callbacks: {
     onSelectHero: (i, kind, aspect) => rosterPick(i, kind, aspect),
     onSelectSeat: (i) => { rosterSlot = i; renderSelect(); },
+    onPlay: (i, kind, aspect) => joinSeat(i, { kind, aspect }),
   },
 });
 const bpUI = createBlueprintUI({

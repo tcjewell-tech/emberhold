@@ -5,6 +5,7 @@ import {
   scenarioStepHook, evaluateScenarioMedal, createScenarioStore,
   SANDBOX_COMMANDS, applySandboxCommand,
 } from '../public/scenarios.js';
+import { botInput } from '../public/bots.js';
 import { createGame, step, addStruct, structAt, spawnEnemy, startNight, startDay, ARENA, HEROES } from '../public/sim.js';
 
 const make = id => createScenarioGame(id, createGame, { seed: 431, sandbox: true });
@@ -71,14 +72,30 @@ test('two teammates order the same Wall in one tick: only the one who built it e
   assert.ok(ends.includes(true));
 });
 
-test('tutorial credits an earlier dawn and a finished Core even after its ring is gone', () => {
+test('tutorial credits an earlier dawn and a Core this player stood for even after its ring is gone', () => {
   const s = createGame();
   s.wave = 1;
   s.teams[0].coreBuff = 1;
-  const result = evaluateTutorial(s, 0);
+  assert.equal(evaluateTutorial(s, 0).steps[3].completed, false, 'the Blessing alone may be a bot\'s work');
+  const result = evaluateTutorial(s, 0, { captured: true });
   assert.equal(result.steps[3].completed, true);
   assert.equal(result.steps[4].completed, true);
   assert.equal(result.stepIndex, 0);
+});
+
+test('the tutorial\'s bots leave the Core to the player, who can take it alone, and a later one if the first was missed', () => {
+  const s = createGame(431, { citadel: true, scenario: 'tutorial' }), idle = s.heroes[0];
+  let progress = {}, risen = 0, taken = 0, had = false;
+  for (let i = 0; i < 60 * 400 && !progress.captured; i++) {
+    s.teams[0].ember.hp = s.teams[0].ember.max; // what the nights do is not the question here
+    if (s.core && s.wave >= 3) Object.assign(idle, { x: s.core.x, y: s.core.y }); // Day 4: the player walks in
+    step(s, s.heroes.map((h) => (h === idle ? {} : botInput(s, h.i))), 1 / 60);
+    if (s.core && !had) risen++;
+    had = Boolean(s.core);
+    taken += s.fx.some((f) => f.kind === 'capture') ? 1 : 0;
+    progress = evaluateTutorial(s, 0, progress).nextProgress;
+  }
+  assert.deepEqual([risen, taken, progress.captured], [2, 0, true]);
 });
 
 test('a challenge result reads as words, with or without a medal', () => {

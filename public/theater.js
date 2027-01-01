@@ -677,7 +677,7 @@ export function createReplayTheaterUI({ container, callbacks = {} } = {}) {
     }));
     highlightList.replaceChildren(...list.length
       ? list.map(h => el('li', { cls: `th-highlight ${mark(h)}` }, button(`${time(h)} ${h.label}`, 'highlight', show(h), { 'data-tick': h.tick })))
-      : [el('li', { cls: 'th-empty', text: finding ? 'Looking through the match for its best moments.' : 'No highlights in this replay.' })]);
+      : [el('li', { cls: 'th-empty', text: finding ? 'Looking through the match for its best moments.' : total() ? 'No highlights in this replay.' : 'Open Library to load a replay.' })]);
   }
 
   function renderStats() {

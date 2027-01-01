@@ -178,7 +178,7 @@ const M = (id, title, summary, more) => ({
 });
 
 const PROLOGUE = [
-  M('p1_cradle', 'The Cradle', 'Day 1, 187 D. Ninety-one people carry a fallen star up to the north hearthstone.', {
+  M('p1_cradle', 'The Cradle', 'Day 1. Ninety-one people carry a fallen star up to the north hearthstone.', {
     team: TEAM_AMBER, hero: 0, scrap: 90, salvage: 30, place: 'well', film: { start: 'crossing' }, chapter: 'lore/chapters/06-the-anvil.md',
     bonus: [{ id: 'chain', kind: 'cradle', label: 'Bring the cradle in above 60% health', target: 60 }, falls(3), { id: 'gather', kind: 'scrap', label: 'Gather 40 Scrap on the way', target: 40 }],
     phases: [
@@ -217,7 +217,7 @@ const PROLOGUE = [
 ];
 
 const ACT_1 = [
-  M('c01_landfall', 'Landfall', 'Day 1, 262 D. Wren Odell steps off the boat at the Greenstep, the youngest Keeper by forty years.', {
+  M('c01_landfall', 'Landfall', 'Day 1. Wren Odell steps off the boat at the Greenstep, the youngest Keeper by forty years.', {
     hero: 1, scrap: 100, salvage: 30, place: 'greenstep', records: ['rec_01_fall'], film: { start: 'greenstep' }, chapter: 'lore/chapters/01-landfall.md',
     bonus: [hearth(90), falls(2), { id: 'gather', kind: 'scrap', label: 'Gather 70 Scrap', target: 70 }],
     phases: [

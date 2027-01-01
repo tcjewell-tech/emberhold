@@ -546,6 +546,7 @@ test('replay theater shows the search for highlights, then marks and lists them'
   assert.equal(visible(rows[0]), false);
   ui.update({ highlights: [] });
   assert.ok(ui.root.textContent.includes('No highlights in this replay.'));
+  assert.ok(createReplayTheaterUI({ container: fakeDom() }).root.textContent.includes('Open Library to load a replay.'), 'nothing loaded yet');
   assert.ok(ui.root.textContent.includes('Abilities'));
 });
 

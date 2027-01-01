@@ -619,7 +619,7 @@ test('a Solar Flare is told on its day, and is over at dusk', () => {
 
 test('the night an Ember fell in does not count as held, for any viewer', async () => {
   const sim = await import('../public/sim.js'), { createExpedition, stagePlan, STAGE_NIGHTS } = await import('../public/expedition.js');
-  const held = new Function('s', `return ${client.match(/const nightsHeld = \(s\) => (.+);/)[1]};`);
+  const { nightsHeld: held } = await import('../public/telemetry.js');
   const over = (wave, opts, end) => { // the nights each team's player reads, from the snapshot of a match played to its end by the sim
     const g = sim.createGame(7, opts);
     for (const T of g.teams.slice(1)) T.ember.hp = 0;
@@ -636,6 +636,19 @@ test('the night an Ember fell in does not count as held, for any viewer', async 
   assert.deepEqual(over(1, { endless: true }, falls), [0, 0, 0]);
   assert.deepEqual(over(5, { endless: true }, (g) => { sim.startDay(g); falls(g); }), [5, 5, 5], 'lost by day: every night so far was held');
   assert.equal(over(STAGE_NIGHTS, stagePlan(createExpedition({ seed: 5 })).opts, atDawn)[0], STAGE_NIGHTS, 'an Expedition stage is won at dawn, in the tick that ends its last night');
+});
+
+test('the day\'s banner says raid only where a rival can be raided', async () => {
+  const { createGame } = await import('../public/sim.js'), { getMission } = await import('../public/campaign.js');
+  const [, absent, canRaid] = client.match(/const absent = (.+);\r?\n[^]+?const canRaid = (.+);\r?\n/);
+  const raid = new Function('getMission', `const absent = ${absent}; return ${canRaid};`)(getMission), s = createGame(3);
+  assert.equal(raid(s, 0), true);
+  assert.equal(raid({ ...s, pvp: false }, 0), false);
+  assert.equal(raid({ ...s, citadel: true }, 0), false);
+  assert.equal(raid({ ...s, campaign: { team: 0, missionId: 'p2_first_night' } }, 0), false, 'a mission of our team alone');
+  assert.equal(raid({ ...s, campaign: { team: 2, missionId: 'c03_the_mantle' } }, 2), true, 'one with a rival');
+  for (const T of s.teams.slice(1)) T.alive = false;
+  assert.equal(raid(s, 0), false, 'the last Ember of an endless match');
 });
 
 test('on touch a Q is drawn down the aim that goes out with it', () => {
