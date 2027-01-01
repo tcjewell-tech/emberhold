@@ -1618,7 +1618,7 @@ export function createPostMatchUI({ container = null, art = null, badge = null, 
   const exportStatus = statusLine();
   const summaryPreview = el('p', 'shareSummary');
   const csvBtn = btn('Copy CSV report', copyCsv);
-  panes.export.append(btn('Export Replay (.ehrep)', () => cb.onExportReplay?.(), 'primary'), csvBtn,
+  panes.export.append(btn('Export Replay (.ehrep)', () => cb.onExportReplay?.(), 'primary'), btn('Leave and watch the replay', () => cb.onWatchReplay?.()), csvBtn,
     btn('Copy Share Summary', copySummary), summaryPreview, exportStatus);
 
   if (profileStore) {

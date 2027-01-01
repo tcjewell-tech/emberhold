@@ -775,7 +775,7 @@ const REPORT = {
 test('post-match: tabs, source bars, heatmap filters and exports', async () => {
   const painted = [];
   const factory = (canvas) => ({ heatmap: (deaths, w, h) => painted.push({ n: deaths.length, w, h, canvas }) });
-  const cb = { onExportReplay: spy(), onCopyCsv: spy(), onCopySummary: spy(), onTab: spy() };
+  const cb = { onExportReplay: spy(), onWatchReplay: spy(), onCopyCsv: spy(), onCopySummary: spy(), onTab: spy() };
   const ui = hud.createPostMatchUI({ art: factory, callbacks: cb });
   assert.deepEqual(byClass(ui.root, 'tab').map((t) => t.textContent), ['Overview', 'Heatmap', 'Export']);
   assert.equal(ui.tab, 'overview');
@@ -803,6 +803,8 @@ test('post-match: tabs, source bars, heatmap filters and exports', async () => {
   button(ui.root, 'Export').click();
   button(ui.root, 'Export Replay (.ehrep)').click();
   assert.equal(cb.onExportReplay.calls.length, 1);
+  button(ui.root, 'Leave and watch the replay').click();
+  assert.equal(cb.onWatchReplay.calls.length, 1);
   button(ui.root, 'Copy CSV report').click();
   await tick();
   assert.deepEqual(cb.onCopyCsv.calls[0], [REPORT.csv]);

@@ -644,7 +644,8 @@ empowered, each Duo and Trio, your team's first Tier 2 and Tier 3 structure, and
 milestones follow as a list with their times. An Expedition's Waystation and a mission's debrief show them too.
 
 The end screen's tabs add a heatmap of where heroes went down (yours and rivals', each on or off),
-the damage by source, and an export: **Export Replay** downloads the match as a `.ehrep` file, and
+the damage by source, and an export: **Export Replay** downloads the match as a `.ehrep` file,
+**Leave and watch the replay** gives up your seat and plays the match in the Replay Theater, and
 the wave-by-wave table copies as CSV, or the match as a short summary to share. The Overview tab
 opens with your grade for the match (S, A, B or C, measured against what your hero's role is for),
 the match's awards (Siegebreaker, Guardian Angel, Scrap Baron, Team MVP and the rest, yours in

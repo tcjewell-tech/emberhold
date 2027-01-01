@@ -115,6 +115,7 @@ let bpStamp = null;
 // The Replay Theater: saved replays, and the one playing ({ id, player, camera, follow, replay }) or null.
 const replays = createReplayLibrary(localStorage);
 let theater = null;
+let watching = null; // the replay of our last match, on its way to the theater: 'asked', then { replay, slot } until we are out of the seat
 // Scenarios: the medals won (kept in this browser), and the tutorial's progress.
 const scenarioStore = createScenarioStore(localStorage);
 const forgeStore = createForgeStore(localStorage);
@@ -292,6 +293,8 @@ function connect() {
     $('select').hidden = Boolean(theater); // a replay playing keeps the screen: closing it brings hero select back
     $('note').textContent = '';
     if (lobby) renderSelect();
+    if (watching?.replay) setTimeout((w) => { openTheater(); openReplay(null, w.replay, w.slot); }, 0, watching); // once whatever put us out is through
+    watching = null;
   };
   /** Into another room (or back to the open match): its match is not the one our timeline and predictors know. */
   const moved = (next) => {
@@ -435,6 +438,7 @@ function connect() {
       localPinged = localLevel = false;
       pickAt = rerollAt = sprintAt = -1e9;
       me.known = false;
+      if (theater) closeTheater(); // the next match takes the screen from a replay
       if (!$('select').hidden) for (const id of SHEETS) $(id).hidden = true; // a host at the room's rules is taken along by the others' vote
       $('select').hidden = true;
       $('hud').hidden = false;
@@ -2601,7 +2605,14 @@ function download({ filename, text, mime }) {
 /** The server's replay of this match: kept in the Theater's library and downloaded as an .ehrep file. */
 function gotReplay(m) {
   const parsed = m.replay ? parseReplay(m.replay) : { ok: false };
+  const watch = watching === 'asked';
+  watching = null;
   if (!parsed.ok) return void badge('No replay of this match yet');
+  if (watch) {
+    if (slot < 0 || latest?.phase !== 'over') return void badge('The next match has begun'); // too late: nobody is taken out of a live one
+    watching = { replay: parsed.replay, slot };
+    return leaveMatch();
+  }
   const name = `${latest?.map ? MAPS[latest.map]?.name ?? 'Match' : 'Match'}, night ${(latest?.wave ?? 0) + Number(latest?.phase === 'day')}`;
   const kept = replays.save(parsed.replay, { name, ...(slot >= 0 && { slot }) });
   download(replayDownload(parsed.replay, `emberhold-${new Date().toISOString().slice(0, 10)}`));
@@ -2649,7 +2660,7 @@ function openTheater() {
   theaterUI.renderLibrary(replays.list());
   $('theater').hidden = false;
 }
-async function openReplay(id, replay = replays.get(id)) {
+async function openReplay(id, replay = replays.get(id), at = replays.list().find((r) => r.id === id)?.meta?.slot ?? 0) {
   if (slot >= 0) return void badge('Leave the match to watch a replay');
   if (replay?.opts?.campaign) await campaignPacks(); // a mission is replayed through its own pack
   let player = null;
@@ -2659,7 +2670,7 @@ async function openReplay(id, replay = replays.get(id)) {
     id, replay, player, camera: 'director', follow: 0, overview: null,
     reel: createHighlightReel(player, replay.tickRate), search: player.findHighlights(), finding: 0, highlights: [],
   };
-  followHero(replays.list().find((r) => r.id === id)?.meta?.slot ?? 0); // our own hero, in a replay saved from our match
+  followHero(at); // our own hero, in a replay saved from our match
   $('select').hidden = true;
   player.play();
   award(trophies.recordExternal('replay_watch'));
@@ -2914,7 +2925,8 @@ const postUI = createPostMatchUI({
   badge: milestoneBadge,
   profileStore: profile,
   callbacks: {
-    onExportReplay: () => send({ t: 'getReplay' }),
+    onExportReplay: () => { watching = null; send({ t: 'getReplay' }); },
+    onWatchReplay: () => { watching = 'asked'; send({ t: 'getReplay' }); },
   },
 });
 createProfileTransferUI({ container: $('profileBox'), store: profile, onImported: () => showTrophies() });
