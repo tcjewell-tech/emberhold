@@ -345,8 +345,14 @@ test('sandbox controls restore toggles, HP, cooldowns, relic effects and objecti
   assert.equal(s.core.x, ARENA.x);
   assert.equal(s.shrine.kind, 'relic_forge');
   assert.equal(s.convoy.age, 0);
+  run(s, 'set_eclipse', { eclipse: 'solar_flare' });
+  assert.equal(s.solar, true, 'its strikes come by day');
+  s.wave = 2; // the next night draws an Eclipse of its own
   run(s, 'set_eclipse', { eclipse: 'volatile' });
-  assert.equal(s.eclipse, 'volatile');
+  assert.deepEqual([s.eclipse, s.solar], ['volatile', undefined]);
+  run(s, 'toggle_day_night');
+  assert.deepEqual([s.phase, s.wave, s.eclipse], ['night', 3, 'volatile'], 'and the one set stands');
+  assert.equal(run(s, 'set_eclipse', { eclipse: 'solar_flare' }).error, 'not_day');
 });
 
 test('sandbox helpers receive validated parameters and wave transitions use sim conventions', () => {

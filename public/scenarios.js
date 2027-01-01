@@ -1450,7 +1450,10 @@ function resetCooldowns(h) {
 function setEclipse(s, params) {
   const kind = params.eclipse === undefined ? params.kind ?? null : params.eclipse;
   if (kind !== null && !sim.ECLIPSE_IDS.includes(kind)) return failure('invalid_eclipse');
-  s.eclipse = kind;
+  const solar = kind === 'solar_flare'; // the one that comes by day
+  if (solar && s.phase !== 'day') return failure('not_day');
+  s.solar = solar || undefined;
+  s.eclipse = solar ? null : kind;
   return success({ eclipse: kind });
 }
 

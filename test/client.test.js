@@ -619,7 +619,7 @@ test('a Solar Flare is told on its day, and is over at dusk', () => {
 
 test('the night an Ember fell in does not count as held, for any viewer', async () => {
   const sim = await import('../public/sim.js'), { createExpedition, stagePlan, STAGE_NIGHTS } = await import('../public/expedition.js');
-  const held = new Function('s', 'team', 'seen', 'count', `return ${client.match(/held = (count\(.+?\)\)); \/\//)[1]};`);
+  const held = new Function('s', `return ${client.match(/const nightsHeld = \(s\) => (.+);/)[1]};`);
   const over = (wave, opts, end) => { // the nights each team's player reads, from the snapshot of a match played to its end by the sim
     const g = sim.createGame(7, opts);
     for (const T of g.teams.slice(1)) T.ember.hp = 0;
@@ -629,7 +629,7 @@ test('the night an Ember fell in does not count as held, for any viewer', async 
     sim.step(g, []);
     assert.equal(g.phase, 'over');
     const shot = JSON.parse(sim.snapshot(g));
-    return [0, 1, 2].map((team) => held(shot, team, { phase: 'night' }, (n) => n));
+    return [0, 1, 2].map(() => held(shot));
   };
   const falls = (g) => { g.teams[0].ember.hp = 0; }, atDawn = (g) => { Object.assign(g, { spawn: [], enemies: [] }); };
   assert.deepEqual(over(5, { endless: true }, falls), [4, 4, 4], 'the last Ember wins an endless match, and still did not hold its last night');

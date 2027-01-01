@@ -532,6 +532,8 @@ function connect() {
 const who = (i) => (i === slot ? 'You' : humans[i] ? 'Player' : 'Bot');
 /** A team's name, led in high contrast by the shape that marks what is its own on the map. */
 const teamName = (k) => (prefs.contrast ? `${PIPS[k]} ` : '') + TEAMS[k].name;
+/** A rival this match never had: it has not lost. */
+const absent = (s, k) => (s.campaign ? k !== s.campaign.team && !getMission(s.campaign.missionId).rivals.includes(k) : s.citadel && k > 0);
 
 // ---------------------------------------------------------------- screens
 
@@ -638,6 +640,9 @@ function showCareer() {
   $('career').replaceChildren(el('b', '', 'Career'), ` ${parts.join(' · ')}`);
 }
 
+/** The nights an Ember was held, at the end of a match. The one it fell in was not, whoever won: the clock stands at nothing all night, and dawn winds it up. */
+const nightsHeld = (s) => (s.timer > 0 ? s.wave : Math.max(0, s.wave - 1));
+
 /** The match is over: count it, keep whatever records of ours it broke, and return a line for each of those. */
 function recordRun(s) {
   if (s.sandbox || s.scenario === 'tutorial') return []; // practice is not a match of ours, and a sandbox's kills would be a record for ever
@@ -650,7 +655,8 @@ function recordRun(s) {
   };
   beat('bestKills', h.stats.kills, `Personal best: ${h.stats.kills} AI kills`);
   beat('bestStreak', runStreak, `Personal best: a streak of ${runStreak}`);
-  if (s.endless) beat('bestEndless', s.wave, `Personal best: ${s.wave} ${s.wave === 1 ? 'night' : 'nights'} of endless mode`);
+  const held = nightsHeld(s);
+  if (s.endless && !s.scenario) beat('bestEndless', held, `Personal best: ${held} ${held === 1 ? 'night' : 'nights'} of endless mode`);
   career.runs++;
   if (s.winner === h.team) career.wins++;
   try { localStorage.setItem('emberhold-career', JSON.stringify(career)); } catch { /* not remembered */ }
@@ -731,6 +737,7 @@ function scoreTable(s) {
   const table = el('table'), head = el('tr'), body = el('tbody');
   for (const t of ['Hero', 'Played by', 'Damage', 'Healed or repaired', 'Scrap found', 'AI kills', 'Hero kills', 'Deaths']) head.append(el('th', '', t));
   s.teams.forEach((T, k) => {
+    if (absent(s, k)) return;
     const title = el('tr', 'teamrow'), cell = el('td', '', `Team ${teamName(k)}${T.alive ? '' : ' (fallen)'}`);
     title.style.setProperty('--team', TEAMS[k].color);
     cell.colSpan = 8;
@@ -1020,7 +1027,7 @@ function onState(s) {
   const here = `${matchId} ${slot} ${s.expedition?.stage ?? ''}`;
   if (s.phase !== 'over') playedIn = here;
   if (s.phase === 'over' && seen.phase !== 'over') {
-    const count = (n) => `${n} ${n === 1 ? 'night' : 'nights'}`, nights = count(s.wave), held = count(s.timer > 0 ? s.wave : Math.max(0, s.wave - 1)); // the night it fell in was not held, whoever won: the clock stands at nothing all night, and dawn winds it up
+    const count = (n) => `${n} ${n === 1 ? 'night' : 'nights'}`, nights = count(s.wave), held = count(nightsHeld(s));
     const played = Boolean(seen.phase) || playedIn === here; // only a match we saw being played counts
     const counts = played && firstSight(localStorage, `${here} ${s.t}`); // and once: a reload comes back to the same end
     $('result').textContent = s.citadel ? (s.winner === team ? 'The Citadel stands' : 'The Citadel has fallen') : s.winner < 0 ? 'No Ember survives' : `Team ${TEAMS[s.winner].name} ${s.endless ? 'held out longest' : 'wins'}`;
@@ -1093,7 +1100,7 @@ function hud() {
     const E = s.teams[k];
     box.classList.toggle('fallen', !E.alive);
     box.classList.toggle('hit', k === h.team && now < alarmUntil);
-    box.hidden = s.campaign ? k !== s.campaign.team && !getMission(s.campaign.missionId).rivals.includes(k) : s.citadel && k > 0; // rivals this match never had have not lost
+    box.hidden = absent(s, k);
     box.querySelector('em').textContent = E.alive ? Math.ceil(E.ember.hp) : 'Lost';
     width(box, E.ember.hp / E.ember.max);
   });

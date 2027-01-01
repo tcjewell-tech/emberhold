@@ -241,7 +241,8 @@ import adds loadouts and never replaces one of yours.
 
 A Daily Run and each challenge scenario have a board on the server, kept across restarts. The server
 ranks what it played itself: a medal first (challenges), then the night reached, then the score
-(kills, rival kills, Scrap, damage and healing, raised 10% for each Stake), then the time. A Daily
+(kills, rival kills, Scrap, damage and healing, raised 10% for each Stake; in a challenge, the count
+its medals go by), then the time. A Daily
 Run is ranked only within a day and a half of its date, and not when it was played in a room whose
 teams, starting Scrap, day length, rival heroes, map or bot skill were changed, nor as a Citadel, which has
 one team. **Leaderboards** on the hero select screen shows them.

@@ -3281,7 +3281,7 @@ export function startNight(s) {
   if (s.zones) for (const z of s.zones) if (z.kind === 'solar') z.ttl = 0; // a strike still on its way ends with the day
   if (s.convoy) retireConvoy(s);
   if (s.march) marchDusk(s);
-  const eclipse = upcomingEclipse(s, s.wave);
+  const eclipse = (s.sandbox && s.eclipse) || upcomingEclipse(s, s.wave); // one set by day in the sandbox is tonight's
   if (eclipse) s.eclipse = s.lastEclipse = eclipse;
   if (s.eclipse === 'phantom_fog') spawnAmbientLore(s, 'fog', 2);
   s.dusk = s.t;

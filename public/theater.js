@@ -402,6 +402,7 @@ const SANDBOX_ERRORS = {
   duplicate_relic: 'Your hero already has that Relic.',
   relic_limit: 'Your hero holds every Relic already.',
   invalid_eclipse: 'Pick an Eclipse from the list.',
+  not_day: 'A Solar Flare comes by day: switch to day first.',
   invalid_kind: 'Pick a shrine from the list.',
   invalid_shrine: 'Pick a shrine from the list.',
   invalid_hp: 'Dummy health must be a number.',
