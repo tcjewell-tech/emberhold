@@ -393,7 +393,7 @@ function connect() {
       if (slot >= 0 && !seated) {
         seated = true; // reconnected: ask for our hero back, once (a new connection starts in the open match, so name the room and show its passcode)
         send({ t: 'join', slot, key, match: matchId, playerName: playerName(), ...(matchRoom && { code: matchRoom, passcode: roomTried = roomPass }) });
-      } else if (slot < 0 && was && !room) send({ t: 'joinRoom', code: was, key, passcode: roomTried = roomPass, playerName: playerName() }); // dropped while still choosing a seat: back into the room all the same
+      } else if (slot < 0 && was && !room) send({ ...(spare?.room === was ? { t: 'join', slot: spare.slot, match: '' } : { t: 'joinRoom' }), code: was, key, passcode: roomTried = roomPass, playerName: playerName() }); // dropped while still choosing a seat, or in one that waits for a draft: back into the room all the same
       else if (kept && slot < 0 && !seated) { // the page before this one held a seat: back into it, the same way
         seated = roomAsked = true; // its address may name that same room
         campaignPacks().then(() => { // as for a friend's mission below
@@ -692,7 +692,7 @@ function recordRun(s, slot) {
   beat('bestKills', h.stats.kills, `Personal best: ${h.stats.kills} AI kills`);
   beat('bestStreak', runStreak, `Personal best: a streak of ${runStreak}`);
   const held = nightsHeld(s);
-  if (s.endless && !s.scenario) beat('bestEndless', held, `Personal best: ${held} ${held === 1 ? 'night' : 'nights'} of endless mode`);
+  if (s.endless && !s.scenario) beat('bestEndless', held, `Personal best: an endless match of ${held} ${held === 1 ? 'night' : 'nights'}`);
   career.runs++;
   if (s.winner === h.team) career.wins++;
   try { localStorage.setItem('emberhold-career', JSON.stringify(career)); } catch { /* not remembered */ }
@@ -1105,7 +1105,7 @@ function onState(s) {
   $('end').hidden = s.phase !== 'over' || Boolean(s.campaign || s.expedition); // a mission ends on its debrief, a run's stage on its Waystation or the run's score
   if (s.phase !== 'over' && filmFor !== s.campaign?.missionId) $('film').close(); // a rematch has begun under the film (a mission's own film plays on)
   if (s.campaign) {
-    if (campOutcome && !s.campaign.outcome) showDebrief(null); // the host took the checkpoint: the mission goes on
+    if (campOutcome && !s.campaign.outcome) showDebrief(null), $('campaignHub').hidden = true; // the host took the checkpoint: the mission goes on
     const film = s.campaign.film ?? ''; // named at a mission's opening, or at its end: there it waits for the fanfare
     if (film && film !== seen.film) setTimeout(() => slot >= 0 && latest?.campaign?.film === film && playCampaignFilm(film, null, true), s.campaign.outcome ? 2500 : 0);
     seen.film = film;
@@ -2945,7 +2945,7 @@ const warTableUI = createWarTableUI({
     onLaunch: (message) => { // the save's own startCampaign message: ours to sign and send
       const sent = ws.readyState === 1;
       roomTried = message.passcode;
-      if (slot >= 0) campSave = { room: room.code, ...campaignStore.place() }; // from the debrief: the same room's next mission, and maybe another save
+      if (sent && slot >= 0) campSave = { room: room.code, ...campaignStore.place() }; // from the debrief: the same room's next mission, and maybe another save
       if (sent && message.maxPlayers > 1) askName();
       if (sent) send({ ...message, key, playerName: playerName() });
       warTableUI.update(sent ? { status: 'Starting the mission…', kind: 'good' } : { status: 'No line to the server yet. Try again in a moment.', kind: 'bad' });
@@ -2973,7 +2973,7 @@ const debriefUI = createDebriefUI({
     onAction: (action) => { // the host's: the next mission, or the checkpoint again
       // The next mission starts from our save as it stands now, with what this one earned; the server's own requestNext repeats the old launch.
       const launch = action === 'requestNext' && room?.campaign ? campaignStore.launch(nextMissionId(campOutcome?.missionId), { maxPlayers: room.maxPlayers }) : null; // as many seats as the room has
-      if (launch) campSave = { room: room.code, ...campaignStore.place() };
+      if (launch && ws.readyState === 1) campSave = { room: room.code, ...campaignStore.place() };
       if (launch) send({ ...launch, key, playerName: playerName() });
       else campaignAct(action); // no save here, or the mission is not open in it
     },

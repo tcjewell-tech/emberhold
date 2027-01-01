@@ -341,7 +341,7 @@ test('a dropped line goes back to its room, typing is not playing, and the small
   assert.ok(client.includes('if (campOutcome) showDebrief(campOutcome, campGains);'), 'an open debrief follows the host\'s crown');
   assert.ok(/if \(confirmed\) \{\s+\[matchId, matchRoom\] = \[m\.match, m\.info\?\.code\];/.test(client), 'the match to come back to, and its room, are those we hold a seat in, however often the line drops');
   for (const why of ['restarted', 'ended']) assert.match(client, new RegExp(`\\n  ${why}: '[^']+Pick a hero`), `a match that is gone (${why}) is explained, with what to do next`);
-  assert.ok(client.includes("else if (slot < 0 && was && !room) send({ t: 'joinRoom', code: was, key, passcode: roomTried = roomPass"), 'so does one who had not picked a seat');
+  assert.ok(client.includes("else if (slot < 0 && was && !room) send({ ...(spare?.room === was ? { t: 'join', slot: spare.slot, match: '' } : { t: 'joinRoom' }), code: was, key, passcode: roomTried = roomPass"), 'so does one who had not picked a seat, or waits in one for a draft');
   assert.ok(client.includes("roomPass = m.room.locked ? roomTried : ''") && (client.match(/roomPass = '';/g) ?? []).length === 2, 'the passcode is kept only while in a locked room');
   assert.ok(client.includes('if ((slot >= 0 || kept) && !confirmed) unseat();'), 'a room that will not have us back sends us to hero select');
   assert.ok(client.includes('if (slot >= 0 && !(stood && frozen)) killFeed.observe('), 'the kill feed reads our own running match only');

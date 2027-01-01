@@ -481,6 +481,10 @@ export function createAchievementStore(storage, onPooled = () => {}) {
       if (unsaved) write();
       if (seats.has(seat)) keepSeat();
     });
+    globalThis.addEventListener?.('storage', (ev) => { // a reset in another tab is ours at once, not at our next save
+      const disk = ev.key === KEY && ev.newValue ? restore(ev.newValue) : null;
+      if (disk?.resetAt > data.resetAt) mergeFromDisk(disk);
+    });
     globalThis.document?.addEventListener('visibilitychange', () => {
       if (document.visibilityState !== 'hidden') return;
       if (unsaved) save();

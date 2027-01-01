@@ -1190,7 +1190,63 @@ test('a host who went to the rules is taken along by the others\' vote, and hold
   assert.equal((await guests[0].next((m) => isLobby(m) && m.info.rematch.votes === 1)).info.status, 'over', 'the host still has time');
   assert.equal((await later).slot, 2);
   assert.equal(games.length, 3);
-  await Promise.all([host, ...guests].map((c) => c.close()));
+
+  await toRules(); // and a host whose line blips there is still waited for, and taken along
+  const gone = guests[0].next(isLobby, 'the drop');
+  await host.close();
+  await gone;
+  const back = await connect(port), again = back.next(isJoined, 'the old seat again');
+  back.send({ t: 'joinRoom', code, key: 'h' });
+  await back.next(isRoomJoined);
+  guests[0].send({ t: 'rematchVote' });
+  assert.equal((await again).slot, 2);
+  assert.equal(games.length, 4);
+  await Promise.all([back, guests[0]].map((c) => c.close()));
+});
+
+test('a player who left the end screen holds the others\' rematch up for a while only, also when a voter goes', async (t) => {
+  const games = [], { port } = await withServer(t, { grace: 0.3, newGame: (seed, opts) => (games.push(createGame(seed, opts)), games.at(-1)) });
+  const all = [await connect(port), await connect(port), await connect(port)], [host, guest, third] = all;
+  host.send({ t: 'createRoom', key: 'h' });
+  const { code } = (await host.next(isRoomJoined)).room;
+  for (const [slot, c] of all.entries()) {
+    c.send({ t: 'join', slot, code, key: `k${slot}`.replace('k0', 'h') });
+    await c.next(isJoined);
+  }
+  const over = host.next((m) => isState(m) && m.s.phase === 'over', 'the end');
+  Object.assign(games[0], { phase: 'over', winner: 0 });
+  await over;
+  guest.send({ t: 'leave' }); // to the Theater, say
+  await guest.next((m) => m.t === 'left');
+  host.send({ t: 'rematchVote' });
+  await host.next((m) => isLobby(m) && m.info.rematch.votes === 1);
+  const begun = host.next((m) => isState(m) && m.s.phase !== 'over', 'the next match');
+  third.send({ t: 'leaveRoom' }); // the last one seated who had not voted
+  await begun;
+  assert.equal(games.length, 2);
+  await Promise.all(all.map((c) => c.close()));
+});
+
+test('a player whose team has fallen comes back to watch after a dropped line, and a newcomer may not join that team', async (t) => {
+  const games = [], { port } = await withServer(t, { newGame: (seed, opts) => (games.push(createGame(seed, opts)), games.at(-1)) });
+  const host = await connect(port), guest = await connect(port);
+  host.send({ t: 'createRoom', key: 'h' });
+  const { code } = (await host.next(isRoomJoined)).room;
+  host.send({ t: 'join', slot: 0 });
+  await host.next(isJoined);
+  guest.send({ t: 'join', slot: TEAM_SIZE, code, key: 'g' });
+  await guest.next(isJoined);
+  const { match } = await guest.first((m) => isLobby(m) && m.room === code && m.match);
+  const fell = host.next((m) => isState(m) && !m.s.teams[1].alive, 'the fall');
+  games[0].teams[1].ember.hp = 0;
+  await fell;
+  await guest.close();
+  const back = await connect(port), other = await connect(port);
+  back.send({ t: 'join', slot: TEAM_SIZE, code, key: 'g', match });
+  assert.equal((await back.next(isJoined)).slot, TEAM_SIZE);
+  other.send({ t: 'join', slot: TEAM_SIZE + 1, code, key: 'o' });
+  assert.equal((await other.next(isDenied)).reason, 'out');
+  await Promise.all([host, back, other].map((c) => c.close()));
 });
 
 test('the lobby names the players, cleaned and cut; a snapshot and a replay do not', async (t) => {

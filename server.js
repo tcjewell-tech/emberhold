@@ -405,7 +405,7 @@ export async function startServer({
     for (const ws of rt.clients) send(ws, { t: 'draft', view: null });
     begin(rt, { ...plan, drafted: true, opts: { ...plan.opts, map: d.map } });
     for (const [slot, seat] of rt.seats) send(seat.ws, { t: 'joined', slot });
-    for (const ws of late) {
+    for (const ws of [...late].sort((a, b) => (b.wish >= 0) - (a.wish >= 0))) { // whoever has a seat to come back to goes first
       if (ws.slot >= 0 || !rt.clients.has(ws) || [...rt.seats.values()].some((seat) => seat.key === ws.key)) continue;
       const crew = (k) => [...rt.seats.keys()].filter((slot) => teamOf(slot) === k).length;
       const free = Array.from({ length: teamsIn(plan.opts, rt.game) * TEAM_SIZE }, (_, i) => i).filter((i) => !rt.seats.has(i) && !held(rt, ws.key).includes(i));
@@ -453,7 +453,7 @@ export async function startServer({
     const first = camp ? rt.waits.get(key) : undefined, until = first > now ? first : now + grace * 1000;
     if (camp && !first) rt.waits.set(key, until);
     const host = isHost(ws) && ![...away.values()].some((p) => p.host); // whoever wears it for an away host only minds it
-    const place = { addr: ws.addr, slot, until, host, ready: camp && rt.ready.has(slot), waits: camp && slot >= 0 && !rt.ready.has(slot) && !(first <= now), playerName: members.get(key)?.playerName ?? 'Player' };
+    const place = { addr: ws.addr, slot, until, host, ended: ws.kept, rules: ws.rules, ready: camp && rt.ready.has(slot), waits: camp && slot >= 0 && !rt.ready.has(slot) && !(first <= now), playerName: members.get(key)?.playerName ?? 'Player' };
     away.set(key, place);
     setTimeout(() => away.get(key) === place && release(rt, key), until - now).unref();
   }
@@ -520,10 +520,20 @@ export async function startServer({
     else play(rt, replan(rt));
     if (host?.slot >= 0 && !rt.draft) send(host, { t: 'joined', slot });
   }
-  /** Everyone but a host at the rules has voted: the host gets `grace` to come and vote, and then the match begins. */
+  /** All who are still seated have voted: whoever went from the end screen (a host at the rules, a player in the Theater) gets `grace` to come back and vote, and then the match begins. */
   function waitHost(rt) {
-    const { match, rec } = rt, ready = () => rt.match === match && atRules(rt) && rec.rematchVotes.size >= rec.members.size - 1;
-    if (ready()) setTimeout(() => ready() && (again(rt), tellRoom(rt)), grace * 1000).unref();
+    if (!rt.rec.rematchVotes.size) return;
+    const { match, rec } = rt, ready = () => rt.match === match && rt.seats.size && [...rt.seats.values()].every((seat) => rec.rematchVotes.has(seat.key));
+    if (!ready()) return;
+    setTimeout(() => {
+      if (!ready()) return;
+      try {
+        again(rt);
+      } catch (err) { // no one message's fault: the other rooms play on
+        console.error(`Room ${rt.code}'s next match could not be made:`, err);
+      }
+      tellRoom(rt);
+    }, grace * 1000).unref();
   }
   /** Off to the next stage once every seated player is ready; a leaver may have been the last one waited for. */
   function resolveReady(rt) {
@@ -541,6 +551,7 @@ export async function startServer({
     rt.matchRecorded = false; // once, before anybody changes seats
     const crew = [...[...rt.seats].map(([slot, seat]) => [seat.key, slot]), ...[...rt.rec.away].filter(([, place]) => !place.ended).map(([key, place]) => (place.ended = true, [key, place.slot]))].filter(([, slot]) => slot >= 0);
     if (!crew.length) return;
+    for (const seat of rt.seats.values()) seat.ws.kept = true; // until we hear from them: a dead line's place must keep this end, as an away player's does
     const outcome = rt.game.campaign ? outcomeOf(rt) : undefined;
     const end = `${JSON.stringify({ match: rt.match, drafted: rt.plan.drafted === true, weekly: rt.weekly, outcome }).slice(0, -1)},"s":${snapshot(rt.game)}}`;
     for (const [key, slot] of crew) rt.ends.set(key, { slot, end });
@@ -634,10 +645,10 @@ export async function startServer({
   }
   /** A member left: the votes already in may now be enough. */
   const recheckRematch = (rt) => {
-    if (rt !== main && rt.clients.size && rt.game?.phase === 'over' && rematchStatus(rt.rec).ready) {
-      again(rt);
-      tellRoom(rt);
-    }
+    if (rt === main || !rt.clients.size || rt.game?.phase !== 'over') return;
+    if (!rematchStatus(rt.rec).ready) return waitHost(rt);
+    again(rt);
+    tellRoom(rt);
   };
 
   /** Out of the room the connection is in, on purpose. A room nobody is left in, nor on the way back to, goes at once. */
@@ -704,6 +715,7 @@ export async function startServer({
     enter(ws, rt, m.key);
     const place = rt.rec.away.get(m.key);
     if (place?.host) manager.transferHost(rt.code, m.key);
+    ws.rules = place?.rules;
     if (place?.slot < 0) rt.rec.away.delete(m.key); // a seat is kept until they sit in it
     if (rt.draft) redraft(rt, ws);
     send(ws, { t: 'roomJoined', room: roomView(rt, ws) });
@@ -990,7 +1002,7 @@ export async function startServer({
     if (old && !ours || held(rt, key).includes(slot)) return deny(ws, 'taken');
     const plan = game ? rt.plan : rt === main ? mainPlan(request) : replan(rt);
     if (shut(teamOf(slot), plan.opts, game)) return deny(ws, 'out');
-    if (game && game.phase !== 'over' && !game.teams[teamOf(slot)].alive) return deny(ws, 'out');
+    if (game && game.phase !== 'over' && !game.teams[teamOf(slot)].alive && !back) return deny(ws, 'out'); // one who watches their lost match may come back to it
     const pick = heroPick(request.kind, request.aspect);
     if (pick && (!rt.campaign || mayPlay(rt.campaign, pick))) rt.heroChoices.set(slot, pick);
     if (waiting(rt)) { // a drafting room: take a seat (or move to another) and wait for the host to start
@@ -1082,6 +1094,7 @@ export async function startServer({
     ws.on('message', (data) => ws.up(() => {
       if (ws.readyState !== 1) return; // held back by a simulated slow line past its own close
       ws.alive = true;
+      ws.kept = false;
       if (++ws.msgs > FLOOD) return ws.terminate();
       let m;
       try {
