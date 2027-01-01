@@ -783,7 +783,10 @@ test('mission HUD: the comms box, the horn and the checkpoint', () => {
   assert.deepEqual(onAction.calls, [['advanceComms', undefined], ['retryCheckpoint', undefined], ['triggerHorn', 'level'], ['triggerHorn', 'well']]);
   assert.equal(byClass(hudUI.root, 'campRoomTag')[0].textContent, 'Room ABCD');
 
+  hudUI.update(snapshot(), { slot: 2, unsaved: true });
+  assert.ok(button(hudUI.root, 'Start a save'), 'a player with no save is told in the mission');
   hudUI.update(snapshot({ missionId: 'c12_citadel' }), { isHost: true, slot: 2 });
+  assert.equal(button(hudUI.root, 'Start a save'), undefined);
   assert.equal(byClass(hudUI.root, 'campComms').length, 0, 'nobody speaking: no box');
   assert.equal(byClass(hudUI.root, 'campCall').length, 4, 'the Citadel has the long call');
   hudUI.update(snapshot(), { isHost: true, slot: -1 });
@@ -840,7 +843,7 @@ test('a crew stays together: War Table on the debrief leaves nobody, Leave room 
 });
 
 test('debrief: defeat offers the checkpoint to the host, and a guest is told nothing was saved', () => {
-  const onAction = spy(), debrief = ui.createDebriefUI({ container: new FakeNode('div'), callbacks: { onAction } }), root = debrief.root;
+  const onAction = spy(), onSave = spy(), debrief = ui.createDebriefUI({ container: new FakeNode('div'), callbacks: { onAction, onSave } }), root = debrief.root;
   debrief.update({ ...won('p2_first_night'), outcome: 'defeat', medal: 'none', failure: 'The Ember went out' }, null, { isHost: true });
   assert.equal(byTag(root, 'h2')[0].textContent, 'Defeat');
   assert.ok(root.classList.contains('lost') && !root.classList.contains('won'));
@@ -854,6 +857,8 @@ test('debrief: defeat offers the checkpoint to the host, and a guest is told not
   debrief.update(won('p1_cradle'), null, { isHost: false });
   assert.deepEqual(byTag(byClass(root, 'campDebriefActs')[0], 'button').map((b) => b.textContent), ['War Table'], 'a guest only leaves');
   assert.match(text(root), /Not saved: you have no save here\./);
+  button(root, 'Start a save and keep this').click();
+  assert.equal(onSave.calls.length, 1);
   assert.match(text(root), /The host chooses what comes next\./);
   debrief.update(null);
   assert.equal(root.hidden, true);

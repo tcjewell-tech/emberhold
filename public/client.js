@@ -440,6 +440,7 @@ function connect() {
       $('hud').hidden = false;
       placeBadges(); // one may have come just before the seat (countMissed)
       setupHud();
+      if (campSave && !campSave.born) badge('No campaign save yet: press Start a save to keep what you earn', 12000);
     } else if (m.t === 'left') {
       unseat();
     } else if (m.t === 'roomJoined') {
@@ -512,9 +513,7 @@ function connect() {
     } else if (m.t === 'campaignOutcome') {
       if (slot >= 0) { // a won mission goes into the save it was started from; with no save it is shown and not kept
         listRun(m.match); // we may hear of it before the lobby names the match
-        const gains = campaignStore.recordResult(m, campSave ?? undefined);
-        if (gains) award(trophies.recordExternal('campaign_progress', campaignStore.progress()));
-        showDebrief(m, gains);
+        keepOutcome(m);
       }
     } else if (m.t === 'denied' && (m.why === 'campaign' || (LAUNCH_DENIALS.includes(m.why) && !($('campaignHub').hidden && $('campaignDebrief').hidden)))) {
       if ($('campaignHub').hidden) badge(campaignNote(m.why)); // a mission sets its room's rules; or the debrief's Next Mission was turned down
@@ -2948,6 +2947,7 @@ const campaignHudUI = createCampaignHudUI({
       if (action === 'triggerHorn') hornAsked = call; // sounded when the server says it was blown
       campaignAct(action, call);
     },
+    onSave: startSave,
   },
 });
 const debriefUI = createDebriefUI({
@@ -2964,11 +2964,25 @@ const debriefUI = createDebriefUI({
       else campaignAct(action); // no save here, or the mission is not open in it
     },
     onExportReplay: () => send({ t: 'getReplay' }),
+    onSave: startSave,
     onTable: () => openCampaign(), // with friends in the room the War Table opens over the debrief, and the next mission takes them along
     onLeave: () => { hubNext = !hasCrew(); send({ t: 'leaveRoom' }); }, // alone: out of the mission's room, then the War Table
   },
 });
 const cutsceneUI = createCutscenePlayer({ container: document.body, callbacks: { onSkip: () => campaignAct('skipCutscene') } });
+/** A mission's end, into the save it was started from and onto the debrief. */
+function keepOutcome(m) {
+  const gains = campaignStore.recordResult(m, campSave ?? undefined);
+  if (gains) award(trophies.recordExternal('campaign_progress', campaignStore.progress()));
+  showDebrief(m, gains);
+}
+/** For a friend who came to a mission with no save: one begun here, and the mission counts for it, won already or not. */
+function startSave() {
+  if (!campaignStore.active()) campaignStore.create(campaignStore.activeIndex, { name: playerName() });
+  campSave = { room: room.code, ...campaignStore.place() };
+  badge(campSave.born ? 'Save started: what you earn is kept' : 'That save could not be started');
+  if (campOutcome) keepOutcome(campOutcome);
+}
 /** The debrief over a finished mission: what campaignOutcome said and what it added to the save; null takes it away. */
 function showDebrief(outcome, gains = null) {
   campOutcome = outcome;
@@ -3617,7 +3631,7 @@ setInterval(() => {
   $('spectatorBar').hidden = !out; // our Ember is lost: Prev, Next, Free Cam, Exit
   if (out) specUI.update(latest, { slot, spectator: true, watch });
   const mission = h ? latest.campaign ?? null : null; // a mission's strip (hidden in any other match), and its cutscene over everything
-  campaignHudUI.update(mission, { isHost: hosting(), slot, room: campaignRoom(), baseUrl: location.href });
+  campaignHudUI.update(mission, { isHost: hosting(), slot, room: campaignRoom(), baseUrl: location.href, unsaved: Boolean(campSave && !campSave.born) });
   $('campaignHud').hidden = !mission || Boolean(mission.outcome);
   cutsceneUI.update(mission?.cutscene, { isHost: hosting(), now: performance.now() });
   document.body.classList.toggle('scene', Boolean(mission?.cutscene));

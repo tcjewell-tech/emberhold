@@ -213,7 +213,8 @@ has given them. With it off, a mission keeps to the chronicle. From Three Captai
 five heroes may also take their third Aspect.
 
 **Play it alone or in co-op** (1 to 5 players; bots take the empty places). **Drop-in Co-op** makes
-a room: friends join by its link (`?room=CODE`), before or during a mission. The host alone moves
+a room: friends join by its link (`?room=CODE`), before or during a mission. A friend
+with no campaign save gets a **Start a save** button in the mission, and again on its result. The host alone moves
 dialogue on, skips cutscenes, retries the checkpoint, starts the next mission and switches the
 Traveler's Pack (for the next mission). After a mission **War Table** opens over the result and the crew stays
 together: a mission the host picks there takes everyone along in the same room, with the **Seats for players** chosen there (never fewer

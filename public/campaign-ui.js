@@ -1039,11 +1039,11 @@ const COMMS_FACE = 40; // the comms portrait, in page pixels: small enough to le
 /**
  * What a mission shows over the match: the phase and its objectives, the comms box, the horn and the checkpoint.
  * It is a small docked column that takes no part of the screen's middle and blocks nothing.
- * createCampaignHudUI({ container, callbacks }) -> { root, update(campaign, { isHost, slot, room, baseUrl }), destroy() }
- *   callbacks  onAction(action, call?): 'advanceComms', 'retryCheckpoint', or 'triggerHorn' with the call.
+ * createCampaignHudUI({ container, callbacks }) -> { root, update(campaign, { isHost, slot, room, baseUrl, unsaved }), destroy() }
+ *   callbacks  onAction(action, call?): 'advanceComms', 'retryCheckpoint', or 'triggerHorn' with the call. onSave(): start a save.
  *   update     campaign: the snapshot's `campaign` (nothing hides it all). isHost: may advance and retry.
  *              slot: our hero's, -1 when watching (only a seated player blows the horn). room: { code } of a
- *              co-op room, shown as a tag that copies its link.
+ *              co-op room, shown as a tag that copies its link. unsaved: we have no save, so there is a button to start one.
  */
 export function createCampaignHudUI({ container, callbacks = {} } = {}) {
   const root = el('div', 'campHud ui');
@@ -1052,7 +1052,9 @@ export function createCampaignHudUI({ container, callbacks = {} } = {}) {
 
   const strip = el('div', 'campStrip panel'), phase = el('b', 'campPhase'), objectives = el('ul', 'campObjs');
   const roomTag = btn('', null, 'campRoomTag');
-  strip.append(phase, objectives, roomTag);
+  const saveTag = btn('Start a save', () => call(callbacks.onSave), 'campSaveTag');
+  saveTag.setAttribute('title', 'You have no campaign save, and nothing you earn is kept without one.');
+  strip.append(phase, objectives, roomTag, saveTag);
 
   const comms = el('div', 'campComms panel'), face = el('canvas', 'portrait'), name = el('b', 'campName'), title = el('em', 'campTitle');
   const words = el('p', 'campText'), left = el('i', 'campTtl'), advance = btn('Next', act('advanceComms'), 'campAdvance');
@@ -1073,7 +1075,7 @@ export function createCampaignHudUI({ container, callbacks = {} } = {}) {
   let shownObjs = '', shownHorn = '', shownComms = '', shownRoom = '', link = '';
   roomTag.addEventListener('click', () => { if (link) copyText(link); });
 
-  function update(campaign, { isHost = false, slot = -1, room = null, baseUrl = null } = {}) {
+  function update(campaign, { isHost = false, slot = -1, room = null, baseUrl = null, unsaved = false } = {}) {
     const on = isRecord(campaign) && !campaign.outcome; // at the end the debrief has the screen
     show(root, on);
     if (!on) return;
@@ -1094,6 +1096,7 @@ export function createCampaignHudUI({ container, callbacks = {} } = {}) {
       roomTag.setAttribute('title', link ? 'Copy the room link for a friend' : '');
     }
     show(roomTag, Boolean(code));
+    show(saveTag, unsaved);
 
     const c = isRecord(campaign.comms) ? campaign.comms : null;
     show(comms, Boolean(c));
@@ -1141,8 +1144,9 @@ export function createCampaignHudUI({ container, callbacks = {} } = {}) {
  *   store      optional, createCampaignStore's: when its save must choose a doctrine before the next mission, Next Mission
  *              shows the three here and goes on once one is chosen, so a co-op crew stays together in its room.
  *   callbacks  onAction('requestNext' | 'retryCheckpoint'): the host's. onLeave(): out of the room. onTable(): the War Table, without leaving. onExportReplay(): optional.
+ *              onSave(): start a save and put this win in it.
  *   update     outcome: the server's campaignOutcome (nothing hides the sheet). gains: store.recordResult's answer,
- *              or null for a guest, who is shown what was earned and that it was not saved. crew: others are in the room, so the War Table
+ *              or null for a player with no save, who is shown what was earned and that it was not saved. crew: others are in the room, so the War Table
  *              opens without leaving them. doctrine: the match's own, if it has one.
  */
 export function createDebriefUI({ container, unlocks = null, charts = null, store = null, callbacks = {} } = {}) {
@@ -1198,7 +1202,11 @@ export function createDebriefUI({ container, unlocks = null, charts = null, stor
         gained.append(li);
       }
       root.append(el('h3', '', 'Gained'), v.rewards.length ? gained : el('p', 'empty', 'Nothing new this time.'));
-      if (!v.saved) root.append(el('p', 'note', 'Not saved: you have no save here. Start one at the War Table to keep what you earn.'));
+      if (!v.saved) {
+        const keep = el('div', 'row');
+        keep.append(el('p', 'note', 'Not saved: you have no save here.'), btn('Start a save and keep this', () => call(callbacks.onSave), 'primary'));
+        root.append(keep);
+      }
     }
 
     if (unlocks) root.append(unlocks);
