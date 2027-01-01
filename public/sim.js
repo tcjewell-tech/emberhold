@@ -37,6 +37,9 @@ export const computeAdjacencies = (structs) => linkGraph(structs, THAW_ADJACENCY
 export { SCENARIOS } from './scenarios.js';
 export { MUTATOR_DEFAULTS, BOT_DIFFICULTIES, sanitizeMutators } from './rooms.js';
 
+/** Raise this with every change that makes the same seed and inputs play out differently: a replay carries it, and the Theater warns of another one. */
+export const RULES_VERSION = 1;
+
 export const CELL = 40;
 export const COLS = 90;
 const ROWS = 85;

@@ -2582,7 +2582,7 @@ function theaterView() {
   theaterUI.update({
     playing: p.isPlaying(), speed: p.getSpeed(), tick: p.getTick(), totalTicks: p.getTotalTicks(), tickRate: theater.replay.tickRate,
     cameraMode: theater.camera, followLabel: h ? `${TEAMS[h.team].name} ${heroDef(h).name}` : '',
-    markers: theater.overview.markers, highlights: theater.highlights, finding: theater.finding, watching: theater.reel.watching(), stats: theater.overview.stats,
+    markers: theater.overview.markers, highlights: theater.highlights, finding: theater.finding, watching: theater.reel.watching(), stats: theater.overview.stats, rulesNote: theater.overview.rulesNote,
   });
 }
 /** A replay playing has the keys: space plays and pauses, the arrows step and skip, N and H go through the highlights, Escape closes, WASD flies the free camera. */
