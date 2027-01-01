@@ -215,13 +215,14 @@ function guardIds(missionId) {
 /**
  * The objectives of a mission's snapshot (or of its outcome), a row each. state: 'done', 'open', and for a guard
  * 'holding' (true so far) or 'missed'. A guard is never 'done' before the mission ends, because it can still break.
+ * One the mission stopped waiting for says 'done', not a count that falls short.
  */
 export function objectiveRows(campaign) {
   const guards = guardIds(campaign?.missionId), over = Boolean(campaign?.outcome);
   return list(campaign?.objectives).filter(isRecord).map((o) => {
     const guard = guards.has(o.id), done = o.done === true, target = count(o.target), cur = Math.min(count(o.cur), target || count(o.cur));
     const state = guard ? (done ? (over ? 'done' : 'holding') : 'missed') : done ? 'done' : 'open';
-    const tally = guard ? (done ? (over ? 'held' : 'holding') : 'missed') : target > 1 ? `${cur}/${target}` : done ? 'done' : '';
+    const tally = guard ? (done ? (over ? 'held' : 'holding') : 'missed') : target > 1 && !(done && cur < target) ? `${cur}/${target}` : done ? 'done' : '';
     return { id: plain(String(o.id ?? ''), 40), label: plain(o.label, 80), state, tally, optional: o.optional === true, guard };
   });
 }

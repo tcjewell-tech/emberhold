@@ -185,10 +185,11 @@ test('objective rows: a guard is holding or missed, never done before the end', 
     { id: 'falls', label: 'No more than 2 falls', cur: 3, target: 2, done: false, optional: true },
     { id: 'lamps', label: 'Light the terrace lamps', cur: 1, target: 3, done: false },
     { id: 'door', label: 'Strip the tram door', cur: 30, target: 30, done: true },
+    { id: 'relics', label: 'Everyone takes a Dawn Relic', cur: 4, target: 5, done: true },
   ];
   const rows = ui.objectiveRows({ missionId: 'c01_landfall', objectives });
-  assert.deepEqual(rows.map((r) => [r.state, r.tally, r.guard]), [['holding', 'holding', true], ['missed', 'missed', true], ['open', '1/3', false], ['done', '30/30', false]]);
-  assert.deepEqual(ui.objectiveRows({ missionId: 'c01_landfall', objectives, outcome: 'victory' }).map((r) => r.state), ['done', 'missed', 'open', 'done']);
+  assert.deepEqual(rows.map((r) => [r.state, r.tally, r.guard]), [['holding', 'holding', true], ['missed', 'missed', true], ['open', '1/3', false], ['done', '30/30', false], ['done', 'done', false]]);
+  assert.deepEqual(ui.objectiveRows({ missionId: 'c01_landfall', objectives, outcome: 'victory' }).map((r) => r.state), ['done', 'missed', 'open', 'done', 'done']);
   assert.deepEqual(ui.objectiveRows(null), []);
   assert.deepEqual(ui.objectiveRows({ objectives: 'no' }), []);
 });
