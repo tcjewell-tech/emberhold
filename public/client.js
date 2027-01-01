@@ -1043,10 +1043,8 @@ function hud() {
   const blessed = T.coreBuff > 0, carried = `${h.relics}|${h.empowered}|${worn}|${shared}|${blessed}`;
   if (carried !== relicSig) {
     relicSig = carried;
-    const more = (mult) => Math.round((mult - 1) * 100);
-    // One word on the badge: the bar is 208px wide, and the full name would wrap it onto a second line beside five Relics. The tooltip has the name and the numbers.
-    const blessing = Object.assign(el('b', 'buff', 'Blessed'), { title: `Core Blessing, until dawn: ${more(CORE_BUFF.dmg)}% more gun damage, ${more(CORE_BUFF.rate)}% faster fire, ${more(CORE_BUFF.speed)}% faster on foot` });
-    $('relicBar').replaceChildren(...(blessed ? [blessing] : []), ...h.relics.map((id) => relicBadge(id, h)), ...heroSynergies(h).map((id) => synergyBadge(id, true)), ...computeTrioResonances(h).active.map(trioBadge), ...worn.map((text) => el('em', '', text)), ...shared.map((text) => el('em', 'gold', text)));
+    nameMe(blessed);
+    $('relicBar').replaceChildren(...h.relics.map((id) => relicBadge(id, h)), ...heroSynergies(h).map((id) => synergyBadge(id, true)), ...computeTrioResonances(h).active.map(trioBadge), ...worn.map((text) => el('em', '', text)), ...shared.map((text) => el('em', 'gold', text)));
   }
   // Sprint, as Q is shown: one we have just asked for reads as under way at once.
   const ran = (now - sprintAt) / 1000, sprinting = h.sprint > 0 || fresh(sprintAt), sprintCd = h.sprintCd > 0 ? h.sprintCd : fresh(sprintAt) ? SPRINT.cd - ran : 0;
@@ -1064,8 +1062,10 @@ function hud() {
   $('scrap').lastChild.textContent = scrap;
   for (const b of buildBtns) {
     const cost = buildCost(h.kind, b.dataset.type, h); // with the hero, so a Fortifier's discount shows as the sim will charge it
-    b.lastChild.textContent = cost;
-    b.classList.toggle('poor', scrap < cost);
+    b.disabled = Boolean(s.disabledStructs?.includes(b.dataset.type)); // off in this match: a challenge's ban, a vow
+    b.title = b.disabled ? WHY.type : '';
+    b.lastChild.textContent = b.disabled ? 'Off' : cost;
+    b.classList.toggle('poor', !b.disabled && scrap < cost);
     b.classList.toggle('on', buildType === b.dataset.type);
   }
 
@@ -1121,7 +1121,7 @@ function drafting() {
     draftFocus = 0;
   }
   $('draftToggle').hidden = !(d && draftHidden);
-  if (d) $('draftToggle').textContent = `${kind} draft (B)${queued ? ` (+${queued})` : ''}`;
+  if (d) $('draftToggle').firstChild.textContent = `${kind} draft${queued ? ` (+${queued})` : ''}`;
   $('draft').hidden = !open;
   if (open) showDraftFocus();
   if (sig === draftSig) return;
@@ -2057,11 +2057,14 @@ function trophyIcon(id) {
   c.getContext('2d').drawImage(achievementIcon(id), 0, 0);
   return c;
 }
-/** Our hero's name in its panel, with the title the player wears: cut short there where it does not fit, and whole in the tooltip. */
-function nameMe() {
-  const d = defAt(slot), title = selectedTitle(trophies).name;
-  $('meName').replaceChildren(el('span', '', d.name), ' ', el('em', '', title));
-  $('meName').title = `${d.name} the ${title} · ${d.role}`;
+/**
+ * Our hero's name in its panel, with the title the player wears: cut short there where it does not fit, and whole in the tooltip.
+ * The Core Blessing's badge takes the title's place while it lasts: with the Relics it would wrap them onto a second line.
+ */
+function nameMe(blessed = latest?.teams[teamOf(slot)].coreBuff > 0) {
+  const d = defAt(slot), title = selectedTitle(trophies).name, more = (mult) => Math.round((mult - 1) * 100);
+  $('meName').replaceChildren(el('span', blessed ? 'blessed' : '', d.name), ' ', blessed ? el('b', 'buff', 'Blessed') : el('em', '', title));
+  $('meName').title = `${d.name} the ${title} · ${d.role}${blessed ? `. Core Blessing, until dawn: ${more(CORE_BUFF.dmg)}% more gun damage, ${more(CORE_BUFF.rate)}% faster fire, ${more(CORE_BUFF.speed)}% faster on foot` : ''}`;
 }
 
 /** Everything outside the Codex that shows the count, the title or what the trophies have opened. */

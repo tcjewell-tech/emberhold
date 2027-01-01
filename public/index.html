@@ -162,6 +162,7 @@
   /* the hero and the title worn. A title with no room beside the health wraps to a second line that is never shown, so it is there whole or not at all */
   #meName { color: var(--team); flex: 1; min-width: 0; height: 1em; overflow: hidden; display: flex; flex-wrap: wrap; column-gap: var(--s8); }
   #meName em { color: var(--dim); }
+  #meName .blessed { color: var(--well); background: var(--gold); text-shadow: none; } /* no room is taken: the word beside it drops out next to a long health number */
   #meHp { flex: none; }
   /* Sprint: a strip beside the health bar and no taller than it (16px), so the player panel is the size it was */
   .vital { display: flex; align-items: center; gap: var(--s8); }
@@ -187,7 +188,7 @@
   #relicBar canvas { width: 16px; height: 16px; image-rendering: pixelated; }
   #relicBar em { color: var(--dim); white-space: nowrap; margin-right: var(--s4); }
   #relicBar em.gold { color: var(--gold); } /* what lies on the whole team for a while: Goldrush, Ember Unity */
-  #relicBar .buff { color: var(--gold); background: var(--well); box-shadow: inset 0 0 0 var(--in) var(--gold); padding: 0 var(--s4); white-space: nowrap; text-shadow: none; } /* the Core Blessing: one short word in an inlaid gold rim, so the line is no taller for it and seldom wraps */
+  .buff { color: var(--gold); background: var(--well); box-shadow: inset 0 0 0 var(--in) var(--gold); padding: 0 var(--s4); white-space: nowrap; text-shadow: none; } /* the Core Blessing, in the title's place: one short word in an inlaid gold rim, so the line is no taller for it */
   .syn { color: var(--gold); }
   #relicBar .syn { min-width: 16px; height: 16px; padding: 0 var(--s2); display: grid; place-items: center; line-height: 1; text-shadow: none; background: var(--well); border: var(--in) solid var(--gold); animation: glint 1.2s steps(1) infinite; }
   @keyframes glint { 0%, 85% { border-color: var(--gold); } 86%, 100% { border-color: var(--text); outline-color: var(--text); } } /* a Duo Synergy's badge glints */
@@ -749,6 +750,8 @@
   /* ---- touch: shown once a touch screen is detected (body.touch) */
   .touchonly { display: none; }
   body.touch .touchonly { display: block; }
+  body.touch .keyhint, body.touch #skipDay kbd, body.touch #build kbd { display: none; } /* a key a phone does not have. Q, R and Shift stay: they name the buttons */
+  body.touch #build i { grid-column: 1 / -1; }
   body.touch #controls, body.touch #fireSet { display: none; } /* on touch the gun fires by itself already */
   body.touch .key, body.touch #build .btn { padding: var(--s16) var(--s12); touch-action: manipulation; } /* big enough for a thumb */
   body.touch #sprint { padding: var(--s16) var(--s8); touch-action: manipulation; } /* as tall as the panel's keys leave room for */
@@ -794,11 +797,15 @@
      is 403 by 70px and the player panel (Loom's, with eight Relics, two Duos and a Trio crest) 508 by 56px, so
      508 + 2 x (403 + 8) + 16 = 1346px. Narrower than that, the build bar sits in a row of its own above the player panel.
      The HUD and the corner then cover just under 12% of a 1366 by 768 window: measure again after adding to either panel */
+  /* there the middle column has nothing in it to give it a width, so what stands in it takes its own */
+  @media (max-width: 1345px) { #skipDay, #draftToggle, #badges, #hint { width: max-content; max-width: min(640px, 94vw); } }
   @media (max-width: 1345px) { #hud { grid-template-rows: auto minmax(0, 1fr) auto auto; grid-template-areas: "top top top" "squad mid ." ". . build" "me me me"; } #me { justify-self: center; } }
   /* stack the post-run chart and source bars before the side-by-side layout cramps either column */
   @media (max-width: 900px) { #endBreakdown { grid-template-columns: minmax(0, 1fr); } }
   /* a narrow window: no room for the squad or the map, and the hero select scrolls */
   @media (max-width: 760px) { #squad, #minimap { display: none; } .ember { width: 64px; } .ember.wide { width: 100px; } .join canvas { width: 26px; height: 31px; } #teams h3.row { white-space: normal; } .src { grid-template-columns: minmax(0, 1fr); } .heroBanner { min-height: 112px; } }
+  /* a phone on its side is narrow only in number: zoomed out, its top panel has the room for whole team names */
+  @media (max-height: 520px) { .ember { width: 92px; } .ember.wide { width: 120px; } }
   /* in a match the corner's row (301px) would reach the top panel in a narrow window, so under 1292px its
      buttons stack down the right edge, which no panel uses (on touch the build bar does, and the top panel is out of the way on the left) */
   @media (max-width: 1292px) { #hud:not([hidden]) ~ #corner { flex-direction: column; align-items: flex-end; } body.touch #hud:not([hidden]) ~ #corner { flex-direction: row; } }
@@ -806,8 +813,10 @@
   @media (max-width: 1292px) { body:not(.touch) #hud:not([hidden]) ~ #killFeed { top: 120px; } }
   /* in a mission the strip has the right edge: the kill feed goes under the squad, on the left (#campaignHud stands before it in the page for this) */
   body:not(.touch) #hud:not([hidden]) ~ #campaignHud:not([hidden]) ~ #killFeed { left: var(--s8); right: auto; top: 196px; }
+  /* in the sandbox its drawer has the right edge: the same place */
+  body:not(.touch) #sandboxDrawer:not([hidden]) ~ #killFeed { left: var(--s8); right: auto; top: 196px; }
   body.touch #killFeed { left: var(--s8); right: auto; top: 64px; } /* on touch the build bar has the right in every match: the feed goes under the top panel, above who is speaking */
-  #campaignHud:not([hidden]) ~ #killFeed .killFeed, body.touch .killFeed { justify-items: start; text-align: left; }
+  #campaignHud:not([hidden]) ~ #killFeed .killFeed, #sandboxDrawer:not([hidden]) ~ #killFeed .killFeed, body.touch .killFeed { justify-items: start; text-align: left; }
   /* and a trophy's toast comes in on the left too, just above the minimap, which is higher where the player panel has a row of its own under it */
   #campaignHud:not([hidden]) ~ #achToast { left: var(--s8); right: auto; top: auto; bottom: 164px; }
   #campaignHud:not([hidden]) ~ #achToast:not(.show) { transform: translateX(calc(-100% - 24px)); }
@@ -832,10 +841,10 @@
     <div id="badges" role="status" aria-live="polite"></div>
     <div class="low">
       <div id="draft" class="panel" hidden>
-        <header><b id="draftTitle">Dawn Relic Draft</b><button id="rerollBtn" class="btn">Reroll (1)</button><button id="draftHide" class="btn">Hide (B)</button></header>
+        <header><b id="draftTitle">Dawn Relic Draft</b><button id="rerollBtn" class="btn">Reroll (1)</button><button id="draftHide" class="btn">Hide<span class="keyhint"> (B)</span></button></header>
         <div id="draftCards"></div>
       </div>
-      <button id="draftToggle" class="btn" hidden>Relic draft (B)</button>
+      <button id="draftToggle" class="btn" hidden><span>Relic draft</span><span class="keyhint"> (B)</span></button>
       <div id="hint"></div>
     </div>
   </div>
@@ -958,7 +967,7 @@
 <section id="pauseOverlay" class="overlay" aria-labelledby="pauseTitle" hidden>
   <div class="sheet panel small">
     <h1 id="pauseTitle">PAUSED</h1>
-    <p>The match stands still. Press <kbd>P</kbd> to play on.</p>
+    <p>The match stands still.<span class="keyhint"> Press <kbd>P</kbd> to play on.</span></p>
     <div class="row"><button id="resumeBtn" class="btn primary">Resume</button><button id="pauseLeaveBtn" class="btn warn">Leave match</button></div>
   </div>
 </section>
@@ -995,7 +1004,7 @@
     <button id="contrastSet" class="btn"></button>
     <button id="fireSet" class="btn"></button>
     <button id="ringsSet" class="btn"></button>
-    <div class="row"><button id="openBlueprints" class="btn">Blueprints (K)</button><button id="openTheater" class="btn">Replay Theater</button><button id="openScenarios" class="btn">Scenarios</button><button id="openLeaderboard" class="btn">Leaderboards</button></div>
+    <div class="row"><button id="openBlueprints" class="btn">Blueprints<span class="keyhint"> (K)</span></button><button id="openTheater" class="btn">Replay Theater</button><button id="openScenarios" class="btn">Scenarios</button><button id="openLeaderboard" class="btn">Leaderboards</button></div>
     <button id="helpOpen" class="btn">Quick help</button>
     <button id="leaveBtn" class="btn warn" hidden>Leave match</button>
     <button id="settingsDone" class="btn primary">Done</button>
@@ -1004,7 +1013,7 @@
 <section id="help" class="overlay" aria-labelledby="helpTitle" hidden><div class="sheet panel medium"></div></section>
 <section id="achievements" class="overlay" aria-label="Trophy Codex" hidden><div class="sheet panel"></div><div id="profileBox" class="ui panel"></div></section>
 <div id="theater" class="panel" hidden><div id="theaterBox" class="ui"></div></div>
-<dialog id="film" aria-label="Film"><video id="filmVideo" playsinline></video><button id="filmPlay" class="btn primary" hidden>Watch the opening</button><button id="filmSkip" class="btn">Skip (Esc)</button></dialog>
+<dialog id="film" aria-label="Film"><video id="filmVideo" playsinline></video><button id="filmPlay" class="btn primary" hidden>Watch the opening</button><button id="filmSkip" class="btn">Skip<span class="keyhint"> (Esc)</span></button></dialog>
 <div id="achToast" class="panel" role="status" aria-live="polite"></div>
 <div id="offline" hidden>Connection lost. Reconnecting…</div>
 <script>
