@@ -1760,6 +1760,10 @@ function rollRelics(s, h, previous = []) {
   const unowned = allowed.filter((id) => !hasRelic(h, id));
   const fresh = unowned.filter((id) => !previous.includes(id));
   const pool = fresh.length >= 3 ? fresh : unowned;
+  if (s.daily) { // the same offers for everybody who plays the day: by the seat and how many Relics it has, whatever else the match has drawn
+    const order = (id) => loreHash(s.mapSeed, (h.i * 16 + h.relics.length) * RELIC_IDS.length + RELIC_IDS.indexOf(id));
+    return pool.sort((a, b) => order(a) - order(b)).slice(0, 3);
+  }
   const choices = [];
   while (choices.length < 3 && pool.length) choices.push(pool.splice(Math.floor(rand(s) * pool.length), 1)[0]);
   return choices;
@@ -2009,27 +2013,34 @@ function updateHero(s, h, raw, dt) {
     if (h.scavId !== wreck.id) h.scav = 0;
     h.scavId = wreck.id;
     h.scav += dt * (h.kind === 'dart' ? 2 : 1) * relicBonus(h, 'salvager', 1.4);
-    if (h.scav >= SCAV_TIME) {
-      wreck.dead = true;
-      const scrap = Math.round(wreck.scrap * (wreck.drop && hasDuo(h, 'greed_engine') ? 1 + SYNERGIES.greed_engine.effect.dropBonus : 1) * relicBonus(h, 'salvager', 1.25) * scrapMult(s, s.teams[h.team]));
-      s.teams[h.team].scrap += scrap;
-      h.stats.scrap += scrap;
-      if (hasRelic(h, 'slag_capacitor')) {
-        overshield(h, stat(h, 'slag_capacitor', 'scavShield') * (trio(h, s).shieldHealMult ?? 1));
-        h.ult = Math.min(100, h.ult + stat(h, 'slag_capacitor', 'scavUlt'));
-      }
-      h.scav = h.scavId = 0;
-      addFx(s, 'scrap', wreck.x, wreck.y, 30, h.team);
-      const chance = wreck.drop ? LORE_FRAGMENT_DEF.dropChance : LORE_FRAGMENT_DEF.wreckChance;
-      if (loreHash(s.mapSeed, wreck.id * 17 + s.wave * 131) < chance) {
-        const [dx, dy] = push(wreck, ARENA, 28);
-        spawnLore(s, wreck.x + dx, wreck.y + dy, wreck.drop ? 'drop' : 'wreck');
-      }
-    }
   }
 
   if (inp.build && typeof inp.build === 'object') tryBuild(s, h, inp.build);
   if (inp.remove && typeof inp.remove === 'object') tryRemove(s, h, inp.remove);
+}
+
+/** Pays for the wrecks scavenged this tick, once every hero has moved. Of several who finish one together the nearest has it, not the first slot. */
+function payScavengers(s) {
+  for (const { scav, scavId } of s.heroes) {
+    if (scav < SCAV_TIME) continue;
+    const wreck = s.wrecks.find((w) => w.id === scavId), done = (o) => o.scavId === scavId && o.scav >= SCAV_TIME;
+    const h = nearest(s.heroes, wreck.x, wreck.y, Infinity, done);
+    for (const o of s.heroes) if (done(o)) o.scav = o.scavId = 0;
+    wreck.dead = true;
+    const scrap = Math.round(wreck.scrap * (wreck.drop && hasDuo(h, 'greed_engine') ? 1 + SYNERGIES.greed_engine.effect.dropBonus : 1) * relicBonus(h, 'salvager', 1.25) * scrapMult(s, s.teams[h.team]));
+    s.teams[h.team].scrap += scrap;
+    h.stats.scrap += scrap;
+    if (hasRelic(h, 'slag_capacitor')) {
+      overshield(h, stat(h, 'slag_capacitor', 'scavShield') * (trio(h, s).shieldHealMult ?? 1));
+      h.ult = Math.min(100, h.ult + stat(h, 'slag_capacitor', 'scavUlt'));
+    }
+    addFx(s, 'scrap', wreck.x, wreck.y, 30, h.team);
+    const chance = wreck.drop ? LORE_FRAGMENT_DEF.dropChance : LORE_FRAGMENT_DEF.wreckChance;
+    if (loreHash(s.mapSeed, wreck.id * 17 + s.wave * 131) < chance) {
+      const [dx, dy] = push(wreck, ARENA, 28);
+      spawnLore(s, wreck.x + dx, wreck.y + dy, wreck.drop ? 'drop' : 'wreck');
+    }
+  }
 }
 
 // ---------------------------------------------------------------- structures
@@ -3652,6 +3663,7 @@ export function step(s, inputs, dt = 1 / 60) {
     dropScrap(s);
   }
   for (const h of s.heroes) updateHero(s, h, inputs[h.i], dt);
+  payScavengers(s);
   if (s.core) updateCore(s, dt);
   if (s.shrine) updateShrine(s, dt);
   if (s.march) marchStep(s, dt);

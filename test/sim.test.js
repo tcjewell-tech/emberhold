@@ -4403,3 +4403,33 @@ test('the Tide is marked on the shore behind our Ember, then in the directions i
   assert.ok((from + to) / 2 > bearing(S.TEAMS[0].x, S.TEAMS[0].y));
   assert.deepEqual(S.tideArcs(g, 0, () => false), [shore], 'what we cannot see marks nothing');
 });
+
+test('everybody on a Daily Run is offered the same Relics, whatever they shot', () => {
+  const deal = (daily, drawn) => {
+    const g = S.createGame(77, { daily });
+    for (let n = 0; n < drawn; n++) S.step(g, { [DART]: { fire: true, aim: 0 } }, DT);
+    S.startNight(g);
+    S.startDay(g);
+    const offers = g.heroes.map((h) => h.draft.choices);
+    S.step(g, { [DART]: { reroll: true } }, DT);
+    return [offers, g.heroes[DART].draft.choices];
+  };
+  const quiet = deal('2026-12-31', 1), busy = deal('2026-12-31', 90);
+  assert.deepEqual(quiet, busy);
+  assert.ok(!quiet[1].some((id) => quiet[0][DART].includes(id)), 'a reroll shows three others');
+  assert.ok(new Set(quiet[0].map(String)).size > 10, 'each seat has its own');
+  assert.notDeepEqual(deal('', 1), deal('', 90), 'any other match draws as it did');
+});
+
+test('two rivals who finish a wreck in the same tick: the nearer has it, whichever slot it sits in', () => {
+  for (const near of [AMBER + PATCH, AZURE + PATCH]) {
+    const g = arena(), far = near === AMBER + PATCH ? AZURE + PATCH : AMBER + PATCH;
+    g.wrecks = [{ id: 900, x: MID.x, y: MID.y, scrap: 20, drop: undefined, dead: undefined }];
+    place(g.heroes[near], MID.x + 2, MID.y);
+    place(g.heroes[far], MID.x - 30, MID.y);
+    const before = g.teams.map((T) => T.scrap);
+    run(g, S.SCAV_TIME + 0.1, { [near]: { use: true }, [far]: { use: true } });
+    assert.deepEqual(g.teams.map((T, k) => T.scrap - before[k]), before.map((_, k) => (k === g.heroes[near].team ? 20 : 0)));
+    assert.deepEqual([g.heroes[far].scav, g.heroes[near].scav, g.wrecks.length], [0, 0, 0]);
+  }
+});
