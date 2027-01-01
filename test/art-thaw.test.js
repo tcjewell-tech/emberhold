@@ -220,3 +220,18 @@ test('each new synergy has a dim and a bright conduit colour', () => {
   for (const [kind, pair] of Object.entries(thaw.THAW_CONDUIT_COL)) { assert.equal(pair.length, 2); for (const col of pair) assert.match(col, HEX); assert.ok(art.thawConduitColor(kind), kind); }
   for (const odd of ['unknown', 'toString', undefined]) assert.ok(!art.thawConduitColor(odd), `${odd} is not the Thaw's`);
 });
+
+test('a Breakwater Surge is painted as wide and as far as it hits, whichever Aspect sent it', () => {
+  const spots = [], ctx = fakeCanvas().ctx;
+  const art = thaw.createThawArt({ g: ctx, S: pen(ctx, (x, y, w, h) => spots.push([x + w / 2, y + h / 2])) });
+  for (const cone of [1.6, 1.2]) for (const aim of [0, 2.2]) for (const paint of [
+    () => art.thawFx({ kind: 'breakwater', id: 5, team: 1, aim, cone }, 300, 300, 130, 130, 0.98, GOLD),
+    () => art.thawZone({ kind: 'breakwater', id: 5, team: 1, aim, cone, r: 130 / PX, ttl: 0.2 }, 300, 300, 400),
+  ]) {
+    spots.length = 0;
+    paint();
+    const off = spots.map(([x, y]) => Math.abs(Math.atan2(Math.sin(Math.atan2(y - 300, x - 300) - aim), Math.cos(Math.atan2(y - 300, x - 300) - aim))));
+    assert.ok(spots.length && Math.max(...off) <= cone / 2 + 0.06 && Math.max(...off) >= cone / 2 - 0.06, `${cone} wide: painted to ${Math.max(...off)}`);
+    assert.ok(spots.every(([x, y]) => Math.hypot(x - 300, y - 300) <= 134), 'and no further than it reaches');
+  }
+});

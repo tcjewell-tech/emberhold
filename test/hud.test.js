@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { ALL_HERO_IDS, HERO_ASPECTS, HEROES, MAPS, SCENARIOS, TEAMS, createGame } from '../public/sim.js';
-import { encodeProfile } from '../public/rooms.js';
+import { diffMutators, encodeProfile } from '../public/rooms.js';
 import { STARTER_BLUEPRINTS, createBlueprintStore, blueprintCostEstimate, validateBlueprint } from '../public/blueprints.js';
 import { createAchievementStore, ACHIEVEMENTS } from '../public/achievements.js';
 import { buildMatchInsights } from '../public/analytics.js';
@@ -163,6 +163,28 @@ test('mutator badges show only what differs from the defaults', () => {
   assert.equal(hud.describeMutators({ dayLength: 9999 }).find((r) => r.key === 'dayLength').value, 120, 'cleaned as the server does');
 });
 
+test('a room shows the Scrap and the day its Stake sets, unless the host set them', () => {
+  for (const stake of [0, 2, 5]) {
+    const g = createGame(1, { stake }), m = hud.matchMutators({ stake });
+    assert.deepEqual([m.startScrap, m.dayLength], [g.teams[0].scrap, g.dayLength], `Stake ${stake}`);
+  }
+  assert.deepEqual([hud.matchMutators({ stake: 5, startScrap: 200, dayLength: 90 })].map((m) => [m.startScrap, m.dayLength]), [[200, 90]]);
+  const own = { stake: 5, startScrap: 60, dayLength: 50 }, m = hud.matchMutators(own), g = createGame(1, { mutators: diffMutators(own) });
+  assert.deepEqual([m.startScrap, m.dayLength, g.teams[0].scrap, g.dayLength], [60, 50, 60, 50], 'the usual numbers, chosen over the Stake\'s');
+});
+
+test('a number the host types is shown as the match will have it, and a blank gives it back to the Stake', () => {
+  const onUpdateConfig = spy(), ui = hud.createRoomLobbyUI({ callbacks: { onUpdateConfig }, baseUrl: 'http://localhost:3000/' });
+  ui.update({ code: 'ABCD', name: 'Den', mutators: { stake: 5 } }, true);
+  const [scrap, day] = byClass(ui.root, 'mutatorBar')[0].children.flatMap((f) => f.children).filter((c) => c.type === 'number');
+  for (const [box, typed, shown, sent] of [[scrap, '9999', '500', { startScrap: 9999 }], [scrap, '60', '60', { startScrap: 60 }], [day, '1', '15', { dayLength: 1 }], [scrap, '', '45', { startScrap: null }]]) {
+    box.value = typed;
+    box.dispatch('change');
+    assert.equal(box.value, shown);
+    assert.deepEqual(onUpdateConfig.calls.at(-1)[0], sent);
+  }
+});
+
 test('buildShareUrl carries only the room (and seed), never a passcode', () => {
   assert.equal(hud.buildShareUrl('http://host:3000/play?pass=secret&x=1#frag', 'abcd'), 'http://host:3000/play?room=ABCD');
   assert.equal(hud.buildShareUrl('https://user:pw@example.com/', 'WXYZ', 77), 'https://example.com/?room=WXYZ&seed=77');
@@ -192,6 +214,8 @@ test('filterRooms searches name, code and tags, filters and sorts joinable rooms
   assert.deepEqual(hud.filterRooms(ROOMS, { map: 'caldera' }).map((r) => r.code), ['BBBB']);
   assert.deepEqual(hud.filterRooms(ROOMS, { hideLocked: true, hideFull: true }).map((r) => r.code), ['DDDD', 'AAAA']);
   assert.deepEqual(hud.filterRooms('nope'), []);
+  const idle = { code: 'MAIN', name: 'Main', mutators: { map: '' } };
+  assert.deepEqual([hud.roomTags(idle), hud.filterRooms([idle], { map: 'glacier' })], [['Classic'], []], 'an open match nobody plays has no map yet');
   assert.deepEqual(hud.roomTags(ROOMS[2]), ['Citadel', MAPS.spire.name, 'Stake II', 'In match']);
 });
 
@@ -268,6 +292,20 @@ test('heroRosterCards lists all eleven heroes with their 27 Aspects', () => {
   assert.equal(picked('anvil', -1), 0);
   assert.equal(picked('anvil', 'length'), 0);
   assert.equal(hud.heroRosterCards({ 0: { kind: 'hacker' } }, 0).find((c) => c.selected).kind, 'anvil');
+});
+
+test('a roster card shows the numbers of the Aspect it is on, in its stats and in its texts', () => {
+  const on = (kind, aspect) => hud.heroRosterCards([], 7, { [kind]: aspect }).find((c) => c.kind === kind);
+  const ram = on('anvil', 1);
+  assert.deepEqual([ram.aspect, ram.hp, Math.round(ram.speed * 10) / 10], [1, 324, 181.5]);
+  assert.match(ram.r.text, /^4\.5 s: take 75% less damage/);
+  assert.match(on('loom', 1).r.text, /^4 s: a vortex/);
+  assert.match(on('vesper', 1).r.text, /^7 s: .* 9 HP\/s/);
+  assert.match(on('forge', 1).q.text, /by 154, .* for 5 s and grant allies 25 shield/);
+  assert.match(on('cog', 1).r.text, /2x faster for 6 s/);
+  const chosen = hud.heroRosterCards({ 0: { kind: 'patch', aspect: 1 } }, 0).find((c) => c.selected);
+  assert.match(chosen.q.text, /^Heal 60 HP, .* \+20% speed for 2\.5 s/);
+  for (const kind of ALL_HERO_IDS) assert.deepEqual([on(kind, 0).q.text, on(kind, 0).r.text], [HEROES[kind].q.text, HEROES[kind].r.text], `${kind}'s plain kit reads as written`);
 });
 
 test('seatTeams honours Citadel and Duel', () => {
@@ -379,8 +417,8 @@ test('filterDeaths and formatShareSummary', () => {
   assert.equal(hud.filterDeaths(deaths, { ally: false }).length, 1);
   assert.equal(hud.filterDeaths(deaths, { enemy: false })[0].ally, true);
   assert.deepEqual(hud.filterDeaths(null), []);
-  const text = hud.formatShareSummary({ wavesSurvived: 7, totalMyDmg: 12345, totalScrapEarned: 800, teamDeaths: 1 }, { team: 2, hero: 'bramble', won: true });
-  assert.equal(text, 'Emberhold · Team Jade · Bramble · 7 nights survived · Victory · 12.3k damage · 800 Scrap · 1 ally fall');
+  const text = hud.formatShareSummary({ nightsHeld: 7, totalMyDmg: 12345, totalScrapEarned: 800, teamDeaths: 1 }, { team: 2, hero: 'bramble', won: true });
+  assert.equal(text, 'Emberhold · Team Jade · Bramble · Held 7 nights · Victory · 12.3k damage · 800 Scrap · 1 ally fall');
   assert.equal(hud.formatShareSummary(null), 'Emberhold · 0 damage · 0 Scrap');
 });
 
@@ -442,7 +480,10 @@ test('room lobby: browser, passcode prompt and create form', () => {
   button(ui.root, 'Refresh').click();
   assert.equal(cb.onListRooms.calls.length, 1);
   button(ui.root, 'Create room').click();
-  assert.equal(cb.onCreateRoom.calls.length, 0, 'a room needs a name');
+  assert.equal(cb.onCreateRoom.calls.pop()[0].name, 'Emberhold room', 'a room left unnamed gets a name: a controller cannot type one');
+  byClass(ui.root, 'newRoomName')[0].value = 'x'.repeat(41);
+  button(ui.root, 'Create room').click();
+  assert.equal(cb.onCreateRoom.calls.length, 0, 'a name must fit');
   assert.ok(byClass(ui.root, 'status')[0].classList.contains('bad'));
   byClass(ui.root, 'newRoomName')[0].value = '  Friday Siege ';
   byClass(ui.root, 'newRoomPass')[0].value = 'pw';
@@ -590,6 +631,28 @@ test('roster: eleven cards, 27 Aspect buttons, seats by mode', () => {
   assert.equal(byClass(plainUi.root, 'placeholder').length, 11, 'a letter stands in without art');
 });
 
+test('roster: Play takes an open seat on the team with the fewest players, as the chosen hero', () => {
+  const all = Array(15).fill(true), none = Array(15).fill(false), at = (...on) => none.map((_, i) => on.includes(i));
+  const free = (players) => players.map((p) => !p);
+  assert.equal(hud.bestSeat(all, none, 7), 7, 'an empty match: the chosen seat');
+  assert.equal(hud.bestSeat(free(at(0, 6)), at(0, 6), 2), 12, 'Jade has nobody yet');
+  assert.equal(hud.bestSeat(free(at(0, 5, 10)), at(0, 5, 10), 5), 6, 'all equal: the own team, and its first open seat');
+  assert.equal(hud.bestSeat(at(1, 3), at(0, 2, 4), 9), 1, 'a Citadel: only Amber is open');
+  assert.equal(hud.bestSeat(none, all, 0), -1, 'a full match');
+
+  const cb = { onPlay: spy() }, ui = hud.createRosterUI({ callbacks: cb });
+  assert.equal(byClass(ui.root, 'play').length, 0, 'no button without a seat to take');
+  ui.update({ heroChoices: { 0: { kind: 'cinder', aspect: 1 } }, play: 12 });
+  const [play, low, ...more] = byClass(ui.root, 'play');
+  assert.ok(low.classList.contains('low') && !more.length, 'on the chosen card only: at its head, and at its foot for a short window');
+  assert.match(play.textContent, /^Play.*Team Jade$/);
+  play.click();
+  assert.deepEqual(cb.onPlay.calls, [[12, 'cinder', 1]]);
+  ui.update({ play: -1, note: 'Not in this match' });
+  assert.equal(byClass(ui.root, 'play').length, 0);
+  assert.match(ui.root.textContent, /Not in this match/, 'a hero the running match does not have is not promised');
+});
+
 test('blueprints: preview, transform, save, rename, delete, export and import', async () => {
   const cb = { onRotate: spy(), onMirror: spy(), onStamp: spy(), onExport: spy(), onImport: spy(), onCapture: spy() };
   const store = createBlueprintStore(memoryStorage());
@@ -657,6 +720,13 @@ test('blueprints: preview, transform, save, rename, delete, export and import', 
   button(capturing.root, 'Capture near me').click();
   assert.equal(capturing.draft.name, 'Pylon');
   assert.equal(byClass(capturing.root, 'bpCell-frost').length, 1);
+  ui.select('turret_corner');
+  ui.update({ live: false });
+  const needs = [button(ui.root, 'Stamp'), button(ui.root, 'Capture near me')];
+  assert.deepEqual(needs.map((b) => b.disabled), [true, true], 'nowhere to stamp or capture before a match');
+  assert.match(ui.root.textContent, /take a seat first/);
+  ui.update({ live: true });
+  assert.deepEqual(needs.map((b) => b.disabled), [false, false]);
   const empty = hud.createBlueprintUI({ callbacks: { onCapture: () => ({ items: [] }) } });
   button(empty.root, 'Capture near me').click();
   assert.ok(byClass(empty.root, 'status')[0].classList.contains('bad'));
@@ -725,7 +795,7 @@ test('spectator strip: hidden until our hero is out, then a line for each team',
 });
 
 const REPORT = {
-  authoritative: false, wavesSurvived: 4, totalTeamDmg: 20000, totalMyDmg: 5000, totalScrapEarned: 300, myPeakDps: 88,
+  authoritative: false, nightsHeld: 4, totalTeamDmg: 20000, totalMyDmg: 5000, totalScrapEarned: 300, myPeakDps: 88,
   teamBreakdown: { gun: 300, ability: 100, relic: 50, struct: 50, mitigated: 0, heal: 0 }, teamDeaths: 1,
   deaths: [{ x: 100, y: 200, ally: true }, { x: 900, y: 900, ally: false }, { x: 950, y: 920, ally: false }],
   csv: 'wave,teamDmg\n1,100',
@@ -734,7 +804,7 @@ const REPORT = {
 test('post-match: tabs, source bars, heatmap filters and exports', async () => {
   const painted = [];
   const factory = (canvas) => ({ heatmap: (deaths, w, h) => painted.push({ n: deaths.length, w, h, canvas }) });
-  const cb = { onExportReplay: spy(), onCopyCsv: spy(), onCopySummary: spy(), onTab: spy() };
+  const cb = { onExportReplay: spy(), onWatchReplay: spy(), onCopyCsv: spy(), onCopySummary: spy(), onTab: spy() };
   const ui = hud.createPostMatchUI({ art: factory, callbacks: cb });
   assert.deepEqual(byClass(ui.root, 'tab').map((t) => t.textContent), ['Overview', 'Heatmap', 'Export']);
   assert.equal(ui.tab, 'overview');
@@ -762,12 +832,14 @@ test('post-match: tabs, source bars, heatmap filters and exports', async () => {
   button(ui.root, 'Export').click();
   button(ui.root, 'Export Replay (.ehrep)').click();
   assert.equal(cb.onExportReplay.calls.length, 1);
+  button(ui.root, 'Leave and watch the replay').click();
+  assert.equal(cb.onWatchReplay.calls.length, 1);
   button(ui.root, 'Copy CSV report').click();
   await tick();
   assert.deepEqual(cb.onCopyCsv.calls[0], [REPORT.csv]);
   button(ui.root, 'Copy Share Summary').click();
   await tick();
-  assert.match(cb.onCopySummary.calls[0][0], /^Emberhold · Team Azure · Forge · 4 nights survived · Defeat/);
+  assert.match(cb.onCopySummary.calls[0][0], /^Emberhold · Team Azure · Forge · Held 4 nights · Defeat/);
   assert.equal(byClass(ui.root, 'shareSummary')[0].textContent, cb.onCopySummary.calls[0][0]);
 
   ui.update(null);
@@ -792,7 +864,9 @@ test('post-match: the insights, the trend chart and a blueprint card\'s thumbnai
   assert.match(view.grade, /^[SABC]$/);
   assert.ok(view.awards.some((a) => a.mine), 'this player\'s awards are marked');
   assert.ok(view.awards.find((a) => a.name === 'Siegebreaker').text.startsWith(`${TEAMS[0].name} ${HEROES.anvil.name} · 3 rival takedowns`));
+  assert.ok(hud.formatMatchInsights({ awards: [{ kind: 'anvil', team: 0, label: 'x', who: 'Annika' }] }).awards[0].text.endsWith(`${HEROES.anvil.name} (Annika) · x`), 'a player\'s award has their name');
   assert.equal(hud.formatMatchInsights(null), null);
+  for (const [score, text] of [[1, '1 point · Kills 2'], [2, '2 points · Kills 2']]) assert.equal(hud.formatMatchInsights({ playerGrade: { grade: 'C', score, roleMetric: { label: 'Kills', value: 2 } } }).gradeNote, text);
   assert.deepEqual(hud.formatMatchInsights({ awards: [{ kind: 'constructor', team: 9 }], lines: [5, 'ok'] }), { grade: '', gradeNote: '', awards: [{ name: '', text: 'Team Hero · ', mine: false }], lines: ['ok'] });
 
   const charts = [];
@@ -870,6 +944,24 @@ test('timeline: every mark on the chart is a line of the list too, and a match w
   assert.equal(ui.root.hidden, false, 'but the list still says what happened');
 });
 
+test('timeline: a new width moves the marks a frame later, and never the height of what is watched', (t) => {
+  const was = [globalThis.ResizeObserver, globalThis.requestAnimationFrame], frames = [];
+  t.after(() => { [globalThis.ResizeObserver, globalThis.requestAnimationFrame] = was; });
+  let watched, resized;
+  globalThis.ResizeObserver = class { constructor(fn) { resized = fn; } observe(node) { watched = node; } };
+  globalThis.requestAnimationFrame = (fn) => frames.push(fn);
+  const ui = hud.createTimelineUI({ art: () => ({ analyticsChart: () => {} }) });
+  ui.update({ waves: [{ wave: 0 }, { wave: 1 }], waveMarkers: [{ wave: 0, t: 0 }, { wave: 1, t: 40 }], seenTo: 80, milestones: [50, 51, 52].map((at) => ({ kind: 'down', id: null, t: at, wave: 1 })) });
+  const marks = byClass(ui.root, 'timelineMarks')[0], before = marks.style.height;
+  assert.match(byClass(ui.root, 'timelineChart')[0].textContent, /Bars: Scrap\. Line: Ember health\./, 'the chart says what it draws');
+  byClass(ui.root, 'timelineChart')[0].clientWidth = 2000;
+  assert.equal(byClass(watched, 'timelineMarks').length, 0, 'the lanes are no part of it');
+  resized();
+  assert.equal(marks.style.height, before, 'not inside the observer');
+  frames.forEach((fn) => fn());
+  assert.notEqual(marks.style.height, before);
+});
+
 test('profile transfer: export, a checked paste, and an import that asks once', () => {
   const storage = memoryStorage();
   const store = createAchievementStore(storage);
@@ -913,6 +1005,20 @@ test('profile transfer: export, a checked paste, and an import that asks once', 
   confirm.click();
   confirm.click();
   assert.equal(byClass(failing.root, 'profileCheck')[0].textContent, hud.profileErrorMessage('nothing'));
+});
+
+test('room lobby: a room whose rules are set for it says so, and offers no settings', () => {
+  const ui = hud.createRoomLobbyUI({});
+  const panel = byClass(ui.root, 'currentRoom')[0], bar = byClass(panel, 'mutatorBar')[0], note = panel.children[panel.children.indexOf(bar) - 1];
+  for (const [info, says] of [[{ campaign: { missionId: 'landfall' } }, /mission sets the rules/], [{ expedition: true }, /Expedition sets/], [{ scenario: 'tutorial' }, /scenario sets/]]) {
+    ui.update({ code: 'ABCD', ...info }, true);
+    assert.equal(bar.hidden, true);
+    assert.equal(note.hidden, false);
+    assert.match(note.textContent, says);
+  }
+  ui.update({ code: 'ABCD', scenario: null, expedition: false }, true);
+  assert.equal(bar.hidden, false);
+  assert.equal(note.hidden, true);
 });
 
 test('room lobby: every member is listed, seated or not, and a host kicks by slot or by id', () => {

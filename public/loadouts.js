@@ -25,11 +25,12 @@ export function createLoadoutStore(storage = null) {
       keep(at < 0 ? [...rows, row] : rows.map((r, i) => (i === at ? row : r)));
       return { ok: true, name: row.name, replaced: at >= 0 };
     },
-    /** { ok } or { ok: false, error: 'name' } for a blank name or one already used. */
+    /** { ok } or { ok: false, error: 'name' | 'used' }: a blank name, or one another preset has. */
     rename(from, to) {
       const at = rows.findIndex((r) => r.name === from);
       const [row] = at < 0 ? [] : cleanLoadouts([{ ...rows[at], name: to }]);
-      if (!row || rows.some((r, i) => i !== at && r.name === row.name)) return { ok: false, error: 'name' };
+      if (!row) return { ok: false, error: 'name' };
+      if (rows.some((r, i) => i !== at && r.name === row.name)) return { ok: false, error: 'used' };
       keep(rows.map((r, i) => (i === at ? row : r)));
       return { ok: true };
     },
@@ -103,7 +104,8 @@ export function createLoadoutUI({ store, blueprints, current, apply }) {
     }, 'use');
     use.title = [HEROES[preset.hero]?.name ?? preset.hero, preset.blueprintName].filter(Boolean).join(' · ');
     const rename = btn('Rename', () => {
-      if (!store.rename(preset.name, name.value).ok) return tell('Type a new name in the box above, then press Rename.', true);
+      const res = store.rename(preset.name, name.value);
+      if (!res.ok) return tell(res.error === 'used' ? 'Another loadout has that name already. Type a different one.' : 'Type a new name in the box above, then press Rename.', true);
       name.value = '';
       render();
       tell('Renamed.');

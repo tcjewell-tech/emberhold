@@ -45,7 +45,7 @@ async function connect(port, headers = {}) {
       const seen = inbox.find(pred);
       return seen ? Promise.resolve(seen) : this.next(pred, what);
     },
-    close: () => new Promise((resolve) => (ws.addEventListener('close', resolve), ws.close())),
+    close: () => new Promise((resolve) => (ws.readyState === WebSocket.CLOSED ? resolve() : ws.addEventListener('close', resolve), ws.close())), // the server may have dropped it first
   };
 }
 
@@ -531,11 +531,11 @@ test('a player whose line went dead takes their seat back with their key; nobody
 });
 
 test('a player whose dead line still holds their seat gets it back in the next match', async (t) => {
-  let made = 0;
+  let first;
   const { port } = await withServer(t, {
     newGame(seed) {
       const g = createGame(seed);
-      if (made++ === 0) g.teams[1].ember.hp = g.teams[2].ember.hp = 0; // the first match ends on its first tick
+      first ??= g;
       return g;
     },
   });
@@ -543,6 +543,8 @@ test('a player whose dead line still holds their seat gets it back in the next m
   a.send({ t: 'join', slot: AMBER_DART, key: 'a' });
   const { match } = await a.next((m) => isLobby(m) && m.humans[AMBER_DART], 'the first match');
   b.send({ t: 'join', slot: 0, key: 'b' });
+  await b.next((m) => m.t === 'joined', 'their seat');
+  first.teams[1].ember.hp = first.teams[2].ember.hp = 0; // with both in it, or the second would start the next match
   await b.next((m) => isState(m) && m.s.phase === 'over', 'the match to end');
   b.send({ t: 'restart' });
   await b.next((m) => isLobby(m) && m.running && m.match !== match, 'the next match');
@@ -885,6 +887,23 @@ test('skipDay starts night immediately when solo, requires unanimous vote in mul
   await p1.close();
 });
 
+test('a player who is out of the match and watches does not hold up the vote to skip the day', async (t) => {
+  let game;
+  const { port } = await withServer(t, { newGame: (seed, opts) => (game = createGame(seed, opts)) });
+  const a = await connect(port), b = await connect(port);
+  for (const [c, slot] of [[a, AMBER_DART], [b, AZURE_DART]]) {
+    c.send({ t: 'join', slot });
+    await c.next(isJoined);
+  }
+  for (const h of game.heroes.filter((o) => o.team === 1)) h.hp = 0;
+  game.teams[1].ember.hp = 0;
+  const alone = await a.next((m) => isState(m) && m.skip[1] === 1, 'one voter');
+  assert.deepEqual([alone.s.phase, alone.s.heroes[AZURE_DART].out, alone.skip], ['day', true, [0, 1]]);
+  a.send({ t: 'skipDay' });
+  await a.next((m) => isState(m) && m.s.phase === 'night', 'the night');
+  await Promise.all([a.close(), b.close()]);
+});
+
 test('a replay with two skipped days and shots aimed in the past ends in the very state of the match', async (t) => {
   // A few weak enemies, so the first night is over in seconds. The player that replays it starts from the same world.
   const begin = (seed, opts) => {
@@ -1113,6 +1132,11 @@ test('only the host configures or kicks; the crown passes on when the host leave
   const configured = await guest.next((m) => isLobby(m) && m.info.name === 'Keep Two', 'the new rules');
   assert.equal(configured.info.mutators.dayLength, 40);
 
+  host.send({ t: 'roomConfig', mutators: { maxPlayers: 1 } });
+  assert.equal((await host.next(isDenied)).reason, 'crowd', 'two are in the room');
+  host.send({ t: 'roomConfig', name: '' });
+  assert.equal((await host.next(isDenied)).reason, 'bad');
+
   host.send({ t: 'join', slot: 0 });
   guest.send({ t: 'join', slot: AMBER_DART });
   const over = await guest.next((m) => isState(m) && m.s.phase === 'over' && m.humans[AMBER_DART], 'the first match to end');
@@ -1147,6 +1171,191 @@ test('only the host configures or kicks; the crown passes on when the host leave
   host.send({ t: 'roomConfig', public: true });
   assert.equal((await host.next(isDenied)).reason, 'not_host', 'MAIN has no host');
   await Promise.all([host.close(), guest.close(), third.close()]);
+});
+
+test('a host who went to the rules is taken along by the others\' vote, and holds nobody up for ever', async (t) => {
+  const games = [], { port } = await withServer(t, { grace: 0.4, newGame: (seed, opts) => (games.push(createGame(seed, opts)), games.at(-1)) });
+  const host = await connect(port), guests = [await connect(port), await connect(port)];
+  host.send({ t: 'createRoom', key: 'h' });
+  const { code } = (await host.next(isRoomJoined)).room;
+  host.send({ t: 'join', slot: 2 });
+  await host.next(isJoined);
+  for (const [i, g] of guests.entries()) {
+    g.send({ t: 'join', slot: 3 + i, code, key: `g${i}` });
+    await g.next(isJoined);
+  }
+  const toRules = async () => {
+    const over = host.next((m) => isState(m) && m.s.phase === 'over', 'the end');
+    Object.assign(games.at(-1), { phase: 'over', winner: 0 });
+    await over;
+    host.send({ t: 'leave' });
+    await host.next((m) => m.t === 'left');
+  };
+  await toRules();
+  host.send({ t: 'roomConfig', mutators: { dayLength: 40 } });
+  await host.next((m) => isLobby(m) && m.info.mutators.dayLength === 40);
+  const along = host.next(isJoined, 'the old seat');
+  for (const g of guests) g.send({ t: 'rematchVote' });
+  assert.equal((await along).slot, 2);
+  assert.deepEqual([games.length, games[1].dayLength], [2, 40]);
+
+  guests[1].send({ t: 'leaveRoom' }); // two are left: the vote needs them both
+  await guests[1].next((m) => m.t === 'leftRoom');
+  await toRules();
+  const later = host.next(isJoined, 'the wait to end');
+  guests[0].send({ t: 'rematchVote' });
+  assert.equal((await guests[0].next((m) => isLobby(m) && m.info.rematch.votes === 1)).info.status, 'over', 'the host still has time');
+  assert.equal((await later).slot, 2);
+  assert.equal(games.length, 3);
+
+  await toRules(); // and a host whose line blips there is still waited for, and taken along
+  const gone = guests[0].next(isLobby, 'the drop');
+  await host.close();
+  await gone;
+  const back = await connect(port), again = back.next(isJoined, 'the old seat again');
+  back.send({ t: 'joinRoom', code, key: 'h' });
+  await back.next(isRoomJoined);
+  guests[0].send({ t: 'rematchVote' });
+  assert.equal((await again).slot, 2);
+  assert.equal(games.length, 4);
+
+  const over = back.next((m) => isState(m) && m.s.phase === 'over', 'the end'); // the same when the vote was in before the blip
+  Object.assign(games[3], { phase: 'over', winner: 0 });
+  await over;
+  back.send({ t: 'leave' });
+  await back.next((m) => m.t === 'left');
+  guests[0].send({ t: 'rematchVote' });
+  await guests[0].next((m) => isLobby(m) && m.info.rematch.votes === 1);
+  const dropped = guests[0].next(isLobby, 'the drop');
+  await back.close();
+  await dropped;
+  assert.equal(games.length, 4, 'not at once, without the host');
+  const third = await connect(port), seat = third.next(isJoined, 'the old seat once more');
+  third.send({ t: 'joinRoom', code, key: 'h' });
+  assert.equal((await seat).slot, 2);
+  assert.equal(games.length, 5);
+  await Promise.all([third, guests[0]].map((c) => c.close()));
+});
+
+test('a vote with enough votes waits for a host whose line dropped at the rules, and no longer than their place is kept', async (t) => {
+  const games = [], { port } = await withServer(t, { grace: 0.5, newGame: (seed, opts) => (games.push(createGame(seed, opts)), games.at(-1)) });
+  const all = [await connect(port), await connect(port), await connect(port), await connect(port)], [host, a, b] = all;
+  host.send({ t: 'createRoom', key: 'h' });
+  const { code } = (await host.next(isRoomJoined)).room;
+  for (const [slot, c] of all.entries()) {
+    c.send({ t: 'join', slot, code, key: `k${slot}`.replace('k0', 'h') });
+    await c.next(isJoined);
+  }
+  const over = host.next((m) => isState(m) && m.s.phase === 'over', 'the end');
+  Object.assign(games[0], { phase: 'over', winner: 0 });
+  await over;
+  host.send({ t: 'leave' });
+  await host.next((m) => m.t === 'left');
+  await host.close();
+  a.send({ t: 'rematchVote' });
+  const full = a.next((m) => isLobby(m) && m.info.rematch.votes === 2, 'both votes');
+  b.send({ t: 'rematchVote' }); // two of three: enough, and the third never votes
+  await full;
+  assert.equal(games.length, 1);
+  await a.next((m) => isState(m) && m.s.phase !== 'over', 'the next match');
+  assert.equal(games.length, 2);
+  await Promise.all(all.slice(1).map((c) => c.close()));
+});
+
+test('a host whose line dropped at the rules comes back to a full vote, and plays', async (t) => {
+  const games = [], { port } = await withServer(t, { grace: 30, newGame: (seed, opts) => (games.push(createGame(seed, opts)), games.at(-1)) });
+  const all = [await connect(port), await connect(port), await connect(port), await connect(port), await connect(port)], [host, a, b, d] = all; // five: three votes are enough with the host or without
+  host.send({ t: 'createRoom', key: 'h' });
+  const { code } = (await host.next(isRoomJoined)).room;
+  for (const [slot, c] of all.entries()) {
+    c.send({ t: 'join', slot, code, key: `k${slot}`.replace('k0', 'h') });
+    await c.next(isJoined);
+  }
+  const over = host.next((m) => isState(m) && m.s.phase === 'over', 'the end');
+  Object.assign(games[0], { phase: 'over', winner: 0 });
+  await over;
+  host.send({ t: 'leave' });
+  await host.next((m) => m.t === 'left');
+  const gone = a.next((m) => isLobby(m) && m.info.members.some((p) => p.playerName.endsWith('(away)')), 'the drop');
+  await host.close();
+  await gone;
+  for (const c of [a, d]) c.send({ t: 'rematchVote' });
+  const full = a.next((m) => isLobby(m) && m.info.rematch.votes === 3 && m.info.rematch.held, 'the votes, held for the host');
+  b.send({ t: 'rematchVote' });
+  await full;
+  assert.equal(games.length, 1);
+  const back = await connect(port);
+  back.send({ t: 'join', slot: 7, code, key: 'h' }); // asking for another seat as they come: they have their old one, and only that
+  assert.equal((await back.next(isJoined)).slot, 0);
+  assert.equal((await back.first(isDenied)).reason, 'seated');
+  assert.deepEqual((await back.first((m) => isLobby(m) && m.info?.status === 'playing')).info.seats.map((s) => s.slot), [0, 1, 2, 3, 4]);
+  assert.equal(games.length, 2);
+  await Promise.all([back, ...all.slice(1)].map((c) => c.close()));
+});
+
+test('a player who left the end screen holds the others\' rematch up for a while only, also when a voter goes', async (t) => {
+  const games = [], { port } = await withServer(t, { grace: 0.3, newGame: (seed, opts) => (games.push(createGame(seed, opts)), games.at(-1)) });
+  const all = [await connect(port), await connect(port), await connect(port)], [host, guest, third] = all;
+  host.send({ t: 'createRoom', key: 'h' });
+  const { code } = (await host.next(isRoomJoined)).room;
+  for (const [slot, c] of all.entries()) {
+    c.send({ t: 'join', slot, code, key: `k${slot}`.replace('k0', 'h') });
+    await c.next(isJoined);
+  }
+  const over = host.next((m) => isState(m) && m.s.phase === 'over', 'the end');
+  Object.assign(games[0], { phase: 'over', winner: 0 });
+  await over;
+  guest.send({ t: 'leave' }); // to the Theater, say
+  await guest.next((m) => m.t === 'left');
+  host.send({ t: 'rematchVote' });
+  await host.next((m) => isLobby(m) && m.info.rematch.votes === 1);
+  const begun = host.next((m) => isState(m) && m.s.phase !== 'over', 'the next match');
+  third.send({ t: 'leaveRoom' }); // the last one seated who had not voted
+  await begun;
+  assert.equal(games.length, 2);
+  await Promise.all(all.map((c) => c.close()));
+});
+
+test('a player whose team has fallen comes back to watch after a dropped line, and a newcomer may not join that team', async (t) => {
+  const games = [], { port } = await withServer(t, { newGame: (seed, opts) => (games.push(createGame(seed, opts)), games.at(-1)) });
+  const host = await connect(port), guest = await connect(port);
+  host.send({ t: 'createRoom', key: 'h' });
+  const { code } = (await host.next(isRoomJoined)).room;
+  host.send({ t: 'join', slot: 0 });
+  await host.next(isJoined);
+  guest.send({ t: 'join', slot: TEAM_SIZE, code, key: 'g' });
+  await guest.next(isJoined);
+  const { match } = await guest.first((m) => isLobby(m) && m.room === code && m.match);
+  const fell = host.next((m) => isState(m) && !m.s.teams[1].alive, 'the fall');
+  games[0].teams[1].ember.hp = 0;
+  await fell;
+  await guest.close();
+  const back = await connect(port), other = await connect(port);
+  back.send({ t: 'join', slot: TEAM_SIZE, code, key: 'g', match });
+  assert.equal((await back.next(isJoined)).slot, TEAM_SIZE);
+  for (const claim of [{}, { match }]) { // also one who names the match as if they had been in it
+    other.send({ t: 'join', slot: TEAM_SIZE + 1, code, key: 'o', ...claim });
+    assert.equal((await other.next(isDenied)).reason, 'out');
+  }
+  await Promise.all([host, back, other].map((c) => c.close()));
+});
+
+test('the lobby names the players, cleaned and cut; a snapshot and a replay do not', async (t) => {
+  const { port } = await withServer(t);
+  for (const room of [false, true]) {
+    const a = await connect(port), b = await connect(port);
+    if (room) a.send({ t: 'createRoom', key: 'a', playerName: 'Annika' });
+    const code = room ? (await a.next(isRoomJoined)).room.code : 'MAIN';
+    a.send({ t: 'join', slot: 0, key: 'a', playerName: 'Annika' });
+    await a.next(isJoined);
+    const both = a.next((m) => isLobby(m) && m.names[1], 'both names');
+    b.send({ t: 'join', slot: 1, code, key: 'b', playerName: ` <b>Bea</b>\u202e${'x'.repeat(40)}` });
+    assert.deepEqual((await both).names, { 0: 'Annika', 1: `<b>Bea</b> ${'x'.repeat(13)}` });
+    assert.doesNotMatch(JSON.stringify(await a.next(isState)), /Annika|Bea/);
+    a.send({ t: 'getReplay' });
+    assert.doesNotMatch(JSON.stringify(await a.next((m) => m.t === 'replay')), /Annika|Bea/);
+    await Promise.all([a.close(), b.close()]);
+  }
 });
 
 test('room limits count scenarios, and at the limit an empty room gives way to a new one', async t => {
@@ -1431,6 +1640,290 @@ test('challenges and the sandbox get solo rooms; sandbox commands run only for t
   await Promise.all([p1.close(), p2.close()]);
 });
 
+test('a challenge keeps its player in its own hero\'s seat, whichever they come back to', async (t) => {
+  const { port } = await withServer(t);
+  const a = await connect(port);
+  a.send({ t: 'startScenario', id: 'zero_turrets', key: 'a' });
+  assert.equal((await a.next(isJoined)).slot, 3);
+  a.send({ t: 'leave' });
+  await a.next((m) => m.t === 'left');
+  a.send({ t: 'join', slot: 0, key: 'a' });
+  assert.equal((await a.next(isJoined)).slot, 3, 'in a new match');
+  await a.close();
+});
+
+test('a sandbox holds a late wave back, so that one room does not slow the rest', async (t) => {
+  let game;
+  const { port } = await withServer(t, { newGame: (seed, opts) => (game = createGame(seed, opts)) });
+  const a = await connect(port);
+  a.send({ t: 'startScenario', id: 'sandbox', key: 'a' });
+  await a.next(isJoined);
+  for (const T of game.teams) T.ember.hp = T.ember.max = 1e9;
+  a.send({ t: 'sandboxCmd', cmd: { id: 'jump_wave', wave: 999 } });
+  assert.equal((await a.next((m) => m.t === 'sandboxResult')).ok, true);
+  const all = game.spawn.length, until = game.t + 1.5;
+  assert.ok(all > 2000, `${all} to come`);
+  let most = 0;
+  while (game.t < until) {
+    await a.next(isState, 'play', 10000);
+    most = Math.max(most, game.enemies.length);
+  }
+  assert.ok(most > 20 && most <= 512, `${most} on the field`);
+  assert.ok(game.spawn.length > all / 2, 'the rest still waits');
+  for (let n = 0; n < 130; n++) a.send({ t: 'sandboxCmd', cmd: 'heal_all' });
+  assert.equal((await a.next((m) => m.t === 'error')).error, 'busy');
+  await a.close();
+});
+
+test('one key holds one seat: a second connection with it takes the first one\'s place', async (t) => {
+  const { port } = await withServer(t);
+  const a = await connect(port), b = await connect(port);
+  a.send({ t: 'createRoom', key: 'k' });
+  const { code } = (await a.next(isRoomJoined)).room;
+  a.send({ t: 'join', slot: 0 });
+  await a.next(isJoined);
+  const gone = new Promise((resolve) => a.ws.addEventListener('close', resolve));
+  b.send({ t: 'joinRoom', code, key: 'k' });
+  await b.next(isRoomJoined);
+  b.send({ t: 'join', slot: 1 });
+  await b.next(isJoined);
+  await gone;
+  const { humans } = await b.next(isState);
+  assert.deepEqual(humans.flatMap((h, i) => (h ? [i] : [])), [1]);
+  await b.close();
+});
+
+test('a draft\'s end gives no second seat to a key that has one', async (t) => {
+  const { port } = await withServer(t);
+  const a = await connect(port), b = await connect(port);
+  a.send({ t: 'createRoom', key: 'k', mutators: { draftPick: true, teams: 1, maxPlayers: 1 } });
+  const { code } = (await a.next(isRoomJoined)).room;
+  a.send({ t: 'join', slot: 0 });
+  await a.first((m) => m.seat === 0, 'the seat');
+  b.send({ t: 'joinRoom', code, key: 'k' });
+  await b.next(isRoomJoined);
+  a.send({ t: 'startDraft' });
+  await a.first((m) => m.t === 'draft' && m.view, 'the draft');
+  a.send({ t: 'draft', action: 'vote', map: 0 });
+  await a.first((m) => m.t === 'draft' && m.view?.turn?.slot === 0, 'the pick');
+  a.send({ t: 'draft', action: 'lock', kind: 'anvil' });
+  const { humans } = await b.first(isState, 'the match');
+  assert.deepEqual([humans.filter(Boolean).length, b.inbox.some(isJoined)], [1, false]);
+  await Promise.all([a.close(), b.close()]);
+});
+
+test('a second connection that starts the next mission with the host\'s key takes over the host\'s seat', async (t) => {
+  const { port } = await withServer(t);
+  const a = await connect(port), b = await connect(port), launch = { t: 'startCampaign', key: 'k', missionId: 'p1_cradle', difficulty: 'keeper', maxPlayers: 2 };
+  a.send(launch);
+  const { code } = (await a.next(isRoomJoined)).room, gone = new Promise((resolve) => a.ws.addEventListener('close', resolve));
+  b.send({ t: 'joinRoom', code, key: 'k' });
+  await b.next(isRoomJoined);
+  b.send(launch);
+  await b.next(isJoined);
+  assert.equal((await b.next(isState)).humans.filter(Boolean).length, 1);
+  await gone;
+  await b.close();
+});
+
+test('a dropped player\'s seat goes along to the next mission, and the room lists them so that the host can let them go', async (t) => {
+  const { port } = await withServer(t);
+  const host = await connect(port), guest = await connect(port), launch = { t: 'startCampaign', key: 'h', difficulty: 'keeper', maxPlayers: 2 };
+  host.send({ ...launch, missionId: 'p1_cradle' });
+  const { code } = (await host.next(isRoomJoined)).room, { slot } = await host.first(isJoined);
+  const { match } = await host.first((m) => isLobby(m) && m.room === code && m.match), first = slot - slot % TEAM_SIZE, at = first + (slot + 1) % TEAM_SIZE;
+  guest.send({ t: 'join', slot: at, code, key: 'g', playerName: 'Ash' });
+  await guest.next(isJoined);
+  const drop = host.next((m) => isLobby(m) && m.away.length, 'the drop');
+  await guest.close();
+  const { info } = await drop;
+  assert.deepEqual(info.members.map((m) => [m.playerName, m.slot]), [['Player', slot], ['Ash (away)', at]]);
+  host.send({ ...launch, missionId: 'c01_landfall' });
+  const moved = (await host.next(isJoined)).slot;
+  assert.notEqual(Math.floor(moved / TEAM_SIZE), Math.floor(slot / TEAM_SIZE), 'a hold of another team');
+  const back = await connect(port);
+  back.send({ t: 'join', slot: at, code, key: 'g', match });
+  assert.equal((await back.next((m) => isJoined(m) || isDenied(m))).slot, moved - moved % TEAM_SIZE + at % TEAM_SIZE);
+
+  const again = host.next((m) => isLobby(m) && m.away.length, 'the second drop');
+  await back.close();
+  const { id } = (await again).info.members.at(-1), gone = host.next((m) => isLobby(m) && !m.away.length, 'the place let go');
+  host.send({ t: 'kick', targetId: id });
+  assert.equal((await gone).info.members.length, 1);
+  await host.close();
+});
+
+test('visitors who never sit down cannot keep an empty match going', async (t) => {
+  const { port } = await withServer(t, { grace: 1 });
+  const a = await connect(port);
+  a.send({ t: 'createRoom', key: 'a' });
+  const { code } = (await a.next(isRoomJoined)).room;
+  a.send({ t: 'join', slot: 0 });
+  await a.next(isJoined);
+  await a.close();
+  let running = true;
+  for (const end = Date.now() + 10_000; running && Date.now() < end;) { // one after another, each gone well inside the grace
+    const v = await connect(port);
+    v.send({ t: 'joinRoom', code, key: 'v' });
+    running = (await v.next((m) => isDenied(m) || (isLobby(m) && m.room === code), 'the room')).running === true;
+    await v.close();
+  }
+  assert.equal(running, false);
+});
+
+test('a page closed before it took a seat keeps no place: its key went with it', async (t) => {
+  const { port } = await withServer(t);
+  const host = await connect(port);
+  host.send({ t: 'createRoom', key: 'h', mutators: { maxPlayers: 2 } });
+  const { code } = (await host.next(isRoomJoined)).room;
+  const filled = (n) => host.next((m) => isLobby(m) && m.info.players === n, `${n} in the room`);
+  const page = new WS(`ws://127.0.0.1:${port}`);
+  await new Promise((resolve) => page.on('open', resolve));
+  let told = filled(2);
+  page.send(JSON.stringify({ t: 'joinRoom', code, key: 'old' }));
+  await told;
+  told = filled(1);
+  page.close(1001); // as a browser does on a reload
+  await told;
+  const reloaded = await connect(port);
+  reloaded.send({ t: 'joinRoom', code, key: 'new' });
+  await reloaded.next(isRoomJoined);
+  await Promise.all([host.close(), reloaded.close()]);
+});
+
+test('a page reloaded while it waits for a draft, or is in one, has its seat and its crown again', async (t) => {
+  const { port } = await withServer(t), guest = await connect(port);
+  let page = new WS(`ws://127.0.0.1:${port}`); // a browser closes with 1001 on a reload, which only this client can do
+  await new Promise((resolve) => page.on('open', resolve));
+  page.send(JSON.stringify({ t: 'createRoom', key: 'h', name: 'Draft', mutators: { draftPick: true } }));
+  page.send(JSON.stringify({ t: 'join', slot: 0 }));
+  let code;
+  while (!code) {
+    guest.send({ t: 'listRooms' });
+    code = (await guest.next((m) => m.t === 'rooms')).rooms.find((r) => r.name === 'Draft')?.code;
+  }
+  guest.send({ t: 'joinRoom', code, key: 'g' });
+  await guest.next(isRoomJoined);
+  guest.send({ t: 'join', slot: 1 });
+  for (const drafting of [false, true]) {
+    if (drafting) {
+      const begun = guest.next((m) => m.t === 'draft' && m.view, 'the draft');
+      page.send(JSON.stringify({ t: 'startDraft' }));
+      await begun;
+    }
+    const gone = guest.next((m) => isLobby(m) && m.away.includes(0), 'the reload');
+    page.close(1001);
+    await gone;
+    const back = guest.next((m) => isLobby(m) && m.humans[0], 'the seat back');
+    page = new WS(`ws://127.0.0.1:${port}`);
+    await new Promise((resolve) => page.on('open', resolve));
+    page.send(JSON.stringify({ t: 'join', slot: 0, key: 'h', match: '', code }));
+    const { info, away } = await back;
+    assert.deepEqual([away, info.seats.map((s) => [s.slot, s.host])], [[], [[0, true], [1, false]]]);
+  }
+  page.close();
+  await guest.close();
+});
+
+test('a player away when a match ended hears how it did, though the others have begun the next one', async (t) => {
+  const games = [], { port } = await withServer(t, { newGame: (seed, opts) => (games.push(createGame(seed, opts)), games.at(-1)) });
+  for (const mission of [false, true]) {
+    const host = await connect(port), guest = await connect(port), launch = { t: 'startCampaign', key: 'h', difficulty: 'keeper', maxPlayers: 2 };
+    host.send(mission ? { ...launch, missionId: 'p1_cradle' } : { t: 'createRoom', key: 'h' });
+    const { code } = (await host.next(isRoomJoined)).room;
+    if (!mission) host.send({ t: 'join', slot: 0 });
+    const { slot } = await host.first(isJoined), at = slot - slot % TEAM_SIZE + (slot + 1) % TEAM_SIZE;
+    guest.send({ t: 'join', slot: at, code, key: 'g' });
+    await guest.next(isJoined);
+    const { match } = await guest.first((m) => isLobby(m) && m.room === code && m.match);
+    const gone = host.next((m) => isLobby(m) && m.away.length, 'the drop');
+    await guest.close();
+    await gone;
+    const over = host.next((m) => isState(m) && m.s.phase === 'over', 'the end'), game = games.at(-1);
+    Object.assign(game, { phase: 'over', winner: game.heroes[slot].team });
+    if (mission) game.campaign.outcome = 'victory';
+    await over;
+    const next = host.next((m) => isLobby(m) && m.match !== match, 'the next match');
+    host.send(mission ? { ...launch, missionId: 'c01_landfall' } : { t: 'rematchVote' });
+    await next;
+    if (mission) { // and that one ended too, lost: the end they played is still the one they hear of
+      const lost = host.next((m) => isState(m) && m.s.phase === 'over', 'the second end'), third = games.length + 1;
+      Object.assign(games.at(-1), { phase: 'over', winner: 1 });
+      games.at(-1).campaign.outcome = 'defeat';
+      await lost;
+      const begun = host.next((m) => isState(m) && m.s.phase !== 'over' && games.length === third, 'the third match');
+      host.send({ ...launch, missionId: 'c01_landfall' });
+      await begun;
+    }
+    const back = await connect(port);
+    back.send({ t: 'join', slot: at, code, key: 'g', match });
+    await back.next(isJoined);
+    const missed = back.inbox.find((m) => m.t === 'missed');
+    assert.deepEqual([missed.match, missed.slot, missed.s.phase, missed.s.winner, missed.outcome?.outcome], [match, at, 'over', game.winner, mission ? 'victory' : undefined]);
+    assert.ok(back.inbox.indexOf(missed) < back.inbox.findIndex((m) => isState(m) && m.s.phase !== 'over' && m.s.mapSeed === games.at(-1).mapSeed || isJoined(m)), 'before the match running now');
+    const other = await connect(port); // a second line with the same key may come and go, and is told once
+    for (let i = 0; i < 3; i++) {
+      other.send({ t: 'joinRoom', code, key: 'g' });
+      await other.next(isRoomJoined);
+      other.send({ t: 'leaveRoom' });
+      await other.next((m) => m.t === 'leftRoom');
+    }
+    assert.equal(other.inbox.filter((m) => m.t === 'missed').length, 1);
+    await Promise.all([host.close(), back.close(), other.close()]);
+  }
+});
+
+test('one address cannot fill a room with the places of players who came and went', async (t) => {
+  const { port } = await withServer(t, { trustProxy: true, maxPerIp: 2 }), from = (ip) => connect(port, { 'cf-connecting-ip': ip });
+  const host = await from('1.1.1.1');
+  host.send({ t: 'createRoom', key: 'h', mutators: { maxPlayers: 4 } });
+  const { code } = (await host.next(isRoomJoined)).room;
+  for (const key of ['x1', 'x2', 'x3']) {
+    const x = await from('2.2.2.2');
+    x.send({ t: 'joinRoom', code, key });
+    await x.next(isRoomJoined);
+    const gone = host.next((m) => isLobby(m) && m.info.players === 1, `${key} to drop`);
+    await x.close();
+    await gone;
+  }
+  const friend = await from('3.3.3.3');
+  friend.send({ t: 'joinRoom', code, key: 'f' });
+  assert.equal((await friend.next((m) => isRoomJoined(m) || isDenied(m))).t, 'roomJoined');
+  await Promise.all([host.close(), friend.close()]);
+});
+
+test('asking a locked room in without a passcode is not a wrong guess', async (t) => {
+  const { port } = await withServer(t);
+  const a = await connect(port), b = await connect(port);
+  a.send({ t: 'createRoom', key: 'a', passcode: 'secret' });
+  const { code } = (await a.next(isRoomJoined)).room, ask = { t: 'joinRoom', key: 'b', code };
+  for (const passcode of ['', undefined, '', undefined, '', 'wrong', 'wrong', 'wrong', 'wrong']) {
+    b.send({ ...ask, passcode });
+    assert.equal((await b.next(isDenied)).why, 'passcode');
+  }
+  b.send({ ...ask, passcode: 'secret' });
+  await b.next(isRoomJoined);
+  await Promise.all([a.close(), b.close()]);
+});
+
+test('a room of one stands still while its player is away, and is theirs again with the same key', async (t) => {
+  const { port } = await withServer(t, { grace: 5 });
+  const a = await connect(port);
+  a.send({ t: 'startScenario', id: 'tutorial', key: 'a' });
+  const { room } = await a.next(isRoomJoined), { slot } = await a.first(isJoined);
+  const { match } = await a.first((m) => isLobby(m) && m.info?.code === room.code && m.match);
+  a.send({ t: 'pause' });
+  const { s } = await a.next((m) => isState(m) && m.paused);
+  await a.close();
+  await new Promise((r) => setTimeout(r, 300));
+  const b = await connect(port);
+  b.send({ t: 'join', slot, key: 'a', match, code: room.code });
+  assert.equal((await b.next(isJoined)).slot, slot);
+  const back = await b.next((m) => isState(m) && m.s.scenario === 'tutorial');
+  assert.deepEqual([back.paused, back.s.t], [true, s.t]);
+  await b.close();
+});
+
 test('a forged challenge is read by the server from its code, played solo and never ranked', async (t) => {
   let match;
   const { port } = await withServer(t, { newGame: (seed, opts) => (match = createGame(seed, opts)) });
@@ -1584,6 +2077,15 @@ test('a Daily Run is ranked and the board is written to disk atomically, survive
   await c.next((m) => isState(m) && m.s.phase === 'over' && m.s.daily === date, 'the easy run to end');
   assert.deepEqual((await getJson(easy.port, `/api/leaderboard?board=${board}`)).body.entries, []);
   await c.close();
+
+  // Nor is a Citadel, which has one team. Another map cannot be asked for.
+  const lone = await withServer(t, { newGame: (seed, opts) => { const g = createGame(seed, opts); g.teams[0].ember.hp = 0; return g; } });
+  const d = await connect(lone.port);
+  d.send({ t: 'join', slot: 0, daily: date, citadel: true, map: 'caldera', mutators: { map: 'caldera' } });
+  const { s: day } = await d.next((m) => isState(m) && m.s.phase === 'over' && m.s.daily === date, 'the Citadel to end');
+  assert.equal(day.map, createGame(1).map, 'the day has one map');
+  assert.deepEqual((await getJson(lone.port, `/api/leaderboard?board=${board}`)).body.entries, []);
+  await d.close();
 
   const second = await withServer(t, { leaderboardPath: path });
   const loaded = await getJson(second.port, `/api/leaderboard?board=${board}`);
@@ -1777,7 +2279,47 @@ test('whoever is in the room without a seat when a draft starts gets a bot\'s se
   const seats = [(await watcher.first(isJoined, 'the watcher\'s seat')).slot, (await cut.first((m) => isJoined(m) && m.slot < TEAM_SIZE, 'the cut player\'s seat')).slot];
   assert.deepEqual(seats.map((slot) => slot > 0 && slot < TEAM_SIZE), [true, true], String(seats));
   assert.notEqual(seats[0], seats[1]);
+  await host.first((m) => isLobby(m) && m.running && m.drafted, 'the lobby says that the match began with a draft');
+  const off = host.next((m) => isLobby(m) && !m.info.mutators.draftPick, 'Draft switched off');
+  host.send({ t: 'roomConfig', mutators: { draftPick: false } });
+  assert.equal((await off).drafted, true, 'which is for the next match');
   await Promise.all([host.close(), watcher.close(), cut.close()]);
+});
+
+test('a match that began without a draft is not drafted, though the host ticks Draft while it runs', async (t) => {
+  const { port } = await withServer(t);
+  const host = await connect(port);
+  host.send({ t: 'createRoom', key: 'h' });
+  await host.next(isRoomJoined);
+  host.send({ t: 'join', slot: 0 });
+  await host.first((m) => isLobby(m) && m.running && m.info, 'the match');
+  const on = host.next((m) => isLobby(m) && m.info?.mutators.draftPick, 'Draft switched on');
+  host.send({ t: 'roomConfig', mutators: { draftPick: true } });
+  const { running, drafted } = await on;
+  assert.deepEqual([running, drafted], [true, false]);
+  await host.close();
+});
+
+test('a player back in a room whose draft was switched off meanwhile starts no match', async (t) => {
+  const games = [], { port } = await withServer(t, { newGame: (seed, opts) => (games.push(1), createGame(seed, opts)) });
+  const host = await connect(port), guest = await connect(port);
+  host.send({ t: 'createRoom', key: 'h', mutators: { draftPick: true } });
+  const { code } = (await host.next(isRoomJoined)).room;
+  const sat = guest.first((m) => isLobby(m) && m.seat === 1, 'the seat');
+  guest.send({ t: 'join', slot: 1, code, key: 'g' });
+  await sat;
+  const gone = host.next((m) => isLobby(m) && m.away.includes(1), 'the drop');
+  await guest.close();
+  await gone;
+  host.send({ t: 'roomConfig', mutators: { draftPick: false } });
+  await host.next((m) => isLobby(m) && !m.info.mutators.draftPick, 'no draft');
+  const before = games.length, back = await connect(port);
+  back.send({ t: 'join', slot: 1, code, key: 'g', match: '' });
+  await back.next(isRoomJoined);
+  back.send({ t: 'listRooms' });
+  await back.next((m) => m.t === 'rooms');
+  assert.equal(games.length, before);
+  await Promise.all([host.close(), back.close()]);
 });
 
 test('a draft goes on past a dropped player, a late joiner gets a seat after it, and a rematch drafts again', async (t) => {
@@ -1815,9 +2357,92 @@ test('a draft goes on past a dropped player, a late joiner gets a seat after it,
   assert.equal(Math.floor(slot / TEAM_SIZE), 1, 'on a team with the fewest players');
   await host.first((m) => isState(m) && m.s.phase === 'over', 'the first match to end');
 
-  host.send({ t: 'rematchVote' });
-  const again = host.next((m) => m.t === 'draft' && m.view?.phase === 'map', 'a new draft');
   late.send({ t: 'rematchVote' });
-  await again;
-  await Promise.all([host.close(), late.close()]);
+  await late.next((m) => isLobby(m) && m.info.rematch.votes === 1, 'the vote');
+  const again = late.next((m) => m.t === 'draft' && m.view?.phase === 'map', 'a new draft');
+  await host.close();
+  assert.deepEqual(Object.keys((await again).view.players), [String(slot)], 'the player whose line dropped is not in it');
+  await late.close();
+});
+
+test('a player away as the draft starts is not in it, and has their old seat after it', async (t) => {
+  const { port } = await withServer(t), host = await connect(port), guest = await connect(port);
+  host.send({ t: 'createRoom', key: 'h', mutators: { draftPick: true } });
+  const { code } = (await host.next(isRoomJoined)).room;
+  guest.send({ t: 'joinRoom', code, key: 'g' });
+  await guest.next(isRoomJoined);
+  for (const [c, slot] of [[host, 0], [guest, 1]]) {
+    const told = c.next((m) => isLobby(m) && m.seat === slot, `seat ${slot}`);
+    c.send({ t: 'join', slot });
+    await told;
+  }
+  const gone = host.next((m) => isLobby(m) && m.away.includes(1), 'the drop');
+  await guest.close();
+  await gone;
+  host.send({ t: 'startDraft' });
+  await host.first((m) => m.t === 'draft' && m.view?.phase === 'map', 'the vote');
+  const back = await connect(port);
+  back.send({ t: 'join', slot: 1, code, key: 'g', match: '' });
+  await back.first((m) => m.t === 'draft' && m.view?.you === -1, 'a watcher\'s view');
+  host.send({ t: 'draft', action: 'vote', map: 0 });
+  for (const [ban, kind] of [[true, 'loom'], [false, 'cinder']]) {
+    await host.first((m) => m.t === 'draft' && m.view?.turn && !!m.view.turn.ban === ban && m.view.turn.slot === 0, kind);
+    host.send({ t: 'draft', action: 'lock', kind });
+  }
+  assert.equal((await back.first(isJoined, 'the seat')).slot, 1);
+  await Promise.all([host.close(), back.close()]);
+});
+
+test('once the open match is over, whoever takes a seat starts the next one with their own modes', async (t) => {
+  const games = [], { port } = await withServer(t, { newGame: (...a) => (games.push(createGame(...a)), games.at(-1)) });
+  const a = await connect(port), b = await connect(port), c = await connect(port);
+  const main = async () => (await getJson(port, '/api/rooms')).body.rooms.map((r) => [r.status, r.mutators.map])[0];
+  assert.deepEqual(await main(), ['lobby', ''], 'no map before a match');
+  a.send({ t: 'join', slot: 0, key: 'a', map: 'spire' });
+  await a.next(isJoined);
+  assert.deepEqual(await main(), ['playing', 'spire']);
+  const { match, over } = await b.first((m) => isLobby(m) && m.running);
+  assert.equal(over, false);
+  const told = b.next((m) => isLobby(m) && m.over, 'the end');
+  for (const T of games[0].teams) T.ember.hp = 0;
+  assert.deepEqual((await told).out, [false, false, false]);
+  assert.deepEqual(await main(), ['lobby', '']);
+  await a.close();
+  c.send({ t: 'join', slot: 0, key: 'a', match }); // a dropped line comes back to the end screen
+  await c.next(isJoined);
+  assert.equal(games.length, 1);
+  b.send({ t: 'join', slot: 1, endless: true, map: 'ruin' });
+  await b.next(isJoined);
+  assert.deepEqual([games.length, games[1].endless, games[1].map], [2, true, 'ruin']);
+  await Promise.all([b.close(), c.close()]);
+});
+
+test('the room list counts the place kept for a dropped player', async (t) => {
+  const { port } = await withServer(t), host = await connect(port), guest = await connect(port);
+  host.send({ t: 'createRoom', key: 'h', mutators: { maxPlayers: 2 } });
+  const { code } = (await host.next(isRoomJoined)).room;
+  guest.send({ t: 'joinRoom', code, key: 'g' });
+  await guest.next(isRoomJoined);
+  const drop = host.next((m) => isLobby(m) && m.info.players === 1, 'the drop');
+  await guest.close();
+  await drop;
+  const row = async () => (await getJson(port, '/api/rooms')).body.rooms.find((r) => r.code === code);
+  assert.equal((await row()).players, 2);
+  await host.close();
+});
+
+test('Random picks a map for every open match, and a join that names none keeps the first', async (t) => {
+  for (const map of ['', undefined]) {
+    const games = [];
+    const { port } = await withServer(t, { seed: 8, newGame: (seed, opts) => (games.push(createGame(seed, opts)), games.at(-1)) });
+    const c = await connect(port);
+    c.send({ t: 'join', slot: 0, map });
+    await c.next(isState, 'the match');
+    for (const T of games[0].teams) T.ember.hp = 0;
+    await c.next((m) => isState(m) && m.s.phase === 'over', 'its end');
+    c.send({ t: 'restart' });
+    await c.next((m) => isState(m) && m.s.phase === 'day', 'the next match');
+    await c.close();
+    assert.equal(games[0].map === games[1].map, map === undefined, games.map((g) => g.map).join());
+  }
 });

@@ -27,7 +27,10 @@ function clearedNight(s) {
 
 // The caller carries nextProgress from observation to observation. Record
 // achievements even out of order so the player can learn while exploring.
-function observeTutorial(s, slot, past) {
+// orders: the structures this player has ordered (the build predictor's list).
+// A structure is theirs when it stands where they ordered it and `by` names them:
+// a teammate may have been first to build the same thing in the same cell.
+function observeTutorial(s, slot, past, orders = []) {
   const h = s?.heroes?.[slot];
   if (!h) return { ...past };
   const team = s.teams?.[h.team];
@@ -36,22 +39,24 @@ function observeTutorial(s, slot, past) {
   const sprinted = past.sprinted || h.sprint > 0 || h.sprintCd > 0;
   const moved = past.moved || distance(h, origin) >= 32 || stats.distance >= 32;
   const scavenged = past.scavenged || stats.scavenged > 0 || stats.scrap > 0;
-  const built = past.built || stats.builds > 0 || (s.structs ?? []).some(st =>
-    st.team === h.team && !st.dead && !(st.ttl > 0) &&
-    (st.owner == null ? distance(st, h) <= sim.BUILD_RANGE + 16 : st.owner === slot));
+  const built = past.built || orders.some(o => (o.tier ?? 1) === 1 && (s.structs ?? []).some(st =>
+    st.by === slot && !st.dead && st.type === o.type && st.cx === o.cx && st.cy === o.cy));
   const drafted = past.drafted || h.relics?.length > 0;
-  const captured = past.captured || team?.coreBuff > 0 || stats.captures > 0 || inContest(s, h);
+  const captured = past.captured || stats.captures > 0 || inContest(s, h); // never the team's Blessing: a bot may have won that
   const survived = !!(past.survived || (hasEmber(team) && clearedNight(s) >= 1));
   return { slot, origin, moved, sprinted, scavenged, built, drafted, captured, survived };
 }
 
+// hint: what to do, as one line, or { keys, touch, pad } where the three play it differently.
 function lesson(index, id, title, objective, hint, icon, test) {
+  const hints = typeof hint === 'string' ? { keys: hint } : hint;
   return Object.freeze({
     id,
     index,
     title,
     objective,
-    hint,
+    hint: hints.keys,
+    hints,
     icon,
     check(state, slot, progress = {}) {
       return !!test(observeTutorial(state, slot, progress));
@@ -63,14 +68,22 @@ export const TUTORIAL_STEPS = Object.freeze([
   lesson(
     0, 'move_sprint', 'Get moving',
     'Move away from your starting point and sprint.',
-    'Use WASD to move. Trigger Sprint while heading toward a wreck.',
+    {
+      keys: 'Use WASD to move. Sprint toward a wreck with Shift. Enter: the buttons below. Escape: back.',
+      touch: 'Drag anywhere to move. Tap Shift to sprint toward a wreck.',
+      pad: 'Use the left stick to move. Sprint toward a wreck with the left trigger. Y: the buttons below. B: back.',
+    },
     'sprint',
     p => p.moved && p.sprinted,
   ),
   lesson(
     1, 'scavenge_build', 'From scrap to shelter',
     'Salvage a wreck and build a permanent defense.',
-    'Stand by a wreck and hold F until the bar fills. Place a Wall nearby.',
+    {
+      keys: 'Stand by a wreck and hold F until the ring fills, then place a Wall near your Ember. Only the hero who fills it first is paid, so be quick.',
+      touch: 'Stand by a wreck until the ring fills, then drag a Wall near your Ember, or tap Auto-build. Only the hero who fills it first is paid, so be quick.',
+      pad: 'Stand by a wreck and hold X until the ring fills. Then D-pad up picks a piece, and A places it near your Ember. Only the hero who fills it first is paid, so be quick.',
+    },
     'wall',
     p => p.scavenged && p.built,
   ),
@@ -84,7 +97,7 @@ export const TUTORIAL_STEPS = Object.freeze([
   lesson(
     3, 'capture_core', 'Hold the center',
     'Capture the Core or contest its ring.',
-    'Enter the glowing circle. Bring allies to outnumber the other teams.',
+    'Enter the glowing circle. Stay inside until the Core is yours.',
     'core',
     p => p.captured,
   ),
@@ -114,7 +127,10 @@ function tutorialGuide(s, slot, step, progress) {
       };
     case 'scavenge_build': {
       if (progress.scavenged) {
-        return { action: 'build', progress: 0.5, target: point(home) };
+        return {
+          action: 'build', progress: 0.5, target: point(home),
+          hint: 'Your salvage is done. Still missing: a defense you place yourself, such as a Wall near your Ember.',
+        };
       }
       const wrecks = (s.wrecks ?? []).filter(w => !w.dead);
       wrecks.sort((a, b) => distance(a, h) - distance(b, h) ||
@@ -124,6 +140,9 @@ function tutorialGuide(s, slot, step, progress) {
         action: 'scavenge',
         progress: (Number(progress.built) + channel) / 2,
         target: point(wrecks[0]),
+        hint: !wrecks.length ? 'No wrecks are left right now. More come at dawn: salvage one yourself.'
+          : progress.built ? 'Your defense is done. Still missing: a salvage of your own. If a teammate empties a wreck first, go to another one.'
+            : undefined,
       };
     }
     case 'relic_draft':
@@ -137,6 +156,7 @@ function tutorialGuide(s, slot, step, progress) {
         action: s.core ? 'contest' : 'wait_for_core',
         progress: 0,
         target: point(s.core),
+        hint: s.core ? undefined : 'No Core stands right now. One rises early on every second day, from Day 2 on.',
       };
     case 'survive_night':
       return {
@@ -147,11 +167,13 @@ function tutorialGuide(s, slot, step, progress) {
   }
 }
 
-export function evaluateTutorial(state, slot, progress = {}) {
+/** device: 'keys', 'touch' or 'pad', for the hints' words. */
+export function evaluateTutorial(state, slot, progress = {}, orders = [], device = 'keys') {
   const prior = progress?.slot === slot || progress?.slot == null ? progress ?? {} : {};
-  const nextProgress = observeTutorial(state, slot, prior);
+  const nextProgress = observeTutorial(state, slot, prior, orders);
   const steps = TUTORIAL_STEPS.map(step => ({
     ...step,
+    hint: step.hints[device] ?? step.hint,
     completed: step.check(state, slot, nextProgress),
   }));
   const totalSteps = steps.length;
@@ -703,7 +725,7 @@ export const SCENARIOS = Object.freeze({
     name: 'Boss Rush',
     role: 'anvil',
     diff: 'hard',
-    desc: 'Fight the Colossus, Matriarch and Sovereign in rotation.',
+    desc: 'Face a different Boss every night, all seven in turn.',
     rules: ['Start before Night 5', 'One boss every night', 'Six seconds to rebuild'],
     medals: { bronze: 1, silver: 3, gold: 5 },
     metric: 'bosses',
@@ -1008,7 +1030,7 @@ function resultFor(def, value) {
     medal,
     passed: medal !== 'none',
     nextTarget,
-    summary: value + ' ' + label + ' · ' + medal,
+    summary: value + ' ' + label + ' · ' + (medal === 'none' ? 'no medal this time' : medal + ' medal'),
   };
 }
 
@@ -1030,19 +1052,25 @@ function bestOf(id, row = {}) {
 
 export function createScenarioStore(storage = null, { key = 'emberhold-scenarios-v1' } = {}) {
   let rows = {};
-  try {
-    const json = storage?.getItem(key);
-    if (json && json.length < 65536) {
-      const parsed = JSON.parse(json);
-      if (object(parsed)) {
-        for (const id of SCENARIO_IDS) {
-          if (Object.hasOwn(parsed, id)) rows[id] = bestOf(id, parsed[id]);
+  /** Another tab may have written since: the higher of what is stored and what we hold. */
+  function sync() {
+    try {
+      const json = storage?.getItem(key);
+      if (json && json.length < 65536) {
+        const parsed = JSON.parse(json);
+        if (object(parsed)) {
+          for (const id of SCENARIO_IDS) {
+            if (!Object.hasOwn(parsed, id)) continue;
+            const disk = bestOf(id, parsed[id]), own = bestOf(id, rows[id]);
+            rows[id] = bestOf(id, Object.fromEntries(['attempts', 'completions', 'bestMetric'].map((k) => [k, Math.max(disk[k], own[k])])));
+          }
         }
       }
+    } catch {
+      // Disabled storage and broken JSON add nothing to the scorecard.
     }
-  } catch {
-    // Disabled storage and broken JSON both start with an empty scorecard.
   }
+  sync();
 
   function persist() {
     if (!storage) return true;
@@ -1064,6 +1092,7 @@ export function createScenarioStore(storage = null, { key = 'emberhold-scenarios
     const def = scenarioFor(id);
     if (!def || !object(result) || (result.id != null && result.id !== id)) return null;
     if (!Number.isSafeInteger(result.value) || result.value < 0) return null;
+    sync();
     const old = get(id);
     const passed = resultFor(def, result.value).passed;
     rows[id] = bestOf(id, {
@@ -1422,7 +1451,10 @@ function resetCooldowns(h) {
 function setEclipse(s, params) {
   const kind = params.eclipse === undefined ? params.kind ?? null : params.eclipse;
   if (kind !== null && !sim.ECLIPSE_IDS.includes(kind)) return failure('invalid_eclipse');
-  s.eclipse = kind;
+  const solar = kind === 'solar_flare'; // the one that comes by day
+  if (solar && s.phase !== 'day') return failure('not_day');
+  s.solar = solar || undefined;
+  s.eclipse = solar ? null : kind;
   return success({ eclipse: kind });
 }
 

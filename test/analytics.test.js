@@ -53,6 +53,8 @@ test('computeMatchAwards: each award goes to the hero best at it, with the full 
   assert.equal(award(awards, 'guardian_angel').slot, 7);
   assert.equal(award(awards, 'scrap_baron').slot, 13);
   assert.equal(award(awards, 'relic_master').slot, 11);
+  s.heroes[11].relics = ['magnet'];
+  assert.equal(award(computeMatchAwards({ ...s, heroes: [s.heroes[11]] }, { waves: [] }), 'relic_master').label, '1 Relic, 0 Duos');
   assert.equal(award(awards, 'sharpshooter').slot, 6); // 24 a shot beats 10
   assert.ok(award(awards, 'team_mvp'));
   assert.equal(award(awards, 'boss_slayer'), undefined, 'no boss night, no Boss Slayer');
@@ -277,6 +279,11 @@ test('buildMatchInsights: one payload with MVP, grade, awards, hotspots, economy
   assert.match(out.lines[0], /^Cog \(Engineer\) graded [SABC]/);
   assert.ok(out.lines.some((l) => /Your awards: .*Scrap Baron/.test(l)));
   assert.ok(out.lines.some((l) => /Most downs came in Azure Perimeter \(100%\)/.test(l)));
+});
+
+test('buildMatchInsights: the first day is not counted as a wave', () => {
+  const line = (...nums) => buildMatchInsights(match(), { waves: nums.map((wave) => ({ wave, scrapEarned: 10, teamDmg: 10, emberHpPct: 1 })) }, 3).lines.find((l) => l.includes(' Scrap'));
+  assert.deepEqual([line(0, 1, 2), line(0, 1), line(0)], ['30 Scrap over 2 waves, 1 damage for each Scrap.', '20 Scrap over 1 wave, 1 damage for each Scrap.', '10 Scrap, 1 damage for each Scrap.']);
 });
 
 test('buildMatchInsights: survives an empty match and a slot with no hero', () => {

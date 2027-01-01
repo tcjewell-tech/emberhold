@@ -1246,3 +1246,36 @@ test('Thaw: bot-only play stays sane and deterministic on its maps, under its Ec
   }
   for (const id of ['warden_husk', 'obelisk_bearer', 'tetherer']) assert.ok(walkers.has(id), id + ' walked');
 });
+
+test('two Cog bots beside a human leave the reserve alone', () => {
+  const g = S.createGame(1, { heroChoices: { 0: { kind: 'cog' } } });
+  g.teams[0].scrap = RESERVE + 30;
+  for (let n = 0; n < 8; n++) S.step(g, [0, COG].map((i) => [i, botInput(g, i, true, RESERVE)]).reduce((all, [i, input]) => ({ ...all, [i]: input }), {}), DT);
+  assert.equal(g.teams[0].scrap, RESERVE);
+  assert.deepEqual(g.structs.map((st) => [st.type, st.tier]), [['turret', undefined]], 'one Turret, and no second order on its cell');
+});
+
+test('called to raid a bare Ember, a bot with a short gun walks up until it can hit it', () => {
+  for (const kind of ['cog', 'forge', 'cinder', 'bramble', 'loom', 'anvil']) {
+    const g = S.createGame(1, { heroChoices: { [DART]: { kind } } }), h = g.heroes[DART], em = g.teams[1].ember;
+    for (const o of g.heroes) if (o !== h) place(o, o.team ? 300 : 340, 300);
+    place(h, em.x - 600, em.y);
+    g.wrecks = [];
+    for (let n = 0; n < 60 * 7; n++) {
+      if (n % 60 === 0) g.teams[0].ping = { kind: 'raid', ttl: 8, by: PATCH };
+      S.step(g, { [DART]: botInput(g, DART) }, DT);
+    }
+    assert.ok(em.hp < em.max, `${kind} stands at ${Math.round(gap(h, em))}`);
+  }
+});
+
+test('a Kestrel bot shoots a rival in brush as far off as High Ground shows it', () => {
+  const g = S.createGame(1, { map: 'spire', heroChoices: { [DART]: { kind: 'kestrel' } } }), h = g.heroes[DART], foe = g.heroes[AZURE + DART];
+  const brush = S.mapTerrain(g).brush[0];
+  for (const o of g.heroes) if (o !== h && o !== foe) place(o, 300, 300);
+  place(foe, brush.x, brush.y);
+  place(h, brush.x - 140, brush.y);
+  assert.ok(S.visible(g, h, foe, 470) && botInput(g, DART).fire);
+  h.kind = 'dart';
+  assert.ok(!S.visible(g, h, foe, 460) && !botInput(g, DART).fire, 'nobody else sees that far in');
+});

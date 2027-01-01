@@ -105,10 +105,11 @@ export function forgeOpts(def, pick) {
   return { scenario: 'forge', forge: sanitizeForge(def), ...(pick && { pick: { kind: pick.kind, aspect: pick.aspect ?? 0 } }) };
 }
 
-/** Bronze at the goal, silver half as far again, gold twice as far. */
+/** Bronze at the goal, silver half as far again, gold twice as far, and always past silver. */
 export function forgeMedals(def) {
   const n = sanitizeForge(def).target;
-  return { bronze: n, silver: n + Math.ceil(n / 2), gold: n * 2 };
+  const silver = n + Math.ceil(n / 2);
+  return { bronze: n, silver, gold: Math.max(n * 2, silver + 1) };
 }
 
 const amount = (n, goal) => `${n} ${n === 1 ? FORGE_GOALS[goal].one : FORGE_GOALS[goal].many}`;
@@ -133,12 +134,21 @@ export function forgeSummary(raw) {
 /** The player's best on each code, kept in this browser. The newest fifty. */
 export function createForgeStore(storage = null, { key = 'emberhold-forge-v1' } = {}) {
   let rows = [];
-  try {
-    const parsed = JSON.parse(storage?.getItem(key) ?? '[]');
-    if (Array.isArray(parsed)) rows = parsed.filter(r => typeof r?.code === 'string' && Number.isSafeInteger(r.best)).slice(0, STORE_CAP);
-  } catch {
-    // Disabled storage and broken JSON both start empty.
+  /** Another tab may have written since: its rows first, as the newer, each with the higher best, then those only we hold. */
+  function sync() {
+    try {
+      const parsed = JSON.parse(storage?.getItem(key) ?? '[]');
+      if (!Array.isArray(parsed)) return;
+      const disk = parsed.filter(r => typeof r?.code === 'string' && Number.isSafeInteger(r.best));
+      rows = [
+        ...disk.map(r => ({ ...r, best: Math.max(r.best, rows.find(o => o.code === r.code)?.best ?? 0) })),
+        ...rows.filter(r => !disk.some(o => o.code === r.code)),
+      ].slice(0, STORE_CAP);
+    } catch {
+      // Disabled storage and broken JSON add nothing.
+    }
   }
+  sync();
   const medalOf = (code, best) => {
     const decoded = decodeForge(code);
     if (!decoded.ok) return 'none';
@@ -150,6 +160,7 @@ export function createForgeStore(storage = null, { key = 'emberhold-forge-v1' } 
   }
   function record(code, value) {
     if (!decodeForge(code).ok || !Number.isSafeInteger(value) || value < 0) return null;
+    sync();
     const best = Math.max(value, get(code)?.best ?? 0);
     rows = [{ code, best }, ...rows.filter(r => r.code !== code)].slice(0, STORE_CAP);
     try {

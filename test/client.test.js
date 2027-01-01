@@ -127,13 +127,13 @@ test('the page has the trophy, pause, mode and end-screen pieces, and the client
   assert.ok(page.includes(`Trophies 0/${ACHIEVEMENTS.length}`), 'the trophy button starts at none of them all');
   assert.ok(page.indexOf('id="end"') < page.indexOf('id="corner"') && page.indexOf('id="scores"') < page.indexOf('id="corner"'), 'the corner comes after the sheets that hide it (a sibling rule)');
   for (const file of ['achievements.js', 'gamepad.js', 'telemetry.js']) assert.ok(client.includes(`from './${file}'`), `client.js does not import ${file}`);
-  for (const made of ['const trophies = createAchievementStore()', 'const telemetry = createRunTelemetry()', 'const gamepad = createGamepad()']) assert.ok(client.includes(made), made);
+  for (const made of ['const trophies = createAchievementStore(undefined, ', 'const telemetry = createRunTelemetry()', 'const gamepad = createGamepad()']) assert.ok(client.includes(made), made);
   assert.ok(client.includes("e.code === 'KeyU'") && client.includes("e.code === 'KeyP'"), 'U opens the Codex and P pauses');
   assert.ok(client.includes("send({ t: 'pause' })") && server.includes("m.t === 'pause'"), 'the pause order is sent and read');
   assert.ok(client.includes('sound.pauseMusic(') && client.includes('gamepad.poll(now)'), 'a pause stops the music, and the controller is read every frame');
   // Trophies and the chart count only the snapshots of a seat the server has confirmed: both calls sit inside that test, and nowhere else.
   const gated = client.slice(client.indexOf('if (slot >= 0 && confirmed)'), client.indexOf('hear(m.s);'));
-  for (const call of ['telemetry.observe(trophySnap, m.s, slot)', 'trophies.observe(trophySnap, m.s, slot, { orders: builder.list(), pinged: localPinged, level: localLevel,']) {
+  for (const call of ['telemetry.observe(trophySnap, m.s, slot)', 'trophies.observe(trophySnap, m.s, slot, { pinged: localPinged, level: localLevel,']) {
     assert.ok(gated.includes(call) && client.split(call).length === 2, `${call} is made once, for a confirmed seat`);
   }
   const join = client.match(/takeSeat\(\{ t: 'join', slot: i, key,([^}]+)\}\)/)[1];
@@ -229,7 +229,7 @@ test('the Core Blessing is fired with, shown and announced; a Scrap drop falls i
   const s = createGame(7), h = s.heroes[0];
   s.teams[h.team].coreBuff = 1;
   assert.equal(heroFireMult(h, s), CORE_BUFF.rate, 'which is the sim\'s, given the match');
-  assert.ok(client.includes('T.coreBuff > 0') && client.includes("el('b', 'buff',") && page.includes('#relicBar .buff {'), 'a gold badge in the player panel while our team is blessed');
+  assert.ok(client.includes('T.coreBuff > 0') && client.includes("el('b', 'buff',") && page.includes('  .buff {'), 'a gold badge in the player panel while our team is blessed');
   assert.ok(client.includes('coreBuff: s.teams[h.team].coreBuff > 0') && client.includes('sprint: mine && fresh(sprintAt)'), 'the hero is drawn blessed, and sprinting from the press');
   assert.match(client, /f\.kind === 'capture'\) say\([^\n]*coreBuff > 0 \? ': Core Blessing until dawn'/, 'the capture is announced with its Blessing');
   assert.ok(client.includes('art.wreck(X(w.x), Y(w.y) - fall, Boolean(w.drop), now)') && client.includes('dropBorn.set(w.id,'), 'a new drop falls in');
@@ -266,7 +266,7 @@ test('a missed draft waits, and past the Relic cap a draft offers Mastery cards 
   }
   assert.ok(client.includes('MASTERY_CHOICES[id]') && page.includes('id="draftTitle"'), 'the cards and the tray title');
   assert.ok(client.includes("'Mastery Draft' : 'Dawn Relic Draft'") && client.includes('h?.pendingDrafts > 0'), 'the title names the kind and the queue');
-  assert.ok(client.includes("`${kind} draft (B)${queued ? ` (+${queued})` : ''}`"), 'the pill names them too');
+  assert.ok(client.includes("`${kind} draft${queued ? ` (+${queued})` : ''}`"), 'the pill names them too');
   assert.ok(client.includes('$(\'rerollBtn\').hidden = Boolean(d.mastery)'), 'a Mastery draft has no reroll');
   assert.ok(client.includes('`${kind}:${d.choices}:${queued}`'), 'the next of two alike drafts still opens deaf to clicks');
   assert.ok(page.includes('Day 1 has none: the first comes after Night 1'), 'hero select says when the first draft comes');
@@ -327,7 +327,7 @@ test('the world is drawn with its map, zones, convoy, links, calls and the Solar
 });
 
 test('the match insights, the trend chart, a blueprint\'s thumbnail and the map\'s air reach the page', () => {
-  assert.ok(client.includes("import { buildMatchInsights } from './analytics.js'") && client.includes('insights: buildMatchInsights(s, report, slot)'), 'the end screen is given the insights');
+  assert.ok(client.includes("import { buildMatchInsights } from './analytics.js'") && client.includes('insights = buildMatchInsights(s, report, slot), mvp = s.heroes[insights.mvp?.slot]') && client.includes('insights: { ...insights, awards:'), 'the end screen is given the insights, and its heading names their MVP');
   assert.ok(client.includes('if (prefs.shake) art.ambient(s.map, W, H, now)'), 'the map\'s air is drawn, and stilled with screen shake');
   assert.match(client, /createBlueprintUI\(\{[^]{0,400}?art: \(c\) => createArt\(c\.getContext\('2d'\)\)/, 'the blueprint cards get an art factory');
   assert.equal((client.match(/art: canvasArt/g) ?? []).length, 3, 'and so do the three timelines: the end screen\'s, an Expedition stage\'s and a mission\'s');
@@ -335,18 +335,21 @@ test('the match insights, the trend chart, a blueprint\'s thumbnail and the map\
 });
 
 test('a dropped line goes back to its room, typing is not playing, and the small review fixes hold', () => {
-  assert.ok(client.includes('const was = room?.code;') && client.includes("send({ t: 'join', slot, key, match: matchId, playerName: playerName(), ...(matchRoom && { code: matchRoom, passcode: roomPass }) });"), 'a reconnect names its match, its player and the room it fell out of, with its passcode');
-  assert.ok(client.includes('if (confirmed) [matchId, matchRoom] = [m.match, m.info?.code];'), 'the match to come back to, and its room, are those we hold a seat in, however often the line drops');
+  assert.ok(client.includes('const was = room?.code;') && client.includes("send({ t: 'join', slot, key, match: matchId, playerName: playerName(), ...(matchRoom && { code: matchRoom, passcode: roomTried = roomPass }) });"), 'a reconnect names its match, its player and the room it fell out of, with its passcode');
+  assert.ok(client.includes('roomTried = message.passcode;') && client.includes('roomTried = run.passcode;'), 'the War Table and the Expedition sheet leave a locked room\'s passcode for the way back');
+  assert.ok(client.includes('const back = seated && !confirmed;') && client.includes('campAsked = back;'), 'a seat asked for and refused is not followed by another one in a different run');
+  assert.ok(client.includes('if (campOutcome) showDebrief(campOutcome, campGains);'), 'an open debrief follows the host\'s crown');
+  assert.ok(/if \(confirmed\) \{\s+\[matchId, matchRoom\] = \[m\.match, m\.info\?\.code\];/.test(client), 'the match to come back to, and its room, are those we hold a seat in, however often the line drops');
   for (const why of ['restarted', 'ended']) assert.match(client, new RegExp(`\\n  ${why}: '[^']+Pick a hero`), `a match that is gone (${why}) is explained, with what to do next`);
-  assert.ok(client.includes("else if (slot < 0 && was && !room) send({ t: 'joinRoom', code: was, key, passcode: roomTried = roomPass"), 'so does one who had not picked a seat');
+  assert.ok(client.includes("else if (slot < 0 && was && !room) send({ ...(spare?.room === was ? { t: 'join', slot: spare.slot, match: '' } : { t: 'joinRoom' }), code: was, key, passcode: roomTried = roomPass"), 'so does one who had not picked a seat, or waits in one for a draft');
   assert.ok(client.includes("roomPass = m.room.locked ? roomTried : ''") && (client.match(/roomPass = '';/g) ?? []).length === 2, 'the passcode is kept only while in a locked room');
-  assert.ok(client.includes('if (slot >= 0 && !confirmed) unseat();'), 'a room that will not have us back sends us to hero select');
+  assert.ok(client.includes('if ((slot >= 0 || kept) && !confirmed) unseat();'), 'a room that will not have us back sends us to hero select');
   assert.ok(client.includes('if (slot >= 0 && !(stood && frozen)) killFeed.observe('), 'the kill feed reads our own running match only');
   assert.ok(client.includes("on?.tagName === 'INPUT' && !/^(checkbox|radio|range|button|submit)$/.test(on.type)"), 'keys typed into a field are the field\'s');
   assert.ok(client.includes('else myPicks = { ...myPicks, [i]: { kind, aspect } }') && client.includes('.filter(([i]) => !m.humans[i])'), 'a hero picked for the open match outlives its lobby messages');
   assert.ok(client.includes('if (!bpStamp) return false;'), 'a long press with nothing armed is left to touch.js as a build press');
   assert.ok(client.includes("const won = r.medal && r.medal !== 'none';"), 'no medal, no Medal sound');
-  assert.ok(client.includes('if (gp.navX || gp.navY || r.confirm) items[r.index]?.focus();'), 'an idle controller leaves the focus alone');
+  assert.ok(client.includes('!(gp.navX || gp.navY || gp.confirm)) return;'), 'an idle controller leaves the focus alone');
   assert.ok(client.includes('if (sig !== tutorialSig) tutorialUI.update(r);'), 'the tutorial panel is rewritten only when it changes');
   assert.ok(!client.includes('copyText'), 'hud.js does the copying and says how it went: the client does not copy a second time');
 });
@@ -359,7 +362,7 @@ test('the music and sound follow the map, the danger and each boss, and world so
 });
 
 test('blueprints, the Replay Theater and scenarios are wired and counted for the trophies', () => {
-  assert.ok(client.includes("e.code === 'KeyK'") && page.includes('Blueprints (K)'), 'K opens the blueprint library');
+  assert.ok(client.includes("e.code === 'KeyK'") && page.includes('Blueprints<span class="keyhint"> (K)</span>'), 'K opens the blueprint library');
   assert.ok(client.includes("trophies.recordExternal('blueprint_stamp')") && client.includes('bpQueue.enqueue(plan.orders)'), 'a stamp queues its pieces and counts');
   assert.ok(client.includes('createReplayPlayer(replay, { createGameFn: createGame, stepFn: step })'), 'a replay is played through the sim itself');
   assert.ok(client.includes("trophies.recordExternal('replay_watch')"), 'watching one counts');
@@ -371,7 +374,7 @@ test('blueprints, the Replay Theater and scenarios are wired and counted for the
 });
 
 test('a controller and a thumb reach the new pieces: Sprint, the ping wheel, scores, blueprints and sheets', () => {
-  for (const wired of ['if (gp.sprint) sprint()', 'if (gp.blueprint)', 'pad?.pingWheel', 'aimWheel(pad.pingVec.dx, pad.pingVec.dy)', 'pad?.scoreboard', 'menuNav.apply(gp)']) assert.ok(client.includes(wired), `the controller: ${wired}`);
+  for (const wired of ['if (gp.sprint) sprint()', 'if (gp.blueprint)', 'pad?.pingWheel', 'aimWheel(pad.pingVec.dx, pad.pingVec.dy)', 'pad?.scoreboard', 'menuStep(items']) assert.ok(client.includes(wired), `the controller: ${wired}`);
   for (const gesture of ['onPingStart:', 'onPingMove:', 'onPingEnd:', 'onBlueprintStamp:', 'onScoreboard:']) assert.ok(client.includes(gesture), `the touch layer: ${gesture}`);
 });
 
@@ -441,7 +444,7 @@ test('on a touch screen the mission strip leaves the build bar clear: goals unde
   assert.ok(page.includes('body.touch #campaignHud { top: 232px; transform: none; }'), 'under the build bar, which is at the top right on touch');
   assert.ok(page.includes('body.touch .campComms { position: fixed; left: var(--s8); top: 184px; width: 216px; }'), 'who is speaking has the free left side, clear of the bar a story scene draws over the top');
   assert.ok(page.includes('body.touch #killFeed { left: var(--s8); right: auto; top: 64px; }'), 'six lines of the feed end above it, and in every other match too it is off the build bar');
-  assert.ok(page.includes('#campaignHud:not([hidden]) ~ #killFeed .killFeed, body.touch .killFeed { justify-items: start; text-align: left; }'), 'its lines start at the left edge');
+  assert.ok(page.includes('#campaignHud:not([hidden]) ~ #killFeed .killFeed, #sandboxDrawer:not([hidden]) ~ #killFeed .killFeed, body.touch .killFeed { justify-items: start; text-align: left; }'), 'its lines start at the left edge');
   const short = page.slice(page.indexOf('@media (max-height: 520px) {'));
   assert.ok(short.slice(0, 1200).includes('.campHud .campObj.optional { display: none; }'), 'a phone on its side has no room for the bonus goals');
 });
@@ -484,7 +487,7 @@ test('lore fragments are drawn, heard and mapped, and the Codex reads the Chroni
   assert.ok(client.includes("lore: 'Lore'") && /\blore: \{[^}]*jolt: 0[^}]*\}/.test(client), 'a fragment taken has its sound and its sparks, with no jolt');
   assert.ok(client.includes("boom('lore', f)") && client.includes("popText(f.x, f.y - 44, 'LORE', GOLD, true, 1000)"), 'hear() throws the sparks, and calls out our own pickup');
   const gated = client.slice(client.indexOf('if (slot >= 0 && confirmed)'), client.indexOf('hear(m.s);'));
-  assert.ok(gated.includes('trophies.consumeLore()') && client.split('trophies.consumeLore()').length === 2, 'discoveries are read once, for a confirmed seat');
+  assert.ok(gated.includes('showLore()') && client.split('trophies.consumeLore()').length === 2, 'discoveries are read once, for a confirmed seat');
   const codex = client.slice(client.indexOf('function showCodex('), client.indexOf("$('achBtn').onclick"));
   for (const piece of ['codexView', 'LORE_CATEGORIES.map', 'LORE_CATEGORY_LABELS[id]', 't.loreCount', 't.loreTotal', "'loreGrid'", 'loreCard', "'loreBody'"]) assert.ok(codex.includes(piece), `showCodex has ${piece}`);
   const help = client.slice(client.indexOf('function showHelp('), client.indexOf("$('helpOpen').onclick"));
@@ -533,7 +536,7 @@ test('icons, manifest, social metadata, banners and splash art exist with declar
 test('the campaign wiring: packs before the auto-join, the next mission from the save, and a refusal in words', () => {
   const join = client.slice(client.indexOf('room?.campaign && slot < 0 && m.running'), client.indexOf("m.t === 'joined'"));
   assert.match(join, /campAsked = true;\s+campaignPacks\(\)\.then\([\s\S]*ws\.readyState !== 1[\s\S]*slot >= 0\) return;[\s\S]*t: 'join'/);
-  assert.match(client, /campaignStore\.launch\(nextMissionId\(campOutcome\?\.missionId\)\)/);
+  assert.match(client, /campaignStore\.launch\(nextMissionId\(campOutcome\?\.missionId\), \{ maxPlayers: room\.maxPlayers \}\)/);
   const denials = /const LAUNCH_DENIALS = \[(.*?)\]/.exec(client)[1].match(/\w+/g);
   assert.ok(denials.includes('rooms'));
   for (const why of denials) assert.ok(Object.hasOwn(CAMPAIGN_NOTES, why), `no words for ${why}`);
@@ -559,15 +562,16 @@ test('the Thaw\'s maps, bosses, effects and Trio Resonances reach the screen', a
   }
   const wind = client.match(/const WINDUP = \{([^\n]+)\};/)[1];
   assert.ok(BOSS_IDS.includes('chorus') && wind.includes('chorus: [null,') && wind.includes("hollow_star: ['beam', 0"), 'the Chorus has no countdown on the wire; the Hollow Star charges a beam');
-  assert.ok(client.includes('computeTrioResonances(h).active.map(trioBadge)') && client.includes('trioCrestIcon(id)') && page.includes('canvas.trioCrest'), 'the crest is on the Relic bar');
+  assert.ok(client.includes('trioOf(h).active.map(trioBadge)') && client.includes('trioCrestIcon(id)') && page.includes('canvas.trioCrest'), 'the crest is on the Relic bar');
   const sounds = client.match(/const FX_SOUND = \{([^}]+)\}/)[1];
   const kinds = [...read('public/sim.js').matchAll(/addFx\(s, '(\w+)'/g)].map((m) => m[1]);
   for (const kind of kinds) assert.ok(new RegExp(`\\b${kind}: '`).test(sounds) || ['fall', 'brood'].includes(kind), `the ${kind} effect makes no sound`);
 });
 
 test('a Bastion Resonance\'s third tier and a Tide Resonance\'s Q are predicted as the sim has them', async () => {
+  const { classicKit } = await import('../public/campaign.js');
   const sim = await import('../public/sim.js');
-  const line = client.match(/const full = ([^;]+);/)[1], full = new Function('nextTier', 'hp', 'h', 'computeTrioResonances', `return ${line};`);
+  const line = client.match(/const full = ([^;]+);/)[1], full = new Function('nextTier', 'hp', 'h', 'trioOf', `return ${line};`);
   const relics = Object.keys(sim.RELICS).filter((id) => sim.computeTrioResonances([id]).counts.bastion && id !== 'fortifier').slice(0, 3);
   const s = sim.createGame(7), h = s.heroes[0], near = [-3, -2, -1, 0, 1, 2, 3];
   Object.assign(h, { relics, empowered: [] });
@@ -580,5 +584,103 @@ test('a Bastion Resonance\'s third tier and a Tide Resonance\'s Q are predicted 
     st.wait = 0;
     assert.equal(full(tier, sim.STRUCTS.turret.hp * mult, h, sim.computeTrioResonances), st.max, `tier ${tier}`);
   }
-  assert.ok(client.includes("relicMult(h, 'overcharge', 0.82) * (computeTrioResonances(h).effects.qHasteMult ?? 1)"));
+  assert.ok(client.includes("relicMult(h, 'overcharge', 0.82) * (trioOf(h).effects.qHasteMult ?? 1)"));
+  // A mission of Book I has no Resonances, for the sim or for what we predict of it.
+  const trioOf = (latest) => new Function('computeTrioResonances', 'classicKit', 'latest', `return ${client.match(/const trioOf = (.+?);/)[1]};`)(sim.computeTrioResonances, classicKit, latest)(h);
+  assert.deepEqual(trioOf(s).active, ['bastion']);
+  assert.deepEqual(trioOf({ campaign: { canonLock: true, missionId: 'c01_landfall' } }).active, []);
+});
+
+test('a Shockwave and a Surge are drawn in the shape the sim hits: an Aspect\'s own lunge, cone and width', async () => {
+  const sim = await import('../public/sim.js'), { createPredictor } = await import('../public/net.js');
+  const src = client.match(/function shaped\(f, s\) \{\r?\n[\s\S]+?\r?\n\}/)[0], shaped = new Function('heroDef', `${src}\nreturn shaped;`)(sim.heroDef);
+  const readies = client.match(/Object\.assign\(me, \{ team: h\.team[^\n]+?\}\);/)[0];
+  for (const [kind, aspect] of [['anvil', 0], ['anvil', 1], ['anvil', 2], ['loom', 0], ['loom', 1]]) {
+    const s = sim.createGame(7), h = s.heroes[0];
+    Object.assign(h, { kind, aspect, x: 1500, y: 1500, aim: 0, qCd: 0 });
+    const me = createPredictor(), from = h.x;
+    me.place(h); // the very first frame: follow has not walked it yet
+    if (kind === 'anvil') { new Function('me', 'h', readies)(me, h); sim.vanguardLunge(s, me, 0, 0); }
+    const foes = [0, 0.5, 0.7, 0.9, 1.1, 3].map((a) => [a, sim.spawnEnemy(s, 'breaker', 1, from + (me.x - from) + Math.cos(a) * 120, 1500 + Math.sin(a) * 120) ?? s.enemies.at(-1)]);
+    for (const [a, e] of foes) Object.assign(e, { x: me.x + Math.cos(a) * 120, y: 1500 + Math.sin(a) * 120, stun: 5, hp: 260 });
+    sim.step(s, s.heroes.map((o) => ({ mx: 0, my: 0, aim: 0, q: o === h })), 1 / 60);
+    assert.ok(Math.abs(me.x - h.x) < 0.01, `${kind} ${aspect}: predicted at ${me.x}, the sim says ${h.x}`);
+    const shot = JSON.parse(sim.snapshot(s)), f = shaped(shot.fx.find((o) => o.owner === 0), shot);
+    for (const [a, e] of foes) assert.equal(e.hp < 260, f.cone === undefined || a <= f.cone / 2, `${kind} ${aspect}: at ${a} rad, drawn ${f.cone} wide`);
+  }
+});
+
+test('a Solar Flare is told on its day, and is over at dusk', () => {
+  const nightEclipse = new Function(`return ${client.match(/const nightEclipse = (.+?);\r?\n/)[1]};`)();
+  assert.equal(nightEclipse({ phase: 'night', eclipse: 'solar_flare' }), null);
+  assert.equal(nightEclipse({ phase: 'night', eclipse: 'iron_tide' }), 'iron_tide');
+  assert.equal(nightEclipse({ phase: 'day', eclipse: null }), null);
+});
+
+test('the night an Ember fell in does not count as held, for any viewer', async () => {
+  const sim = await import('../public/sim.js'), { createExpedition, stagePlan, STAGE_NIGHTS } = await import('../public/expedition.js');
+  const { nightsHeld: held } = await import('../public/telemetry.js');
+  const over = (wave, opts, end) => { // the nights each team's player reads, from the snapshot of a match played to its end by the sim
+    const g = sim.createGame(7, opts);
+    for (const T of g.teams.slice(1)) T.ember.hp = 0;
+    sim.step(g, []);
+    for (let n = 0; n < wave; n++) { sim.startDay(g); sim.startNight(g); }
+    end(g);
+    sim.step(g, []);
+    assert.equal(g.phase, 'over');
+    const shot = JSON.parse(sim.snapshot(g));
+    return [0, 1, 2].map(() => held(shot));
+  };
+  const falls = (g) => { g.teams[0].ember.hp = 0; }, atDawn = (g) => { Object.assign(g, { spawn: [], enemies: [] }); };
+  assert.deepEqual(over(5, { endless: true }, falls), [4, 4, 4], 'the last Ember wins an endless match, and still did not hold its last night');
+  assert.deepEqual(over(1, { endless: true }, falls), [0, 0, 0]);
+  assert.deepEqual(over(5, { endless: true }, (g) => { sim.startDay(g); falls(g); }), [5, 5, 5], 'lost by day: every night so far was held');
+  assert.equal(over(STAGE_NIGHTS, stagePlan(createExpedition({ seed: 5 })).opts, atDawn)[0], STAGE_NIGHTS, 'an Expedition stage is won at dawn, in the tick that ends its last night');
+});
+
+test('the day\'s banner says raid only where a rival can be raided', async () => {
+  const { createGame } = await import('../public/sim.js'), { getMission } = await import('../public/campaign.js');
+  const [, absent, canRaid] = client.match(/const absent = (.+);\r?\n[^]+?const canRaid = (.+);\r?\n/);
+  const raid = new Function('getMission', `const absent = ${absent}; return ${canRaid};`)(getMission), s = createGame(3);
+  assert.equal(raid(s, 0), true);
+  assert.equal(raid({ ...s, pvp: false }, 0), false);
+  assert.equal(raid({ ...s, citadel: true }, 0), false);
+  assert.equal(raid({ ...s, campaign: { team: 0, missionId: 'p2_first_night' } }, 0), false, 'a mission of our team alone');
+  assert.equal(raid({ ...s, campaign: { team: 2, missionId: 'c03_the_mantle' } }, 2), true, 'one with a rival');
+  for (const T of s.teams.slice(1)) T.alive = false;
+  assert.equal(raid(s, 0), false, 'the last Ember of an endless match');
+});
+
+test('on touch a Q is drawn down the aim that goes out with it', () => {
+  const at = client.indexOf('function sendInput('), source = client.slice(at, client.indexOf('\n/**', at));
+  const order = (auto, move) => { // the aim the cast was drawn with, and the one sent
+    const me = { aim: 0, known: false, sent() {} }, seen = [];
+    const names = { slot: 0, paused: false, theater: null, latest: { heroes: [{}] }, moveVec: () => move, cast: () => seen.push(me.aim), me, seq: 0, prefs: {}, targetInRange: () => false,
+      mouse: {}, pad: null, buildType: null, wheel: null, keys: new Set(), $: () => ({}), nearWreck: () => false, touch: { used: true }, botInput: () => auto, firing: false, ws: { readyState: 1 },
+      send: (m) => seen.push(m.aim), timeline: { aimTick: () => 0 } };
+    new Function(...Object.keys(names), `${source}; sendInput({ q: true });`)(...Object.values(names));
+    return seen;
+  };
+  assert.deepEqual(order({ fire: true, aim: -1.5 }, [0, 0]), [-1.5, -1.5], 'its target');
+  assert.deepEqual(order({ fire: false }, [0, 1]), [Math.PI / 2, Math.PI / 2], 'the way it walks');
+});
+
+test('a predicted Ricochet looks for its next target as far as the sim does, empowered too', async () => {
+  const S = await import('../public/sim.js');
+  const range = new Function('sh', 'def', 'h', 'RELICS', 'isEmpowered', `return ${client.match(/const range = (sh\.bounces > .+?);\r?\n/)[1]};`);
+  const bounces = (empowered, gap) => { // does a real shot go on from its first target to one this far behind it?
+    const g = S.createGame(7), [h, first, second] = [g.heroes[1], g.heroes[6], g.heroes[11]];
+    Object.assign(h, { x: 1500, y: 1500, relics: ['ricochet'], empowered: empowered ? ['ricochet'] : [] });
+    g.heroes.forEach((o, i) => o !== h && Object.assign(o, { x: 300, y: 300 + i * 30 }));
+    Object.assign(first, { x: 1560, y: 1500, hp: 5000, max: 5000 });
+    Object.assign(second, { x: 1560 + gap, y: 1500, hp: 5000, max: 5000 });
+    S.step(g, g.heroes.map((o) => ({ mx: 0, my: 0, aim: 0, fire: o === h })), 1 / 60);
+    for (let n = 0; n < 60 && g.shots[0]?.ricochet; n++) S.step(g, [], 1 / 60);
+    return Boolean(g.shots[0] && !g.shots[0].ricochet);
+  };
+  for (const empowered of [false, true]) {
+    const r = range({ bounces: 0 }, {}, { empowered: empowered ? ['ricochet'] : [], relics: ['ricochet'] }, S.RELICS, S.isEmpowered);
+    assert.equal(bounces(empowered, r - 30), true, `empowered ${empowered}: a foe inside ${r}`);
+    assert.equal(bounces(empowered, r + 30), false, `empowered ${empowered}: a foe past ${r}`);
+  }
 });

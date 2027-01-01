@@ -74,7 +74,7 @@ export const CAMPAIGN_FILMS = freeze({
   citadel: freeze({ id: 'citadel', title: 'The Sixteenth Citadel', src: 'citadel.mp4', kind: 'campaign', mission: 'c12_citadel', when: 'end' }),
   sundering: freeze({ id: 'sundering', title: 'The Sundering', src: 'sundering.mp4', kind: 'canon', mission: 'p3_sundering', when: 'end' }),
   nightfall: freeze({ id: 'nightfall', title: 'Nightfall', src: 'nightfall.mp4', kind: 'canon', mission: 'c02_the_count', when: 'start' }),
-  'last-ember': freeze({ id: 'last-ember', title: 'Last Ember', src: 'last-ember.mp4', kind: 'canon', mission: null, when: 'skirmish' }),
+  'last-ember': freeze({ id: 'last-ember', title: 'The Last Ember', src: 'last-ember.mp4', kind: 'canon', mission: null, when: 'skirmish' }),
 });
 
 // ---------------------------------------------------------------- the Hold (War Table upgrades)
@@ -88,7 +88,7 @@ export const HOLD_UPGRADES = freeze([
   U('oiled_chain', 'Oiled Cradle Chain', 'The cradle has 25% more health and rolls 10% faster.', 'p1_cradle', 40, 0, { cradleHp: 0.25, cradleSpeed: 0.1 }),
   U('scrap_cache', 'Banked Scrap', 'Start each mission with 40 more Scrap.', 'p2_first_night', 50, 2, { scrap: 40 }),
   U('seed_oil', 'Seed-oil Ration', 'The Ember holds 200 more health.', 'p3_sundering', 60, 4, { emberHp: 200 }),
-  U('breakwater_blocks', 'Breakwater Blocks', 'Four Walls stand before the hold when a mission starts.', 'c02_the_count', 70, 6, { walls: 4 }),
+  U('breakwater_blocks', 'Breakwater Blocks', 'Up to four Walls stand before the hold when a mission starts, wherever nothing stands yet.', 'c02_the_count', 70, 6, { walls: 4 }),
   U('second_breath', 'Second Breath', 'Heroes start with 30% Ultimate charge.', 'c03_the_mantle', 80, 8, { ult: 30 }),
   U('frost_kale', 'Frost-kale Broth', 'Heroes have 10% more health.', 'c04_blood_moon', 90, 11, { heroHp: 0.1 }),
   U('sea_horn', 'Sea-beast Horn', 'Horn calls carry 12 breaths and can be blown again sooner.', 'c05_wellfire', 90, 13, { hornTtl: 4, hornCd: -4 }),
@@ -178,7 +178,7 @@ const M = (id, title, summary, more) => ({
 });
 
 const PROLOGUE = [
-  M('p1_cradle', 'The Cradle', 'Day 1, 187 D. Ninety-one people carry a fallen star up to the north hearthstone.', {
+  M('p1_cradle', 'The Cradle', 'Day 1. Ninety-one people carry a fallen star up to the north hearthstone.', {
     team: TEAM_AMBER, hero: 0, scrap: 90, salvage: 30, place: 'well', film: { start: 'crossing' }, chapter: 'lore/chapters/06-the-anvil.md',
     bonus: [{ id: 'chain', kind: 'cradle', label: 'Bring the cradle in above 60% health', target: 60 }, falls(3), { id: 'gather', kind: 'scrap', label: 'Gather 40 Scrap on the way', target: 40 }],
     phases: [
@@ -217,7 +217,7 @@ const PROLOGUE = [
 ];
 
 const ACT_1 = [
-  M('c01_landfall', 'Landfall', 'Day 1, 262 D. Wren Odell steps off the boat at the Greenstep, the youngest Keeper by forty years.', {
+  M('c01_landfall', 'Landfall', 'Day 1. Wren Odell steps off the boat at the Greenstep, the youngest Keeper by forty years.', {
     hero: 1, scrap: 100, salvage: 30, place: 'greenstep', records: ['rec_01_fall'], film: { start: 'greenstep' }, chapter: 'lore/chapters/01-landfall.md',
     bonus: [hearth(90), falls(2), { id: 'gather', kind: 'scrap', label: 'Gather 70 Scrap', target: 70 }],
     phases: [
@@ -861,7 +861,7 @@ function runTriggers(ctx) {
 }
 
 function measure(ctx) {
-  const { c, rt, phase, mission } = ctx;
+  const { s, c, rt, phase, mission } = ctx;
   for (const o of [...(phase.objectives ?? []), ...mission.bonus]) {
     const v = c.objectives.find(x => x.id === o.id), guard = GUARDS[o.kind];
     if (!v || (v.done && !guard)) continue;
@@ -872,9 +872,9 @@ function measure(ctx) {
     }
     else {
       v.cur = clamp(cur, 0, v.target);
-      // orElse: 'dusk': an errand of the day. Night comes whether it was done or not; a missed one is only a missed one.
+      // orElse: 'dusk': an errand of the day. Night comes whether it was done or not; a missed one is only a missed one. A phase may also begin after dusk.
       if (v.cur >= v.target - 1e-6) v.done = true;
-      else if (o.orElse === 'dusk' && rt.events.some(e => e.on === 'dusk')) rt.missed[o.id] = true;
+      else if (o.orElse === 'dusk' && s.phase === 'night') rt.missed[o.id] = true;
     }
   }
 }
@@ -884,11 +884,15 @@ function runComms(c, rt, dt) {
   if (!c.comms && rt.queue.length) c.comms = rt.queue.shift();
 }
 
+/** Whether the day waits for the phase. */
+const holdsDay = (s, phase) => s.phase === 'day' && (phase.clock === 'held' || (phase.clock === 'objective' && !!(s.core || s.shrine)));
+
 /** Keep what the phase left behind: its optional objectives, and how the cradle came in. */
 function leavePhase(ctx) {
   const { c, rt, phase } = ctx;
   for (const o of phase.objectives ?? []) {
     const v = c.objectives.find(x => x.id === o.id);
+    if (v.done) v.label = line(o.label, 80); // a count that ran in the label is over
     rt.results.push({ id: o.id, label: v.label, cur: v.cur, target: v.target, done: v.done, optional: o.optional === true || !!o.orElse });
   }
   if (c.cradle) rt.cradleEnd = 100 * c.cradle.hp / c.cradle.max;
@@ -918,6 +922,7 @@ function enterPhase(ctx, index) {
   if (phase.cutscene) ctx.cutscene(phase.cutscene);
   ctx.say(phase.say);
   mission.hooks.onPhase?.(ctx, { phase, entering: true });
+  c.clock = holdsDay(s, phase) ? 'held' : undefined; // now, not at the next tick: an opening cutscene would leave the day open to a skip
   if (phase.checkpoint !== false) createCheckpoint(s);
 }
 
@@ -983,7 +988,7 @@ export function campaignStepHook(s, dt = 1 / 60, helpers) {
   }
   if (c.canonLock) s.convoySpawned = true; // the convoys are the travelers' story
   if (s.shrine && !s.shrine.prog) s.shrine.kind = mission.shrine ?? (c.canonLock && s.shrine.kind === 'merchant_anvil' ? 'blood_altar' : s.shrine.kind);
-  const held = s.phase === 'day' && (phase.clock === 'held' || (phase.clock === 'objective' && !!(s.core || s.shrine)));
+  const held = holdsDay(s, phase);
   if (held) s.timer += dt; // put back what step() took
   if (held) c.clock = 'held';
   else c.clock = undefined;
@@ -1031,7 +1036,7 @@ export const campaignScrap = (s, T) => (s.teams[s.campaign.team] === T ? difficu
 export function campaignEvent(s, on, data) {
   s.campaign.rt.events.push({ on, ...data });
 }
-const FX_EVENTS = ['capture', 'shrine', 'down', 'convoy', 'goldrush', 'unity'];
+const FX_EVENTS = ['power', 'capture', 'shrine', 'down', 'convoy', 'goldrush', 'unity'];
 export function campaignFx(s, on, team, owner) {
   if (FX_EVENTS.includes(on)) campaignEvent(s, on, { team, ...(owner !== undefined && { owner }) });
 }
@@ -1087,7 +1092,7 @@ export function campaignSnapshot(s) {
     comms: c.comms && { ...c.comms, ttl: r2(c.comms.ttl), maxTtl: r2(c.comms.maxTtl) },
     cutscene: x && { ...x, ttl: r2(x.ttl) }, film: c.film, clock: c.clock,
     checkpointPhase: c.checkpointPhase, checkpointReady: c.checkpointReady, outcome: c.outcome, failure: c.failure, medal: c.medal,
-    unlockedRecords: c.unlockedRecords, travelerPack: c.travelerPack, upgrades: c.upgrades, canonLock: c.canonLock, doctrine: c.doctrine,
+    unlockedRecords: c.unlockedRecords, travelerPack: c.travelerPack, upgrades: c.upgrades, canonLock: c.canonLock, doctrine: c.doctrine, levelBy: c.levelBy,
   };
 }
 
@@ -1137,7 +1142,7 @@ export function createCampaignGame(seed = 1, opts = {}) {
     objectives: mission.bonus.map(o => ({ ...row(o), optional: true })),
     cradle: undefined, beacons: undefined, comms: undefined, cutscene: undefined, film: undefined, clock: undefined, // undefined while off, never deleted (sim.js)
     checkpointPhase: 0, checkpointReady: false, outcome: null, failure: undefined, medal: 'none', unlockedRecords: [],
-    travelerPack: launch.travelerPack, upgrades: launch.upgrades, canonLock: !launch.travelerPack, doctrine: launch.doctrine,
+    travelerPack: launch.travelerPack, upgrades: launch.upgrades, canonLock: !launch.travelerPack, doctrine: launch.doctrine, levelBy: undefined,
     rt: { vars: {}, clock: 0, time: 0, sky: 'day', events: [], queue: [], lines: 0, waves: [], fired: [], seen: {}, missed: {}, results: [], retries: 0, hornCd: 0, scrap0: 0, go: null, emberHp: 0 },
   };
   const ctx = contextFor(s), em = ctx.ember;
@@ -1178,6 +1183,9 @@ export function createCheckpoint(s) {
   checkpoints.set(s, { phaseIndex: c.phaseIndex, json: JSON.stringify(s) });
   return true;
 }
+
+/** The checkpoint behind a state, or with `kept` sets it: for a replay's copy of that state, which JSON leaves without one. */
+export const checkpointOf = (s, kept) => (kept ? void checkpoints.set(s, kept) : checkpoints.get(s));
 
 /**
  * Puts the match back to its checkpoint, in the same object. Ids and s.sv go on from where they are, never back: a
@@ -1285,7 +1293,8 @@ export function applyCampaignAction(s, slot, raw, isHost = false) {
       c.cutscene = undefined;
       break;
     case 'retryCheckpoint':
-      restoreCheckpoint(s);
+      // The second press of a double click finds the phase only just begun again: nothing to put back, and no retry to count.
+      if (c.outcome || !c.rt.retries || c.rt.clock >= 1 || c.phaseIndex !== c.checkpointPhase) restoreCheckpoint(s);
       result.phaseIndex = s.campaign.phaseIndex;
       break;
     case 'requestNext':
@@ -1294,6 +1303,7 @@ export function applyCampaignAction(s, slot, raw, isHost = false) {
     case 'triggerHorn': {
       const fx = holdEffects(c.upgrades);
       s.teams[c.team].ping = { kind: HORN_CALLS[action.call], ttl: sim.PING_TTL + (fx.hornTtl ?? 0), by: slot };
+      if (action.call === 'level') c.levelBy = slot;
       c.rt.hornCd = HORN_CD + (fx.hornCd ?? 0);
       campaignEvent(s, 'horn', { call: action.call, by: slot });
       result.call = action.call;
@@ -1360,6 +1370,7 @@ export const CAMPAIGN_KEY = 'emberhold-campaign-v1';
 export const SAVE_SLOTS = 3;
 const SAVE_VERSION = 1;
 const SAVE_MAX = 65536;
+const RECEIPTS_KEPT = 12;
 const PACK_IDS = freeze([...TRAVELER_HEROES, ...TRAVELER_STRUCTS, ...THAW_HEROES, ...THAW_STRUCTS]);
 const better = (a, b) => (MEDALS.indexOf(a) >= MEDALS.indexOf(b) ? a : b);
 const count = v => whole(v, 0, 1e9);
@@ -1375,18 +1386,28 @@ function cleanSlot(raw) {
   }
   const upgrades = known(raw.upgrades, HOLD_UPGRADE_IDS), vault = known(raw.vault, sim.RELIC_IDS);
   return {
-    name: line(raw.name, 24) || 'Keeper', difficulty: difficultyId(raw.difficulty),
+    name: line(raw.name, 24) || 'Keeper', born: whole(raw.born, 0, 2 ** 32), difficulty: difficultyId(raw.difficulty),
     travelerPack: raw.travelerPack === true, salvage: count(raw.salvage), missions, records: known(raw.records, ALL_RECORDS), upgrades, vault,
     equipped: known(raw.equipped, vault, vaultSize(upgrades)), pack: known(raw.pack, PACK_IDS),
     doctrine: missions[DOCTRINE_FROM] && DOCTRINE_IDS.includes(raw.doctrine) ? raw.doctrine : null,
   };
 }
 
+/** The wins already in the saves, latest last: the match, the save (its `born`) and what it gained, so the server telling us again counts nothing twice. */
+const cleanReceipts = list => asList(list).filter(r => isRecord(r) && typeof r.match === 'string' && r.match.length <= 80 && r.born > 0 && isRecord(r.gains)).slice(-RECEIPTS_KEPT).map(({ match, born, gains: g }) => ({ match, born, gains: {
+  first: g.first === true, medal: MEDALS.includes(g.medal) ? g.medal : 'none', salvage: count(g.salvage), records: known(g.records, ALL_RECORDS), relics: known(g.relics, sim.RELIC_IDS), pack: known(g.pack, PACK_IDS),
+} }));
+
 function cleanSave(raw) {
   // Before slots there was one bare save: it becomes the first slot.
   const slots = Array.isArray(raw?.slots) ? raw.slots : isRecord(raw?.missions) ? [raw] : [];
-  return { version: SAVE_VERSION, active: whole(raw?.active, 0, SAVE_SLOTS - 1), slots: Array.from({ length: SAVE_SLOTS }, (_, i) => cleanSlot(slots[i])) };
+  return { version: SAVE_VERSION, active: whole(raw?.active, 0, SAVE_SLOTS - 1), slots: Array.from({ length: SAVE_SLOTS }, (_, i) => cleanSlot(slots[i])), receipts: cleanReceipts(raw?.receipts) };
 }
+
+/** A name for a campaign that has just begun in a slot: see `born` in createCampaignStore. */
+const newborn = () => globalThis.crypto.getRandomValues(new Uint32Array(1))[0] + 1;
+/** The same for a save from before they had one. Worked out from the save itself, so that every tab that reads it gives it the same. */
+const bornOf = (slot, index) => [...`${index}${JSON.stringify(slot)}`].reduce((h, ch) => Math.imul(h ^ ch.codePointAt(0), 16777619) >>> 0, 2166136261) + 1;
 
 function mergeSlots(a, b) {
   if (!a || !b) return a ?? b;
@@ -1401,16 +1422,57 @@ function mergeSlots(a, b) {
 
 /**
  * The player's campaign saves. storage: something with localStorage's getItem and setItem; without one it still works and
- * forgets. Every method that changes something saves at once. `slot` below is the active one; null when it is empty.
+ * forgets. Every method that changes something does it on what the storage holds by then (change), then saves at once. `slot`
+ * below is the active one; null when it is empty. Which slot is active is each tab's own.
+ * `born` names the campaign in a slot, and { index, born } (a "place") one save for good: a campaign begun there since is another.
  */
 export function createCampaignStore(storage) {
   if (storage === undefined) try { storage = globalThis.localStorage; } catch { /* not allowed to look: do without */ }
   let data;
-  try {
-    const text = storage.getItem(CAMPAIGN_KEY);
-    data = cleanSave(typeof text === 'string' && text.length <= SAVE_MAX ? JSON.parse(text) : null);
-  } catch { data = cleanSave(null); }
-  const save = () => { try { storage.setItem(CAMPAIGN_KEY, JSON.stringify(data)); } catch { /* not remembered */ } };
+  /** A page from before they had a name writes a save without it: still the campaign we know, unless another was begun there. */
+  const same = (was, o) => was?.name === o.name && Object.keys(was.missions).every(id => o.missions[id]);
+  const read = () => {
+    try {
+      const text = storage.getItem(CAMPAIGN_KEY);
+      if (typeof text !== 'string' || text.length > SAVE_MAX) return null;
+      const disk = cleanSave(JSON.parse(text));
+      disk.slots.forEach((o, i) => { if (o && !o.born) o.born = same(data?.slots[i], o) ? data.slots[i].born : bornOf(o, i); });
+      return disk;
+    } catch { return null; }
+  };
+  data = read() ?? cleanSave(null);
+  let unsaved = []; // the changes the storage would not take, in order
+  const at = index => ({ index, born: data.slots[index]?.born });
+  /** One change, with the slot it is for as the active one meanwhile. Null if that slot no longer holds the campaign it was meant for (erased, or another begun there). */
+  function run({ place, edit }) {
+    if (!place) return edit();
+    if (data.slots[place.index]?.born !== place.born) return null;
+    const { active } = data;
+    data.active = place.index;
+    const out = edit();
+    data.active = active;
+    return out;
+  }
+  /**
+   * Takes in what other tabs have saved, makes our own unsaved changes again on top of it, then this one, and saves. edit
+   * changes `data` and returns its answer, or null for no change; it may run again later, so it must not count on what it saw.
+   * shortcut: two tabs that do this within the same few milliseconds can still lose one of the two changes, as localStorage has no lock that does not wait; make the store async under a Web Lock if that matters
+   */
+  function change(place, edit) {
+    const disk = read(), one = { place, edit };
+    if (disk) {
+      data = { ...disk, active: data.active };
+      unsaved.forEach(run);
+    }
+    const out = run(one);
+    if (out === null) return null;
+    unsaved.push(one);
+    try {
+      storage.setItem(CAMPAIGN_KEY, JSON.stringify(data));
+      unsaved = [];
+    } catch { /* tried again with the next change */ }
+    return out;
+  }
   const slot = () => data.slots[data.active];
   const copy = v => structuredClone(v);
   const points = o => Object.values(o.missions).reduce((n, m) => n + MEDALS.indexOf(m.medal), 0);
@@ -1455,77 +1517,92 @@ export function createCampaignStore(storage) {
     select(index) {
       if (!Number.isInteger(index) || index < 0 || index >= SAVE_SLOTS) return false;
       data.active = index;
-      save();
+      change(null, () => true);
       return true;
     },
-    /** Starts a save in a slot, over whatever was there, and makes it active. */
+    /** Starts a save in a slot, over whatever this tab knew to be there, and makes it active. */
     create(index, { name, difficulty, travelerPack } = {}) {
       if (!Number.isInteger(index) || index < 0 || index >= SAVE_SLOTS) return null;
-      data.slots[index] = cleanSlot({ name, difficulty, travelerPack });
+      const made = cleanSlot({ name, difficulty, travelerPack, born: newborn() }), was = data.active, place = at(index);
       data.active = index;
-      save();
-      return copy(slot());
+      if (change(place, () => (data.slots[index] = copy(made)))) return copy(slot());
+      data.active = was;
+      return null;
     },
     erase(index) {
-      if (!data.slots[index]) return false;
-      data.slots[index] = null;
-      save();
-      return true;
+      return change(at(index), () => {
+        if (!data.slots[index]) return null;
+        data.slots[index] = null;
+        return true;
+      }) === true;
     },
     /** Change the active slot's settings: { name, difficulty, travelerPack }. */
     configure(patch = {}) {
-      if (!slot()) return false;
       const kept = Object.fromEntries(['name', 'difficulty', 'travelerPack'].filter(k => own(patch, k) !== undefined).map(k => [k, patch[k]]));
-      data.slots[data.active] = cleanSlot({ ...slot(), ...kept });
-      save();
-      return true;
+      return change(at(data.active), () => slot() && (data.slots[data.active] = cleanSlot({ ...slot(), ...kept }))) !== null;
+    },
+    /** The active save's place, for recordResult once a mission begun from it is won. With none, a look at what another tab may have begun since. */
+    place() {
+      if (!slot() && !unsaved.length) data = read() ?? data;
+      return at(data.active);
+    },
+    /** Back to the save a mission was started from, after a reload: another tab may have made another one active. */
+    resume(place) {
+      if (data.slots[place?.index] && data.slots[place.index].born === place.born) data.active = place.index;
     },
     isUnlocked,
     /** The first main mission not done yet, or null when the story is told. */
     nextMission: () => (slot() ? MISSION_IDS.find(id => !isDone(id)) ?? null : null),
     upgradeError,
     buyUpgrade(id) {
-      const error = upgradeError(id);
-      if (error) return { ok: false, error };
-      slot().salvage -= HOLD_UPGRADES.find(u => u.id === id).cost;
-      slot().upgrades = known([...slot().upgrades, id], HOLD_UPGRADE_IDS);
-      save();
-      return { ok: true, salvage: slot().salvage };
+      let error = 'empty';
+      return change(at(data.active), () => {
+        error = upgradeError(id);
+        if (error) return null;
+        slot().salvage -= HOLD_UPGRADES.find(u => u.id === id).cost;
+        slot().upgrades = known([...slot().upgrades, id], HOLD_UPGRADE_IDS);
+        return { ok: true, salvage: slot().salvage };
+      }) ?? { ok: false, error };
     },
     doctrineError,
     /** Whether the story waits for the choice: the captains have been heard, and none of them is chosen. */
     needsDoctrine: () => !!slot() && isDone(DOCTRINE_FROM) && !slot().doctrine,
     chooseDoctrine(id) {
-      const error = doctrineError(id);
-      if (error) return { ok: false, error };
-      slot().doctrine = id;
-      save();
-      return { ok: true };
+      let error = 'empty';
+      return change(at(data.active), () => {
+        error = doctrineError(id);
+        if (error) return null;
+        slot().doctrine = id;
+        return { ok: true };
+      }) ?? { ok: false, error };
     },
     /** The Relics of the Vault to carry, as many as there are shelves. Returns what was taken. */
     equip(ids) {
-      if (!slot()) return [];
-      slot().equipped = known(ids, slot().vault, vaultSize(slot().upgrades));
-      save();
-      return [...slot().equipped];
+      return change(at(data.active), () => slot() && [...(slot().equipped = known(ids, slot().vault, vaultSize(slot().upgrades)))]) ?? [];
     },
     /**
-     * Writes a won mission (evaluateCampaignOutcome's answer) into a slot, the active one if not said. Salvage is paid
-     * for the best result only, so playing a mission again pays the difference. Returns what is new, or null.
+     * Writes a won mission (evaluateCampaignOutcome's answer) into the save in `place`, the active one if not said. Salvage is paid
+     * for the best result only, so playing a mission again pays the difference. Returns what is new, or null. result.match is the
+     * server's name for the match: told of the same win again, the save stays as it is and the answer is the first one.
      */
-    recordResult(result, index = data.active) {
-      const o = data.slots[index];
-      if (!o || result?.outcome !== 'victory' || !getMission(result.missionId) || !MEDALS.includes(result.medal) || result.medal === 'none') return null;
-      const was = o.missions[result.missionId], paid = Math.max(was?.paid ?? 0, count(result.salvage)), seconds = count(result.stats?.seconds);
-      const fresh = (list, held, allowed) => known(list, allowed).filter(id => !held.includes(id));
-      const gains = {
-        first: !was, medal: better(result.medal, was?.medal ?? 'none'), salvage: paid - (was?.paid ?? 0),
-        records: fresh(result.recordsUnlocked, o.records, ALL_RECORDS), relics: fresh(result.relicRewards, o.vault, sim.RELIC_IDS), pack: fresh(result.packUnlocks, o.pack, PACK_IDS),
-      };
-      o.missions[result.missionId] = { medal: gains.medal, clears: (was?.clears ?? 0) + 1, best: Math.min(was?.best || seconds, seconds), ironVow: !!was?.ironVow || result.difficulty === 'iron_vow', paid };
-      Object.assign(o, { salvage: o.salvage + gains.salvage, records: [...o.records, ...gains.records], vault: [...o.vault, ...gains.relics], pack: [...o.pack, ...gains.pack] });
-      save();
-      return gains;
+    recordResult(result, place = at(data.active)) {
+      if (result?.outcome !== 'victory' || !getMission(result.missionId) || !MEDALS.includes(result.medal) || result.medal === 'none') return null;
+      return change(place, () => {
+        const o = slot(), { match } = result;
+        if (!o) return null;
+        const told = match && data.receipts.find(r => r.match === match && r.born === o.born);
+        if (told) return copy(told.gains);
+        const was = o.missions[result.missionId], paid = Math.max(was?.paid ?? 0, count(result.salvage)), seconds = count(result.stats?.seconds);
+        const fresh = (list, held, allowed) => known(list, allowed).filter(id => !held.includes(id));
+        const gains = {
+          first: !was, medal: better(result.medal, was?.medal ?? 'none'), salvage: paid - (was?.paid ?? 0),
+          records: fresh(result.recordsUnlocked, o.records, ALL_RECORDS), relics: fresh(result.relicRewards, o.vault, sim.RELIC_IDS), pack: fresh(result.packUnlocks, o.pack, PACK_IDS),
+        };
+        o.missions[result.missionId] = { medal: gains.medal, clears: (was?.clears ?? 0) + 1, best: Math.min(was?.best || seconds, seconds), ironVow: !!was?.ironVow || result.difficulty === 'iron_vow', paid };
+        Object.assign(o, { salvage: o.salvage + gains.salvage, records: [...o.records, ...gains.records], vault: [...o.vault, ...gains.relics], pack: [...o.pack, ...gains.pack] });
+        if (match) data.receipts = cleanReceipts([...data.receipts, { match, born: o.born, gains }]);
+        return gains;
+      });
     },
     progress,
     /** The startCampaign message for a mission, from the active slot. choice: { slot, heroKind, aspect, maxPlayers, public }. null if it is not open. */
@@ -1535,17 +1612,22 @@ export function createCampaignStore(storage) {
       return { t: 'startCampaign', ...sanitizeCampaignLaunch({ ...choice, missionId, difficulty: o.difficulty, slotIndex: data.active, upgrades: o.upgrades, relicVault: o.equipped, travelerPack: o.travelerPack, doctrine: o.doctrine }) };
     },
     /** The `campaign` block of an EHP1 profile, or null with nothing to carry. */
-    exportCampaignBlock: () => (data.slots.some(Boolean) ? copy(data) : null),
+    exportCampaignBlock() {
+      const { receipts, ...block } = data; // the receipts are of matches played in this browser
+      return block.slots.some(Boolean) ? copy(block) : null;
+    },
     /** Joins a profile's block to these saves, slot by slot: nothing is lost, and doing it twice changes nothing. */
     importCampaignBlock(block) {
       if (!isRecord(block)) return false;
       const theirs = cleanSave(block);
       if (!theirs.slots.some(Boolean)) return false;
-      const fresh = !data.slots.some(Boolean);
-      data.slots = data.slots.map((o, i) => mergeSlots(o, theirs.slots[i]));
-      if (fresh) data.active = theirs.active;
-      save();
-      return true;
+      for (const o of theirs.slots) if (o) o.born = newborn(); // in an empty slot it is a campaign of its own, not the one that may have been there before
+      return change(null, () => {
+        const fresh = !data.slots.some(Boolean);
+        data.slots = data.slots.map((o, i) => mergeSlots(o, copy(theirs.slots[i])));
+        if (fresh) data.active = theirs.active;
+        return true;
+      });
     },
   };
 }

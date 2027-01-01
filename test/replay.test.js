@@ -8,8 +8,9 @@ import {
   createReplayLibrary, replayTimelineSummary, computeInputStats,
   findHighlights, createHighlightReel, formatReplayTime,
 } from '../public/replay.js';
-import { createGame, step, ARENA } from '../public/sim.js';
+import { createGame, step, ARENA, RULES_VERSION } from '../public/sim.js';
 import { botInput } from '../public/bots.js';
+import { campaignOrderWord, loadMissionPacks, sanitizeCampaignLaunch } from '../public/campaign.js';
 
 const createGameFn = (seed, opts) => ({ seed, opts, x: 0, t: 0, shots: 0, builds: [], picks: [], actions: 0 });
 function stepFn(s, inputs, dt) {
@@ -55,6 +56,8 @@ test('EHREP1 delta round trip reproduces every frame of an independent sim', () 
   const json = exportReplay(rec);
   assert.equal(rec.sizeEstimate(), new TextEncoder().encode(json).length);
   assert.deepEqual(parseReplay(json), { ok: true, replay });
+  assert.equal(replay.header.rules, RULES_VERSION);
+  assert.equal(createReplayRecorder({ header: { rules: 99 } }).toObject().header.rules, RULES_VERSION, 'the recorder has the last word');
   const p = play(json);
   for (const frame of expected.slice(1)) assert.deepEqual(p.stepFrame(), frame);
   assert.equal(p.getProgress(), 1);
@@ -186,6 +189,9 @@ test('director priorities follow combat, contested objectives and Ember danger',
   assert.deepEqual(CAMERA_MODES, ['director', 'follow', 'free']);
   const s = { enemies: [], heroes: [], teams: [] };
   assert.deepEqual(p.directorFocus(s), { x: ARENA.x, y: ARENA.y, reason: 'center' });
+  s.teams = [{ ember: { x: 10, y: 20, hp: 9, max: 10 } }, { ember: { x: 30, y: 40, hp: 5, max: 10 } }, { alive: false, ember: { x: 1, y: 1, hp: 0, max: 10 } }];
+  assert.deepEqual(p.directorFocus(s), { x: 30, y: 40, reason: 'ember' }, 'in a quiet moment an Ember, not empty ground');
+  s.teams = [];
   s.heroes.push({ team: 0, x: 50, y: 60 }, { team: 1, x: 60, y: 60 });
   assert.equal(p.directorFocus(s).reason, 'battle');
   s.teams.push({ ember: { x: 900, y: 50, hp: 1, max: 100 } });
@@ -217,7 +223,7 @@ test('parser rejects malformed files, corrupt data, bounds violations and strips
   assert.throws(() => play(replay), /checksum/);
   const header = JSON.parse('{"__proto__":{"bad":1},"name":"é","nested":{"constructor":{}}}');
   const rec = createReplayRecorder({ header });
-  assert.deepEqual(parseReplay(rec.toObject()).replay.header, { name: 'é', nested: {} });
+  assert.deepEqual(parseReplay(rec.toObject()).replay.header, { name: 'é', nested: {}, rules: RULES_VERSION });
   assert.equal({}.bad, undefined);
 });
 
@@ -254,6 +260,13 @@ test('library evicts oldest, survives quota failure, isolates reads, and persist
   assert.deepEqual(lib.list(), []);
   assert.equal(createReplayLibrary(null, { maxBytes: 10 }).save(rec).ok, false);
   assert.equal(createReplayLibrary().save('bad').ok, false);
+});
+
+test('an order held down tick after tick is one action, and a new press is another', () => {
+  const { replay } = fixture(), q = [0, 1 << 5]; // bit 5 is q
+  const held = { ...replay, totalTicks: 20, deltas: [[1, q], [2, q], [3, q], [9, q]] };
+  const stats = computeInputStats(held, 0);
+  assert.deepEqual([stats.q, stats.actions], [2, 2]);
 });
 
 test('analytics count spans and distinct orders, sort clips, and format long times', () => {
@@ -447,4 +460,21 @@ test('the highlight reel plays each clip in turn, then stops', () => {
   p.seek(60);
   reel.step();
   assert.equal(p.getTick(), 60, 'a reel that was stopped does not move on');
+});
+
+test('a mission replay seeks to before a Retry checkpoint and still plays it', async () => {
+  await loadMissionPacks();
+  const opts = { campaign: sanitizeCampaignLaunch({ missionId: 'c01_landfall', difficulty: 'keeper' }) }, retryAt = 1230, end = 1500;
+  const game = createGame(3, structuredClone(opts)), rec = createReplayRecorder({ seed: 3, opts: structuredClone(opts) });
+  for (let tick = 0; tick < end; tick++) {
+    const inputs = game.heroes.map((h) => botInput(game, h.i, true));
+    if (tick === retryAt) inputs[opts.campaign.slot].ping = campaignOrderWord({ type: 'retryCheckpoint' });
+    rec.recordTick(tick, inputs);
+    step(game, rec.getLastInputs(), 1 / 60);
+  }
+  assert.equal(game.campaign.rt.retries, 1, 'the mission went back');
+  const p = createReplayPlayer(rec.toObject(), { createGameFn: createGame, stepFn: step });
+  p.seek(1220);
+  p.seek(1210); // from the seek point at 1200, which is a copy
+  assert.equal(JSON.stringify(p.seek(end)), JSON.stringify(game));
 });

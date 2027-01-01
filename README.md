@@ -18,23 +18,23 @@ teams fight over one fire) is in [the lore](lore/README.md). You can play it in 
 
 Every team has five places. Bots play the five classic heroes below, one in each place. A player
 takes any of eleven heroes for their place (the five classic ones, Cinder, Prism, Bramble, Loom,
-Vesper and Kestrel), each in one of two or three **Aspects**, chosen on the hero select screen.
+Vesper and Kestrel), each in one of two or three **Aspects**, chosen on the hero select screen. **Play** on the chosen hero's card takes an open seat on the team with the fewest players; in a match already under way, one whose bot plays that hero.
 
 | Hero | Role | Passive | Q | R |
 |---|---|---|---|---|
 | Anvil | Vanguard | A 100-point shield that refills after 4 s unhurt | **Shockwave**: lunges 95 units, then knocks back and stuns hostiles round it, and slows and taunts AI enemies | **Fortify**: 6 s of 75% less damage, drawing and slowing nearby AI enemies |
 | Dart | Striker | Scavenges 2x faster; 15% more damage to Spitters, elites, bosses and rivals | **Dash**, then **Tempo**: 25% more gun damage and 15% more speed for 2.5 s | **Overdrive**: 6 s of double fire rate |
 | Patch | Medic | **Triage**: 20% faster towards an injured teammate | **Mend**: heals 75 round it, clears stun and chill, and gives **Haste**, 20% more speed for 2.5 s | **Second Wind**: revives downed teammates and fully heals the team |
-| Cog | Engineer | **Tinker Aura**: nearby Turrets, Pylons and Generators run 15% faster; builds for 25% less, in 30% less time | **Sentry**: a free Turret for 20 s | **Overclock**: repairs your structures and runs them at 2x for 8 s |
+| Cog | Engineer | **Tinker Aura**: nearby Turrets, Flame Mortars, Arc Beacons, Pylons and Generators run 15% faster; builds for 25% less, in 30% less time | **Sentry**: a free Turret for 20 s | **Overclock**: repairs your structures and runs them at 2x for 8 s |
 | Forge | Support | A 50-point shield field for itself and teammates beside it | **Reforge**: repairs structures by 110, **tempers** them (20% less damage for 5 s, a cyan rim) and gives allies 25 shield | **Aegis**: 6 s of half damage for your team and 35% less for your structures |
 | Cinder | Pyromancer | **Flamethrower** (235 range) sets foes burning, 8 a second for 2 s, renewed by every hit | **Flame Wall**: a 240-wide line of fire for 4 s that burns whatever crosses it | **Supernova**: a ring that sweeps out 420 units and detonates every burning foe it reaches for 65, with 28 to those beside it |
 | Prism | Marksman | **Railgun** (44 a shot, 640 range) pierces two more targets | **Decoy Blink**: blinks 160 forward and leaves a decoy for 3 s | **Orbital Beam**: marks a lane 760 long and 96 wide, which is struck for 155 after 0.7 s |
 | Bramble | Controller | **Chakram** bounces to two more foes nearby | **Snare Mine**: a trap that roots foes within 105 units for 1.8 s, and for 4 s they take 20% more damage | **Thorn Dome**: for 6 s, a dome 175 units round that turns hostile shots back at its edge for 70% of their damage |
-| Loom | Controller | **Undertow**: casting Q makes teammates nearby 18% faster for 2 s. Its lance pushes foes back and **soaks** them: 15% more damage for 3 s | **Breakwater Surge**: a wide wave that knocks foes back for 18, clears enemy ground zones and gives allies 20 shield | **Maelstrom Well**: for 5 s, a vortex 190 units round drags foes in and deals 14 a second |
+| Loom | Controller | **Undertow**: casting Q makes teammates nearby 18% faster for 2 s. Its lance pushes foes back and **soaks** them: 15% more damage from Frost and Arc for 3 s | **Breakwater Surge**: a wide wave that knocks foes back for 18, clears enemy ground zones and gives allies 20 shield | **Maelstrom Well**: for 5 s, a vortex 190 units round drags foes in and deals 14 a second |
 | Vesper | Bio-Alchemist | **Symbiosis**: structures and Rootlings within 180 units mend 4 a second. Three hits of pollen burst for 20 and heal teammates there by 8 | **Seedling Pod**: grows a Rootling (two at most, 18 s) that chases foes and bursts into healing mist | **Canopy Bloom**: for 7 s, a field 200 units round heals allies 12 a second, roots foes that enter and stops Breakers tearing structures |
-| Kestrel | Aerial Skirmisher | **High Ground**: no sliding on ice, sees 50% further into brush, and 12% more damage for 3 s after a Jump Pad or a Tether | **Harpoon Tether**: pulls Kestrel to a friendly structure, a pillar or a foe up to 340 units off. A foe takes 26 and is marked for 4 s: 20% more damage | **Provident Salvo**: three shells along your aim, 110 each. The last leaves a 20 Scrap crate |
+| Kestrel | Aerial Skirmisher | **High Ground**: no sliding on ice, sees 50% further into brush, and 12% more damage for 3 s after a Jump Pad or a Tether | **Harpoon Tether**: pulls Kestrel to a friendly structure that blocks the way (not Spikes or a Jump Pad), a pillar or a foe up to 340 units off. A foe takes 22 and is marked for 4 s: 20% more damage | **Provident Salvo**: three shells along your aim, 90 each. The last leaves a 20 Scrap crate |
 
-An Ultimate's own hits never charge the next one: Supernova, Orbital Beam, Maelstrom Well and
+An Ultimate's own hits never charge the next one: Supernova, Orbital Beam, Thorn Dome, Maelstrom Well and
 Provident Salvo can hit a whole pack without paying for themselves.
 
 Each hero has two Aspects, and the five classic heroes a third. The first is the hero as above; the
@@ -46,10 +46,10 @@ second trades some numbers for others:
 | Dart | Runner | **Outrider**: 20% more range and 10% more damage at 85% fire rate; Dash 20% sooner; Overdrive 20% shorter; 5% faster |
 | Patch | Triage | **Field Medic**: Mend reaches 25% further and comes 20% sooner but heals 20% less; 10% less gun damage; 10% more health |
 | Cog | Tinker | **Machinist**: Sentries have 40% more health and last 25% longer, but come 25% later; Overclock 25% shorter; 10% faster fire; 5% slower |
-| Forge | Armorer | **Siege Smith**: Reforge repairs 40% more over 80% the reach; Aegis 25% longer; 20% more health; 10% slower |
+| Forge | Armorer | **Siege Smith**: Reforge repairs 40% more over 80% the reach; Aegis 25% longer; 20% more health; 10% less gun range; 10% slower |
 | Cinder | Kindler | **Firebreak**: a 30% wider flame and a 40% wider, 25% longer Flame Wall; 15% less damage; Supernova 20% less, splashing 30% wider; 5% slower |
-| Prism | Lancer | **Parallax**: 40% faster fire at 75% range and 80% damage; blinks 25% further; a 25% narrower Orbital Beam that lands sooner; 5% faster |
-| Bramble | Briar | **Hedge Warden**: roots 30% longer, Thorn Dome 25% wider and 15% longer; 15% less chakram damage; 5% slower |
+| Prism | Lancer | **Parallax**: 40% faster fire at 75% range and 80% damage; blinks 25% further, but the decoy lasts 30% less; a 25% narrower Orbital Beam that lands sooner; 5% faster |
+| Bramble | Briar | **Hedge Warden**: roots 30% longer, Thorn Dome 25% wider and 15% longer; chakrams bounce 15% further for 15% less damage; Snare Mine back 10% later; 5% slower |
 | Loom | Tidebreaker | **Riptide**: a 25% narrower Surge that pushes 20% further and comes 20% sooner; a 20% wider, 20% shorter Well; 10% more range at 90% damage; 5% faster |
 | Vesper | Grafter | **Blightwarden**: 15% more gun damage at 90% range; Rootlings have 30% more health and hit 40% harder, but come 10% later; Canopy Bloom heals 25% less and roots 40% longer; 10% more health |
 | Kestrel | Skyhand | **Spotter**: a Tether 20% longer and 15% sooner; a 20% wider Salvo for 15% less; 15% more range at 85% damage; 5% less health |
@@ -61,13 +61,13 @@ The third Aspect adds something new:
 | Anvil | **Gatekeeper**: Shockwave lunges half as far, sweeps a wide cone in front of you, and raises a 60-point barrier for 3 s; 12 damage back at whatever strikes you in melee; a 10% slower sprint |
 | Dart | **Harpoonist**: 25% more range at 85% fire rate, and shots pierce one foe; a kill adds 1.5 s to Tempo |
 | Patch | **Botanist**: Mend leaves a blossom that heals 10 a second for 3 s; Triage answers a teammate under 70% health |
-| Cog | **Bargewright**: Sentries make structure links; Overclock also drives Flame Mortars and Scrap Relays, 35% faster |
+| Cog | **Bargewright**: Sentries make structure links; Overclock also drives the Scrap Relays near that Cog, 35% faster, and its Flame Mortars 35% faster on top of the 2x |
 | Forge | **Ringmaster**: Reforge passes half its repair to the structures beside each one it mends; Aegis gives the Ember 60 health |
 
 ## Maps
 
 The arena is round, ringed by water. Each match is played on one of seven maps; pick one on the hero
-select screen (Random leaves it to the server, which plays Glacier Basin).
+select screen (Random lets the server choose; a Cradle March then plays Glacier Basin).
 
 | Map | What is different |
 |---|---|
@@ -111,7 +111,8 @@ then build as above. Three fingers down show the scoreboard.
 The game is built to play over the internet: each player uses about 40 KB/s, your own hero
 answers your keys at once whatever the lag, your shots, the structures you place or remove, Cog's
 Sentry and Dart's Dash happen on screen at once too, with Auto-fire on your gun keeps firing in a hidden tab, and a dropped connection reconnects by itself and gives you your hero back (an empty
-match is kept for 60 seconds). A shot at a rival hero is judged by where you saw them when you aimed,
+match is kept for 60 seconds). If your match ended while your line was down, its result still counts when you
+are back within those 60 seconds, even if the others have begun the next one. A shot at a rival hero is judged by where you saw them when you aimed,
 up to a sixth of a second back, so on a slow line you aim at what you see. It never reaches past
 cover, a rival who has dashed away is safe, and Ultimates and shots at anything else land when the
 server hears them. A room's host can turn this off (lag compensation).
@@ -138,8 +139,9 @@ npm start -- --lag=150 --jitter=40
 Every server has the open match, and up to 31 rooms beside it, each running its own match. The
 room browser on the hero select screen lists the public ones. **Create** a room with a name, an
 optional passcode, public or unlisted, and a map; it gets a four-letter code. Others join from the
-list (a locked room asks for its passcode). **Share link** copies the page's address with
-`?room=CODE` on the end: opening it joins that room, asking once for the passcode if it has one. An
+list (a locked room asks for its passcode). **Copy link** copies the page's address with
+`?room=CODE` on the end: opening it joins that room, asking for a name if you have not set one, and for the passcode if it has one. Whoever
+makes a room is asked for a name too. Names show in the scores, on the end screen, in the squad panel and in the kill feed. An
 unlisted room is reached only by its link.
 
 The player who made the room is its host and sets its rules for the next match (mutators): one, two
@@ -148,8 +150,11 @@ heroes on or off, bot skill (Casual, Standard or Veteran), the map, Endless, the
 Stake, a fixed seed,
 lag compensation, and how many players fit (up to 15). The host can remove a player. When the match
 ends, Play again is a vote: more than half the room starts the next match with the same heroes and
-seats. A player whose team the host has removed goes back to hero select when the next match
-starts. When the host leaves, another member becomes host. **Leave** goes back to the open match.
+seats. A host who went to **Main menu** to change the rules comes along in the old seat; if only the host's
+vote is missing, the match starts after 60 seconds. A player whose team the host has removed goes back to hero select when the next match
+starts. When the host leaves, another member becomes host; a host whose line only dropped is the
+host again on coming back within 60 seconds. A dropped player's seat is kept for those 60 seconds, unless
+the host removes them: then they are told so, and may join again. **Leave** goes back to the open match.
 
 With **Draft** on (off at first), the match does not start when the first player sits down. Everyone
 takes a seat, then the host presses **Start draft**:
@@ -160,7 +165,7 @@ takes a seat, then the host presses **Start draft**:
    Out of time, you get the hero you were pointing at if it is free, else the first free one.
 
 Bots take the other seats at the end. Someone who joins during a draft watches, and gets a bot's
-seat when the match starts. A player who drops is not waited for. A rematch drafts again.
+seat when the match starts. A player who drops or reloads is not waited for, but keeps their seat. A rematch drafts again.
 
 ## Loadouts
 
@@ -208,9 +213,12 @@ has given them. With it off, a mission keeps to the chronicle. From Three Captai
 five heroes may also take their third Aspect.
 
 **Play it alone or in co-op** (1 to 5 players; bots take the empty places). **Drop-in Co-op** makes
-a room: friends join by its link (`?room=CODE`), before or during a mission. The host alone moves
+a room: friends join by its link (`?room=CODE`), before or during a mission. A friend
+with no campaign save gets a **Start a save** button in the mission, and again on its result. The host alone moves
 dialogue on, skips cutscenes, retries the checkpoint, starts the next mission and switches the
-Traveler's Pack (for the next mission). Anyone seated can blow a **horn call** to the bots, one call
+Traveler's Pack (for the next mission). After a mission **War Table** opens over the result and the crew stays
+together: a mission the host picks there takes everyone along in the same room, with the **Seats for players** chosen there (never fewer
+than the players in it). **Leave room** leaves it. Anyone seated can blow a **horn call** to the bots, one call
 for the crew every 10 seconds: **Hearth** (come home), **Well** (the Wellfire), **Raid**, and from
 chapter 12 on, **Level**.
 
@@ -239,10 +247,11 @@ import adds loadouts and never replaces one of yours.
 
 A Daily Run and each challenge scenario have a board on the server, kept across restarts. The server
 ranks what it played itself: a medal first (challenges), then the night reached, then the score
-(kills, rival kills, Scrap, damage and healing, raised 10% for each Stake), then the time. A Daily
+(kills, rival kills, Scrap, damage and healing, raised 10% for each Stake; in a challenge, the count
+its medals go by), then the time. A Daily
 Run is ranked only within a day and a half of its date, and not when it was played in a room whose
-teams, starting Scrap, day length, rival heroes or bot skill were changed. **Leaderboards** on the hero select screen
-shows them.
+teams, starting Scrap, day length, rival heroes, map or bot skill were changed, nor as a Citadel, which has
+one team. **Leaderboards** on the hero select screen shows them.
 
 ## Endless mode
 
@@ -263,7 +272,7 @@ the one Ember from three sides, the nights climb as they do in Endless mode, and
 when the Ember falls. Citadel and Endless are one or the other.
 
 **Daily Run** plays today's match: the same map, wrecks, Relic offers and Eclipses for everyone
-who ticks it that day. The day turns at midnight UTC, and the date is shown beside the box with
+who ticks it that day, so **Map** cannot be changed while it is ticked. The day turns at midnight UTC, and the date is shown beside the box with
 the furthest night you have reached in it on that computer.
 
 **Ember Stakes** make a match harder, each on top of the ones below it:
@@ -277,7 +286,8 @@ the furthest night you have reached in it on that computer.
 | V · Ember's Edge | AI enemies are 10% faster, and each team starts with 45 Scrap, not 60 |
 
 Stake I is open from the start. The rest open with trophies (2, 5, 10 and 15 of them) or by
-clearing the Stake below: win a normal match on it, or reach night 10 of an Endless or Citadel
+clearing the Stake below: win a match on it (an official Challenge on that Stake counts, all but Hollow Eclipse), or reach
+night 10 of an Endless or Citadel
 match with your Ember standing. A locked Stake says in the list what opens it. The match's
 Stake, Citadel and Daily Run show as a short tag beside the clock (S3, CITADEL, DAILY; CIT when it
 stands beside another).
@@ -315,7 +325,8 @@ stay behind. A quarter of the Scrap you leave, up to 60, becomes **Salvage**, on
 Stage 2 starts with 200 more Scrap, and stage 3 with 400, to raise a new base with.
 
 Between stages you rest at a **Waystation**. The clock stands still until every player has pressed
-**Set out**. Each player reforges their own hero. The host does the rest, for everybody:
+**Set out**; one whose line drops, there or just before the stage ended, is waited for up to 60 seconds, and the host can **Kick** one who never
+presses it. Each player reforges their own hero. The host does the rest, for everybody:
 
 - **Relic Reforge**: swap one of your Relics for one of three on offer. Free, once for each hero at each stop.
 - **Kindling**: 25 Salvage mends the Ember by 300.
@@ -406,7 +417,7 @@ that would complete one says so in gold, and the Synergy shows as a gold badge b
 | Stormfire | Hollow Point + Arc Coil | Arcs hit two foes, for 25% more damage |
 | Bloodforged | Vampiric + Thorns | You are healed by the damage Thorns sends back |
 | Gatling | Rapid Bolt + Pierce | +10% fire rate, and pierced shots do 80% damage |
-| Architect | Fortifier + Salvager | Your team's Turrets within 220 units fire 15% faster |
+| Architect | Fortifier + Salvager | Your team's Turrets and Flame Mortars within 220 units fire 15% faster |
 | Shatter Storm | Cryo Core + Ricochet | Chilled foes burst when they die, for 24 damage within 85 units |
 | Phoenix Protocol | Ember Heart + Aegis Weave | Back 2 seconds sooner after going down, with 50 shield |
 | Chain Lightning | Tesla Pylon + Arc Coil | Arcs jump to one more foe for 60% damage |
@@ -428,7 +439,7 @@ Resonance**, shown as a crest beside your Relics.
 | Pyre | Hollow Point, Overcharge, Arc Coil, Ricochet, Tesla Pylon, Berserker, Pyre Brand, Slag Capacitor | Abilities and burns do 15% more damage |
 | Bastion | Thorns, Salvager, Fortifier, Ember Heart, Siege Breaker, Scrap Magnet, Graft Sap, Barge Anchor | Your Tier 3 structures have 15% more health and take 20% less damage |
 | Hunter | Rapid Bolt, Pierce, Swiftstep, Executioner, Bounty Hunter, Adrenaline, Shatter Lens, Hearth Compass | 15% more damage to elites, bosses and rival heroes |
-| Tide | Vampiric, Capacitor, Cryo Core, Aegis Weave, Phase Cloak, Chrono Shard, Tidestone, Echo Chime | Q comes back 15% sooner, and your shields and heals are 15% stronger |
+| Tide | Vampiric, Capacitor, Cryo Core, Aegis Weave, Phase Cloak, Chrono Shard, Tidestone, Echo Chime | Q comes back 15% sooner. Your heals and the shields you raise are 15% stronger, but not the one you always carry (Anvil's own, or a Capacitor) |
 
 ## Elites, specialists, kill streaks and the seven bosses
 
@@ -463,9 +474,9 @@ it when it closes.
 | Hive Matriarch | Every 5.5 seconds 3 Skitters hatch beside it and it spits 5 shots at the nearest hero | Green |
 | Ash Sovereign | Every 5 seconds it steps up to 160 units towards the nearest hero and bursts 145 units out, taking 40 points of shield before it hurts | Violet |
 | Iron Leviathan | Two turrets ride on it (260 health each) and fire at whatever is near; each one standing cuts the damage the Leviathan takes by 20% | — |
-| Void Weaver | Every 7 seconds a beam winds up for 1.1 s and sweeps 360 units out for 2 s. At half health it splits off two mirages that hit half as hard and fade after 12 seconds | — |
+| Void Weaver | A beam winds up for 1.1 s and sweeps 360 units out for 2 s, and the next starts 7 seconds after it ends. At half health it splits off two mirages that hit half as hard and fade after 12 seconds | — |
 | The Chorus | Every 8 seconds it copies another hero: as Anvil it takes 55% less damage and slows down, as Dart it is faster and strikes more often, as Patch it heals itself and those round it | None |
-| The Hollow Star | Three rings (220 health each) turn round it and stop shots: shoot through the gaps or break them. Every 7 seconds a beam winds up for 1.1 s and sweeps 380 units out for 2 s | None |
+| The Hollow Star | Three rings (220 health each, and more by the night, as for every enemy) turn round it and stop shots: shoot through the gaps or break them. A beam winds up for 1.1 s and sweeps 380 units out for 2 s, and the next starts 7 seconds after it ends | None |
 
 ## Power-ups
 
@@ -579,7 +590,7 @@ controller, hold the right stick's click while in build mode. On touch, rest a f
 
 ## Kill feed and spectating
 
-The kill feed lists what just happened: kills, bosses, fallen Embers, Cores, shrines,
+The kill feed lists what just happened: your AI kills (one line that counts up), rivals downed, bosses, fallen Embers, Cores, shrines,
 convoys, Eclipses, streaks and calls. Once your Ember is lost, a strip at the bottom follows the
 Embers and heroes still in the match: Prev, Next, Free Cam (W A S D flies the camera) and Exit.
 
@@ -633,7 +644,8 @@ empowered, each Duo and Trio, your team's first Tier 2 and Tier 3 structure, and
 milestones follow as a list with their times. An Expedition's Waystation and a mission's debrief show them too.
 
 The end screen's tabs add a heatmap of where heroes went down (yours and rivals', each on or off),
-the damage by source, and an export: **Export Replay** downloads the match as a `.ehrep` file, and
+the damage by source, and an export: **Export Replay** downloads the match as a `.ehrep` file,
+**Leave and watch the replay** gives up your seat and plays the match in the Replay Theater, and
 the wave-by-wave table copies as CSV, or the match as a short summary to share. The Overview tab
 opens with your grade for the match (S, A, B or C, measured against what your hero's role is for),
 the match's awards (Siegebreaker, Guardian Angel, Scrap Baron, Team MVP and the rest, yours in
@@ -649,7 +661,8 @@ Salvage Records, its last chapter on Iron Vow and the first four Tales; Book II'
 First Thaw on Iron Vow, its 10 Salvage Records and its two Tales; and a mission won after you blow
 Level), Chronicles (the lore you have read), and Endless + Secrets. Ten of them are secret and show
 only a hint until they are unlocked. Emberlord, for every other trophy, needs the other 123. One
-unlocked slides in at the side of the screen, and the end screen lists the ones that match unlocked.
+unlocked slides in at the side of the screen, and the end screen lists the ones that match unlocked
+(a mission's debrief and an Expedition's Waystation and score do the same).
 **Trophies** (top right, or U, on hero select too) opens the Codex: how far along you are, the three
 trophies nearest to done, every trophy by category with its progress, and the Ember Stakes you have
 opened.
@@ -665,8 +678,14 @@ profile** on another browser merges it in, keeping the earlier unlock and the hi
 An import cannot be undone.
 
 Only what your own hero does while you are in its seat counts: not what a bot did there before
-you joined, and nothing while the connection is down. A Challenge a player made gives no trophies,
-and neither does the sandbox.
+you joined, and nothing while the connection is down. Trophies for your team ("Be on the team
+that ...", or structures of your team standing) also count what your teammates do while you are in the
+match. Works of your team that already stand when you take your seat count too, and a night trophy still comes if your line dropped as that night fell and you return to your seat. A win counts if you
+held your seat from day 1 or saw a night fall from it, and it still does after a dropped line or a reload.
+Duelist and Called It need the seat from day 1.
+Official Challenges give trophies, but a win in Hollow Eclipse clears no Stake and gives neither Stake Climber
+nor Unscathed Hearth: inside, it is a Citadel match. In a mission, what the story itself raises, captures or
+bursts counts for nobody, and a won mission gives no trophy for winning a match, for a Stake or for reaching a night. A Challenge a player made gives none, and neither does the sandbox.
 
 ### Lore Fragments and the Chronicles
 
@@ -685,9 +704,9 @@ The [Story Campaign](#story-campaign) has no Lore Fragments and opens no entries
 
 ## Blueprints
 
-K (or **Blueprints** in Settings) opens the blueprint library: eight ready-made bases (Citadel Box,
-Turret Corner, Frost Killbox, Mortar Battery, Relay Outpost, Field Station, First Watch, Spike Gate)
-and any you save. Save the pieces your team has round a point as a blueprint, turn it a quarter at a
+K (or **Blueprints** in Settings) opens the blueprint library: ten ready-made bases (Citadel Box,
+Turret Corner, Frost Killbox, Mortar Battery, Relay Outpost, Field Station, First Watch, Spike Gate,
+Storm Bastion, Foundry Loop) and any you save. Save the pieces your team has round a point as a blueprint, turn it a quarter at a
 time or mirror it, then stamp it: a ghost shows where every piece will go and what it costs, and the
 pieces are ordered one a tick, each paid for and checked like a piece you place yourself. Blueprints
 are kept on that computer.
@@ -697,7 +716,8 @@ are kept on that computer.
 **Scenarios** on the hero select screen starts a match of your own, alone:
 
 - **Tutorial**: five steps (get moving, scrap to shelter, a Relic at dawn, hold the Core, first
-  light) in a Citadel, with a panel that says what to do next.
+  light) in a Citadel, with a panel that says what to do next. Until you have finished a match,
+  **New here? Play the tutorial** beside **Campaign** and **Expedition** starts it too.
 - **Challenges**, each with a bronze, silver and gold medal kept on that computer and ranked on its
   leaderboard: Boss Rush, Zero Turrets, Last Medic, Glass Cannon, Core Blitz, Iron Siege, Volatile
   Gauntlet, Relic Rush and six more:
@@ -721,7 +741,7 @@ are kept on that computer.
 
 Every match but a sandbox's is recorded on the server as its inputs, so a replay is small and plays
 back exactly, skipped days included. **Replay Theater** keeps replays in your browser (twelve at most, within about 1.5 MB) and imports and
-exports `.ehrep` files. A file too big to keep, as a whole match often is, plays when you import it. Play, pause, seek, change speed (half, 1, 2 or 4 times) or step a tick at a
+exports `.ehrep` files. A file plays as soon as you import it, even one too big to keep, as a whole match often is. Play, pause, seek, change speed (half, 1, 2 or 4 times) or step a tick at a
 time, with markers for waves, bosses, fallen Embers, captures and Eclipses, and a camera that
 directs itself, follows one hero, or flies free. Watching plays the match in your browser; nothing
 is sent to the server meanwhile.
@@ -758,18 +778,21 @@ after it was last touched.
 | Right stick click (hold) | Ping wheel: the right stick picks a call, letting go sends it. In build mode: the build wheel |
 | Guide (hold) | Scoreboard |
 | Left trigger + D-pad up | Blueprints |
+| Left trigger + D-pad down | Settings |
 | Start | Pause, playing alone |
-| Back or Y | Show or hide the Dawn Relic Draft tray |
+| Back or Y | Show or hide the Dawn Relic Draft tray; with no draft waiting, go to the buttons of the tutorial panel or the sandbox drawer |
 | D-pad up | Build mode on or off, with the piece you last built |
 | D-pad left / right | The piece before / the next (or pick a Relic card while the tray is open) |
 | A | Build, or upgrade, the cell 100 units ahead of your hero, where the ghost shows (or take the focused Relic card) |
 | D-pad down | Remove what stands in that cell (while in build mode) |
 | X (tap, tray open) | Reroll the Dawn Relic Draft cards |
-| B | Hide the Relic tray, close an open sheet, or stop building |
+| B | Hide the Relic tray, close an open sheet, leave the tutorial panel or the sandbox drawer, or stop building |
+| A or B, in a mission scene | Skip it (the host) |
 
 While the Dawn Relic Draft tray is open, D-pad left and right move the focus ring, A picks the card, X rerolls and B hides the tray.
 In an open sheet (the Codex, Settings, Quick help, Blueprints, hero select) the D-pad moves the focus,
-A takes the focused item and B closes the sheet.
+A takes the focused item and B closes the sheet. Left and right change a slider, a number or a list,
+A goes on from it to the next item, and up and down scroll the sheet when there is no button that way.
 
 ## Settings
 
@@ -839,7 +862,7 @@ A **Scrap Relay** (45 Scrap, key 7) starts working 2 seconds after you place it,
 your team 0.4 Scrap a second. A rival team that destroys one is paid 18 Scrap.
 
 A **Jump Pad** (25 Scrap, key 8) lies flat and starts working a second after you place it. A
-teammate who steps onto it is thrown 240 units the way they are aiming (a Wall stops the throw),
+teammate who steps onto it is thrown 240 units the way they are aiming (a rival Wall stops the throw, your own does not),
 and can use a pad again 4 seconds later.
 
 ## Arc Beacon, Hearth Lamp and Scrap Press
@@ -886,7 +909,7 @@ refills after 4 seconds without being hit and lingers for 4 seconds after walkin
 shield field for itself and teammates beside it. **Reforge** (Q) repairs your structures around
 it by 110 and tempers them (20% less damage for 5 seconds), and gives teammates there 25 shield; **Aegis** (R) halves the damage your whole team
 takes and cuts damage to your structures by 35% for 6 seconds. **Cog**'s **Overclock** (R) repairs your structures and
-runs Turrets, Frost Pylons, Spikes and Shield Generators at 2x speed for 8 seconds.
+runs Turrets, Flame Mortars, Arc Beacons, Frost Pylons, Spikes and Shield Generators at 2x speed for 8 seconds.
 
 ## Controls
 
@@ -898,10 +921,13 @@ runs Turrets, Frost Pylons, Spikes and Shield Generators at 2x speed for 8 secon
 | Q | Ability |
 | R | Ultimate (when charged) |
 | F (or stand near wreck) | Auto-scavenge a wreck for Scrap (holding F also works) |
-| N | Skip the remaining day timer and start nightfall (unanimous vote in multiplayer) |
+| N | Skip the remaining day timer and start nightfall (in multiplayer every player still in the match must vote) |
 | 1 to 9, 0 and - | Build Wall / Turret / Spikes / Shield Generator / Frost Pylon / Flame Mortar / Scrap Relay / Jump Pad / Arc Beacon / Hearth Lamp / Scrap Press: left-click places (drag to paint), left-click on your own structure upgrades it (to Tier 2, then Tier 3), right-click removes, Esc stops |
 | K | Blueprint library: save, turn, mirror and stamp whole bases |
 | B | Show or hide the Dawn Relic Draft tray |
+| Enter | Go to the Relic cards in the tray, or with none there to the buttons of the tutorial panel or the sandbox drawer: Tab moves, Enter takes one, Esc leaves the panel |
+| Enter, Space or Esc, in a mission scene | Skip it (the host) |
+| O | Settings |
 | Tab (hold) | Scoreboard |
 | Q / E, Space or left-click (once your Ember is lost) | Follow the previous / next Ember or hero still in the match; W A S D flies the camera freely again |
 | M | Sound on or off |

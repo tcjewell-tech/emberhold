@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   BLUEPRINT_STRUCT_TYPES, STARTER_BLUEPRINTS, captureBlueprint, validateBlueprint,
   rotateBlueprint, mirrorBlueprint, normalizeAnchor, blueprintBounds, blueprintStats,
-  blueprintCostEstimate, diffBlueprints, previewBlueprint, createBlueprintQueue, createBlueprintStore,
+  blueprintCostEstimate, diffBlueprints, previewBlueprint, stampCoverage, createBlueprintQueue, createBlueprintStore,
 } from '../public/blueprints.js';
 import {
   createGame, addStruct, snapshot, buildCost, upgradeCost, canBuild, structAt, computeAdjacencies, CELL,
@@ -21,6 +21,16 @@ const state = (scrap = 100, structs = []) => ({
 });
 const all = base(...types.map((type, x) => tile(x, 0, type)));
 const sim = { canBuild, buildCost, upgradeCost, structAt };
+
+test('a stamp says how many of its pieces the Scrap covers', () => {
+  const s = state(), bp = base(tile(0, 0), tile(1, 0), tile(2, 0, 'turret'));
+  const cover = (scrap) => { s.teams[0].scrap = scrap; return stampCoverage(previewBlueprint(s, 0, bp, 8, 3, { canBuild: (o, i, type) => (buildCost('cog', type) > scrap ? 'scrap' : null), buildCost, upgradeCost }), scrap); };
+  const wall = buildCost('cog', 'wall'), turret = buildCost('cog', 'turret');
+  assert.deepEqual(cover(0), { covered: 0, wanted: 3 });
+  assert.deepEqual(cover(wall), { covered: 1, wanted: 3 });
+  assert.deepEqual(cover(turret + wall), { covered: 2, wanted: 3 });
+  assert.deepEqual(cover(turret + 2 * wall), { covered: 3, wanted: 3 });
+});
 
 test('starter library has unique, immutable, normalized and usable layouts', () => {
   assert.deepEqual(BLUEPRINT_STRUCT_TYPES, types);

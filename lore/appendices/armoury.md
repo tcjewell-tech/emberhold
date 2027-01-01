@@ -17,7 +17,8 @@ third of the Ember kept all five of them whole. So every hold has the same five,
 times over. When one of them falls, the Ember draws the memory home and relights it eight breaths
 later, by the fire.
 
-*In play:* every team has the same five heroes, one of each role. A downed hero respawns at its
+*In play:* there are eleven heroes to pick from. These five are the ones every team starts with, one
+of each role, until a player picks another. A downed hero respawns at its
 post by its Ember 8 seconds later. Q is an ability on a cooldown; R is an ultimate, ready when
 Ultimate charge reaches 100%, which builds from damage dealt and healing done.
 
@@ -318,7 +319,7 @@ Relics.
 | **Stormfire** | A gate-guard and the engineer he argued with. | Hollow Point + Arc Coil | Arcs hit two foes, for 25% more damage |
 | **Bloodforged** | The surgeon Halla Reeve and her patient, Bryn Aldous. | Vampiric + Thorns | You are healed by the damage Thorns sends back |
 | **Gatling** | Petra Loam and Tam Orrel, two gunners who shared a post. | Rapid Bolt + Pierce | +10% fire rate, and pierced shots do 80% damage |
-| **Architect** | The mason Yusta Kell, and Hob Dray, the diver who found him his stone. | Fortifier + Salvager | Your team's Turrets within 220 units of you fire 15% faster |
+| **Architect** | The mason Yusta Kell, and Hob Dray, the diver who found him his stone. | Fortifier + Salvager | Your team's Turrets and Flame Mortars within 220 units of you fire 15% faster |
 
 ### The Mastery Draft
 

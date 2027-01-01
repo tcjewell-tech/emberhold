@@ -1,7 +1,7 @@
 # The Keeper's Codex
 
 This last part of the handbook is about Keepers themselves: what it means to take a mantle, the
-ranks the Codex gives, the forty deeds it writes down, the ways a vigil can be kept and the vows
+ranks the Codex gives, the first forty deeds it writes down, the ways a vigil can be kept and the vows
 a Keeper may drive into the ground before one. It ends with a glossary for Keepers who learned
 the game's words before they learned the island's. Nobody reads the Codex for pleasure. Keepers
 read it to know what the ones before them managed, and to see how far there is still to go.
@@ -34,7 +34,8 @@ leaves hands their hero to a bot.
 - **The Codex.** A Keeper's deeds are written in the Codex, forty of them, and the Codex gives
   ranks.
   *In play:* the trophies, kept on that computer and checked nowhere else. Trophies (top right, or
-  U) opens the Codex. Only what your own hero does while you are in its seat counts.
+  U) opens the Codex. Only what your own hero does while you are in its seat counts; trophies for
+  your team count what your teammates do too.
 
 ## The ranks
 
@@ -53,15 +54,22 @@ and beside your hero's name in a match.
 | **Siegebreaker** | 10 |
 | **Eclipse Walker** | 15 |
 | **Warden of Ash** | 20 |
-| **Grand Emberlord** | 40 (all of them) |
+| **Ashen Sovereign** | 30 |
+| **Flame Architect** | 48 |
+| **Chronicler** | 64 |
+| **Grand Emberlord** | 92 |
+| **Thawbearer** | 95 |
+| **Barge Captain** | 110 |
+| **Hearthstar Sovereign** | 124 (all of them) |
 
-## The forty deeds
+## The first forty deeds
 
-The Codex groups its deeds in five parts. Four of them are secrets: the Codex shows
-a Keeper only a hint of them until they are done, and this page shows no more than that hint of
-what they ask.
+These are the deeds the Codex held in Book I, in five parts. Four of them are secrets: the Codex
+shows a Keeper only a hint of them until they are done, and this page shows no more than that hint
+of what they ask.
 
-*In play:* 40 trophies in five categories. One unlocked slides in at the side of the screen, and
+*In play:* 124 trophies in seven categories, ten of them secret. The forty below are the oldest;
+the Codex in the game lists them all. One unlocked slides in at the side of the screen, and
 the end screen lists the ones that match unlocked. **Reset progress** erases every trophy, on a
 second click within four seconds.
 
@@ -99,12 +107,12 @@ second click within four seconds.
 | **Fortress Architect** | Ten pieces of the hold in Ember-brass or better, standing at once. | Have 10 structures of your team at Tier 2 or higher standing at once |
 | **Heart of the Arena** | The Wellfire drawn home, and the Blessing on the hold till dawn. | Be on the team that takes the Core (grants Core Blessing until dawn) |
 | **Under Dark Skies** | A night under one of the Shroud's moons, kept to dawn. | Survive an Eclipse night |
-| **Eclipse Master** | All four bands of the Shroud, outlasted. | Survive all four Eclipses: Blood Moon, Iron Tide, Ash Storm and Volatile |
-| **Tactician** | The horn blown, and the vigil won. | Call your bots (Z, X or C) and win the match |
-| **Shrine Seeker** | An offering made at the stone where the Five died, or at Maren's anvil. | Be on the team that activates a Blood Altar or a Cursed Forge |
-| **Boss Trinity** | All Three Tyrants faced, each one's night kept to dawn. | Survive Boss nights against all three Bosses: the Colossus, the Hive Matriarch and the Ash Sovereign |
-| **Goldrush** | The star's metal remembered: a tear that makes the whole hold rich for a while. | Activate a Goldrush power-up for your team |
-| **One Flame** | A crumb from before the Sundering, taken, and the hold made the hearth-crew again. | Activate Ember Unity for your team |
+| **Eclipse Master** | Every band of the Shroud, outlasted. | Survive all nine Eclipses |
+| **Tactician** | The horn blown, and the vigil won. | Call your bots (a call key or the ping wheel) and win the match |
+| **Shrine Seeker** | An offering made at the stone where the Five died, or at Maren's anvil. | Be on the team that activates a shrine of any kind |
+| **Boss Trinity** | Three Tyrants faced, each one's night kept to dawn. | Survive Boss nights against three different Bosses |
+| **Goldrush** | The star's metal remembered: a tear that makes the whole hold rich for a while. | Be on the team that activates a Goldrush power-up |
+| **One Flame** | A crumb from before the Sundering, taken, and the hold made the hearth-crew again. | Be on the team that activates Ember Unity |
 | **Red Citadel** | Five heart-fired pieces standing at once. | Have 5 structures of your team at Tier 3 standing at once |
 
 ### Heroes
@@ -124,8 +132,8 @@ second click within four seconds.
 | **Night Owl** | The tenth night of a Long Vigil, with the Keeper's own fire still lit. | Reach Night 10 in Endless mode with your Ember standing |
 | **Eternal Flame** | The fifteenth night of a Long Vigil, with the Keeper's own fire still lit. | Reach Night 15 in Endless mode with your Ember standing |
 | **Citadel Bastion** | The tenth night round a whole Ember, and the Citadel still standing. | Reach Night 10 in Citadel mode with your Ember standing |
-| **Stake Climber** | A vow kept: a vigil won, or ten nights held, with iron driven round the hearth. | On Ember Stake I or higher, win a normal match or reach Night 10 in Endless or Citadel |
-| **Unscathed Hearth** | Secret. The Codex keeps it hidden. | *Hint:* Win a normal match without letting your Ember lose a quarter of its flame. |
+| **Stake Climber** | A vow kept: a vigil won, or ten nights held, with iron driven round the hearth. | On Ember Stake I or higher, win a match. In Endless or Citadel, reach Night 10. The Hollow Eclipse Challenge does not count |
+| **Unscathed Hearth** | Secret. The Codex keeps it hidden. | *Hint:* Win a match with at least three quarters of your Ember's health left. The Hollow Eclipse Challenge does not count. |
 | **From Dying Coals** | Secret. The Codex keeps it hidden. | *Hint:* Win a match after your Ember burned below a quarter health. |
 | **Masterwork** | Secret. The Codex keeps it hidden. | *Hint:* Empower a Relic during a match. |
 | **Emberlord** | Secret. The Codex keeps it hidden. | *Hint:* Master every trial in the Codex. |
@@ -197,7 +205,8 @@ the vows beneath it too.
 
 *In play:* Ember Stakes, chosen on the hero select screen by whoever starts the match, each adding
 to the ones below it. Stake I is open from the start. Each of the rest opens with a number of
-trophies, or by clearing the Stake below it: win a normal match on it, or reach night 10 of an
+trophies, or by clearing the Stake below it: win a match on it (an official Challenge on it counts, all but
+Hollow Eclipse, which gives no Unscathed Hearth either), or reach night 10 of an
 Endless or Citadel match on it with your Ember standing. The match's Stake shows beside the clock
 (S1 to S5).
 

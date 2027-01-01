@@ -5,6 +5,7 @@ import {
   scenarioStepHook, evaluateScenarioMedal, createScenarioStore,
   SANDBOX_COMMANDS, applySandboxCommand,
 } from '../public/scenarios.js';
+import { botInput } from '../public/bots.js';
 import { createGame, step, addStruct, structAt, spawnEnemy, startNight, startDay, ARENA, HEROES } from '../public/sim.js';
 
 const make = id => createScenarioGame(id, createGame, { seed: 431, sandbox: true });
@@ -16,9 +17,9 @@ test('tutorial tracks five interactive goals across snapshots without mutating p
   const s = createGame(2);
   const h = s.heroes[0];
   let progress = {};
-  function check(index) {
+  function check(index, orders) {
     const before = JSON.stringify([s, progress]);
-    const result = evaluateTutorial(s, 0, progress);
+    const result = evaluateTutorial(s, 0, progress, orders);
     assert.equal(JSON.stringify([s, progress]), before);
     assert.equal(result.totalSteps, 5);
     assert.equal(result.completedCount, index);
@@ -35,8 +36,14 @@ test('tutorial tracks five interactive goals across snapshots without mutating p
   h.sprintCd = 0;
   h.stats.scrap = 20;
   check(1);
-  addStruct(s, 'wall', 0, Math.floor(h.x / 40), Math.floor(h.y / 40));
-  check(2);
+  const at = { type: 'wall', cx: Math.floor(h.x / 40), cy: Math.floor(h.y / 40) };
+  const wall = addStruct(s, 'wall', 0, at.cx, at.cy);
+  wall.by = 3;
+  check(1); // a teammate's Wall beside us is not ours
+  check(1, [at]); // nor where we ordered one too, if they were first
+  wall.by = 0;
+  check(1, [{ ...at, tier: 2 }]); // nor is raising one
+  check(2, [at]);
   h.relics.push('salvager');
   check(3);
   s.core = { x: h.x, y: h.y, team: -1, prog: 0 };
@@ -53,14 +60,49 @@ test('tutorial tracks five interactive goals across snapshots without mutating p
   assert.equal(evaluateTutorial(null, 0).done, false);
 });
 
-test('tutorial credits an earlier dawn and a finished Core even after its ring is gone', () => {
+test('two teammates order the same Wall in one tick: only the one who built it ends the tutorial step', () => {
+  const s = createGame(2), [first, second] = s.heroes, spot = { type: 'wall', cx: Math.floor(first.x / 40) + 1, cy: Math.floor(first.y / 40) };
+  Object.assign(second, { x: first.x, y: first.y });
+  s.teams[0].scrap = 500;
+  step(s, [{ build: spot }, { build: spot }]);
+  const wall = structAt(s, spot.cx, spot.cy);
+  assert.equal(wall?.type, 'wall');
+  const ends = [0, 1].map((slot) => evaluateTutorial(s, slot, {}, [spot]).nextProgress.built);
+  assert.deepEqual(ends, [wall.by === 0, wall.by === 1]);
+  assert.ok(ends.includes(true));
+});
+
+test('tutorial credits an earlier dawn and a Core this player stood for even after its ring is gone', () => {
   const s = createGame();
   s.wave = 1;
   s.teams[0].coreBuff = 1;
-  const result = evaluateTutorial(s, 0);
+  assert.equal(evaluateTutorial(s, 0).steps[3].completed, false, 'the Blessing alone may be a bot\'s work');
+  const result = evaluateTutorial(s, 0, { captured: true });
   assert.equal(result.steps[3].completed, true);
   assert.equal(result.steps[4].completed, true);
   assert.equal(result.stepIndex, 0);
+});
+
+test('the tutorial\'s bots leave the Core to the player, who can take it alone, and a later one if the first was missed', () => {
+  const s = createGame(431, { citadel: true, scenario: 'tutorial' }), idle = s.heroes[0];
+  let progress = {}, risen = 0, taken = 0, had = false;
+  for (let i = 0; i < 60 * 400 && !progress.captured; i++) {
+    s.teams[0].ember.hp = s.teams[0].ember.max; // what the nights do is not the question here
+    if (s.core && s.wave >= 3) Object.assign(idle, { x: s.core.x, y: s.core.y }); // Day 4: the player walks in
+    step(s, s.heroes.map((h) => (h === idle ? {} : botInput(s, h.i))), 1 / 60);
+    if (s.core && !had) risen++;
+    had = Boolean(s.core);
+    taken += s.fx.some((f) => f.kind === 'capture') ? 1 : 0;
+    progress = evaluateTutorial(s, 0, progress).nextProgress;
+  }
+  assert.deepEqual([risen, taken, progress.captured], [2, 0, true]);
+});
+
+test('a challenge result reads as words, with or without a medal', () => {
+  const s = make('zero_turrets');
+  assert.equal(evaluateScenarioMedal('zero_turrets', s).summary, '0 nights · no medal this time');
+  s.scenarioProgress.nights = 4;
+  assert.equal(evaluateScenarioMedal('zero_turrets', s).summary, '4 nights · silver medal');
 });
 
 test('scenario IDs are closed, absent hooks do nothing, no mode enables sandbox', () => {
@@ -214,6 +256,17 @@ test('relic rush deals a second draft without overwriting pending choices or sta
   assert.equal(e.max, Math.round(old * 1.5));
 });
 
+test('two open tabs each keep the other\'s medals and count every attempt', () => {
+  let json = null;
+  const storage = { getItem: () => json, setItem: (key, v) => { json = v; } };
+  const a = createScenarioStore(storage), b = createScenarioStore(storage);
+  a.record('boss_rush', { value: 5 });
+  b.record('solo_medic', { value: 1 });
+  b.record('boss_rush', { value: 1 });
+  const kept = createScenarioStore(storage);
+  assert.deepEqual([kept.get('boss_rush').bestMetric, kept.get('boss_rush').attempts, kept.get('solo_medic').attempts], [5, 2, 1]);
+});
+
 test('store tracks bests, lower scores, attempts, completions, reset and storage failures', () => {
   let json = 'garbage';
   const storage = { getItem: () => json, setItem: (key, v) => { json = v; } };
@@ -309,8 +362,14 @@ test('sandbox controls restore toggles, HP, cooldowns, relic effects and objecti
   assert.equal(s.core.x, ARENA.x);
   assert.equal(s.shrine.kind, 'relic_forge');
   assert.equal(s.convoy.age, 0);
+  run(s, 'set_eclipse', { eclipse: 'solar_flare' });
+  assert.equal(s.solar, true, 'its strikes come by day');
+  s.wave = 2; // the next night draws an Eclipse of its own
   run(s, 'set_eclipse', { eclipse: 'volatile' });
-  assert.equal(s.eclipse, 'volatile');
+  assert.deepEqual([s.eclipse, s.solar], ['volatile', undefined]);
+  run(s, 'toggle_day_night');
+  assert.deepEqual([s.phase, s.wave, s.eclipse], ['night', 3, 'volatile'], 'and the one set stands');
+  assert.equal(run(s, 'set_eclipse', { eclipse: 'solar_flare' }).error, 'not_day');
 });
 
 test('sandbox helpers receive validated parameters and wave transitions use sim conventions', () => {
@@ -354,7 +413,14 @@ test('tutorial guide selects the closest live wreck, then points back to the Emb
   result.guide.target.x = 1;
   assert.equal(s.wrecks[1].x, h.x + 35);
   h.stats.scrap++;
-  assert.equal(evaluateTutorial(s, 0, result.nextProgress).guide.action, 'build');
+  const build = evaluateTutorial(s, 0, result.nextProgress).guide;
+  assert.equal(build.action, 'build');
+  assert.match(build.hint, /missing: a defense/);
+  const only = { moved: true, sprinted: true, built: true };
+  h.stats.scrap--;
+  assert.match(evaluateTutorial(s, 0, only).guide.hint, /missing: a salvage/);
+  s.wrecks = [];
+  assert.match(evaluateTutorial(s, 0, only).guide.hint, /No wrecks/);
 });
 
 test('minimal sandbox worlds can use phase transitions and spawn without a global id counter', () => {
@@ -380,3 +446,21 @@ test('minimal sandbox worlds can use phase transitions and spawn without a globa
   assert.equal(JSON.stringify(s), before);
 });
 
+test('the Bastion flare leaves no dead enemy in the state it sends', () => {
+  const s = make('no_wall_bastion'), { ember } = s.teams[0];
+  startNight(s);
+  s.scenarioProgress.flare = 0;
+  spawnEnemy(s, 'skitter', 0, ember.x + 100, ember.y).hp = 1;
+  const far = spawnEnemy(s, 'skitter', 0, ember.x + 900, ember.y);
+  step(s, {}, 1 / 60);
+  assert.ok(s.enemies.includes(far));
+  assert.ok(s.enemies.every((e) => !e.dead));
+});
+
+test('the tutorial names the controls of the device in hand', () => {
+  const s = createGame(1), hint = (device) => evaluateTutorial(s, 0, {}, [], device).current.hint;
+  assert.match(hint('keys'), /WASD/);
+  assert.match(hint('touch'), /Drag/);
+  assert.match(hint('pad'), /stick/);
+  for (const step of TUTORIAL_STEPS) for (const device of ['touch', 'pad']) assert.doesNotMatch(step.hints[device] ?? step.hint, /WASD|hold F|Shift to move/, `${step.id} on ${device}`);
+});

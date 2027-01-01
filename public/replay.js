@@ -2,7 +2,8 @@
 // Tick n is the input that advances state n to state n + 1. A missing slot
 // keeps its last input. A present slot supplies a complete sample ({} stops).
 // Feed the same quantized samples to the original sim for bit-exact playback.
-import { ARENA, BOSS_IDS, CORE_DEF, ENEMIES, REWIND_TICKS, SHRINE_DEF, TEAMS, heroDef, reshape } from './sim.js';
+import { checkpointOf } from './campaign.js';
+import { ARENA, BOSS_IDS, CORE_DEF, ENEMIES, REWIND_TICKS, RULES_VERSION, SHRINE_DEF, TEAMS, heroDef, reshape } from './sim.js';
 
 // Version 2 adds a skipped day and a shot's aimTick to the inputs. A file that holds neither is still
 // written as version 1, so an older browser can play it, and a version 1 file plays as it always did.
@@ -274,7 +275,8 @@ export function createReplayRecorder({
   tickRate = 60,
   maxTicks = 60 * 60 * 60,
 } = {}) {
-  const base = validateBase({ version: 1, seed, header, opts, tickRate });
+  // The rules go in the header, where a browser from before them still takes the file.
+  const base = validateBase({ version: 1, seed, header: { ...header, rules: RULES_VERSION }, opts, tickRate });
   requireValid(integer(maxTicks, 0, MAX_TICKS), 'invalid_max_ticks');
   const deltas = []; // each as its JSON text: as arrays a match takes about 15 times the memory
   const markers = [];
@@ -507,6 +509,8 @@ function directorFocus(state = {}) {
     if (nearby) consider(h, 'battle', nearby);
   }
   for (const shot of state.shots ?? []) consider(shot, 'battle', 0);
+  if (best) return best;
+  for (const t of state.teams ?? []) if (t.alive !== false && active(t.ember)) consider(t.ember, 'ember', 1 - t.ember.hp / t.ember.max || 0); // a quiet moment: an Ember, the worst off, rather than empty ground
   return best ?? target(center, 'center');
 }
 
@@ -521,6 +525,7 @@ export function createReplayPlayer(replay, {
   requireValid(integer(checkpointEvery, 1, MAX_TICKS), 'invalid_checkpoint_interval');
   const { seed, opts, tickRate, totalTicks, deltas, markers } = parsed.replay;
   const cache = new Map();
+  const missions = new Map(); // tick -> the mission's own checkpoint there, for a Retry checkpoint after it
   let cacheBytes = 0;
   let hits = 0;
   let simulatedTicks = 0;
@@ -545,8 +550,10 @@ export function createReplayPlayer(replay, {
       const spare = kept[kept.reduce((best, _, i) => gap(i) < gap(best) ? i : best, 0)];
       cacheBytes -= cache.get(spare).length * 2;
       cache.delete(spare);
+      missions.delete(spare);
     }
     cache.set(n, json);
+    missions.set(n, checkpointOf(state));
     cacheBytes += size;
   }
 
@@ -565,6 +572,7 @@ export function createReplayPlayer(replay, {
     } else {
       ({ state, cursor } = JSON.parse(cache.get(n)));
       state = reshape(state);
+      if (missions.get(n)) checkpointOf(state, missions.get(n));
       hits++;
     }
     tick = n;
@@ -896,6 +904,7 @@ export function computeInputStats(replay, slot = null) {
   const held = [];
   const bySlot = {};
   const last = [];
+  const pressed = {}; // the tick each slot last gave each bare order
   function blank() {
     return {
       changes: 0,
@@ -928,6 +937,11 @@ export function computeInputStats(replay, slot = null) {
       const orders = readSample(row, held);
       stats.changes++;
       for (const key of Object.keys(orders)) {
+        if (FLAGS.includes(key)) { // a bot holds Q or R down tick after tick: one press
+          const before = (pressed[i] ??= {})[key];
+          pressed[i][key] = delta[0];
+          if (before === delta[0] - 1) continue;
+        }
         stats[key]++;
         if (key !== 'pingPos' && key !== 'aimTick') stats.actions++; // each is part of another order
       }

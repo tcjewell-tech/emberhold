@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HEROES } from '../public/sim.js';
-import { createTimeline, createPredictor, createGunPredictor, createBuildPredictor, createFxPredictor, createRemovePredictor, createHiddenFireClock } from '../public/net.js';
+import { createTimeline, createPredictor, createGunPredictor, createBuildPredictor, createFxPredictor, createRemovePredictor, createHiddenFireClock, storeSeat, takeStoredSeat, firstSight } from '../public/net.js';
 
 // ---------------------------------------------------------------- timeline
 
@@ -524,4 +524,67 @@ test('the hidden-tab fire clock keeps the gun\'s beat and never bursts after a l
   assert.ok(doubled === 80 || doubled === 81, `twice as fast under a multiplier: ${doubled}`);
   fast.setRate(0);
   assert.equal(fast.tick(1000), 0, 'no rate, no shots');
+});
+
+const box = () => {
+  const m = new Map();
+  return { m, get length() { return m.size; }, key: (i) => [...m.keys()][i], getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: (k) => m.delete(k) };
+};
+test('a seat left behind by a page is taken over once, soon after, and only whole', () => {
+  const storage = box(), tab = box(), take = (at, want) => takeStoredSeat(storage, tab, want, at);
+  const seat = { key: '1-2-3-4', slot: 2, match: 'm', room: 'ABCD', menu: 'Campaign' };
+  storeSeat(storage, tab, seat, 1000);
+  assert.deepEqual(take(2000), { ...seat, at: 1000 });
+  assert.equal(take(2000), null, 'a second tab does not find it');
+  storeSeat(storage, tab, seat, 1000);
+  assert.equal(take(200_000).key, seat.key, 'minutes later the server is still asked, which says what became of the match');
+  storeSeat(storage, tab, { ...seat, match: '' }, 1000);
+  assert.equal(take(2000).key, seat.key, 'a seat in a draft has no match yet');
+  storeSeat(storage, tab, seat, 1000);
+  assert.equal(take(4_000_000), null, 'too late');
+  for (const bad of [{ ...seat, key: '' }, { ...seat, slot: '2' }, { ...seat, room: 7 }]) {
+    storeSeat(storage, tab, bad, 1000);
+    assert.equal(take(1000), null);
+  }
+  storage.setItem('emberhold-seat:x', '{');
+  storeSeat(storage, tab, seat, 1000);
+  assert.equal(take(1000).key, seat.key, 'a broken one is no hindrance');
+  storeSeat(storage, tab, null, 1000);
+  assert.equal(storage.length, 0, 'nothing to keep');
+  assert.equal(takeStoredSeat({ getItem() { throw new Error('blocked'); } }, tab), null);
+});
+
+test('seats left by several tabs: each finds its own, and a link to a room takes no other', () => {
+  const storage = box(), [one, two, later] = [box(), box(), box()], seat = (n) => ({ key: `k${n}`, slot: n, match: `m${n}`, room: `R${n}`, menu: '' });
+  const both = () => { storeSeat(storage, one, seat(1), 1000); storeSeat(storage, two, seat(2), 1001); };
+  both();
+  assert.deepEqual([takeStoredSeat(storage, one, {}, 2000).key, takeStoredSeat(storage, two, {}, 2000).key], ['k1', 'k2'], 'two tabs reloaded');
+  both();
+  assert.deepEqual([1, 2, 3].map(() => takeStoredSeat(storage, later, {}, 2000)?.key), ['k2', 'k1', undefined], 'two tabs closed, the last one first');
+  both();
+  assert.equal(takeStoredSeat(storage, later, { room: 'FRND' }, 2000), null, 'a friend\'s room');
+  assert.equal(takeStoredSeat(storage, one, { room: 'R2' }, 2000).key, 'k2');
+  assert.equal(takeStoredSeat(storage, later, {}, 2000).key, 'k1', 'the solo run is still there');
+  both();
+  assert.equal(takeStoredSeat(storage, later, { key: 'gone' }, 2000), null, 'a page shown again asks for its own alone');
+  assert.equal(takeStoredSeat(storage, later, { key: 'k1' }, 2000).key, 'k1');
+});
+
+test('a reloaded tab does not take the seat of a tab that was closed', () => {
+  const storage = box(), [closed, open, opened] = [box(), box(), box()];
+  storeSeat(storage, closed, { key: 'k', slot: 1, match: 'm', room: 'R', menu: 'Campaign' }, 1000);
+  storeSeat(storage, open, null, 1001); // in the open match, or at hero select
+  assert.equal(takeStoredSeat(storage, open, {}, 1002), null);
+  assert.equal(takeStoredSeat(storage, opened, {}, 1003).key, 'k', 'the game opened again does');
+});
+
+test('an end of a match is counted once in a browser, and only the last ones are remembered', () => {
+  const storage = box();
+  assert.deepEqual([firstSight(storage, 'm 0  9'), firstSight(storage, 'm 0  9'), firstSight(storage, 'm 0  12')], [true, false, true]);
+  for (let i = 0; i < 99; i++) firstSight(storage, `e${i}`);
+  assert.equal(JSON.parse(storage.getItem('emberhold-ends')).length, 16);
+  storage.setItem('emberhold-ends', '{"a":1}');
+  assert.equal(firstSight(storage, 'x'), true, 'a broken list starts again');
+  const blocked = { getItem() { throw new Error('blocked'); }, setItem() { throw new Error('blocked'); } };
+  assert.deepEqual([firstSight(blocked, 'x'), firstSight(blocked, 'x'), firstSight(null, 'x')], [true, false, false], 'the page itself remembers what the storage cannot');
 });

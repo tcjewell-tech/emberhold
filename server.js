@@ -14,7 +14,7 @@ import {
 } from './public/sim.js';
 import { botInput, RESERVE } from './public/bots.js';
 import {
-  createRoomManager, createLeaderboard, sanitizeMutators, diffMutators, summarizeRoom, rematchStatus, formatRoomCode, computeRunScore,
+  createRoomManager, createLeaderboard, sanitizeMutators, diffMutators, summarizeRoom, rematchStatus, formatRoomCode, computeRunScore, validateRoomName, MUTATOR_DEFAULTS,
 } from './public/rooms.js';
 import { createReplayRecorder, exportReplay } from './public/replay.js';
 import { createDraft, draftAct, draftTick, draftGone, draftView } from './public/draft.js';
@@ -64,6 +64,7 @@ const HOUSE_RULES = ['teams', 'startScrap', 'dayLength', 'pvp', 'botDifficulty']
 const teamsIn = (opts, game) => (game?.citadel || opts.citadel ? 1 : opts.mutators?.teams ?? TEAMS.length);
 /** Whether nobody may sit on this team: a match of fewer teams has no such team, and a mission's players all keep its one hold. */
 const shut = (team, opts, game) => (opts.campaign ? team !== getMission(opts.campaign.missionId).team : team >= teamsIn(opts, game));
+const SANDBOX_ENEMIES = 512; // on the field at once in a sandbox, as many as it lets a player place: a late wave asks for tens of thousands, and every room shares this process
 const ROOM_ORDERS = 120; // draft and Waystation orders one connection may send per heartbeat: each that works is told to the whole room
 const CAMPAIGN_ORDERS = 8; // campaign actions a player may have waiting for the sim
 
@@ -160,9 +161,10 @@ function mainPlan(req) {
   const opts = { ...mode }, diff = raw ? diffMutators(raw) : {};
   if (citadel) delete diff.endless; // createGame also reads the mutators on replay
   if (march) opts.march = true; // not in mode: begin() lays mode over the state, where s.march is the Cradle itself
+  if (mode.daily) delete diff.map; // the day's match is the same for everyone
+  else if (MAP_IDS.includes(req.map)) opts.map = req.map;
   if (Object.keys(diff).length) opts.mutators = diff; // only what differs, so the Stake still sets the day's length
-  if (MAP_IDS.includes(req.map)) opts.map = req.map;
-  return { opts, mode, seed: mut?.seed ?? null };
+  return { opts, mode, seed: mut?.seed ?? null, anyMap: req.map === '' && !march && !mode.daily };
 }
 
 /**
@@ -232,6 +234,10 @@ export async function startServer({
       campaign: null, // the launch of a campaign room's mission
       draft: null, // the draft before the room's next match: { d, plan, keys (member key -> slot), late, sent }
       expedition: null, weekly: false, ready: new Set(), // an Expedition room's run, whether it is the week's, and the seats ready to leave the Waystation
+      waits: new Map(), // member key -> when this Waystation stops waiting for them, set as their line first drops at it
+      last: [], // slot -> the key that last sat there in this match: whose seat in a fallen team it is
+      ends: new Map(), // member key -> { slot, end }: how the match before this one ended for them, for one whose line was down (keepEnd)
+      kicked: new Set(), // keys of the players removed while their line was down, who have not been told yet
     };
     runtimes.set(rec.code, rt);
     return rt;
@@ -250,11 +256,16 @@ export async function startServer({
   }
 
   const playersIn = (rt) => (rt === main ? rt.seats.size : rt.rec.members.size);
-  const statusOf = (rt) => (!rt.game ? 'lobby' : rt.game.phase === 'over' ? 'over' : 'playing');
+  /** The open match is over: whoever takes a seat now starts the next one, as they would with none running. */
+  const ended = (rt) => rt === main && rt.game?.phase === 'over';
+  const statusOf = (rt) => (!rt.game || ended(rt) ? 'lobby' : rt.game.phase === 'over' ? 'over' : 'playing');
   const publicRooms = () => manager.listPublic().map((r) => {
     const rt = runtimes.get(r.code);
-    return rt ? { ...r, players: playersIn(rt), status: statusOf(rt) } : r;
-  }).filter((r) => r.code === MAIN || r.players || r.status !== 'lobby'); // an empty lobby is only kept for its host to come back to
+    if (!rt) return r;
+    const status = statusOf(rt), idle = rt === main && status === 'lobby';
+    const set = (idle || (rt.game && fixed(rt))) && { mutators: { ...r.mutators, map: idle ? '' : rt.game.map } }; // not a map the host chose, and none yet in an idle open match
+    return { ...r, ...(rt === main && { players: playersIn(rt) }), status, ...set, ...(rt.expedition && { expedition: rt.expedition.stage + 1 }) };
+  }).filter((r) => r.code === MAIN || runtimes.get(r.code)?.rec.members.size || r.status !== 'lobby'); // an empty lobby is only kept for its host to come back to
   const boardView = (board, limit) => {
     const name = typeof board === 'string' ? board.slice(0, 80) : '';
     return { board: name, entries: leaderboard.getBoard(name, { limit }), boards: leaderboard.listBoards() };
@@ -322,22 +333,27 @@ export async function startServer({
   /** What a member sees of a room: never its passcode, nor anyone's key. */
   const roomView = (rt, ws) => ({
     ...summarizeRoom(rt.rec), players: playersIn(rt), status: statusOf(rt), scenario: rt.scenarioId, expedition: !!rt.expedition,
-    host: !!ws?.key && ws.key === rt.rec.hostKey, rematch: { ...rematchStatus(rt.rec), voted: rt.rec.rematchVotes.has(ws?.key) },
-    members: [...rt.rec.members].map(([key, member]) => ({
+    host: !!ws?.key && ws.key === rt.rec.hostKey, rematch: { ...rematchStatus(rt.rec), voted: rt.rec.rematchVotes.has(ws?.key), ...(hostAway(rt) && { held: true }) },
+    members: [...[...rt.rec.members].map(([key, member]) => ({
       id: rt.memberIds.get(key), playerName: member.playerName, host: key === rt.rec.hostKey,
       slot: [...rt.seats].find(([, seat]) => seat.key === key)?.[0] ?? null,
-    })).sort((a, b) => a.id - b.id),
+    })), ...[...rt.rec.away].filter(([key]) => !rt.rec.members.has(key)).map(([key, place]) => ({ // listed, so that the host can let them go
+      id: rt.memberIds.get(key), playerName: `${place.playerName} (away)`, host: false, slot: place.slot < 0 ? null : place.slot,
+    }))].sort((a, b) => a.id - b.id),
     seats: [...rt.seats].sort(([a], [b]) => a - b).map(([slot, seat]) => ({ slot, playerName: seat.playerName, host: !!seat.key && seat.key === rt.rec.hostKey })),
   });
   const lobby = (rt, ws) => {
-    const { game } = rt, opts = game ? rt.plan.opts : rt === main ? {} : fixed(rt) ? rt.plan?.opts ?? {} : roomPlan(rt).opts;
+    const { game } = rt, away = held(rt, ws?.key), ready = [...rt.ready, ...[...rt.rec.away.values()].filter((p) => p.slot >= 0 && !p.waits).map((p) => p.slot)]; // nobody waits for those
+    const opts = game ? rt.plan.opts : rt === main ? {} : fixed(rt) ? rt.plan?.opts ?? {} : roomPlan(rt).opts;
     return {
-      t: 'lobby', humans: humans(rt), running: game !== null, match: rt.match, endless: game?.endless ?? false,
+      t: 'lobby', humans: humans(rt), running: game !== null, over: ended(rt), match: rt.match, endless: game?.endless ?? false,
       citadel: game?.citadel ?? false, march: game?.march !== undefined, stake: game?.stake ?? 0, daily: game?.daily ?? '', paused: rt.paused,
-      out: game && game.phase !== 'over' && !rt.campaign ? game.teams.map((T) => !T.alive) : TEAMS.map((_, k) => shut(k, opts, game)),
-      ...(rt.expedition && game && { expedition: { ...rt.expedition, ready: [...rt.ready] } }),
-      room: rt.code, heroChoices: Object.fromEntries(rt.heroChoices), ...(rt !== main && { info: roomView(rt, ws) }),
-      ...(ws && waiting(rt) && { seat: ws.slot }), // the seat they wait in; -1 for none
+      drafted: game !== null && rt.plan.drafted === true, // this match, whatever the room's rules say of the next
+      out: ended(rt) ? TEAMS.map(() => false) : game && game.phase !== 'over' && !rt.campaign ? game.teams.map((T) => !T.alive) : TEAMS.map((_, k) => shut(k, opts, game)),
+      ...(rt.expedition && game && { expedition: { ...rt.expedition, ready, away } }),
+      names: Object.fromEntries([...rt.seats].map(([slot, seat]) => [slot, seat.playerName])), // here and not in a snapshot: a replay and a kept end carry no names
+      away, room: rt.code, heroChoices: Object.fromEntries(rt.heroChoices), ...(rt !== main && { info: roomView(rt, ws) }),
+      ...(ws && (waiting(rt) || rt.draft) && { seat: ws.slot }), // the seat they wait or draft in; -1 for none
     };
   };
   const tellRoom = (rt) => rt.clients.forEach((ws) => send(ws, lobby(rt, ws)));
@@ -364,6 +380,7 @@ export async function startServer({
   /** The next match: at once, or through a draft first. */
   function play(rt, plan) {
     if (!drafts(rt) || !rt.seats.size) return begin(rt, plan);
+    keepEnd(rt);
     const gameSeed = seedOf(plan), teams = teamsIn(plan.opts, null);
     for (const seat of [...rt.seats.values()]) if (rt.game) send(seat.ws, { t: 'left' }); // from the last match's end screen back to the room
     for (const [slot, seat] of rt.seats) if (teamOf(slot) >= teams) unseat(rt, seat.ws); // the host cut their team
@@ -387,13 +404,13 @@ export async function startServer({
     rt.draft = null;
     for (const [slot, pick] of Object.entries(d.picks)) rt.heroChoices.set(Number(slot), { ...pick });
     for (const ws of rt.clients) send(ws, { t: 'draft', view: null });
-    begin(rt, { ...plan, opts: { ...plan.opts, map: d.map } });
+    begin(rt, { ...plan, drafted: true, opts: { ...plan.opts, map: d.map } });
     for (const [slot, seat] of rt.seats) send(seat.ws, { t: 'joined', slot });
-    for (const ws of late) {
-      if (ws.slot >= 0 || !rt.clients.has(ws)) continue;
+    for (const ws of [...late].sort((a, b) => (b.wish >= 0) - (a.wish >= 0))) { // whoever has a seat to come back to goes first
+      if (ws.slot >= 0 || !rt.clients.has(ws) || [...rt.seats.values()].some((seat) => seat.key === ws.key)) continue;
       const crew = (k) => [...rt.seats.keys()].filter((slot) => teamOf(slot) === k).length;
-      const free = Array.from({ length: teamsIn(plan.opts, rt.game) * TEAM_SIZE }, (_, i) => i).filter((i) => !rt.seats.has(i));
-      const [slot] = free.sort((a, b) => crew(teamOf(a)) - crew(teamOf(b)) || a % TEAM_SIZE - b % TEAM_SIZE);
+      const free = Array.from({ length: teamsIn(plan.opts, rt.game) * TEAM_SIZE }, (_, i) => i).filter((i) => !rt.seats.has(i) && !held(rt, ws.key).includes(i));
+      const [slot] = free.includes(ws.wish) ? [ws.wish] : free.sort((a, b) => crew(teamOf(a)) - crew(teamOf(b)) || a % TEAM_SIZE - b % TEAM_SIZE);
       if (slot === undefined) continue;
       sit(rt, ws, slot, ws.key);
       send(ws, { t: 'joined', slot });
@@ -401,20 +418,64 @@ export async function startServer({
     tellRoom(rt);
   }
 
-  function sit(rt, ws, slot, key) {
+  /** The seat a player gets: a challenge has one hero for its player, and every other seat is a bot's. */
+  const seatIn = (rt, slot) => (Number.isInteger(rt.game?.scenarioProgress?.slot) ? rt.game.scenarioProgress.slot : slot);
+
+  /** Every way into a seat. One key holds one seat: another connection that has one with it gives it up. */
+  function sit(rt, ws, slot, key, playerName = rt.rec.members.get(key)?.playerName ?? 'Player') {
+    for (const [at, seat] of key ? [...rt.seats] : []) {
+      if (seat.key !== key || seat.ws === ws) continue;
+      if (at === slot) seat.ws.slot = -1; // so its close does not give the seat away
+      else unseat(rt, seat.ws);
+      seat.ws.terminate();
+    }
+    clearTimeout(rt.idle);
+    rt.idle = null;
+    rt.rec.away.delete(key);
     ws.slot = slot;
-    rt.seats.set(slot, newSeat(ws, key, rt === main ? '' : rt.rec.members.get(key)?.playerName ?? 'Player'));
+    rt.last[slot] = key;
+    rt.seats.set(slot, newSeat(ws, key, playerName));
   }
+
+  /** The live connections of an address. */
+  const linesOf = (addr) => [...wss.clients].filter((o) => o.addr === addr && o.readyState === 1).length;
+  /** The seats kept for players whose line dropped, but not the one of whoever has this key. */
+  const held = (rt, key) => [...rt.rec.away].flatMap(([k, place]) => (k !== key && place.slot >= 0 ? [place.slot] : []));
+
+  /**
+   * A member's line dropped. Their place (the seat, the room for one more, the host's crown) is kept until one deadline, whoever else
+   * comes or goes; the host may let it go before that (Kick). A Waystation waits for them until the deadline of their first drop there
+   * and no later, so that a line that comes and goes does not keep the others for ever.
+   */
+  function hold(rt, ws) {
+    const { key, slot } = ws, { away, members } = rt.rec, now = performance.now(), camp = rt.expedition?.status === 'waystation';
+    if (away.has(key)) return; // they were back in the room but not in the seat
+    const kept = [...runtimes.values()].flatMap((r) => [...r.rec.away.values()]).filter((p) => p.addr === ws.addr).length;
+    if (kept + linesOf(ws.addr) >= maxPerIp) return; // an address takes up no more places than it may have connections, or one could fill a room by coming and going
+    const first = camp ? rt.waits.get(key) : undefined, until = first > now ? first : now + grace * 1000;
+    if (camp && !first) rt.waits.set(key, until);
+    const host = isHost(ws) && ![...away.values()].some((p) => p.host); // whoever wears it for an away host only minds it
+    const place = { addr: ws.addr, slot, until, host, ended: ws.kept, rules: ws.rules, ready: camp && rt.ready.has(slot), waits: camp && slot >= 0 && !rt.ready.has(slot) && !(first <= now), playerName: members.get(key)?.playerName ?? 'Player' };
+    away.set(key, place);
+    setTimeout(() => away.get(key) === place && release(rt, key), until - now).unref();
+  }
+  const forget = (rt, key) => (rt.memberIds.delete(key), rt.ends.delete(key));
+  /** Nobody waits for this dropped player any more. False if nobody did. */
+  function release(rt, key) {
+    if (!rt.rec.away.delete(key)) return false;
+    if (!rt.rec.members.has(key)) forget(rt, key);
+    resolveReady(rt);
+    recheckRematch(rt); // the host was all a full vote waited for
+    tellRoom(rt);
+    return true;
+  }
+  /** When the last dropped player's place is given up, or 0 with nobody away. */
+  const lastHold = (rt) => Math.max(0, ...[...rt.rec.away.values()].map((place) => place.until));
 
   /** Back in the room during a draft, on a new connection: their seat in it is theirs again. */
   function redraft(rt, ws) {
     const slot = rt.draft.keys.get(ws.key);
-    if (slot === undefined) return void rt.draft.late.add(ws);
-    const old = rt.seats.get(slot);
-    if (old) { // a connection that died unnoticed still holds it
-      old.ws.slot = -1;
-      old.ws.terminate();
-    }
+    if (slot === undefined) return ws.wish = rt.rec.away.get(ws.key)?.slot, void rt.draft.late.add(ws);
     sit(rt, ws, slot, ws.key);
     draftGone(rt.draft.d, slot, false);
   }
@@ -424,7 +485,6 @@ export async function startServer({
     const rt = ws.rt;
     if (!isHost(ws)) return deny(ws, 'not_host');
     if (!waiting(rt) || !rt.seats.size) return deny(ws, 'bad');
-    clearTimeout(rt.idle);
     play(rt, roomPlan(rt));
     tellRoom(rt);
     tellDraft(rt, true);
@@ -443,6 +503,8 @@ export async function startServer({
   function beginStage(rt) {
     const { match } = rt;
     rt.ready.clear();
+    rt.waits.clear();
+    for (const place of rt.rec.away.values()) place.ready = false; // for the Waystation behind us
     begin(rt, { ...stagePlan(rt.expedition), mode: null });
     if (rt.expedition.stage) rt.match = match; // a run is one match to a player whose line dropped, whichever stage it has reached
   }
@@ -451,20 +513,65 @@ export async function startServer({
     rt.expedition = createExpedition(rt.weekly ? { week: isoWeek(Date.now()) } : { seed: seed++ });
     beginStage(rt);
   }
-  /** What a room plays when its players ask for another match. */
-  const again = (rt) => (rt.expedition ? beginRun(rt) : play(rt, replan(rt)));
+  /** The host, gone from this match's end screen to the room's rules (Main menu), with the seat they left. */
+  const atRules = (rt) => [...rt.clients].find((ws) => isHost(ws) && ws.slot < 0 && ws.rules?.match === rt.match);
+  const hostAway = (rt) => [...rt.rec.away.values()].some((place) => place.host && place.slot < 0 && place.rules?.match === rt.match);
+  /** What a room plays when its players ask for another match. A host at the rules comes along in the old seat. */
+  function again(rt) {
+    const host = atRules(rt), slot = host?.rules.slot;
+    if (host && !rt.seats.has(slot) && !held(rt, host.key).includes(slot)) sit(rt, host, slot, host.key);
+    if (rt.expedition) beginRun(rt);
+    else play(rt, replan(rt));
+    if (host?.slot >= 0 && !rt.draft) send(host, { t: 'joined', slot });
+  }
+  /** The same from a timer, where a fault is no one message's: the other rooms play on. */
+  function tryAgain(rt) {
+    try {
+      again(rt);
+    } catch (err) {
+      console.error(`Room ${rt.code}'s next match could not be made:`, err);
+    }
+    tellRoom(rt);
+  }
+  /** All who are still seated have voted: whoever went from the end screen (a host at the rules, a player in the Theater) gets `grace` to come back and vote, and then the match begins. */
+  function waitHost(rt) {
+    if (!rt.rec.rematchVotes.size) return;
+    const { match, rec } = rt, ready = () => rt.match === match && rt.seats.size && [...rt.seats.values()].every((seat) => rec.rematchVotes.has(seat.key));
+    if (!ready()) return;
+    setTimeout(() => {
+      if (ready()) tryAgain(rt);
+    }, grace * 1000).unref();
+  }
   /** Off to the next stage once every seated player is ready; a leaver may have been the last one waited for. */
   function resolveReady(rt) {
-    if (rt.expedition?.status !== 'waystation' || !rt.seats.size || rt.ready.size < rt.seats.size) return;
+    if (rt.expedition?.status !== 'waystation' || !rt.seats.size || [...rt.rec.away.values()].some((place) => place.waits) || rt.ready.size < rt.seats.size) return;
     rt.expedition = setOut(rt.expedition);
     beginStage(rt);
   }
 
+  /**
+   * A match that is over gives way to the next: its end is kept for each of its players, and sent to one who comes back later on a new
+   * line. For those still seated too: a dead line is found out only some seconds on. The browser knows which ends it has counted.
+   */
+  function keepEnd(rt) {
+    if (rt === main || !rt.matchRecorded) return;
+    rt.matchRecorded = false; // once, before anybody changes seats
+    const crew = [...[...rt.seats].map(([slot, seat]) => [seat.key, slot]), ...[...rt.rec.away].filter(([, place]) => !place.ended).map(([key, place]) => (place.ended = true, [key, place.slot]))].filter(([, slot]) => slot >= 0);
+    if (!crew.length) return;
+    for (const seat of rt.seats.values()) seat.ws.kept = true; // until we hear from them: a dead line's place must keep this end, as an away player's does
+    const outcome = rt.game.campaign ? outcomeOf(rt) : undefined;
+    const end = `${JSON.stringify({ match: rt.match, drafted: rt.plan.drafted === true, weekly: rt.weekly, outcome }).slice(0, -1)},"s":${snapshot(rt.game)}}`;
+    for (const [key, slot] of crew) rt.ends.set(key, { slot, end });
+  }
+
   function begin(rt, plan) {
+    keepEnd(rt);
+    if (plan.anyMap) plan = { ...plan, opts: { ...plan.opts, map: MAP_IDS[seed % MAP_IDS.length] } }; // Random, for a rematch too: seeds count up, so no map comes twice in a row
     const opts = { ...plan.opts };
     if (rt.heroChoices.size) opts.heroChoices = Object.fromEntries(rt.heroChoices);
     const gameSeed = seedOf(plan);
     Object.assign(rt, { plan, paused: false, matchRecorded: false, match: `${boot} ${++matches}`, recorder: null, liveReplay: null });
+    rt.last = Array.from({ length: SLOTS }, (_, i) => rt.seats.get(i)?.key);
     rt.skipVotes.clear();
     for (const [slot, seat] of rt.seats) { // the host cut a team (or made it a Citadel) since the last match: its players go back to hero select
       seat.words.length = 0; // meant for the last match
@@ -484,10 +591,17 @@ export async function startServer({
   }
 
   function endGame(rt) {
+    keepEnd(rt);
     if (rt.draft) for (const ws of rt.clients) send(ws, { t: 'draft', view: null });
     Object.assign(rt, { game: null, match: null, paused: false, recorder: null, liveReplay: null, draft: null });
     rt.skipVotes.clear();
     if (rt === main) rt.heroChoices.clear(); // MAIN starts afresh, as it always has
+  }
+
+  /** [votes, voters] for skipping the day. Who is out of the match only watches: they have no button, and are not waited for. */
+  function skipTally(rt) {
+    const voters = [...rt.seats.keys()].filter((slot) => !rt.game.heroes[slot].out);
+    return [voters.filter((slot) => rt.skipVotes.has(slot)).length, voters.length];
   }
 
   function unseat(rt, ws) {
@@ -513,12 +627,13 @@ export async function startServer({
 
   const maySkip = (game) => game?.phase === 'day' && game.campaign?.clock !== 'held'; // a mission that holds the day waits for its objective
 
-  /** Leaving on purpose: a bot takes the hero over, and a match with nobody left in it ends at once. */
+  /** Leaving on purpose: a bot takes the hero over, and a match with nobody left in it, nor on the way back to it, ends at once. */
   function leaveMatch(rt, ws) {
     unseat(rt, ws);
     if (rt.seats.size) return resolveReady(rt);
-    clearTimeout(rt.idle);
-    endGame(rt);
+    if (!held(rt).length) return endGame(rt);
+    rt.paused = false;
+    linger(rt, lastHold(rt));
   }
 
   function dropRoom(rt) {
@@ -527,38 +642,37 @@ export async function startServer({
     manager.deleteRoom(rt.code);
   }
 
-  /** Nobody is seated. Bots play on for a while in case the last player's line only dropped. */
-  function linger(rt) {
-    clearTimeout(rt.idle);
-    rt.idle = setTimeout(() => {
-      if (rt.seats.size) return;
+  /** Nobody is seated. Bots play on for a while in case the last player's line only dropped. Only sitting down moves the deadline: a visitor does not. */
+  function linger(rt, until = performance.now() + grace * 1000) {
+    rt.idle ??= setTimeout(() => {
+      rt.idle = null;
       if (rt !== main && !rt.clients.size) return dropRoom(rt);
       endGame(rt);
       tellRoom(rt);
-    }, grace * 1000);
+    }, until - performance.now());
   }
 
   function removeMember(rt, ws) {
     if (rt === main || !ws.key || [...rt.clients].some(o => o.key === ws.key)) return false;
-    rt.memberIds.delete(ws.key);
+    if (!rt.rec.away.has(ws.key)) forget(rt, ws.key);
     return manager.leaveRoom(rt.code, ws.key);
   }
   /** A member left: the votes already in may now be enough. */
   const recheckRematch = (rt) => {
-    if (rt !== main && rt.clients.size && rt.game?.phase === 'over' && rematchStatus(rt.rec).ready) {
-      again(rt);
-      tellRoom(rt);
-    }
+    if (rt === main || !rt.clients.size || rt.game?.phase !== 'over') return;
+    if (!rematchStatus(rt.rec).ready || hostAway(rt)) return waitHost(rt);
+    tryAgain(rt);
   };
 
-  /** Out of the room the connection is in, on purpose. A room nobody is left in goes at once. */
+  /** Out of the room the connection is in, on purpose. A room nobody is left in, nor on the way back to, goes at once. */
   function exitRoom(ws) {
     const rt = ws.rt;
     if (ws.slot >= 0) leaveMatch(rt, ws);
     rt.clients.delete(ws);
     if (rt !== main) {
-      removeMember(rt, ws); // the host's crown passes on
-      if (!rt.clients.size) return dropRoom(rt);
+      if (removeMember(rt, ws)) release(rt, ws.key); // the host's crown passes on
+      if (!rt.clients.size && rt.rec.away.size) linger(rt, lastHold(rt));
+      if (!rt.clients.size && !rt.idle) return dropRoom(rt);
       recheckRematch(rt);
     }
     tellRoom(rt);
@@ -601,17 +715,29 @@ export async function startServer({
       return deny(ws, 'missing'), false;
     }
     if (!goodKey(m.key)) return deny(ws, 'key'), false;
+    // Removed while their line was down: the page asks for its old place by itself. It is told once, and after that it is the player who asks.
+    if (ws.rt === main && ws.slot < 0 && rt.kicked.delete(m.key)) return send(ws, { t: 'kicked', room: code }), false;
     const res = manager.joinRoom(code, { key: m.key, passcode: m.passcode, playerName: m.playerName });
     if (!res.ok) {
-      if (res.error === 'passcode') {
+      if (res.error === 'passcode' && m.passcode) { // with none it only asked whether the room is locked
         wrong.count++;
         passFails.set(tries, wrong);
       }
       return deny(ws, res.error), false;
     }
     enter(ws, rt, m.key);
+    const place = rt.rec.away.get(m.key);
+    if (place?.host) manager.transferHost(rt.code, m.key);
+    ws.rules = place?.rules;
+    if (place?.slot < 0) rt.rec.away.delete(m.key); // a seat is kept until they sit in it
     if (rt.draft) redraft(rt, ws);
     send(ws, { t: 'roomJoined', room: roomView(rt, ws) });
+    const last = rt.ends.get(m.key);
+    if (last && ws.missed !== last) { // once for each line: it is a whole snapshot, and a line may come and go in a room its key stays in
+      ws.missed = last;
+      post(ws, `{"t":"missed","slot":${last.slot},${last.end.slice(1)}`); // before anything of the match running now
+    }
+    if (place?.host) recheckRematch(rt); // a full vote may have waited for them
     tellRoom(rt);
     if (rt.draft) tellDraft(rt, true);
     return true;
@@ -657,9 +783,8 @@ export async function startServer({
     else opts = id === 'tutorial' ? { citadel: true, scenario: 'tutorial' } : { scenario: id };
     // A challenge is ranked, so its seed is the server's: a seed of the player's choosing could be tried until one was easy.
     begin(rt, { opts, mode: null, seed: !forge && !SCENARIO_IDS.includes(id) && Number.isInteger(m.seed) && m.seed >= 0 && m.seed <= 0x7fffffff ? m.seed : null });
-    if (Number.isInteger(rt.game.scenarioProgress?.slot)) slot = rt.game.scenarioProgress.slot; // the challenge's own hero
-    ws.slot = slot;
-    rt.seats.set(slot, newSeat(ws, m.key, rec.members.get(m.key)?.playerName ?? 'Player'));
+    slot = seatIn(rt, slot);
+    sit(rt, ws, slot, m.key);
     send(ws, { t: 'roomJoined', room: roomView(rt, ws), scenario: id });
     send(ws, { t: 'joined', slot });
     tellRoom(rt);
@@ -672,6 +797,7 @@ export async function startServer({
    * team than the last, so each seat and each hero chosen moves to the same place on that team.
    */
   function launchMission(rt, launch) {
+    keepEnd(rt);
     const first = getMission(launch.missionId).team * TEAM_SIZE, seats = [...rt.seats], picks = [...rt.heroChoices];
     rt.seats.clear();
     rt.heroChoices.clear();
@@ -681,6 +807,7 @@ export async function startServer({
       seat.orders.length = 0; // cells of the last mission's hold
       rt.seats.set(seat.ws.slot, seat);
     }
+    for (const place of rt.rec.away.values()) if (place.slot >= 0) place.slot = first + place.slot % TEAM_SIZE; // and the seats kept for dropped players
     if (launch.heroKind) rt.heroChoices.set(launch.slot, { kind: launch.heroKind, aspect: launch.aspect });
     const { act, title } = getMission(launch.missionId);
     rt.campaign = launch;
@@ -697,16 +824,14 @@ export async function startServer({
     if (!launch) return deny(ws, 'bad');
     if (ws.rt.campaign) {
       if (!isHost(ws)) return deny(ws, 'not_host');
-      const rt = ws.rt, free = [0, 1, 2, 3, 4].find((k) => ![...rt.seats.keys()].some((slot) => slot % TEAM_SIZE === k));
-      const k = ws.slot >= 0 ? ws.slot % TEAM_SIZE : [...rt.seats.keys()].some((slot) => slot % TEAM_SIZE === launch.slot % TEAM_SIZE) ? free : launch.slot % TEAM_SIZE;
+      const rt = ws.rt, taken = [...rt.seats.keys(), ...held(rt, ws.key)].map((slot) => slot % TEAM_SIZE);
+      const k = ws.slot >= 0 ? ws.slot % TEAM_SIZE : [launch.slot % TEAM_SIZE, 0, 1, 2, 3, 4].find((i) => !taken.includes(i));
       if (k === undefined) return deny(ws, 'full');
-      clearTimeout(rt.idle);
-      if (ws.slot < 0) {
-        ws.slot = k;
-        rt.seats.set(k, newSeat(ws, ws.key, rt.rec.members.get(ws.key)?.playerName ?? 'Player'));
-      }
-      // The room keeps who may be in it; the rest of the launch is the new mission's.
-      launchMission(rt, { ...launch, slot: launch.slot - launch.slot % TEAM_SIZE + k, maxPlayers: rt.campaign.maxPlayers, public: rt.rec.public });
+      if (ws.slot < 0) sit(rt, ws, k, ws.key);
+      // The room keeps its listing and passcode; the rest of the launch is the new mission's, with no fewer seats than players.
+      const maxPlayers = Math.max(launch.maxPlayers, summarizeRoom(rt.rec).players);
+      manager.updateConfig(rt.code, ws.key, { mutators: { maxPlayers } });
+      launchMission(rt, { ...launch, slot: launch.slot - launch.slot % TEAM_SIZE + k, maxPlayers, public: rt.rec.public });
       return tellRoom(rt);
     }
     if (!goodKey(m.key)) return deny(ws, 'key');
@@ -718,8 +843,7 @@ export async function startServer({
     manager.joinRoom(rec.code, { key: m.key, passcode, playerName: m.playerName });
     const rt = addRoom(rec, ws.addr);
     enter(ws, rt, m.key);
-    ws.slot = launch.slot;
-    rt.seats.set(launch.slot, newSeat(ws, m.key, rec.members.get(m.key)?.playerName ?? 'Player'));
+    sit(rt, ws, launch.slot, m.key);
     rt.campaign = launch;
     send(ws, { t: 'roomJoined', room: roomView(rt, ws), campaign: launch.missionId });
     launchMission(rt, launch);
@@ -766,10 +890,9 @@ export async function startServer({
     const rt = addRoom(rec, ws.addr);
     enter(ws, rt, m.key);
     rt.weekly = m.weekly === true;
-    ws.slot = Number.isInteger(m.slot) && m.slot >= 0 && m.slot < TEAM_SIZE ? m.slot : 0;
+    sit(rt, ws, Number.isInteger(m.slot) && m.slot >= 0 && m.slot < TEAM_SIZE ? m.slot : 0, m.key);
     const pick = heroPick(m.kind, m.aspect);
     if (pick) rt.heroChoices.set(ws.slot, pick);
-    rt.seats.set(ws.slot, newSeat(ws, m.key, rec.members.get(m.key)?.playerName ?? 'Player'));
     beginRun(rt);
     send(ws, { t: 'roomJoined', room: roomView(rt, ws), expedition: true });
     send(ws, { t: 'joined', slot: ws.slot });
@@ -799,7 +922,7 @@ export async function startServer({
     const patch = {};
     for (const k of ['mutators', 'name', 'public']) if (m[k] !== undefined) patch[k] = m[k];
     const wasWaiting = waiting(ws.rt);
-    if (!manager.updateConfig(ws.rt.code, ws.key, patch)) return deny(ws, 'bad');
+    if (!manager.updateConfig(ws.rt.code, ws.key, patch)) return deny(ws, m.name === undefined || validateRoomName(m.name) ? 'crowd' : 'bad'); // a good name: then it was the seats
     if (wasWaiting && !drafts(ws.rt)) for (const seat of [...ws.rt.seats.values()]) unseat(ws.rt, seat.ws); // the draft was switched off: choose again, which starts the match
     tellRoom(ws.rt);
   }
@@ -812,7 +935,7 @@ export async function startServer({
       if (m.slot !== ws.slot) return deny(ws, 'taken');
     } else {
       if (rt === main) return deny(ws, 'not_host');
-      if (rt.seats.has(m.slot)) return deny(ws, 'taken');
+      if (rt.seats.has(m.slot) || held(rt, ws.key).includes(m.slot)) return deny(ws, 'taken');
       if (!isHost(ws)) return deny(ws, 'not_host');
     }
     if (rt.campaign && !mayPlay(rt.campaign, pick)) return deny(ws, 'canon');
@@ -820,14 +943,23 @@ export async function startServer({
     tellRoom(rt);
   }
 
+  /** Out of the room, or out of the place it keeps for a dropped player. */
   function kick(ws, m) {
     if (!isHost(ws)) return deny(ws, 'not_host');
     const rt = ws.rt;
     const target = Number.isInteger(m.targetId) ? [...rt.memberIds].find(([, id]) => id === m.targetId)?.[0]
-      : typeof m.targetKey === 'string' ? m.targetKey : Number.isInteger(m.slot) ? rt.seats.get(m.slot)?.key : undefined;
+      : typeof m.targetKey === 'string' ? m.targetKey : Number.isInteger(m.slot) ? rt.seats.get(m.slot)?.key ?? [...rt.rec.away].find(([, place]) => place.slot === m.slot)?.[0] : undefined;
     if (!target) return deny(ws, 'missing');
     if (target === ws.key) return deny(ws, 'self');
-    if (!manager.kick(rt.code, ws.key, target)) return deny(ws, 'missing');
+    const place = rt.rec.away.get(target);
+    if (place?.host && !rt.rec.members.has(target)) { // the host's own: a stand-in may stop waiting for them and free the seat, but the crown is theirs until the deadline
+      Object.assign(place, { slot: -1, waits: false });
+      resolveReady(rt);
+      return tellRoom(rt);
+    }
+    const away = release(rt, target);
+    if (away && !rt.rec.members.has(target)) rt.kicked.add(target);
+    if (!manager.kick(rt.code, ws.key, target) && !away) return deny(ws, 'missing');
     for (const o of [...rt.clients]) if (o.key === target) toMain(o, { t: 'kicked', room: rt.code });
   }
 
@@ -837,7 +969,8 @@ export async function startServer({
     if (rt.game?.phase !== 'over' || rt.expedition?.status === 'waystation') return deny(ws, 'not_over'); // a run goes on from its Waystation
     const status = manager.voteRematch(rt.code, ws.key);
     if (!status) return deny(ws, 'member');
-    if (status.ready) again(rt); // same seats, same mutators, same heroes (or a new draft)
+    if (status.ready && !hostAway(rt)) again(rt); // same seats, same mutators, same heroes (or a new draft)
+    else waitHost(rt);
     tellRoom(rt);
     if (rt.draft) tellDraft(rt, true);
   }
@@ -848,6 +981,7 @@ export async function startServer({
     if (rt.game?.sandbox !== true || ws.slot < 0 || rt.seats.size !== 1 || rt.seats.get(ws.slot)?.ws !== ws) {
       return send(ws, { t: 'error', error: 'sandbox_forbidden' });
     }
+    if (++ws.orders > ROOM_ORDERS) return send(ws, { t: 'error', error: 'busy' }); // a late wave takes a while to draw up
     send(ws, { ...applySandboxCommand(rt.game, ws.slot, m.cmd), t: 'sandboxResult' });
   }
 
@@ -872,20 +1006,18 @@ export async function startServer({
     if (ws.slot >= 0 && !waiting(ws.rt)) return deny(ws, 'seated');
     if (back && !back.startsWith(boot)) return deny(ws, 'restarted');
     if (request.code !== undefined && formatRoomCode(request.code) !== ws.rt.code && !enterRoom(ws, request)) return;
-    const rt = ws.rt, game = rt.game;
-    if (rt.draft) return deny(ws, 'draft'); // a newcomer watches, and gets a seat when the match starts
+    if (ws.slot >= 0 && !waiting(ws.rt)) return deny(ws, 'seated'); // a host's way in may have begun the match a full vote waited for, with them in it
+    const rt = ws.rt, game = ended(rt) && !back ? null : rt.game;
+    if (rt.draft) return deny(ws, ws.slot >= 0 ? 'seated' : 'draft'); // back in the seat they draft in (redraft); a newcomer watches, and gets one when the match starts
     key = rt === main ? (typeof key === 'string' ? key.slice(0, 64) : '') : ws.key; // in a room, the key it was let in with
+    const kept = back && game ? rt.rec.away.get(key)?.slot ?? -1 : -1; // the next mission may have moved it to another team
+    slot = seatIn(rt, kept >= 0 ? kept : slot);
     const old = rt.seats.get(slot), ours = Boolean(key) && old?.key === key;
-    if (back && back !== rt.match && !ours) return deny(ws, 'ended'); // a seat still held for them goes on into the next match
-    if (old && !ours) return deny(ws, 'taken');
+    if (back && back !== rt.match && !ours && kept < 0) return deny(ws, 'ended'); // a seat still held for them goes on into the next match
+    if (old && !ours || held(rt, key).includes(slot)) return deny(ws, 'taken');
     const plan = game ? rt.plan : rt === main ? mainPlan(request) : replan(rt);
     if (shut(teamOf(slot), plan.opts, game)) return deny(ws, 'out');
-    if (game && game.phase !== 'over' && !game.teams[teamOf(slot)].alive) return deny(ws, 'out');
-    if (old && old.ws !== ws) { // ws itself: a waiting player pressing their own seat again
-      old.ws.slot = -1; // so its close does not give the seat away
-      old.ws.terminate();
-    }
-    clearTimeout(rt.idle);
+    if (game && game.phase !== 'over' && !game.teams[teamOf(slot)].alive && !(back && key && rt.last[slot] === key)) return deny(ws, 'out'); // one who watches their lost match may come back to it
     const pick = heroPick(request.kind, request.aspect);
     if (pick && (!rt.campaign || mayPlay(rt.campaign, pick))) rt.heroChoices.set(slot, pick);
     if (waiting(rt)) { // a drafting room: take a seat (or move to another) and wait for the host to start
@@ -893,12 +1025,18 @@ export async function startServer({
       sit(rt, ws, slot, key);
       return tellRoom(rt);
     }
+    if (!game && request.match === '') return; // back to a seat that waited for a draft, which is off: nobody asked for a match
     if (!game) rt.expedition ? beginRun(rt) : begin(rt, plan); // a run everybody left is over; whoever starts the match picks its mode
-    ws.slot = slot;
-    rt.seats.set(slot, newSeat(ws, key, rt === main ? nameOf(request.playerName) : rt.rec.members.get(key)?.playerName ?? 'Player'));
+    slot = seatIn(rt, slot); // of the match just made
+    const ready = kept === slot && rt.rec.away.get(key).ready; // they had said so before their line dropped
+    sit(rt, ws, slot, key, rt === main ? nameOf(request.playerName) : undefined);
     if (rt.seats.size > 1) rt.paused = false;
     send(ws, { t: 'joined', slot });
-    if (game?.campaign && rt.matchRecorded) send(ws, outcomeOf(game)); // back after the mission ended: the debrief, and the win for their save
+    if (game?.campaign && rt.matchRecorded) send(ws, outcomeOf(rt)); // back after the mission ended: the debrief, and the win for their save
+    if (ready) {
+      rt.ready.add(slot);
+      resolveReady(rt);
+    }
     tellRoom(rt);
   }
 
@@ -945,7 +1083,9 @@ export async function startServer({
       if (rt.skipVotes.has(ws.slot)) rt.skipVotes.delete(ws.slot);
       else rt.skipVotes.add(ws.slot);
     } else if (m.t === 'leave') {
+      if (game?.phase === 'over' && isHost(ws)) ws.rules = { slot: ws.slot, match: rt.match };
       leaveMatch(rt, ws);
+      if (rt.seats.size && rt.rec.rematchVotes.size) waitHost(rt);
       send(ws, { t: 'left' });
       tellRoom(rt);
     } else if (m.t === 'restart' && rt !== main) rematch(ws); // in a room, Play again is a vote
@@ -958,9 +1098,9 @@ export async function startServer({
   wss.on('connection', (ws, req) => {
     ws.on('error', () => {}); // e.g. an oversized message; ws then closes the socket and 'close' cleans up
     const addr = addrOf(req);
-    if (wss.clients.size > maxClients || [...wss.clients].filter(o => o.addr === addr && o.readyState === 1).length >= maxPerIp) return ws.close(1013, 'full');
+    if (wss.clients.size > maxClients || linesOf(addr) >= maxPerIp) return ws.close(1013, 'full');
     Object.assign(ws, {
-      slot: -1, alive: true, msgs: 0, orders: 0, addr, replayAt: -1e9, rt: null, key: '',
+      slot: -1, alive: true, msgs: 0, orders: 0, addr, replayAt: -1e9, missed: null, rules: null, rt: null, key: '',
       up: slowLine(lag / 2, jitter), down: slowLine(lag / 2, jitter), z: createDeflateRaw(), out: [],
     });
     ws.z.on('data', (chunk) => ws.out.push(chunk));
@@ -970,6 +1110,7 @@ export async function startServer({
     ws.on('message', (data) => ws.up(() => {
       if (ws.readyState !== 1) return; // held back by a simulated slow line past its own close
       ws.alive = true;
+      ws.kept = false;
       if (++ws.msgs > FLOOD) return ws.terminate();
       let m;
       try {
@@ -984,19 +1125,22 @@ export async function startServer({
         console.error('A message could not be handled:', err); // one bad message must not take every match down
       }
     }));
-    ws.on('close', () => {
+    ws.on('close', (code) => {
       ws.z.close();
       if (closing || !ws.rt) return;
       const rt = ws.rt, seated = ws.slot >= 0;
       rt.clients.delete(ws);
+      // 1001: the page was closed or reloaded. Only one with a seat leaves its key to the next page (client.js, kept and spare).
+      const gone = !seated && (code === 1001 || [...rt.clients].some((o) => o.key === ws.key)); // or the same player is here on another line
+      if (rt !== main && !gone) hold(rt, ws);
       let changed = removeMember(rt, ws);
-      if (changed) recheckRematch(rt);
       if (seated) {
         unseat(rt, ws); // a bot takes the hero over (or a draft stops waiting for them)
-        if (!rt.seats.size) rt.paused = false;
+        if (!rt.seats.size && rt.rec.mutators.maxPlayers > 1) rt.paused = false; // a room of one stands still until its player is back, or the room goes
         else resolveReady(rt);
         changed = true;
       }
+      if (changed && rt.seats.size) recheckRematch(rt); // once they are out of their seat, or the next match would count on them
       if (changed) tellRoom(rt);
       if (!rt.seats.size && (seated || (rt !== main && !rt.clients.size))) linger(rt);
     });
@@ -1022,7 +1166,7 @@ export async function startServer({
    */
   function tick(rt) {
     const { game, seats } = rt;
-    const skip = seats.size > 0 && maySkip(game) && rt.skipVotes.size >= seats.size; // counted each tick, so a voter who leaves may settle it
+    const [votes, voters] = skipTally(rt), skip = voters > 0 && maySkip(game) && votes === voters; // counted each tick, so a voter who leaves may settle it
     let crewed = 0; // bitmask of teams with a human on them
     for (const [i, seat] of seats) {
       crewed |= 1 << teamOf(i);
@@ -1046,6 +1190,7 @@ export async function startServer({
       return inp;
     });
     const recorder = rt.recorder, n = recorder?.tickCount();
+    const room = SANDBOX_ENEMIES - game.enemies.length, held = game.sandbox === true && game.spawn.length > room ? game.spawn.splice(Math.max(0, room)) : null;
     if (recorder && game.phase !== 'over' && recorder.recordTick(n, inputs)) {
       const { wave, eclipse, nextId } = game, alive = game.teams.map(T => T.alive);
       step(game, recorder.getLastInputs(), TICK);
@@ -1055,10 +1200,11 @@ export async function startServer({
       }
       if (game.phase === 'over') recorder.recordEvent(n, 'end', { winner: game.winner, wave: game.wave });
     } else step(game, inputs, TICK); // sandbox or the recorder reached its limit: never repeat a stale sample
+    if (held && game.phase === 'night') game.spawn = game.spawn.concat(held); // they come as others fall
     for (const [i, seat] of seats) if (seat.shots && game.heroes[i].fireCd > seat.prevCd) seat.shots--; // only firing raises a cooldown
   }
 
-  const outcomeOf = (game) => ({ t: 'campaignOutcome', ...evaluateCampaignOutcome(game) });
+  const outcomeOf = (rt) => ({ t: 'campaignOutcome', match: rt.match, ...evaluateCampaignOutcome(rt.game) }); // match: so a browser told twice saves the win once
 
   /** Once, when a match ends: keep its replay, and rank a Daily Run or a challenge on its board. */
   function finish(rt) {
@@ -1073,11 +1219,16 @@ export async function startServer({
       Object.assign(rt, { recorder: null, liveReplay: null });
     }
     if (game.campaign) { // kept in each player's own browser, not on a board
-      const outcome = outcomeOf(game);
+      const outcome = outcomeOf(rt);
       return rt.clients.forEach((ws) => send(ws, outcome));
     }
     if (rt.expedition) {
       const run = rt.expedition = finishStage(rt.expedition, game);
+      // A line that dropped shortly before the stage was won is waited for as one that drops here, until the deadline it has already.
+      if (run.status === 'waystation') for (const [key, place] of rt.rec.away) if (place.slot >= 0) {
+        place.waits = true;
+        rt.waits.set(key, place.until);
+      }
       if (run.status !== 'waystation' && run.week) {
         let ranked = false;
         for (const [slot, seat] of rt.seats) {
@@ -1091,9 +1242,10 @@ export async function startServer({
       }
       return tellRoom(rt); // the Waystation, or the end of the run
     }
+    if (rt === main) tellRoom(rt); // whoever is at hero select may start the next one
     const scenario = SCENARIO_IDS.includes(rt.scenarioId) ? rt.scenarioId : null;
-    // A Daily Run under house rules (more Scrap, easier bots, fewer teams, no rivals, a longer day) is not the day's match, and is not ranked.
-    const house = HOUSE_RULES.some((k) => Object.hasOwn(rt.plan?.opts.mutators ?? {}, k));
+    // A Daily Run under house rules (more Scrap, easier bots, fewer teams, no rivals, a longer day, another map) is not the day's match, and is not ranked.
+    const house = HOUSE_RULES.some((k) => Object.hasOwn(rt.plan?.opts.mutators ?? {}, k)) || teamsIn(rt.plan.opts, game) < TEAMS.length || game.map !== MUTATOR_DEFAULTS.map;
     const board = scenario ? `scenario:${scenario}` : daily(game.daily) && today(game.daily) && !house ? `daily:${game.daily}` : null;
     if (!board) return;
     const medal = scenario ? evaluateScenarioMedal(scenario, game) : null;
@@ -1134,7 +1286,7 @@ export async function startServer({
       const seat = rt.seats.get(i);
       return seat ? doneTo(seat) : 0;
     });
-    const msg = `{"t":"state","n":${rt.tickCount},"paused":${rt.paused},"skip":[${rt.skipVotes.size},${rt.seats.size}],"acks":${JSON.stringify(acks)},"done":${JSON.stringify(done)},"humans":${JSON.stringify(humans(rt))},"s":${snapshot(game)}}`;
+    const msg = `{"t":"state","n":${rt.tickCount},"paused":${rt.paused},"skip":${JSON.stringify(skipTally(rt))},"acks":${JSON.stringify(acks)},"done":${JSON.stringify(done)},"humans":${JSON.stringify(humans(rt))},"s":${snapshot(game)}}`;
     // Skip clients that cannot keep up, and any whose last snapshot still waits to be compressed (bufferedAmount does not
     // count that): on a busy host those piled up until it ran out of memory. Each is the whole state, so the next one makes up for it.
     for (const ws of rt.clients) if (ws.bufferedAmount < 1e6 && !ws.z.writableLength) post(ws, msg);
@@ -1150,6 +1302,7 @@ export async function startServer({
       } catch (err) { // one room's match must not take the other rooms down: end it and send its players back to hero select
         console.error(`Room ${rt.code}'s match failed and was ended:`, err);
         rt.draft = null;
+        rt.matchRecorded = false;
         for (const seat of [...rt.seats.values()]) {
           unseat(rt, seat.ws);
           send(seat.ws, { t: 'left' });

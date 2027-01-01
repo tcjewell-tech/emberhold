@@ -10,7 +10,7 @@ import {
 import { TUTORIAL_STEPS, SCENARIO_IDS, SCENARIOS, SANDBOX_COMMANDS } from './scenarios.js';
 import {
   ALL_HERO_IDS, HEROES, ENEMIES, BOSS_IDS, ECLIPSE_IDS, ECLIPSES,
-  RELIC_IDS, RELICS, MAP_IDS, MAPS, SHRINE_IDS, TEAMS,
+  RELIC_IDS, RELICS, MAP_IDS, MAPS, RULES_VERSION, SHRINE_IDS, TEAMS,
 } from './sim.js';
 
 export const MARKER_TYPES = Object.freeze(['wave', 'boss', 'ember', 'capture', 'eclipse']);
@@ -127,6 +127,9 @@ function dateText(value) {
   return Number.isNaN(date.getTime()) ? '' : date.toISOString().slice(0, 10);
 }
 
+/** Were other rules in force when this was recorded? 'older', 'newer' or ''. Recordings from before the number have none. */
+const rulesAge = header => header?.rules === RULES_VERSION ? '' : header?.rules > RULES_VERSION ? 'newer' : 'older';
+
 /** One row of the replay library, from an entry of createReplayLibrary().list(). */
 export function replayCardInfo(entry) {
   const row = object(entry) ? entry : {};
@@ -149,8 +152,9 @@ export function replayCardInfo(entry) {
     wave: wave ? `Wave ${wave}` : '',
     sizeKB: size === null ? '' : `${(size / 1024).toFixed(1)} KB`,
     date: dateText(meta.date ?? meta.savedAt ?? header.date),
+    rules: rulesAge(header) && `${cap(rulesAge(header))} rules`,
   };
-  info.subtitle = [info.map, info.duration, info.winner, info.wave, info.sizeKB, info.date]
+  info.subtitle = [info.map, info.duration, info.winner, info.wave, info.sizeKB, info.date, info.rules]
     .filter(Boolean).join(' · ');
   return info;
 }
@@ -177,14 +181,15 @@ export function replayDownload(replay, name = 'replay') {
   return { filename: `${base || 'replay'}.ehrep`, text: exportReplay(replay), mime: 'application/json' };
 }
 
-/** The theater's static view of a parsed replay: pass it straight to update(). */
-export function replayOverview(replay, { slot = null } = {}) {
-  const summary = replayTimelineSummary(replay);
+/** The theater's static view of a parsed replay: pass it straight to update(). slot: whose numbers it gives (left out: everyone's together); hero: their name. */
+export function replayOverview(replay, { slot = null, hero = '' } = {}) {
+  const summary = replayTimelineSummary(replay), age = rulesAge(replay.header);
   return {
+    rulesNote: age && `This replay was made with ${age} rules and may not match what happened.`,
     totalTicks: summary.totalTicks,
     tickRate: summary.tickRate,
     markers: replay.markers,
-    stats: computeInputStats(replay, slot),
+    stats: { ...computeInputStats(replay, slot), hero },
     winner: summary.winner,
     wave: summary.wave,
   };
@@ -198,6 +203,7 @@ export function replayStatRows(stats, totalTicks, tickRate = 60) {
   const share = ticks => total ? `${Math.round(clamp(finite(ticks) / total, 0, 1) * 100)}%` : '0%';
   const n = key => count(stats[key]);
   return [
+    ...(stats.hero ? [{ label: 'Hero', value: stats.hero }] : []),
     { label: 'Actions', value: String(n('actions')) },
     { label: 'APM', value: String(minutes ? Math.round(n('actions') / minutes) : 0) },
     { label: 'Abilities', value: String(n('q') + n('r')) },
@@ -242,7 +248,7 @@ export function tutorialViewModel(evalResult) {
     currentId: current?.id ?? null,
     title: current?.title ?? 'Tutorial complete',
     objective: current?.objective ?? 'You know the basics. Try a challenge next.',
-    hint: current?.hint ?? '',
+    hint: guide?.hint ?? current?.hint ?? '', // the guide's own says which half of a step is missing
     stepPct: Math.round(clamp(finite(guide?.progress), 0, 1) * 100),
   };
 }
@@ -396,6 +402,7 @@ const SANDBOX_ERRORS = {
   duplicate_relic: 'Your hero already has that Relic.',
   relic_limit: 'Your hero holds every Relic already.',
   invalid_eclipse: 'Pick an Eclipse from the list.',
+  not_day: 'A Solar Flare comes by day: switch to day first.',
   invalid_kind: 'Pick a shrine from the list.',
   invalid_shrine: 'Pick a shrine from the list.',
   invalid_hp: 'Dummy health must be a number.',
@@ -497,15 +504,16 @@ export function kit(container, callbacks) {
  * to a callback and nothing changes until the owner calls update() with the
  * player's new state. update() takes any subset of
  * { playing, speed, tick, totalTicks, tickRate, cameraMode, followLabel,
- *   markers, highlights, stats, series } and keeps the rest; markers are the
+ *   markers, highlights, stats, rulesNote, series } and keeps the rest; markers are the
  * replay's own ({ tick, type, data }), series is [{ id, label, values, token }].
  */
 export function createReplayTheaterUI({ container, callbacks = {} } = {}) {
   const { el, button, call, pressed } = kit(container, callbacks);
-  let view = {
+  const EMPTY = {
     playing: false, speed: 1, tick: 0, totalTicks: 0, tickRate: 60, cameraMode: CAMERA_MODES[0],
-    followLabel: '', markers: [], highlights: [], finding: null, watching: false, stats: null,
+    followLabel: '', markers: [], highlights: [], finding: null, watching: false, stats: null, rulesNote: '',
   };
+  let view = EMPTY;
   let dragging = false;
   let drawn = { markers: null, markerTotal: -1, highlights: null, finding: null, stats: null, statTotal: -1 };
   const total = () => Math.max(0, Math.round(finite(view.totalTicks)));
@@ -564,6 +572,7 @@ export function createReplayTheaterUI({ container, callbacks = {} } = {}) {
     const file = fileInput.files?.[0];
     if (file) importFile(file).finally(() => { fileInput.value = ''; });
   });
+  const exportCurrent = button('Export current', 'export-current', () => call('onExportReplay', null));
   const libraryPanel = el('div', { cls: 'th-library' },
     el('h3', { text: 'Replay library' }),
     libraryList,
@@ -572,7 +581,7 @@ export function createReplayTheaterUI({ container, callbacks = {} } = {}) {
       el('div', { cls: 'th-row' },
         button('Import', 'import', () => importText(importBox.value)),
         fileInput,
-        button('Export current', 'export-current', () => call('onExportReplay', null))),
+        exportCurrent),
       importError));
   libraryPanel.hidden = true;
   const libraryToggle = button('Library', 'library-toggle', () => {
@@ -580,11 +589,14 @@ export function createReplayTheaterUI({ container, callbacks = {} } = {}) {
     libraryToggle.setAttribute('aria-expanded', String(!libraryPanel.hidden));
   }, { 'aria-expanded': 'false' });
 
+  const rulesNote = el('div', { cls: 'th-banner', attrs: { role: 'status', 'data-act': 'rules-note' } });
+
   const root = el('section', { cls: 'th-theater', attrs: { 'aria-label': 'Replay Theater' } },
     el('header', { cls: 'th-head' },
       el('h2', { text: 'Replay Theater' }),
       libraryToggle,
       button('Close', 'close', () => call('onClose'))),
+    rulesNote,
     el('div', { cls: 'th-transport' }, playBtn, ...stepBtns, el('span', { cls: 'th-speeds' }, ...speedBtns), timecode),
     el('div', { cls: 'th-scrubber' }, scrub, markerLayer, bookmarkLayer),
     el('div', { cls: 'th-camera' }, ...camBtns, prevHero, followLabel, nextHero),
@@ -665,7 +677,7 @@ export function createReplayTheaterUI({ container, callbacks = {} } = {}) {
     }));
     highlightList.replaceChildren(...list.length
       ? list.map(h => el('li', { cls: `th-highlight ${mark(h)}` }, button(`${time(h)} ${h.label}`, 'highlight', show(h), { 'data-tick': h.tick })))
-      : [el('li', { cls: 'th-empty', text: finding ? 'Looking through the match for its best moments.' : 'No highlights in this replay.' })]);
+      : [el('li', { cls: 'th-empty', text: finding ? 'Looking through the match for its best moments.' : total() ? 'No highlights in this replay.' : 'Open Library to load a replay.' })]);
   }
 
   function renderStats() {
@@ -705,8 +717,11 @@ export function createReplayTheaterUI({ container, callbacks = {} } = {}) {
     if (object(next)) view = { ...view, ...next };
     const end = total();
     const tick = clampTick(view.tick);
+    for (const node of [playBtn, ...stepBtns, ...speedBtns, scrub, ...camBtns, prevHero, nextHero, exportCurrent]) node.disabled = !end; // no replay loaded: nothing for them to act on
     playBtn.textContent = view.playing ? 'Pause' : 'Play';
     pressed(playBtn, view.playing);
+    rulesNote.hidden = !view.rulesNote;
+    if (rulesNote.textContent !== view.rulesNote) rulesNote.textContent = view.rulesNote;
     speedBtns.forEach((node, i) => pressed(node, REPLAY_SPEEDS[i] === view.speed));
     timecode.textContent = `${formatReplayTime(tick, rate())} / ${formatReplayTime(end, rate())}`;
     scrub.max = String(end);
@@ -776,6 +791,8 @@ export function createReplayTheaterUI({ container, callbacks = {} } = {}) {
   return {
     root,
     update,
+    /** No replay loaded: as it was when new. */
+    clear: () => update(EMPTY),
     renderLibrary,
     importText,
     importFile,

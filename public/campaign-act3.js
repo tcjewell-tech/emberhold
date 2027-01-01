@@ -80,6 +80,7 @@ function fire(st, tier) {
   if (tier <= was) return;
   st.hp = st.max = st.max / mult[was] * mult[tier];
   st.tier = tier;
+  if (st.by !== undefined) st.by = -1; // the mission's work now, even on a player's own piece
 }
 
 /** Bots share out the dark markers. The Engineer is left to build when `free` is true. */
@@ -422,14 +423,13 @@ function countJumps(ctx) {
 
 /** Nobody goes north with the fire still holding something out to them, unless they keep it waiting. */
 function takeWhatIsOffered(ctx) {
-  const { s, vars, clock } = ctx, dart = heroOf(ctx, DART), T = s.teams[ctx.team];
-  // The coal is the one choice that mends the fire: nothing else does, by day, with no well up.
-  if (vars.mastery && !dart.draft?.mastery && T.ember.hp > vars.emberWas + 50 && once(ctx, 'coal')) {
+  const { s, vars, clock } = ctx, dart = heroOf(ctx, DART);
+  // The coal is the one choice with this effect. What the Ember gains does not tell it: a full one gains nothing.
+  if (vars.mastery && s.fx.some(f => f.kind === 'heal' && f.owner === dart.i) && once(ctx, 'coal')) {
     ctx.objective('coal', { cur: 1 });
     ctx.say(line('dart', 'The kindling. For it. Not for me.'));
   }
   vars.mastery = !!dart.draft?.mastery;
-  vars.emberWas = T.ember.hp;
   if (quiet(ctx) || clock > 30) ctx.objective('chosen', clock > 45 ? { done: true } : { cur: ctx.s.heroes.filter(h => h.team === ctx.team && !h.draft).length });
 }
 

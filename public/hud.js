@@ -13,7 +13,7 @@
 import {
   ALL_HERO_IDS, HERO_IDS, HEROES, HERO_ASPECTS, MAP_IDS, MAPS, STRUCTS, BOT_DIFFICULTIES, MUTATOR_DEFAULTS,
   sanitizeMutators, TEAMS, TEAM_SIZE, STAKES, SCENARIOS, teamOf, buildCost, upgradeCost,
-  RELICS, SYNERGIES, TRIO_RESONANCES,
+  RELICS, SYNERGIES, TRIO_RESONANCES, heroDef, createGame,
 } from './sim.js';
 import { formatRoomCode, validateCode, validateRoomName, diffMutators, decodeProfile, MAX_PROFILE_LENGTH } from './rooms.js';
 import { STARTER_BLUEPRINTS, rotateBlueprint, mirrorBlueprint, validateBlueprint, blueprintStats, blueprintCostEstimate } from './blueprints.js';
@@ -177,9 +177,20 @@ function mutatorValue(key, v) {
   }
 }
 
-/** Every bar setting of a room as { key, label, value, text }, cleaned as the server cleans it. */
-export function describeMutators(mutators) {
+const stakeGames = new Map(); // Stake -> a match under it, for the sim's own numbers: made once each, as it takes a while
+/** A room's settings as its next match will have them: the Stake sets the Scrap and the day where the host has not. */
+export function matchMutators(mutators) {
   const m = sanitizeMutators(mutators);
+  if (!stakeGames.has(m.stake)) stakeGames.set(m.stake, createGame(1, { stake: m.stake }));
+  const game = stakeGames.get(m.stake);
+  m.startScrap ??= game.teams[0].scrap;
+  m.dayLength ??= game.dayLength;
+  return m;
+}
+
+/** Every bar setting of a room as { key, label, value, text }, as its next match will have it. */
+export function describeMutators(mutators) {
+  const m = matchMutators(mutators);
   return BAR_KEYS.map((key) => ({ key, label: MUTATOR_LABELS[key], value: m[key], text: mutatorValue(key, m[key]) }));
 }
 
@@ -220,16 +231,20 @@ export function buildShareUrl(baseUrl, roomCode, seed = null) {
   return url.href;
 }
 
+/** The map of a room in the list: '' for the open match while none is running, as whoever joins picks it. */
+const roomMap = (room) => (room?.mutators?.map === '' ? '' : sanitizeMutators(room?.mutators).map);
+
 /** The short tags a room row shows: mode, map, then what makes it unusual. */
 export function roomTags(room) {
-  const m = sanitizeMutators(room?.mutators);
-  const tags = [TEAM_MODES[m.teams], mapName(m.map)];
+  const m = sanitizeMutators(room?.mutators), map = roomMap(room);
+  const tags = [TEAM_MODES[m.teams], ...(map ? [mapName(map)] : [])];
   if (m.endless) tags.push('Endless');
   if (m.march) tags.push('Cradle March');
   if (m.stake) tags.push(stakeShort(m.stake));
   if (m.daily) tags.push('Daily');
   if (!m.pvp) tags.push('PvE');
-  if (room?.status && room.status !== 'lobby') tags.push('In match');
+  if (Number.isInteger(room?.expedition)) tags.push(`Expedition, stage ${room.expedition}`);
+  if (room?.status && room.status !== 'lobby') tags.push(room.status === 'over' ? 'Match over' : 'In match');
   return tags;
 }
 
@@ -245,7 +260,7 @@ export function filterRooms(rooms, query = '') {
   const words = plain(q.text ?? '', 64).toLowerCase().split(' ').filter(Boolean);
   const list = Array.isArray(rooms) ? rooms.filter((r) => isRecord(r) && formatRoomCode(r.code)) : [];
   return list.filter((r) => {
-    if (q.map && sanitizeMutators(r.mutators).map !== q.map) return false;
+    if (q.map && roomMap(r) !== q.map) return false;
     if (q.hideLocked && r.locked) return false;
     if (q.hideFull && isFull(r)) return false;
     const hay = [plain(r.name, 40), formatRoomCode(r.code), ...roomTags(r)].join(' ').toLowerCase();
@@ -333,25 +348,37 @@ const seatKind = (heroChoices, slot) => {
   return ALL_HERO_IDS.includes(c?.kind) ? c.kind : HERO_IDS[((slot % TEAM_SIZE) + TEAM_SIZE) % TEAM_SIZE] ?? HERO_IDS[0];
 };
 
+/** One decimal at most: an Aspect's share of a number need not be whole. */
+const short = (n) => String(Math.round(n * 10) / 10);
+
+/** A Q's or R's text with an Aspect's numbers in it: plain is the hero's own ability, which the text was written for, and mine the Aspect's. */
+export function abilityText(plain, mine) {
+  let text = plain.text;
+  for (const [key, n] of Object.entries(plain)) {
+    if (typeof n === 'number' && mine[key] !== n) text = text.replace(new RegExp(`(?<![\\d.])${n}(?![\\d.%])`), short(mine[key]));
+  }
+  return text;
+}
+
 /**
  * One card for each hero, with all of its Aspects. The card of the hero chosen for the seat
  * (heroChoices[slot], or the seat's own hero when nothing is chosen, as the sim does) is selected and carries
- * the chosen aspect.
+ * the chosen aspect; any other carries the one it is showing (by kind, else its first). Its numbers are that Aspect's.
  */
-export function heroRosterCards(heroChoices, slot = 0) {
+export function heroRosterCards(heroChoices, slot = 0, showing = {}) {
   const at = Number.isInteger(slot) && slot >= 0 ? slot : 0;
   const chosen = seatKind(heroChoices, at);
   const want = heroChoices?.[at]?.aspect;
   const chosenAspect = Number.isInteger(want) && HERO_ASPECTS[chosen][want] ? want : 0;
   return ALL_HERO_IDS.map((kind) => {
-    const d = HEROES[kind];
+    const aspect = kind === chosen ? chosenAspect : showing[kind] ?? 0, d = heroDef({ kind, aspect }), plain = HEROES[kind];
     return {
       kind, name: d.name, role: d.role, hp: d.hp, speed: d.speed, gun: d.gun.name, passive: d.passive,
-      q: { name: d.q.name, cd: d.q.cd ?? null, text: d.q.text },
-      r: { name: d.r.name, text: d.r.text },
+      q: { name: d.q.name, cd: d.q.cd ?? null, text: abilityText(plain.q, d.q) },
+      r: { name: d.r.name, text: abilityText(plain.r, d.r) },
       aspects: HERO_ASPECTS[kind].map((a, index) => ({ index, id: a.id, name: a.name, roleTag: a.roleTag, desc: a.desc })),
       selected: kind === chosen,
-      aspect: kind === chosen ? chosenAspect : 0,
+      aspect,
     };
   });
 }
@@ -462,13 +489,12 @@ export function filterDeaths(deaths, { ally = true, enemy = true } = {}) {
 }
 
 /** A one-line summary of a run to paste anywhere: no names but the game's own. */
-export function formatShareSummary(report, { team = null, won = null, wave = null, hero = null } = {}) {
+export function formatShareSummary(report, { team = null, won = null, hero = null } = {}) {
   const r = isRecord(report) ? report : {};
   const parts = ['Emberhold'];
   if (TEAMS[team]) parts.push(`Team ${TEAMS[team].name}`);
   if (own(HEROES, hero)) parts.push(HEROES[hero].name);
-  const nights = Number.isFinite(wave) ? wave : r.wavesSurvived;
-  if (Number.isFinite(nights)) parts.push(`${plural(count(nights), 'night')} survived`);
+  if (Number.isFinite(r.nightsHeld)) parts.push(`Held ${plural(count(r.nightsHeld), 'night')}`);
   if (won === true) parts.push('Victory');
   if (won === false) parts.push('Defeat');
   parts.push(`${formatScrap(r.totalMyDmg)} damage`, `${formatScrap(r.totalScrapEarned)} Scrap`);
@@ -543,7 +569,7 @@ export function createRoomLobbyUI({ container = null, callbacks = {}, baseUrl = 
   const root = el('section', 'roomLobby');
   root.setAttribute('aria-label', 'Rooms');
   const status = statusLine();
-  let rooms = [], pendingJoin = '', hostMode = null, shownMutators = '';
+  let rooms = [], pendingJoin = '', hostMode = null, shownMutators = '', rules = null; // rules: the room's settings as it has them
 
   // The browser.
   const search = input('search', 'roomSearch', { placeholder: 'Search rooms', 'aria-label': 'Search rooms', maxlength: 64 });
@@ -587,6 +613,7 @@ export function createRoomLobbyUI({ container = null, callbacks = {}, baseUrl = 
   const shareIn = input('text', 'shareLink', { readonly: '', 'aria-label': 'Share link' });
   const badges = el('div', 'mutatorBadges');
   const bar = el('div', 'mutatorBar');
+  const rulesNote = el('p', 'note');
   const controls = {};
   const head = el('div', 'roomHead');
   head.append(roomTitle, hostBadge);
@@ -597,7 +624,7 @@ export function createRoomLobbyUI({ container = null, callbacks = {}, baseUrl = 
   const draftBtn = btn('Start draft', () => cb.onStartDraft?.(), 'primary');
   draftBox.hidden = true;
   draftBox.append(draftNote, draftBtn);
-  roomPanel.append(head, roomInfo, people, share, badges, draftBox, bar, btn('Leave room', () => cb.onLeaveRoom?.(), 'leave'));
+  roomPanel.append(head, roomInfo, people, share, badges, draftBox, rulesNote, bar, btn('Leave room', () => cb.onLeaveRoom?.(), 'leave'));
 
   const links = el('nav', 'lobbyLinks');
   links.append(btn('Leaderboards', () => cb.onOpenLeaderboard?.()), btn('Theater', () => cb.onOpenTheater?.()),
@@ -656,7 +683,7 @@ export function createRoomLobbyUI({ container = null, callbacks = {}, baseUrl = 
   }
 
   function createRoom() {
-    const name = nameIn.value.trim();
+    const name = nameIn.value.trim() || 'Emberhold room'; // a controller cannot type one
     if (!validateRoomName(name)) return setStatus('Give the room a name of 1 to 40 letters.', 'bad');
     const passcode = passIn.value;
     passIn.value = '';
@@ -700,8 +727,8 @@ export function createRoomLobbyUI({ container = null, callbacks = {}, baseUrl = 
   function readControl(key) {
     const c = controls[key];
     if (c.type === 'checkbox') return c.checked;
-    if (key === 'seed') return c.value.trim() === '' ? null : Number(c.value.trim());
-    return ['teams', 'startScrap', 'dayLength', 'stake'].includes(key) ? Number(c.value) : c.value;
+    if (['seed', 'startScrap', 'dayLength'].includes(key)) return c.value.trim() === '' ? null : Number(c.value.trim()); // blank: not the host's to say
+    return ['teams', 'stake'].includes(key) ? Number(c.value) : c.value;
   }
 
   function send(key) {
@@ -709,12 +736,13 @@ export function createRoomLobbyUI({ container = null, callbacks = {}, baseUrl = 
     if (key === 'seed' && value !== null && !Number.isSafeInteger(value)) {
       return setStatus('A seed is a whole number, or blank for a random one.', 'bad');
     }
+    if (controls[key].type === 'number') controls[key].value = String(matchMutators({ ...rules, [key]: value })[key]); // as the match will have it: syncBar leaves a box in use alone
     cb.onUpdateConfig?.({ [key]: value }); // the server cleans it with sanitizeMutators and echoes the room back
   }
 
   function syncBar(m) {
     for (const [key, c] of Object.entries(controls)) {
-      if (c === document.activeElement) continue; // never overwrite what the host is typing
+      if (c === document.activeElement && ['number', 'text'].includes(c.type)) continue; // never overwrite what the host is typing
       if (c.type === 'checkbox') c.checked = m[key] === true;
       else if (c.value !== String(m[key] ?? '')) c.value = m[key] == null ? '' : String(m[key]);
     }
@@ -755,13 +783,18 @@ export function createRoomLobbyUI({ container = null, callbacks = {}, baseUrl = 
       roomPanel.hidden = true;
       return;
     }
-    const code = formatRoomCode(info.code), m = sanitizeMutators(info.mutators);
+    const code = formatRoomCode(info.code), m = rules = sanitizeMutators(info.mutators);
     roomPanel.hidden = false;
     hostBadge.hidden = !isHost;
     setText(roomTitle, `${plain(info.name, 40) || 'Room'} · ${code}`);
     setText(roomInfo, [`${count(info.players)}/${count(info.maxPlayers)} players`, info.locked && 'Locked',
-      info.public === false && 'Unlisted', info.status && info.status !== 'lobby' && 'In match'].filter(Boolean).join(' · '));
+      info.public === false && 'Unlisted', info.status && info.status !== 'lobby' && (info.status === 'over' ? 'Match over' : 'In match')].filter(Boolean).join(' · '));
     drawMembers(info, Boolean(isHost));
+    // The server refuses every setting of these rooms, and the ones it sends are not what the match plays by.
+    const ruler = info.campaign ? 'mission' : info.expedition ? 'Expedition' : info.scenario ? 'scenario' : '';
+    bar.hidden = badges.hidden = Boolean(ruler);
+    rulesNote.hidden = !ruler;
+    setText(rulesNote, ruler && `The ${ruler} sets the rules of this room.`);
     draftBox.hidden = !m.draftPick || info.status !== 'lobby';
     draftBtn.hidden = !isHost;
     draftBtn.disabled = !info.seats?.length;
@@ -772,8 +805,8 @@ export function createRoomLobbyUI({ container = null, callbacks = {}, baseUrl = 
       hostMode = Boolean(isHost);
       buildBar(hostMode);
     }
-    if (hostMode) syncBar(m);
-    else showReadOnly(m);
+    if (hostMode) syncBar(matchMutators(m));
+    else showReadOnly(matchMutators(m));
     const sig = formatMutatorBadges(m).map((b) => b.text);
     if (badges.dataset.sig !== sig.join('|')) {
       badges.dataset.sig = sig.join('|');
@@ -932,11 +965,25 @@ export function createLeaderboardUI({ container = null, callbacks = {}, today = 
 // ---- Roster -------------------------------------------------------------------------------------
 
 /**
+ * The seat Play takes: on the team with the fewest players that has one open, the chosen seat's own team where
+ * they are equal. There the seat of the same number, else the first open one. open, players: true by slot. -1 for none.
+ */
+export function bestSeat(open, players, from = 0) {
+  const own = teamOf(from), seats = (team) => Array.from({ length: TEAM_SIZE }, (_, k) => team * TEAM_SIZE + k);
+  const count = (team) => seats(team).filter((i) => players[i]).length;
+  const [team] = TEAMS.map((_, k) => k).filter((k) => seats(k).some((i) => open[i]))
+    .sort((a, b) => count(a) - count(b) || (b === own) - (a === own) || a - b);
+  if (team === undefined) return -1;
+  const same = team * TEAM_SIZE + from % TEAM_SIZE;
+  return open[same] ? same : seats(team).find((i) => open[i]);
+}
+
+/**
  * The heroes as cards, each with its Standard and other Aspects, above a seat picker for the teams
  * the match allows. art: optional, { heroSprite(kind, team, f, aspect) } from art.js for the portraits.
- * callbacks: onSelectHero(slot, kind, aspect), onSelectSeat(slot).
- * update({ heroChoices, slot, mutators, taken }): heroChoices by slot as createGame takes them; taken[slot]
- * true for a seat another player holds.
+ * callbacks: onSelectHero(slot, kind, aspect), onSelectSeat(slot), onPlay(seat, kind, aspect).
+ * update({ heroChoices, slot, mutators, taken, play }): heroChoices by slot as createGame takes them; taken[slot]
+ * true for a seat another player holds; play: the seat the chosen hero's Play button takes, -1 for no button.
  */
 export function createRosterUI({ container = null, art = null, callbacks = {} } = {}) {
   const cb = callbacks;
@@ -946,7 +993,7 @@ export function createRosterUI({ container = null, art = null, callbacks = {} } 
   const grid = el('div', 'heroGrid');
   root.append(seats, grid);
   container?.append(root);
-  let view = { heroChoices: [], slot: 0, mutators: null, taken: [] };
+  let view = { heroChoices: [], slot: 0, mutators: null, taken: [], play: -1, note: '' };
   const showing = {}; // the aspect each unchosen card is showing, by kind
 
   const openSeat = (teams) => {
@@ -996,12 +1043,17 @@ export function createRosterUI({ container = null, art = null, callbacks = {} } 
   }
 
   function heroCard(card, team) {
-    const aspect = card.selected ? card.aspect : (showing[card.kind] ?? 0), a = card.aspects[aspect];
+    const { aspect } = card, a = card.aspects[aspect];
     const box = el('article', 'heroCard');
     toggleClass(box, 'selected', card.selected);
     box.dataset.kind = card.kind;
-    box.append(portrait(card.kind, team, aspect), el('h3', '', card.name), el('p', 'role', a.roleTag && a.roleTag !== card.role ? `${card.role} · ${a.roleTag}` : card.role),
-      el('p', 'stats', `${card.hp} health · speed ${card.speed} · ${card.gun}`),
+    const head = el('div', 'heroTop');
+    head.append(portrait(card.kind, team, aspect));
+    if (card.selected && view.play >= 0) {
+      head.append(playButton(card.kind, aspect, 'primary play'));
+    } else if (card.selected && view.note) head.append(el('p', 'note', view.note));
+    box.append(head, el('h3', '', card.name), el('p', 'role', a.roleTag && a.roleTag !== card.role ? `${card.role} · ${a.roleTag}` : card.role),
+      el('p', 'stats', `${Math.ceil(card.hp)} health · speed ${short(card.speed)} · ${card.gun}`),
       line('Passive', card.passive), line(`Q ${card.q.name}`, card.q.text), line(`R ${card.r.name}`, card.r.text));
     const switcher = el('div', 'aspectSwitch');
     switcher.setAttribute('role', 'group');
@@ -1019,7 +1071,14 @@ export function createRosterUI({ container = null, art = null, callbacks = {} } 
     const pick = btn(card.selected ? 'Chosen' : `Pick ${card.name}`, () => choose(card.kind, aspect), 'pick');
     pressed(pick, card.selected);
     box.append(switcher, el('p', 'aspectDesc', `${a.name}: ${a.desc}`), pick);
+    if (card.selected && view.play >= 0) box.append(playButton(card.kind, aspect, 'primary play low')); // in a short window the card's head is out of sight once a hero is picked
     return box;
+  }
+
+  function playButton(kind, aspect, cls) {
+    const play = btn('Play', () => cb.onPlay?.(view.play, kind, aspect), cls);
+    play.append(el('em', '', `Team ${TEAMS[teamOf(view.play)].name}`));
+    return play;
   }
 
   function choose(kind, aspect) {
@@ -1035,7 +1094,7 @@ export function createRosterUI({ container = null, art = null, callbacks = {} } 
     const teams = seatTeams(view.mutators);
     if (!Number.isInteger(view.slot) || !teams.includes(teamOf(view.slot))) view.slot = openSeat(teams);
     drawSeats(teams);
-    grid.replaceChildren(...heroRosterCards(view.heroChoices, view.slot).map((card) => heroCard(card, teamOf(view.slot))));
+    grid.replaceChildren(...heroRosterCards(view.heroChoices, view.slot, showing).map((card) => heroCard(card, teamOf(view.slot))));
   }
 
   function update(next = {}) {
@@ -1064,14 +1123,15 @@ export function createBlueprintUI({ container = null, store = null, callbacks = 
   const root = el('section', 'blueprints');
   root.setAttribute('role', 'dialog');
   root.setAttribute('aria-label', 'Blueprints');
-  let draft = null, dirty = false, armedDelete = false, who = { heroKind: null, hero: null };
+  let draft = null, dirty = false, armedDelete = false, who = { heroKind: null, hero: null, live: true };
   const library = () => (store ? store.list() : STARTER_BLUEPRINTS.map((bp) => ({ ...bp, items: bp.items.map((i) => ({ ...i })) })));
 
   const status = statusLine();
   const listEl = el('ul', 'bpList');
   const capName = input('text', 'bpCaptureName', { maxlength: 40, placeholder: 'Name for a new capture', autocomplete: 'off' });
   const capture = el('div', 'bpCapture');
-  capture.append(capName, btn('Capture near me', doCapture));
+  const captureBtn = btn('Capture near me', doCapture), needsMatch = el('p', 'note', 'Stamp and Capture near me work in a match: take a seat first.');
+  capture.append(capName, captureBtn, needsMatch);
 
   const title = el('h3', 'bpTitle');
   const meta = el('p', 'bpMeta');
@@ -1161,7 +1221,10 @@ export function createBlueprintUI({ container = null, store = null, callbacks = 
 
   function drawDetail() {
     const info = draft && blueprintCardInfo(draft, who.heroKind, who.hero);
-    for (const b of [rotate, mirrorX, mirrorY, stamp, exportBtn]) b.disabled = !info;
+    for (const b of [rotate, mirrorX, mirrorY, exportBtn]) b.disabled = !info;
+    stamp.disabled = !info || !who.live;
+    captureBtn.disabled = !who.live;
+    needsMatch.hidden = who.live;
     const saved = Boolean(info) && !draft.builtIn && Boolean(store);
     saveBtn.disabled = !info || !store || (saved && !dirty);
     setText(saveBtn, draft?.builtIn ? 'Save copy' : 'Save');
@@ -1277,9 +1340,9 @@ export function createBlueprintUI({ container = null, store = null, callbacks = 
     setStatus(`Captured ${kept.name}.`, 'good');
   }
 
-  /** who: { heroKind, hero } for the costs shown (Cog builds for less, a Fortifier Relic too). */
+  /** who: { heroKind, hero } for the costs shown (Cog builds for less, a Fortifier Relic too); live: whether we are in a match, with ground to stamp and capture. */
   function update(next = {}) {
-    who = { heroKind: next.heroKind ?? who.heroKind, hero: next.hero ?? who.hero };
+    who = { heroKind: next.heroKind ?? who.heroKind, hero: next.hero ?? who.hero, live: next.live ?? who.live };
     render();
   }
 
@@ -1443,10 +1506,10 @@ export function formatMatchInsights(insights, slot = -1) {
   const g = isRecord(insights.playerGrade) ? insights.playerGrade : null;
   return {
     grade: g ? plain(g.grade, 2) : '',
-    gradeNote: g ? `${count(g.score)} points · ${plain(g.roleMetric?.label, 60)} ${finite(g.roleMetric?.value)}` : '',
+    gradeNote: g ? `${count(g.score)} ${count(g.score) === 1 ? 'point' : 'points'} · ${plain(g.roleMetric?.label, 60)} ${finite(g.roleMetric?.value)}` : '',
     awards: (Array.isArray(insights.awards) ? insights.awards : []).filter(isRecord).map((a) => ({
       name: plain(a.name, 40),
-      text: `${TEAMS[a.team]?.name ?? 'Team'} ${own(HEROES, a.kind)?.name ?? 'Hero'} · ${plain(a.label, 80)}`,
+      text: `${TEAMS[a.team]?.name ?? 'Team'} ${own(HEROES, a.kind)?.name ?? 'Hero'}${a.who ? ` (${plain(a.who, 24)})` : ''} · ${plain(a.label, 80)}`,
       mine: a.slot === slot,
     })),
     lines: (Array.isArray(insights.lines) ? insights.lines : []).map((l) => plain(l, 200)).filter(Boolean),
@@ -1466,7 +1529,7 @@ export function createTimelineUI({ container = null, art = null, badge = null } 
   trend.setAttribute('aria-label', 'Scrap earned and Ember health, wave by wave');
   const nights = el('div', 'timelineNights'), marks = el('div', 'timelineMarks');
   for (const row of [nights, marks]) row.setAttribute('aria-hidden', 'true');
-  chart.append(trend, nights, marks);
+  chart.append(trend, nights, marks, el('p', 'note', 'Bars: Scrap. Line: Ember health. D: day, N: night. Dots: red Boss, violet Eclipse.'));
   const story = el('div', 'milestoneBox'), items = el('ol', 'milestones'), earlier = el('p', 'note');
   story.append(el('h3', '', 'Your milestones'), el('p', 'note', 'Each time counts from the start of the match.'), items, earlier);
   root.append(chart, story);
@@ -1522,7 +1585,8 @@ export function createTimelineUI({ container = null, art = null, badge = null } 
   }
 
   // The sheet is filled before it is shown, and a window can change: the lanes are worked out again for the width there is.
-  if (typeof ResizeObserver === 'function') new ResizeObserver(() => chart.clientWidth && place(chart.clientWidth)).observe(chart);
+  // It watches the trend, whose size the lanes do not change, and waits a frame: taller lanes can still bring the sheet a scroll bar, which narrows the trend.
+  if (typeof ResizeObserver === 'function') new ResizeObserver(() => requestAnimationFrame(() => chart.clientWidth && place(chart.clientWidth))).observe(trend);
   update(null);
   return { root, update };
 }
@@ -1533,7 +1597,7 @@ export function createTimelineUI({ container = null, art = null, badge = null } 
  * art: an art object with heatmap(deaths, w, h) drawing on this panel's canvas, or a function that makes one
  * from that canvas (canvas => createArt(canvas.getContext('2d'))). callbacks: onExportReplay(), onCopyCsv(csv),
  * onCopySummary(text), onTab(name), onProfileImported(result).
- * update(report, { team, won, wave, hero, slot, insights }): insights is analytics.js's buildMatchInsights, shown
+ * update(report, { team, won, hero, slot, insights }): insights is analytics.js's buildMatchInsights, shown
  * at the head of the Overview; the trend chart (art.analyticsChart) is drawn only when art is a factory. badge: as createTimelineUI's.
  */
 export function createPostMatchUI({ container = null, art = null, badge = null, callbacks = {}, profileStore = null } = {}) {
@@ -1583,7 +1647,7 @@ export function createPostMatchUI({ container = null, art = null, badge = null, 
   const exportStatus = statusLine();
   const summaryPreview = el('p', 'shareSummary');
   const csvBtn = btn('Copy CSV report', copyCsv);
-  panes.export.append(btn('Export Replay (.ehrep)', () => cb.onExportReplay?.(), 'primary'), csvBtn,
+  panes.export.append(btn('Export Replay (.ehrep)', () => cb.onExportReplay?.(), 'primary'), btn('Leave and watch the replay', () => cb.onWatchReplay?.()), csvBtn,
     btn('Copy Share Summary', copySummary), summaryPreview, exportStatus);
 
   if (profileStore) {
@@ -1595,10 +1659,14 @@ export function createPostMatchUI({ container = null, art = null, badge = null, 
     setText(authBadge, b.authoritative ? 'Server totals' : 'Estimated from snapshots');
     toggleClass(authBadge, 'good', b.authoritative);
     const r = report ?? {};
-    const pairs = [['Nights survived', String(count(r.wavesSurvived))], ['Team damage', formatScrap(r.totalTeamDmg)],
+    const pairs = [...(r.nightsHeld === null ? [] : [['Nights held', String(count(r.nightsHeld))]]), ['Team damage', formatScrap(r.totalTeamDmg)],
       ['Your damage', formatScrap(r.totalMyDmg)], ['Scrap earned', formatScrap(r.totalScrapEarned)],
       ['Your peak DPS', formatScrap(r.myPeakDps)]];
-    stats.replaceChildren(...pairs.flatMap(([k, v]) => [el('dt', '', k), el('dd', '', v)]));
+    stats.replaceChildren(...pairs.map(([k, v]) => {
+      const pair = el('div'); // the two stay together when the row wraps
+      pair.append(el('dt', '', k), el('dd', '', v));
+      return pair;
+    }));
     sources.replaceChildren(...b.rows.map((row) => {
       const line = el('div', `srcRow src-${row.key}`);
       const fillBar = el('div', 'fill');

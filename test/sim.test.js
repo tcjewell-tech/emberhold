@@ -778,6 +778,9 @@ test('a snapshot is JSON for the client, with a count in place of the spawn queu
   assert.equal(snap.spawn, undefined);
   assert.equal(snap.pending, g.spawn.length);
   assert.ok(snap.pending > 0);
+  const sentry = S.addStruct(g, 'turret', 0, 30, 30);
+  sentry.ttl = 1e-13; // a Sentry's last tick, by the sum's rounding
+  assert.ok(JSON.parse(S.snapshot(g)).structs.find((st) => st.id === sentry.id).ttl > 0, 'not 0: that is a Turret which stays, and links');
   assert.ok(!S.snapshot(Object.assign(g, { onlyEclipse: 'volatile' })).includes('onlyEclipse'), 'what the balance harness sets on a match is not sent either');
 });
 
@@ -3817,6 +3820,8 @@ test('Thaw: each classic hero has a third Aspect that plays by its own rule', ()
   const gate = customHero('anvil', 2), front = gate.enemy(60), behind = gate.enemy(-60);
   S.step(gate.g, { 1: { q: true, aim: 0 } });
   assert.ok(front.hp < front.max && behind.hp === behind.max, 'a Gatekeeper slams only the way it aims');
+  const slam = gate.g.fx.find((f) => f.kind === 'ring');
+  assert.deepEqual([slam.aim, slam.cone], [0, 1.9], 'and its ring is sent with that shape');
 
   const lance = customHero('dart', 2), first = lance.enemy(150), second = lance.enemy(260);
   approx(S.heroDef(lance.h).gun.range, S.HEROES.dart.gun.range * 1.25);
@@ -4402,4 +4407,185 @@ test('the Tide is marked on the shore behind our Ember, then in the directions i
   assert.ok(Math.abs((from + to) / 2 - shore[0]) < Math.PI / 2, 'east of the Ember');
   assert.ok((from + to) / 2 > bearing(S.TEAMS[0].x, S.TEAMS[0].y));
   assert.deepEqual(S.tideArcs(g, 0, () => false), [shore], 'what we cannot see marks nothing');
+});
+
+test('everybody on a Daily Run is offered the same Relics and finds the same wrecks, whatever they shot', () => {
+  const deal = (daily, drawn) => {
+    const g = S.createGame(77, { daily });
+    for (let n = 0; n < drawn; n++) S.step(g, { [DART]: { fire: true, aim: 0 } }, DT);
+    S.startNight(g);
+    S.startDay(g);
+    const offers = g.heroes.map((h) => h.draft.choices), wrecks = g.wrecks.map(({ x, y, scrap }) => [x, y, scrap]);
+    S.step(g, { [DART]: { reroll: true } }, DT);
+    return [offers, g.heroes[DART].draft.choices, wrecks];
+  };
+  const quiet = deal('2026-12-31', 1), busy = deal('2026-12-31', 90);
+  assert.deepEqual(quiet, busy);
+  assert.ok(!quiet[1].some((id) => quiet[0][DART].includes(id)), 'a reroll shows three others');
+  assert.ok(new Set(quiet[0].map(String)).size > 10, 'each seat has its own');
+  assert.notDeepEqual(deal('', 1), deal('', 90), 'any other match draws as it did');
+});
+
+test('two rivals who finish a wreck in the same tick: the nearer has it, whichever slot it sits in', () => {
+  for (const near of [AMBER + PATCH, AZURE + PATCH]) {
+    const g = arena(), far = near === AMBER + PATCH ? AZURE + PATCH : AMBER + PATCH;
+    g.wrecks = [{ id: 900, x: MID.x, y: MID.y, scrap: 20, drop: undefined, dead: undefined }];
+    place(g.heroes[near], MID.x + 2, MID.y);
+    place(g.heroes[far], MID.x - 30, MID.y);
+    const before = g.teams.map((T) => T.scrap);
+    run(g, S.SCAV_TIME + 0.1, { [near]: { use: true }, [far]: { use: true } });
+    assert.deepEqual(g.teams.map((T, k) => T.scrap - before[k]), before.map((_, k) => (k === g.heroes[near].team ? 20 : 0)));
+    assert.deepEqual([g.heroes[far].scav, g.heroes[near].scav, g.wrecks.length], [0, 0, 0]);
+  }
+});
+
+test('a shot a Thorn Dome sends back earns Bramble no Ultimate', () => {
+  const { g, h, enemy } = customHero('bramble'), foe = enemy(-290);
+  h.ult = 100;
+  g.shots.push({ id: g.nextId++, x: h.x - 180, y: h.y, vx: 600, vy: 0, dmg: 50, team: -1, owner: -1, ttl: 1 });
+  S.step(g, { 1: { r: true } });
+  const shot = g.shots.find((o) => o.vx < 0), hp = foe.hp, before = h.ult;
+  assert.equal(shot.source, 'ability');
+  for (let n = 0; n < 60 && foe.hp === hp; n++) S.step(g, {});
+  assert.ok(foe.hp < hp, 'it hit');
+  assert.ok(h.ult - before < 2, 'only the slow charge of time');
+});
+
+test('Cinder\'s own flames do not put out the hotter Pyre Brand', () => {
+  const { g, h, enemy } = customHero('cinder'), foe = enemy(100);
+  h.relics = ['pyre_brand'];
+  foe.burn = { owner: 1, ttl: 2, dps: S.RELICS.pyre_brand.stats.abilityBurnDps };
+  S.step(g, { 1: { fire: true, aim: 0 } });
+  assert.ok(foe.hp < foe.max);
+  assert.equal(foe.burn.dps, S.RELICS.pyre_brand.stats.abilityBurnDps);
+  foe.burn = undefined;
+  run(g, 1, { 1: { fire: true, aim: 0 } });
+  assert.ok(foe.burn && foe.burn.dps === undefined, 'with none alight, the gun lights its own');
+});
+
+test('a chilled rival hero feeds Apex Hunter and Shatter Storm, and a Scrap Press pays for a hero kill', () => {
+  const kill = (relics, chill, press) => {
+    const g = arena(), dart = place(g.heroes[DART], MID.x - 400, MID.y), foe = place(g.heroes[AZURE], MID.x, MID.y), by = place(g.heroes[AZURE + DART], MID.x + 60, MID.y);
+    if (press) S.addStruct(g, 'press', 0, MID.cx, MID.cy + 3).wait = 0;
+    dart.relics = relics;
+    Object.assign(foe, { hp: 1, chill, shield: 0 });
+    const scrap = g.teams[0].scrap;
+    hit(g, dart, foe, 50);
+    assert.ok(!foe.alive);
+    return { ult: dart.ult, hurt: by.max - by.hp, scrap: g.teams[0].scrap - scrap };
+  };
+  const { apex_hunter: apex, shatter_storm: storm } = S.SYNERGIES;
+  const gain = kill(apex.req, 1).ult - kill(apex.req, 0).ult;
+  assert.ok(Math.abs(gain - apex.effect.apexUlt) < 1e-6, `apex gave ${gain}`);
+  assert.ok(kill(storm.req, 1).hurt >= storm.effect.shatterDmg, 'the burst reaches the hero beside');
+  assert.equal(kill(['cryo_core'], 1).hurt, 0);
+  const plain = kill([], 0).scrap;
+  assert.equal(kill([], 0, true).scrap, plain + Math.floor(plain * S.STRUCTS.press.scrapBonus));
+});
+
+test('a Cursed Forge gives a third tier the health a Bastion Resonance gives a built one', () => {
+  const g = arena(), h = shrineAtMid(g, 'relic_forge', 2.999);
+  h.relics = ['thorns', 'salvager', 'ember_heart'];
+  const wall = Object.assign(S.addStruct(g, 'wall', 0, 40, 20), { tier: 2, max: 450 });
+  S.step(g);
+  assert.equal(wall.tier, 3);
+  approx(wall.max, 660 * S.TRIO_RESONANCES.bastion.effect.tier3HpMult);
+});
+
+test('with rival harm off, Cinder\'s cone burns through a rival Wall as shots fly through it', () => {
+  for (const pvp of [undefined, false]) {
+    const { g, h, enemy } = customHero('cinder'), foe = enemy(150);
+    if (pvp === false) g.pvp = false;
+    S.addStruct(g, 'wall', 1, MID.cx + 2, MID.cy).wait = 0;
+    S.step(g, { 1: { fire: true, aim: 0 } });
+    assert.equal(foe.hp < foe.max, pvp === false);
+    assert.ok(h.alive);
+  }
+});
+
+test('Stake IV raises a Sapper\'s blast like every other hit', () => {
+  const blast = (stake) => {
+    const g = arena(), h = place(g.heroes[DART], MID.x, MID.y);
+    g.stake = stake;
+    S.spawnEnemy(g, 'sapper', 0, MID.x + 20, MID.y).fuse = DT / 2;
+    S.step(g);
+    return h.max - h.hp;
+  };
+  assert.ok(blast(0) > 0);
+  approx(blast(4), blast(0) * 1.1);
+});
+
+test('Echo Chime also pays for a Q that lands after it is cast', () => {
+  const cast = (kind, chime, at) => {
+    const { g, h, enemy } = customHero(kind);
+    if (chime) h.relics = ['echo_chime'];
+    S.step(g, { 1: { q: true, aim: 0 } });
+    const fresh = h.qCd, z = g.zones.at(-1);
+    if (at) enemy(z.x - h.x + 10, z.y - h.y);
+    run(g, 2);
+    return { fresh, left: h.qCd, cd: S.heroDef(h).q.cd };
+  };
+  for (const kind of ['cinder', 'bramble', 'vesper']) {
+    const plain = cast(kind, false, true), hit = cast(kind, true, true), miss = cast(kind, true, false);
+    assert.equal(hit.fresh, plain.fresh, `${kind}: nothing back before it lands`);
+    assert.ok(Math.abs(plain.left - hit.left - plain.cd * 0.2) < 1e-6, `${kind}: a fifth back, once`);
+    assert.ok(Math.abs(plain.left - miss.left) < 1e-6, `${kind}: nothing for a miss`);
+  }
+});
+
+test('Echo Chime: an area of an older Q pays nothing once the next Q is cast', () => {
+  for (const kind of ['cinder', 'bramble', 'vesper']) {
+    const { g, h, enemy } = customHero(kind);
+    h.relics = ['echo_chime'];
+    S.step(g, { 1: { q: true, aim: 0 } });
+    const old = g.zones.at(-1);
+    h.qCd = 0;
+    S.step(g, { 1: { q: true, aim: Math.PI } });
+    const fresh = h.qCd;
+    enemy(old.x - h.x + 10, old.y - h.y);
+    run(g, 1);
+    assert.ok(Math.abs(fresh - h.qCd - 1) < 0.02, `${kind}: only time takes from it: ${fresh} to ${h.qCd}`);
+  }
+  const { g, h, enemy } = customHero('vesper'); // a Canopy's own list of who is in it stays
+  h.relics = ['echo_chime'];
+  h.ult = 100;
+  S.step(g, { 1: { r: true } });
+  const foe = enemy(60);
+  S.step(g, { 1: { q: true, aim: Math.PI } });
+  run(g, 0.1);
+  assert.deepEqual(g.zones.find((z) => z.kind === 'canopy').hits.length, 1);
+  assert.ok(foe.root > 0);
+});
+
+test('a Solar Flare strike still on its way at dusk never lands', () => {
+  const g = arena(), flare = S.ECLIPSES.solar_flare;
+  Object.assign(g, { wave: 2, onlyEclipse: 'solar_flare' });
+  S.startDay(g);
+  const h = place(g.heroes[PATCH], MID.x, MID.y);
+  g.timer = g.dayLength - flare.every + DT / 2;
+  S.step(g);
+  assert.ok(g.zones.some((z) => z.kind === 'solar'));
+  S.step(g, { [PATCH]: { skipDay: true } });
+  assert.equal(g.phase, 'night');
+  assert.ok(!g.zones?.some((z) => z.kind === 'solar'), 'its warning goes too');
+  g.spawn = [{ type: 'skitter', team: 0, at: g.t + 99 }];
+  run(g, flare.windup);
+  assert.equal(h.hp, h.max);
+  assert.ok(!g.fx.some((f) => f.kind === 'eruption'));
+});
+
+test('Aegis shields Spikes from a hit, but not from their own wear', () => {
+  const lost = (aegis, by) => {
+    const g = arena(), spikes = S.addStruct(g, 'spikes', 0, MID.cx, MID.cy);
+    spikes.wait = 0;
+    if (aegis) g.teams[0].aegis = 5;
+    by(g, spikes);
+    return spikes.max - spikes.hp;
+  };
+  const blast = (g) => { S.spawnEnemy(g, 'sapper', 0, MID.x + 50, MID.y).fuse = DT / 2; S.step(g); }; // beside the cell, so it does not wear them
+  const walk = (g) => { S.spawnEnemy(g, 'breaker', 0, MID.x, MID.y).stun = 5; run(g, 0.5); };
+  assert.ok(lost(false, blast) > 0);
+  approx(lost(true, blast), lost(false, blast) * S.HEROES.forge.r.structTaken);
+  assert.ok(lost(false, walk) > 0);
+  approx(lost(true, walk), lost(false, walk));
 });

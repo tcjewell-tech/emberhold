@@ -62,23 +62,26 @@ function draw(list, n, seed, salt) {
   return out;
 }
 
-/** A new run. A week's run has the week's own seed, so it is the same for everybody. */
+/**
+ * A new run. A week's run has the week's own seed, so it is the same for everybody. `felled` counts the stages cleared, each
+ * with its Tyrant; `slain` says the Tyrant of the stage the run was lost in had fallen too.
+ */
 export function createExpedition({ seed = 1, week = '' } = {}) {
   const from = week ? sim.dailySeed(`expedition:${week}`) : seed | 0;
   return {
     seed: from, week, status: 'stage', stage: 0,
     maps: draw(sim.MAP_IDS, STAGES, from, 1), tyrants: draw(sim.BOSS_IDS, STAGES, from, 2),
-    salvage: 0, earned: 0, blessings: [], vows: [], ember: EMBER, kit: null, offers: null,
-    nights: 0, felled: 0, seconds: 0, stats: { kills: 0, pvp: 0, scrap: 0, dmg: 0, heal: 0 },
+    salvage: 0, earned: 0, blessings: [], vows: [], ember: EMBER, kit: null, offers: null, lastEclipse: null,
+    nights: 0, felled: 0, slain: false, seconds: 0, stats: { kills: 0, pvp: 0, scrap: 0, dmg: 0, heal: 0 },
   };
 }
 
 /** What createGame needs for the run's stage: { seed, opts }. A replay of the stage needs nothing else. */
 export function stagePlan(run) {
-  const { stage, blessings, vows, ember, kit } = run;
+  const { stage, blessings, vows, ember, kit, lastEclipse } = run;
   return {
     seed: Math.floor(loreHash(run.seed, 1000 + stage) * 0x7fffffff),
-    opts: { citadel: true, map: run.maps[stage], expedition: { stage, tyrant: run.tyrants[stage], blessings, vows, ember, ...(kit && { kit }) } },
+    opts: { citadel: true, map: run.maps[stage], expedition: { stage, tyrant: run.tyrants[stage], blessings, vows, ember, ...(kit && { kit }), ...(lastEclipse && { lastEclipse }) } },
   };
 }
 
@@ -94,7 +97,7 @@ export function sanitizeStage(raw) {
     };
   }) : null;
   const ember = Number.isFinite(raw.ember) ? Math.max(1, Math.min(EMBER, raw.ember)) : EMBER;
-  return { stage: raw.stage, tyrant: raw.tyrant, blessings: known(raw.blessings, BLESSINGS), vows: known(raw.vows, VOWS), ember, kit };
+  return { stage: raw.stage, tyrant: raw.tyrant, blessings: known(raw.blessings, BLESSINGS), vows: known(raw.vows, VOWS), ember, kit, lastEclipse: sim.ECLIPSE_IDS.includes(raw.lastEclipse) ? raw.lastEclipse : null };
 }
 
 /** What the run's Blessings and Vows set `key` to, all together: a multiplier's product or an amount's sum. Neutral with no run. */
@@ -109,9 +112,10 @@ const GUN_CELLS = [[2, 2], [-3, 2], [2, -3], [-3, -3], [3, 0], [-4, 0]];
 
 /** Makes a fresh Citadel match the run's stage: the nights go on from the last stage's, and the party brings its kit. */
 export function beginStage(s, stage, { grantRelic, addStruct, dealDraft }) {
-  const { kit, ember, ...tag } = stage, T = s.teams[0];
+  const { kit, ember, lastEclipse, ...tag } = stage, T = s.teams[0];
   s.expedition = { ...tag, last: (stage.stage + 1) * STAGE_NIGHTS };
   s.wave = stage.stage * STAGE_NIGHTS;
+  s.lastEclipse = lastEclipse; // the last stage's, so that two in a row still differ
   s.dayLength += runSum(s, 'day');
   s.timer = s.dayLength;
   T.scrap += runSum(s, 'scrap') + stage.stage * SUPPLIES;
@@ -149,12 +153,13 @@ const kitOf = (h) => ({
 /** The run after its stage's match is over: on to a Waystation, won, or lost. */
 export function finishStage(run, game) {
   if (run.status !== 'stage' || game.phase !== 'over') return run;
-  const cleared = game.winner === 0, party = game.heroes.slice(0, PARTY), T = game.teams[0], stats = { ...run.stats };
+  const cleared = game.winner === 0, tyrant = (o) => o.type === run.tyrants[run.stage] && !o.dead && !o.mini && !o.mirage, party = game.heroes.slice(0, PARTY), T = game.teams[0], stats = { ...run.stats };
   for (const h of party) for (const key in stats) stats[key] += Math.round(h.stats[key]);
   const next = {
     ...run, stats, kit: party.map(kitOf), ember: Math.round(T.ember.hp), seconds: run.seconds + Math.round(game.t),
     nights: run.nights + Math.max(0, game.wave - run.stage * STAGE_NIGHTS - (game.dusk === undefined ? 0 : 1)), // the night it fell in was not held
-    felled: run.felled + Number(cleared),
+    felled: run.felled + Number(cleared), lastEclipse: game.lastEclipse,
+    slain: !cleared && game.wave >= game.expedition.last && !game.spawn.some(tyrant) && !game.enemies.some(tyrant),
   };
   if (!cleared) return { ...next, status: 'lost' };
   if (run.stage === STAGES - 1) return { ...next, status: 'won' };
@@ -220,9 +225,9 @@ export const setOut = (run) => (run.status === 'waystation' ? { ...run, status: 
 
 /** The score and how it adds up: { parts: [{ label, points }], sum, mult, total }. */
 export function scoreExpedition(run) {
-  const parts = [
+  const tyrants = run.felled + Number(run.slain), parts = [
     { label: `${run.nights} of ${STAGES * STAGE_NIGHTS} nights held`, points: run.nights * SCORE.night },
-    { label: `${run.felled} of ${STAGES} Tyrants felled`, points: run.felled * SCORE.tyrant },
+    { label: `${tyrants} of ${STAGES} Tyrants felled`, points: tyrants * SCORE.tyrant },
     { label: `${run.ember} Ember health left`, points: Math.floor(run.ember * SCORE.ember) },
     { label: 'What the party did', points: computeRunScore({ stats: run.stats }) },
   ];

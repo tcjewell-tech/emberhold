@@ -278,6 +278,13 @@ test('phases follow one another as their objectives are done, and the last one w
   assert.deepEqual([o.recordsUnlocked, o.outcome], [['rec_02_first_night'], 'victory']);
 });
 
+test('a count that ran in an objective\'s label is gone once it is done', (t) => {
+  stage(t, { phases: [{ id: 'a', label: 'A', objectives: [{ ...wait('fast', 1), label: 'Make it fast' }], onStep: (ctx) => ctx.objective('fast', { label: '88 fathoms, and sinking' }) }] });
+  const s = run(launch(), 0.5);
+  assert.equal(wire(s).objectives[0].label, '88 fathoms, and sinking');
+  assert.deepEqual(evaluateCampaignOutcome(run(s, 1)).objectives.map((o) => [o.label, o.done]), [['Make it fast', true]]);
+});
+
 test('an errand of the day may be missed: night comes, and the mission goes on', (t) => {
   stage(t, { wave: 1, phases: [{ id: 'core', label: 'Core', objectives: [{ id: 'well', kind: 'core', label: 'Take it', target: 1, orElse: 'dusk' }] }, { id: 'night', label: 'Night', begin: 'night', objectives: [wait()] }] });
   const s = launch();
@@ -603,10 +610,141 @@ test('a damaged or old save is read as far as it can be', () => {
   for (const kept of ['{', '[]', 'null', '7', 'x'.repeat(70000), { slots: 'x' }]) assert.equal(createCampaignStore(memory(kept)).active(), null);
   const bad = createCampaignStore(memory({ active: 9, slots: [{ name: 7, difficulty: 'x', salvage: -4, missions: { p1_cradle: { medal: 'platinum' }, nope: { medal: 'gold' }, p2_first_night: { medal: 'gold', clears: 'x' } }, upgrades: ['nope'], vault: ['thorns'], equipped: ['pierce'] }] }));
   bad.select(0);
-  assert.deepEqual(bad.active(), { name: 'Keeper', difficulty: 'veteran', travelerPack: false, salvage: 0, missions: { p2_first_night: { medal: 'gold', clears: 1, best: 0, ironVow: false, paid: 0 } }, records: [], upgrades: [], vault: ['thorns'], equipped: [], pack: [], doctrine: null });
+  assert.ok(bad.active().born > 0, 'a save from before they had a name of their own is given one');
+  assert.deepEqual({ ...bad.active(), born: 0 }, { name: 'Keeper', born: 0, difficulty: 'veteran', travelerPack: false, salvage: 0, missions: { p2_first_night: { medal: 'gold', clears: 1, best: 0, ironVow: false, paid: 0 } }, records: [], upgrades: [], vault: ['thorns'], equipped: [], pack: [], doctrine: null });
   assert.equal(createCampaignStore(memory({ name: 'Bare', missions: { p1_cradle: { medal: 'bronze', clears: 1 } } })).active().name, 'Bare', 'one bare save becomes the first slot');
   const store = createCampaignStore({ getItem() { throw new Error('no'); }, setItem() { throw new Error('no'); } });
   assert.ok(store.create(0), 'without storage it works and forgets');
+});
+
+test('two tabs: an older one never undoes what a newer one saved, whatever it writes', () => {
+  const begun = (...names) => { // a browser with these saves, open in two tabs
+    const disk = memory(), a = createCampaignStore(disk);
+    names.forEach((name, i) => a.create(i, { name }));
+    a.select(0);
+    return { a, b: createCampaignStore(disk), now: () => createCampaignStore(disk) };
+  };
+  const writes = {
+    win: (s) => s.recordResult(won('p1_cradle', { salvage: 10, medal: 'bronze' })), purchase: (s) => s.buyUpgrade('oiled_chain'), select: (s) => s.select(1),
+    rename: (s) => s.configure({ name: 'New' }), difficulty: (s) => s.configure({ difficulty: 'iron_vow' }), equip: (s) => s.equip([]),
+    'delete of another slot': (s) => s.erase(1), 'a new save in another slot': (s) => s.create(2, { name: 'Third' }), import: (s) => s.importCampaignBlock({ slots: [null, null, { name: 'Came' }] }),
+  };
+  for (const [what, write] of Object.entries(writes)) {
+    const { a, b, now } = begun('Wren', 'Other');
+    a.recordResult(won('p1_cradle', { salvage: 100 }));
+    a.recordResult(won('p2_first_night'));
+    write(b);
+    const block = now().exportCampaignBlock().slots[0];
+    assert.deepEqual([Object.keys(block.missions), block.missions.p1_cradle.medal], [['p1_cradle', 'p2_first_night'], 'silver'], what);
+    assert.equal(block.salvage, what === 'purchase' ? 110 : 150, `${what}: the Salvage too, less only what was spent`);
+  }
+
+  const gone = begun('Wren');
+  gone.a.erase(0);
+  assert.deepEqual([gone.b.recordResult(won('p1_cradle')), gone.b.configure({ name: 'Back' }), gone.b.buyUpgrade('oiled_chain').ok, gone.b.select(1)], [null, false, false, true]);
+  assert.equal(gone.now().exportCampaignBlock(), null, 'an erased save stays erased');
+
+  const anew = begun('Wren');
+  anew.a.erase(0);
+  anew.a.create(0, { name: 'Robin' });
+  assert.equal(anew.b.recordResult(won('p1_cradle')), null, 'a win of the old story is not written into the new one');
+  assert.deepEqual(anew.now().list()[0], { index: 0, empty: false, name: 'Robin', difficulty: 'veteran', done: 0, medals: 0, records: 0, active: true });
+  const late = begun('Wren');
+  late.a.create(0, { name: 'Robin' });
+  assert.equal(late.b.erase(0), false, 'nor is a save begun there since erased by a tab that never saw it');
+  const empty = begun();
+  empty.a.create(0, { name: 'Robin' });
+  assert.equal(empty.b.create(0, { name: 'Over' }), null);
+  assert.equal(empty.now().active().name, 'Robin');
+});
+
+test('a win told twice is saved once, and the debrief can still say what it gave', () => {
+  const disk = memory(), a = createCampaignStore(disk), win = won('p1_cradle', { match: 'boot 1' });
+  a.create(0);
+  const gains = a.recordResult(win);
+  assert.deepEqual(createCampaignStore(disk).recordResult(win), gains, 'after a reload');
+  assert.deepEqual([a.recordResult(win).first, a.active().missions.p1_cradle.clears, a.active().salvage], [true, 1, 50]);
+  assert.equal(a.recordResult({ ...win, match: 'boot 2' }).first, false);
+  assert.equal(a.active().missions.p1_cradle.clears, 2, 'another match is another clear');
+  for (let i = 3; i < 60; i++) a.recordResult({ ...win, match: `boot ${i}` });
+  assert.ok(JSON.parse(disk.getItem(campaign.CAMPAIGN_KEY)).receipts.length <= 12);
+  assert.ok(!('receipts' in a.exportCampaignBlock()));
+  a.create(1);
+  assert.equal(a.recordResult({ ...win, match: 'boot 59' }).first, true, 'a friend\'s seat may have been held for another save');
+});
+
+test('a win goes to the save its mission was started from, whatever another tab has made active, and never to a replacement', () => {
+  const disk = memory(), a = createCampaignStore(disk);
+  a.create(0, { name: 'A' });
+  const place = JSON.parse(JSON.stringify(a.place())); // as it goes through a reload
+  const b = createCampaignStore(disk);
+  b.create(1, { name: 'B' });
+  const again = createCampaignStore(disk);
+  assert.equal(again.active().name, 'B');
+  again.resume(place);
+  assert.equal(again.active().name, 'A');
+  const other = createCampaignStore(disk);
+  assert.ok(other.recordResult(won('p1_cradle'), place));
+  assert.deepEqual(createCampaignStore(disk).list().map((o) => o.done), [1, 0, undefined]);
+  assert.equal(other.active().name, 'B', 'and this tab stays on its own');
+  b.create(0, { name: 'C' });
+  assert.equal(other.recordResult(won('p2_first_night'), place), null);
+  other.resume(place);
+  assert.equal(other.active().name, 'B');
+
+  const empty = memory(), guest = createCampaignStore(empty), none = JSON.parse(JSON.stringify(guest.place()));
+  createCampaignStore(empty).create(2, { name: 'Late' });
+  assert.equal(guest.recordResult(won('p1_cradle'), none), null, 'a mission played with no save');
+  assert.equal(guest.place().index, 2, 'but the next one finds the save another tab began');
+});
+
+test('a change the storage would not take is made again on what it holds by then', () => {
+  const disk = memory(), a = createCampaignStore(disk);
+  a.create(0);
+  a.create(1, { name: 'Other' });
+  a.select(0);
+  const b = createCampaignStore(disk), put = disk.setItem;
+  const full = (f) => { disk.setItem = () => { throw new Error('quota'); }; f(); disk.setItem = put; };
+  full(() => { b.configure({ name: 'Offline' }); b.recordResult(won('p2_first_night', { match: 'm 2' })); });
+  assert.deepEqual(Object.keys(b.active().missions), ['p2_first_night'], 'this tab knows of it');
+  a.recordResult(won('p1_cradle'));
+  b.select(1);
+  const now = createCampaignStore(disk);
+  now.select(0);
+  assert.deepEqual([now.active().name, Object.keys(now.active().missions), now.active().salvage], ['Offline', ['p1_cradle', 'p2_first_night'], 100]);
+  assert.equal(now.active().missions.p2_first_night.clears, 1);
+  assert.equal(now.list()[1].done, 0, 'on the slot it was made for');
+
+  full(() => b.select(0));
+  full(() => b.configure({ name: 'Lost' }));
+  a.erase(0);
+  a.create(0, { name: 'New' });
+  b.select(1);
+  assert.equal(createCampaignStore(disk).list()[0].name, 'New', 'and not at all on a campaign begun there since');
+});
+
+test('saves from before they had a name: the same in every tab, and not the same as what comes after them', () => {
+  const old = { version: 1, active: 0, slots: [{ name: 'Old', missions: { p1_cradle: { medal: 'gold', clears: 1, best: 30 } } }] };
+  const disk = memory(old), a = createCampaignStore(disk), b = createCampaignStore(disk);
+  assert.equal(a.active().born, b.active().born);
+  assert.ok(a.recordResult(won('p2_first_night')) && b.recordResult(won('p3_sundering')));
+  assert.deepEqual(Object.keys(createCampaignStore(disk).active().missions), ['p1_cradle', 'p2_first_night', 'p3_sundering']);
+  a.erase(0);
+  a.importCampaignBlock(old);
+  assert.equal(b.erase(0), false, 'the same old save brought in again is another campaign');
+  assert.equal(createCampaignStore(disk).active().name, 'Old');
+});
+
+test('a page from before saves had a name of their own writes one without it: a mission begun here still counts', () => {
+  const old = { version: 1, active: 0, slots: [{ name: 'Old', missions: {} }] };
+  const disk = memory(old), a = createCampaignStore(disk), place = a.place();
+  disk.setItem('emberhold-campaign-v1', JSON.stringify({ ...old, slots: [{ name: 'Old', difficulty: 'iron_vow', missions: {} }] }));
+  assert.ok(a.recordResult(won('p1_cradle'), place));
+  assert.ok(createCampaignStore(disk).active().missions.p1_cradle);
+
+  const later = a.place();
+  disk.setItem('emberhold-campaign-v1', JSON.stringify({ ...old, slots: [{ name: 'Second', missions: {} }] }));
+  assert.ok(!a.recordResult(won('p2_first_night'), later), 'but not in another campaign begun there');
 });
 
 test('the saves go through an EHP1 profile and join the ones already there', () => {
@@ -618,7 +756,8 @@ test('the saves go through an EHP1 profile and join the ones already there', () 
   assert.deepEqual(back.data.campaign, from.exportCampaignBlock(), 'nothing is lost on the way');
   assert.ok(!('campaign' in decodeProfile(encodeProfile({ stats: { kills: 3 } })).data), 'a profile without one is as it always was');
   assert.ok(to.importCampaignBlock(back.data.campaign));
-  assert.deepEqual(to.active(), from.active());
+  assert.notEqual(to.active().born, from.active().born, 'in an empty slot it is a campaign of its own');
+  assert.deepEqual({ ...to.active(), born: 0 }, { ...from.active(), born: 0 });
   const mine = createCampaignStore(memory());
   mine.create(1, { name: 'Mine' });
   mine.recordResult(won('p1_cradle', { salvage: 200 }));
@@ -885,6 +1024,24 @@ test('a friend drops in by the room\'s code, may blow the horn, and only the hos
   await left;
 });
 
+test('the host\'s next launch sets the seats of the room that is there, never below the players in it', async (t) => {
+  const port = await serve(t);
+  stage(t, PLAYABLE);
+  const host = await connect(port), guests = [await connect(port), await connect(port)];
+  const { room: { code } } = await host.ask(begin({ maxPlayers: 2 }), 'roomJoined');
+  await guests[0].ask({ t: 'joinRoom', code, key: 'g0' }, 'roomJoined');
+  assert.equal((await guests[1].ask({ t: 'joinRoom', code, key: 'g1' }, 'denied')).why, 'full');
+  const seats = (n) => host.next((m) => m.t === 'lobby' && m.info?.maxPlayers === n, `${n} seats`);
+  const more = seats(3);
+  host.send(begin({ maxPlayers: 3 }));
+  await more;
+  await guests[1].ask({ t: 'joinRoom', code, key: 'g1' }, 'roomJoined');
+  await Promise.all([host.ask(begin({ maxPlayers: 4 }), 'joined'), seats(4)]);
+  const fewer = seats(3);
+  host.send(begin({ maxPlayers: 1 }));
+  assert.equal((await fewer).info.players, 3);
+});
+
 test('a guest who leaves with calls still waiting takes them along: the host can still move the story', async (t) => {
   const port = await serve(t);
   stage(t, PLAYABLE);
@@ -961,6 +1118,7 @@ test('a player whose line was down as the mission ended gets the result when the
   host.ws.close();
   won = true;
   const theirs = await told;
+  assert.equal(theirs.match, match, 'it names the match, so a browser told twice saves the win once');
   const back = await connect(port), mine = back.next((m) => m.t === 'campaignOutcome');
   assert.equal((await back.ask({ t: 'join', slot: 11, code, key: 'host', match }, 'joined')).slot, 11);
   assert.deepEqual(await mine, theirs);
@@ -981,7 +1139,7 @@ test('an address may open only so many mission rooms, and the next mission in on
 
   // The debrief's Next Mission: a launch from the host's save, with what it has bought since.
   const moved = guest.next((m) => m.t === 'joined'), entered = guest.next((m) => m.t === 'lobby' && m.info?.campaign.missionId === next);
-  assert.equal((await host.ask(begin({ missionId: next, upgrades: ['seed_oil'], maxPlayers: 1, public: false }), 'joined')).slot, 1);
+  assert.equal((await host.ask(begin({ missionId: next, upgrades: ['seed_oil'], maxPlayers: 3, public: false }), 'joined')).slot, 1);
   assert.equal((await moved).slot, 2, 'the guest keeps their place in the crew');
   const { room, info } = await entered;
   assert.deepEqual([room, info.maxPlayers, info.public, info.players], [code, 3, true, 2], 'the same room, as open as it was');

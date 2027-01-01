@@ -31,7 +31,7 @@ paths:
 - **Ice** carries part of the last step over (`h.drift`); the client slides the same way because it walks with `moveHero`. Belts and flooded ground act there too, for the same reason.
 - **Vents** recover the night clock from `s.dusk`, so a reloaded state agrees.
 - **Convoy** opens on `convoyWindow` days; its escorts leave with it.
-- **Ultimate rule.** Supernova and Orbital Beam save the caster's `h.ult` before their hits and restore it after. An Ultimate never charges the next one.
+- **Ultimate rule.** Supernova and Orbital Beam save the caster's `h.ult` before their hits and restore it after. A shot sent back by Thorn Dome charges nothing. An Ultimate never charges the next one.
 - **Zones.** New heroes' Q and R effects are timed records in `s.zones` with an `owner` slot.
 - **Adjacency.** `structureAdjacencies(s)` is cached with derived data. A piece that finishes construction bumps `s.sv`, so links appear then. Rules read `structureAdjacencies(s).byId[st.id]?.effects`.
 - **One-shot inputs** (`q`, `r`, `sprint`, `build`, `remove`, `ping`, `pick`, `reroll`) are read once; held fields are state.

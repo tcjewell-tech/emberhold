@@ -7,12 +7,14 @@ import {
   SANDBOX_GROUPS, groupSandboxCommands, validateSandboxArgs, sandboxResultText, REGULAR_ENEMY_IDS,
   drawSparkline, createReplayTheaterUI, createTutorialUI, createScenariosUI, createSandboxUI,
 } from '../public/theater.js';
+import { createForgeUI } from '../public/forge-ui.js';
+import { encodeForge, sanitizeForge } from '../public/challenge-forge.js';
 import { createReplayRecorder, parseReplay, REPLAY_SPEEDS, CAMERA_MODES } from '../public/replay.js';
 import {
   TUTORIAL_STEPS, SCENARIO_IDS, SANDBOX_COMMANDS, evaluateTutorial, createScenarioStore, applySandboxCommand,
 } from '../public/scenarios.js';
 import {
-  createGame, addStruct, BOSS_IDS, ECLIPSE_IDS, RELIC_IDS, ALL_HERO_IDS, MAP_IDS, ENEMIES,
+  createGame, addStruct, BOSS_IDS, ECLIPSE_IDS, RELIC_IDS, ALL_HERO_IDS, MAP_IDS, ENEMIES, RULES_VERSION,
 } from '../public/sim.js';
 
 // ---- A minimal DOM: just what theater.js touches ----------------------------
@@ -184,12 +186,12 @@ test('buildSparklinePath maps values into the box, top for the highest, and hand
 test('replayCardInfo formats a library row and falls back for missing fields', () => {
   const info = replayCardInfo({
     id: 'abc', name: '  Big win  ', meta: { map: 'ruin', date: '2026-12-01T10:00:00Z' },
-    header: {}, tickRate: 60, totalTicks: 60 * 125, summary: { winner: 1, wave: 7 }, size: 2048,
+    header: { rules: RULES_VERSION }, tickRate: 60, totalTicks: 60 * 125, summary: { winner: 1, wave: 7 }, size: 2048,
   });
   assert.deepEqual(
     { ...info, subtitle: undefined },
     { id: 'abc', title: 'Big win', map: 'Sunken Ruin', duration: '02:05', winner: 'Azure won', wave: 'Wave 7',
-      sizeKB: '2.0 KB', date: '2026-12-01', subtitle: undefined },
+      sizeKB: '2.0 KB', date: '2026-12-01', rules: '', subtitle: undefined },
   );
   assert.equal(info.subtitle, 'Sunken Ruin · 02:05 · Azure won · Wave 7 · 2.0 KB · 2026-12-01');
   const bare = replayCardInfo(null);
@@ -210,12 +212,32 @@ test('replayOverview and replayStatRows summarise a real recording', () => {
   assert.equal(view.winner, 0);
   assert.equal(view.markers, replay.markers);
   const rows = Object.fromEntries(replayStatRows(view.stats, view.totalTicks, view.tickRate).map(r => [r.label, r.value]));
+  assert.equal(rows.Hero, undefined);
+  assert.equal(replayStatRows(replayOverview(replay, { slot: 0, hero: 'Amber Anvil' }).stats, 120, 10)[0].value, 'Amber Anvil');
   assert.equal(rows.Abilities, '1');
   assert.equal(rows.Sprints, '1');
   assert.equal(rows.Moving, '50%');
   assert.equal(rows.APM, String(Math.round(view.stats.actions / (12 / 60))));
   assert.deepEqual(replayStatRows(null, 10), []);
   assert.ok(replayStatRows({ movingTicks: 999 }, 0).every(r => r.value === '0' || r.value === '0%'));
+});
+
+test('a replay made with other rules says so, in its row and over the player', () => {
+  const now = recorded(), row = (header) => replayCardInfo({ header }).subtitle;
+  const made = (header) => replayOverview({ ...now, header }).rulesNote;
+  assert.equal(now.header.rules, RULES_VERSION, 'the recorder stamps it');
+  assert.equal(made(now.header), '');
+  assert.match(made({}), /older rules.*may not match/, 'a file from before the number');
+  assert.match(made({ rules: RULES_VERSION - 1 }), /older rules/);
+  assert.match(made({ rules: RULES_VERSION + 1 }), /newer rules/, 'a page left open over an update');
+  assert.ok(row({}).endsWith('Older rules') && !row(now.header).includes('rules'));
+  const ui = createReplayTheaterUI({ container: fakeDom() }), note = act(ui.root, 'rules-note');
+  assert.equal(note.hidden, true);
+  ui.update(replayOverview({ ...now, header: {} }));
+  assert.equal(note.hidden, false);
+  assert.match(note.textContent, /older rules/);
+  ui.clear();
+  assert.equal(note.hidden, true);
 });
 
 test('replayDownload names a safe .ehrep that parses back, and errors read as words', () => {
@@ -242,8 +264,8 @@ test('tutorialViewModel follows evaluateTutorial step by step to the completion 
   const s = createGame(2);
   const h = s.heroes[0];
   let progress = {};
-  const next = () => {
-    const result = evaluateTutorial(s, 0, progress);
+  const next = (orders) => {
+    const result = evaluateTutorial(s, 0, progress, orders);
     progress = result.nextProgress;
     return tutorialViewModel(result);
   };
@@ -257,8 +279,10 @@ test('tutorialViewModel follows evaluateTutorial step by step to the completion 
   assert.equal(vm.currentId, 'scavenge_build');
   assert.equal(vm.hint, TUTORIAL_STEPS[1].hint);
   h.stats.scrap = 20;
-  addStruct(s, 'wall', 0, Math.floor(h.x / 40), Math.floor(h.y / 40));
-  vm = next();
+  assert.match(next().hint, /Still missing: a defense/);
+  const wall = addStruct(s, 'wall', 0, Math.floor(h.x / 40), Math.floor(h.y / 40));
+  wall.by = 0;
+  vm = next([wall]);
   assert.equal(vm.currentId, 'relic_draft');
   assert.equal(vm.completed, 2);
 
@@ -522,6 +546,7 @@ test('replay theater shows the search for highlights, then marks and lists them'
   assert.equal(visible(rows[0]), false);
   ui.update({ highlights: [] });
   assert.ok(ui.root.textContent.includes('No highlights in this replay.'));
+  assert.ok(createReplayTheaterUI({ container: fakeDom() }).root.textContent.includes('Open Library to load a replay.'), 'nothing loaded yet');
   assert.ok(ui.root.textContent.includes('Abilities'));
 });
 
@@ -557,7 +582,13 @@ test('replay library lists, loads, exports, renames and deletes with a confirmin
   assert.ok(rows[0].textContent.includes('Overgrown Spire · 01:00 · Jade won · Wave 4 · 4.0 KB'));
   act(rows[0], 'load').click();
   act(rows[1], 'export').click();
-  act(ui.root, 'export-current').click();
+  const current = act(ui.root, 'export-current'), play = act(ui.root, 'play');
+  assert.deepEqual([current.disabled, play.disabled], [true, true], 'no replay is loaded');
+  ui.update({ totalTicks: 60, tick: 30, stats: { actions: 9 } });
+  assert.deepEqual([current.disabled, play.disabled], [false, false]);
+  current.click();
+  ui.clear();
+  assert.deepEqual([current.disabled, play.disabled, act(ui.root, 'timecode').textContent], [true, true, '00:00 / 00:00'], 'a closed replay leaves nothing behind');
   assert.deepEqual(calls.onOpenReplay, [['r1']]);
   assert.deepEqual(calls.onExportReplay, [['r2'], [null]]);
   const input = act(rows[1], 'rename-input');
@@ -729,6 +760,15 @@ test('challenge browser lists tutorial, sandbox and all fourteen challenge cards
 });
 
 // ---- Sandbox drawer ------------------------------------------------------------
+
+test('Enter in the challenge code box loads the code, as Load code does', () => {
+  const ui = createForgeUI({ container: fakeDom() }), box = act(ui.root, 'forge-code');
+  box.value = encodeForge(sanitizeForge({ title: 'Long Night' }));
+  box.dispatch('keydown', { key: 'a' });
+  assert.equal(act(ui.root, 'forge-status').textContent, '');
+  box.dispatch('keydown', { key: 'Enter' });
+  assert.equal(act(ui.root, 'forge-status').textContent, 'Loaded Long Night. Press Play.');
+});
 
 test('sandbox drawer stays hidden outside the sandbox and only a literal true shows it', () => {
   const container = fakeDom();

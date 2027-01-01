@@ -3,7 +3,7 @@
 // the snapshot, and this module only frames it. Nine scenes of Book II have a painted plate instead, between the bars.
 //
 // createCutscenePlayer builds its DOM the way hud.js does (createElement and textContent only) and returns
-// { root, update(cutscene, { isHost }), destroy() }. cutsceneCamera is pure. Nothing here reads the clock.
+// { root, update(cutscene, { isHost }), skip(), destroy() }. cutsceneCamera is pure. Nothing here reads the clock.
 import { SPEAKERS } from './campaign-lore.js';
 import { THAW_SCENES, drawCutsceneBackdrop, drawPortrait } from './campaign-art.js';
 
@@ -88,6 +88,7 @@ function installStyle(doc) {
  * update(cutscene, { isHost, now }): show `campaign.cutscene` ({ id, title, subtitle, speaker, ttl, maxTtl, skippable });
  * undefined or null hides it. Only the host of a skippable scene gets the Skip button; anyone else is told who can skip.
  * `now` (ms, optional) makes the portrait blink and moves a plate. The DOM is touched only where something changed.
+ * skip(): what the Skip button does, for the keys and a controller; false if this player cannot.
  * destroy(): take it out of the page.
  */
 export function createCutscenePlayer({ container, callbacks = {}, document: doc = globalThis.document } = {}) {
@@ -104,6 +105,7 @@ export function createCutscenePlayer({ container, callbacks = {}, document: doc 
   heading.append(title, sub);
   const skip = el(doc, 'button', 'btn cutsceneSkip', 'Skip');
   skip.type = 'button';
+  skip.append(el(doc, 'span', 'keyhint', ' (Esc)'));
   skip.hidden = true;
   const hint = el(doc, 'span', 'cutsceneHint', 'The host can skip');
   hint.hidden = true;
@@ -132,7 +134,12 @@ export function createCutscenePlayer({ container, callbacks = {}, document: doc 
   root.append(top, stage, bottom);
   container?.append(root);
 
-  const onSkip = () => { if (!skip.hidden) callbacks.onSkip?.(); };
+  /** Skip the scene, if this player can. Returns whether they could. */
+  const onSkip = () => {
+    if (root.hidden || skip.hidden) return false;
+    callbacks.onSkip?.();
+    return true;
+  };
   skip.addEventListener('click', onSkip);
 
   // What is on screen now, so that update writes only what differs.
@@ -156,6 +163,7 @@ export function createCutscenePlayer({ container, callbacks = {}, document: doc 
 
   return {
     root,
+    skip: onSkip,
     update(cutscene, { isHost = false, now = 0 } = {}) {
       if (!cutscene) {
         if (!root.hidden) root.hidden = true;

@@ -43,7 +43,7 @@ export const marker = (id, at, label, more) => ({ id, x: at.x, y: at.y, label, k
 
 /** Put one more marker on the field while a phase runs. Standing at it for 3 seconds lights it, as any beacon. */
 export function addMarker(ctx, id, at, label, kind = 'beacon') {
-  (ctx.c.beacons ??= []).push({ id, x: Math.round(at.x), y: Math.round(at.y), label, kind, done: false });
+  (ctx.c.beacons ??= []).push({ id, x: Math.round(at.x), y: Math.round(at.y), label, kind, done: false, prog: undefined });
 }
 
 /** The works the crew raises at one marker: [[dx, dy], ...] in cells from the hold. Cells in use are passed over. */

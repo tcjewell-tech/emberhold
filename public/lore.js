@@ -69,7 +69,7 @@ export const LORE_ENTRIES = [
     ['merchant_anvil', 'Merchant’s Anvil', 'The Oar-Hand’s uncle',
       'Lay the company Scrap on the scales and listen for the hammer. One tune for a keener relic, one for a sealed chest, one to coax an Ember back to health.'],
     ['root_shrine', 'The Pear Sapling', 'Told on the Jade boat',
-      'Wren Odell bedded a pear cutting in a crack in the stone, and the boats say it flowered in the snow. Dig thirty Scrap in at its foot and a grove comes up around you. It will take back one relic and grow you another.', 'bramble'],
+      'Wren Odell bedded a pear cutting in a crack in the stone, and the boats say it flowered in the snow. Dig thirty Scrap in at its foot and a grove comes up around you. Hold a relic to its bark and it grows stronger in your hand.', 'bramble'],
     ['barge_beacon', 'The Provident Beacon', 'Keeper’s note, by the pylon',
       'Light it and the barge sends down three crates, as it was told to three generations ago. Then it sounds the foghorn. Everything on the island with ears knows where you are standing.'],
   ]),

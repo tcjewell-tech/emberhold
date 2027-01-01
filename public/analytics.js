@@ -8,6 +8,7 @@ const num = (v) => (Number.isFinite(v) ? v : 0);
 const pos = (v) => Math.max(0, num(v));
 const list = (v) => (Array.isArray(v) ? v : []);
 const round = (v, places = 0) => { const k = 10 ** places; return Math.round(num(v) * k) / k; };
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const centreDist = (p) => Math.hypot(num(p?.x) - ARENA.x, num(p?.y) - ARENA.y);
 const teamName = (t) => TEAMS[t]?.name ?? 'Unknown';
 const heroName = (h) => HEROES[h?.kind]?.name ?? 'Hero';
@@ -121,7 +122,7 @@ export function computeMatchAwards(state, telemetrySummary) {
   // Fewest downs first; among equals, the one with more takedowns made the clutch plays.
   add(grant('clutch_survivor', rank(standing, (h) => 1000 - 100 * pos(stats(h).deaths) + pos(stats(h).kills) + pos(stats(h).pvp)),
     (t) => `${pos(stats(t.h).deaths)} down${pos(stats(t.h).deaths) === 1 ? '' : 's'}, still standing`));
-  add(grant('relic_master', rank(heroes, relicScore), (t) => `${list(t.h.relics).length} Relics, ${heroSynergies({ relics: list(t.h.relics) }).length} Duo`));
+  add(grant('relic_master', rank(heroes, relicScore), (t) => `${plural(list(t.h.relics).length, 'Relic')}, ${plural(heroSynergies({ relics: list(t.h.relics) }).length, 'Duo')}`));
   add(grant('sharpshooter', rank(heroes, perShot), (t) => `${round(t.v, 1)} damage a shot`));
 
   const graded = rank(heroes, (h) => gradeHeroPerformance(h, state).score);
@@ -249,7 +250,7 @@ function pacing(waves, totalSeconds, nights) {
   const late = waves.slice(-third).reduce((n, w) => n + w.emberDelta, 0) / third;
   const trend = late < -0.08 && late < early ? 'collapsing' : late > 0.02 && late > early ? 'recovering' : 'steady';
   const insight = {
-    collapsing: `The Ember lost ground faster in the last ${third} wave${third === 1 ? '' : 's'}: build up before the late nights.`,
+    collapsing: `The Ember lost ground faster in the last ${third === 1 ? 'wave' : `${third} waves`}: build up before the late nights.`,
     recovering: 'The Ember was mended faster than it was hurt late on: the defence held.',
     steady: 'Ember health held a steady line from wave to wave.',
   }[trend];
@@ -339,7 +340,8 @@ export function buildMatchInsights(state, telemetrySummary, slot) {
   if (mvp) lines.push(mvp.slot === slot ? 'You were the match MVP.' : `MVP: ${teamName(mvp.team)} ${heroName(mvp)} (${mvp.label}).`);
   const mine = awards.filter((a) => a.slot === slot && a.awardId !== 'team_mvp');
   if (mine.length) lines.push(`Your awards: ${mine.map((a) => a.name).join(', ')}.`);
-  if (economy.waves.length) lines.push(`${economy.totalScrap} Scrap over ${economy.waves.length} wave${economy.waves.length === 1 ? '' : 's'}, ${economy.efficiency} damage for each Scrap.`);
+  const waves = economy.waves.filter((w) => w.wave > 0).length; // wave 0 is the first day, before any night
+  if (economy.waves.length) lines.push(`${economy.totalScrap} Scrap${waves ? ` over ${waves} wave${waves === 1 ? '' : 's'}` : ''}, ${economy.efficiency} damage for each Scrap.`);
   if (economy.peakThreatWave !== null) lines.push(`Wave ${economy.peakThreatWave} hit the Ember hardest.`);
   if (hotspots[0] && hotspots[0].count >= 2) lines.push(`Most downs came in ${hotspots[0].zone} (${Math.round(hotspots[0].share * 100)}%).`);
   if (economy.waves.length >= 2) lines.push(economy.pacing.insight);

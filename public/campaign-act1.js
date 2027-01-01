@@ -372,7 +372,7 @@ const c03TheMantle = {
 
     onEvent(ctx, e) {
       if (e.on !== 'beacon') return;
-      if (e.id === 'mark_field' && ctx.clock <= 14) ctx.objective('swift', { cur: 1 });
+      if (ctx.phase.id === 'run' && ctx.clock <= 14 && ctx.c.beacons.every(b => b.done)) ctx.objective('swift', { cur: 1 });
       if (e.id === 'mark_gate' && once(ctx, 'second_breath')) ctx.say(C3('phase_1'));
       const crate = DROPS.find(d => d.id === e.id);
       if (!crate) return;
@@ -542,8 +542,6 @@ const c04BloodMoon = {
       hardWaves(ctx);
       sayFirstDone(ctx, ['tear'], C4('secondary_done'));
       const { s, phase, clock } = ctx;
-      // Rush and Fury come only from what falls out of the Tide, or from the well.
-      if (phase.id !== 'stragglers' && ctx.heroes().some(h => h.rush > 0 || h.fury > 0)) ctx.objective('tear', { cur: 1 });
       if (phase.id === 'brass') {
         const allDone = ['works', 'pylon', 'corners'].every(id => isDone(ctx, id));
         if (allDone || s.phase === 'night') ctx.objective('ready', { cur: 1 });
@@ -558,6 +556,7 @@ const c04BloodMoon = {
     },
 
     onEvent(ctx, e) {
+      if (['power', 'goldrush', 'unity'].includes(e.on) && e.team === ctx.team) ctx.objective('tear', { cur: 1 }); // any of the six
       if (e.on === 'spawn' && e.elite && once(ctx, 'crowned')) ctx.say(C4('first_blood'));
       // "He is down. The red moon..." is for the Vanguard, on the red night.
       if (e.on === 'down' && e.team === ctx.team && ctx.phase.id === 'red' && !ctx.s.heroes[ctx.team * 5 + ANVIL].alive && once(ctx, 'hero_down')) ctx.say(C4('hero_down'));

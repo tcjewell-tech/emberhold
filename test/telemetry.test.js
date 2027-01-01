@@ -127,6 +127,14 @@ test('decimal hero damage leaves no phantom structure credit', () => {
   assert.equal(run.summary().sources.structures, 0);
 });
 
+test('Scrap spent between two snapshots does not hide what the squad gathered', () => {
+  const run = createRunTelemetry(), a = state(0), b = state(1);
+  b.heroes[1].stats.scrap = 30;
+  b.teams[0].scrap = a.teams[0].scrap + 30 - 20;
+  run.observe(a, b, 0);
+  assert.equal(run.summary().totalScrapEarned, 30);
+});
+
 test('missing team Scrap falls back to positive squad gains only', () => {
   const run = createRunTelemetry(), a = state(0), b = state(1);
   delete b.teams[0].scrap;
@@ -198,8 +206,18 @@ test('elimination keeps the final squad scoreboard and stops counting spectator 
   const result = run.summary();
   assert.equal(result.waves[0].emberHpPct, 0);
   assert.deepEqual(result.squadDamage.map((h) => h.pct), [40, 60]);
-  run.observe(b, { ...b, t: 20, wave: 2 }, 0);
+  run.observe(b, { ...b, t: 20, wave: 2, timer: 30 }, 0);
   assert.deepEqual(run.summary(), result);
+});
+
+test('the nights held are our own Ember\'s: the night it fell in does not count, nor what the others held after it', () => {
+  const run = createRunTelemetry(), at = (t, wave, timer, alive = true) => { const s = state(t); Object.assign(s, { wave, timer }); s.teams[0].alive = alive; return s; };
+  let prev = null;
+  for (const s of [at(0, 8, 40), at(1, 9, 0), at(2, 9, 0, false), at(3, 10, 30, false)]) { run.observe(prev, s, 0); prev = s; }
+  assert.equal(run.summary().nightsHeld, 8);
+  const late = createRunTelemetry(); // a page loaded again after the fall
+  late.observe(null, at(4, 12, 30, false), 0);
+  assert.equal(late.summary().nightsHeld, null, 'on which night it fell is not known');
 });
 
 test('summary returns defensive copies and reset clears the entire run including peak samples', () => {

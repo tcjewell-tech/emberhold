@@ -23,15 +23,19 @@ A story mode over the same sim: 23 main missions in two books (Book I: `p1` to `
 - `bots.js`: `campaignBotDirective`. A player's ping comes before the mission's call.
 - `server.js`: the messages below. A campaign room's rules are fixed.
 - `rooms.js`: the room's `campaign` tag and the profile's `campaign` block.
-- `achievements.js`: progress comes through `recordExternal('campaign_progress', store.progress())`. A campaign match gives no win, Stake or night trophy, no lore fragments and no Chronicles entries.
+- `achievements.js`: progress comes through `recordExternal('campaign_progress', store.progress())`. A campaign match gives no win, Stake or "reach night N" trophy, no lore fragments and no Chronicles entries.
 - `client.js`: nothing is predicted during a cutscene.
 
 ## Messages
-- `startCampaign` is rebuilt by `sanitizeCampaignLaunch` and makes a room. From a campaign room's host it starts the next mission in that same room, which the per-address room limit does not count.
+- `startCampaign` is rebuilt by `sanitizeCampaignLaunch` and makes a room. From a campaign room's host it starts the next mission in that same room, which the per-address room limit does not count. Its `maxPlayers` is then the room's, so a launch without the War Table must send the room's own.
 - Next Mission sends `startCampaign` from the host's save, so new upgrades and Relics come along. With no save it falls back to `requestNext`, which answers `doctrine` when the next mission needs one the room has not got. After `c16` the debrief itself asks for it, so a co-op crew stays in its room.
+- **War Table on a debrief.** With others in the room (`hasCrew`) it opens over the debrief and nobody leaves: the host's Set out is the `startCampaign` above, and a friend may look and shop but not launch. Alone, it leaves the room as before.
 - `joined` comes again at each mission, and the player's team may change.
 - `campaignAction` is answered by `campaignResult`. All are host only, except `triggerHorn`, which anyone seated may send. During play it reaches the sim as a `campaign_*` word in that hero's `ping`, so replays have it.
-- `campaignOutcome` goes to the room when a mission ends, and again to a player who sits down after that. Each browser saves its own.
+- `campaignOutcome` goes to the room when a mission ends, and again to a player who sits down after that, so every reload on the debrief hears it. One who comes back only after the next mission began gets it inside `missed` (see `netcode.md`). Each browser saves its own, once for each `match` and save (`receipts`).
+- A win goes to the save the mission was started from (`campSave`, a `place`), not to the active one: another tab may have changed that.
+- A friend with no save has a `campSave` with no `born`. `startSave` begins one and records the mission in it, even one already won.
+- A player coming back asks for the seat they had. If the answer is no, the client does not take another seat for them (`campAsked`): it may be another run or mission by now.
 - A page that comes back after a dropped line sends `join` twice. The second is answered `denied` `seated`, which the client ignores.
 - Unlocks are taken on trust. There is no campaign leaderboard.
 
@@ -46,6 +50,7 @@ A story mode over the same sim: 23 main missions in two books (Book I: `p1` to `
 - What acts while the match runs is read with `doctrineEffect(s, team, key)` or `holdEffect(s, team, key)`: 0 in any other match, and never a draw from `rand(s)`. The client asks `doctrineEffect` too, for the Hearth Lamp's rings and light.
 - Cheaper works are the hero's own `buildMult`, on the wire, so `buildCost(kind, type, h)` agrees on both sides. Pass `h`.
 - Rowers' Line runs the respawn clock faster and does not shorten the wait: some packs tell a fresh fall by `h.respawn` near `RESPAWN`.
+- **Two tabs.** Every write of `createCampaignStore` goes through `change`: it reads the disk, makes the changes the storage refused before again, then the new one. An edit may run twice, so it must work from `data` and remember nothing. `born` names the campaign in a slot: a tab that knew another one there may not write to it, so a deleted or restarted save never comes back.
 - A new field of a save slot goes in `cleanSlot`, `mergeSlots` and also `cleanCampaign` in `rooms.js`, or a profile string loses it.
 - Who may be played is `missionHeroes(mission, travelerPack)`, for the launch, the server and the War Table alike. That a tale must give Kestrel, Loom or Vesper first is checked only in the War Table.
 

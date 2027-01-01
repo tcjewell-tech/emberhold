@@ -12,7 +12,7 @@ paths:
 - Judge a bot change with `node test/balance.test.js 60 1001` before and after. For one rule, give the new `botInput` to one team only, play each seed three times with the seat rotating, and compare its wins with a third.
 - **Escape first.** `escapeHazard` overrides every other move.
 - Bots back out of Volatile bursts they cannot afford (`BOMB_HP`).
-- **Core.** Dart and Anvil go instead of raiding; Patch follows once a teammate is there. Anvil walks in and holds (`hold`); Dart and Patch fight from range as usual. A Patch tips into the ring (`tip`) only when its presence changes who leads and it is healthy enough; two thresholds stop it stepping in and out. Anvil gives the ring up when outnumbered and alone, broken-shielded or under half health (`lost`, `roam`).
+- **Core.** In the tutorial bots leave it to the player unless pinged to it: a step there is taking it. Elsewhere Dart and Anvil go instead of raiding; Patch follows once a teammate is there. Anvil walks in and holds (`hold`); Dart and Patch fight from range as usual. A Patch tips into the ring (`tip`) only when its presence changes who leads and it is healthy enough; two thresholds stop it stepping in and out. Anvil gives the ring up when outnumbered and alone, broken-shielded or under half health (`lost`, `roam`).
 - `transit` and `hold` send a bot straight past the firing band; `transit` also passes power-ups by.
 - Guard posts (`post`) face mid-map per team: before that Amber took 43% of Cores.
 - Until Anvil held the ring, two bot teams were never in it together and neither contest rule fired.

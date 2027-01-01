@@ -61,7 +61,7 @@ test('a code round trips, stays under 300 characters and is refused whole with a
 test('medal bars and the summary follow from the goal', () => {
   assert.deepEqual(forgeMedals({ goal: 'nights', target: 3 }), { bronze: 3, silver: 5, gold: 6 });
   assert.deepEqual(forgeMedals({ goal: 'relics', target: 99 }), { bronze: 4, silver: 6, gold: 8 });
-  assert.deepEqual(forgeMedals({ goal: 'tyrants', target: 1 }), { bronze: 1, silver: 2, gold: 2 });
+  assert.deepEqual(forgeMedals({ goal: 'tyrants', target: 1 }), { bronze: 1, silver: 2, gold: 3 });
   const words = forgeSummary({ goal: 'cores', target: 2, banned: ['wall'], eclipse: 'iron_tide', tyrants: true });
   assert.match(words, /^Take 2 Cores on .+ Two rival teams want them too\./);
   assert.match(words, /Every night is under Iron Tide\. A Tyrant walks every night\. Banned: Wall\. Bronze at 2, silver at 3, gold at 4\./);
@@ -100,7 +100,7 @@ test('forged goals count Tyrants, Cores and Relics, and grant medals from the ma
   tyrants.enemies = tyrants.enemies.filter((e) => e !== boss);
   run(tyrants, 0.1);
   assert.deepEqual(evaluateScenarioMedal('forge', tyrants), {
-    id: 'forge', metric: 'bosses', value: 1, medal: 'bronze', passed: true, nextTarget: 2, summary: '1 boss · bronze',
+    id: 'forge', metric: 'bosses', value: 1, medal: 'bronze', passed: true, nextTarget: 2, summary: '1 boss · bronze medal',
   });
 
   const cores = forge({ goal: 'cores', target: 1 });
@@ -144,6 +144,17 @@ test('a forged match is the same from the same seed, and its replay plays back e
   const player = createReplayPlayer(parsed.replay, { createGameFn: createGame, stepFn: step });
   player.seek(1500);
   assert.equal(snapshot(player.getState()), snapshot(live));
+});
+
+test('two open tabs each keep the other\'s medals, and the higher best for one code', () => {
+  const data = new Map();
+  const storage = { getItem: (k) => data.get(k) ?? null, setItem: (k, v) => data.set(k, v) };
+  const [one, two] = [1, 2].map((stake) => encodeForge({ stake })), a = createForgeStore(storage), b = createForgeStore(storage);
+  a.record(one, 5);
+  b.record(two, 6);
+  b.record(one, 3);
+  const kept = createForgeStore(storage);
+  assert.deepEqual([kept.get(one).best, kept.get(two).best], [5, 6]);
 });
 
 test('the newest fifty bests are kept in the browser, one a code', () => {

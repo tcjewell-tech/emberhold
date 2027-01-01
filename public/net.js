@@ -351,3 +351,48 @@ export function createUnpacker(onMessage) {
   })().catch(() => {}); // a broken stream means a dead connection, which reconnects anyway
   return (data) => writer.write(new Uint8Array(data)).catch(() => {});
 }
+
+const SEAT_KEY = 'emberhold-seat';
+const SEAT_TIME = 3600_000; // ms a seat left behind is asked for again. The server keeps it a minute, and after that its answer is what tells the player
+/**
+ * Our seat in a room ({ key, slot, match, room, menu } and what else the next page needs) for this browser's next page: a reload, Back
+ * and Forward, or the tab closed and the game opened again. storage: localStorage, which no other player can read; each seat has an
+ * entry of its own, so tabs that go together do not write over each other. tab: sessionStorage, where the tab notes which one is its.
+ * Write it only as the page goes, and take it out as the next one comes: while a page lives its key is not there to be found, so a
+ * second tab cannot push the first one out of its seat.
+ */
+export function storeSeat(storage, tab, seat, now = Date.now()) {
+  try {
+    if (seat) storage.setItem(`${SEAT_KEY}:${seat.key}`, JSON.stringify({ ...seat, at: now }));
+    tab.setItem(SEAT_KEY, seat?.key ?? ''); // none is noted too: a reload of this tab is not a tab opened again
+  } catch { /* not remembered */ }
+}
+/**
+ * A seat a page left behind, or null: this tab's own, or in a tab new to the game the last one left. It is there only once. room: the code in
+ * our address, if any: only a seat in that room will do, this tab's or not, and the others stay for a page that wants them. key: only the seat with this key.
+ */
+export function takeStoredSeat(storage, tab, { room = '', key = '' } = {}, now = Date.now()) {
+  try {
+    const own = tab.getItem(SEAT_KEY), seats = [];
+    tab.removeItem(SEAT_KEY);
+    for (const name of Array.from({ length: storage.length }, (_, i) => storage.key(i)).filter((k) => k.startsWith(`${SEAT_KEY}:`))) {
+      let seat = null;
+      try { seat = JSON.parse(storage.getItem(name)); } catch { /* broken: out with it */ }
+      if (Number.isInteger(seat?.slot) && Math.abs(now - seat.at) < SEAT_TIME && typeof seat.match === 'string' && ['key', 'room'].every((k) => typeof seat[k] === 'string' && seat[k])) seats.push(seat);
+      else storage.removeItem(name);
+    }
+    const [seat = null] = seats.filter((s) => (key ? s.key === key : room ? s.room === room : own === null || s.key === own)).sort((a, b) => (b.key === own) - (a.key === own) || b.at - a.at);
+    if (seat) storage.removeItem(`${SEAT_KEY}:${seat.key}`);
+    return seat;
+  } catch { return null; }
+}
+
+const ENDS_KEY = 'emberhold-ends', ENDS_KEPT = 16, unkept = new Set(); // unkept: the ends the storage had no room for, for as long as the page stands
+/** Whether this end of a match is new to this browser. It is not from then on, so a page that comes back to it does not count it again. end: a name for it. */
+export function firstSight(storage, end) {
+  let ends = [];
+  try { ends = JSON.parse(storage.getItem(ENDS_KEY)).filter((e) => typeof e === 'string'); } catch { /* none yet */ }
+  if (ends.includes(end) || unkept.has(end)) return false;
+  try { storage.setItem(ENDS_KEY, JSON.stringify([...ends, end].slice(-ENDS_KEPT))); } catch { unkept.add(end); }
+  return true;
+}

@@ -527,6 +527,8 @@ test('the player shows a cutscene, hides with none, and lets only the host skip'
   assert.deepEqual([skip.hidden, hint.hidden], [false, true], 'the host of a skippable scene has the button');
   skip.click();
   assert.equal(skips, 1);
+  assert.equal(player.skip(), true, 'the keys and a controller skip the same way');
+  assert.equal(skips--, 2);
 
   const before = writes, painted = part('cutscenePortrait').painted;
   player.update({ ...cut }, { isHost: true, now: 1000 });
@@ -539,6 +541,7 @@ test('the player shows a cutscene, hides with none, and lets only the host skip'
   player.update(cut, { isHost: false });
   assert.deepEqual([skip.hidden, hint.hidden], [true, false], 'a guest is told who can skip');
   skip.click();
+  assert.equal(player.skip(), false);
   assert.equal(skips, 1, 'and a hidden button skips nothing');
   player.update({ ...cut, skippable: false }, { isHost: true });
   assert.deepEqual([skip.hidden, hint.hidden], [true, true], 'a scene that cannot be skipped offers nothing');

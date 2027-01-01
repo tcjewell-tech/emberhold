@@ -63,7 +63,7 @@ export function createDraftUI({ container, portrait, extra = null, callbacks = {
         cell.classList.toggle('turn', view.turn?.slot === slot);
         cell.classList.toggle('mine', view.you === slot);
         if (pick) cell.append(portrait(pick.kind, team, pick.aspect));
-        cell.append(el('span', '', view.players[slot] ? nameAt(slot) : 'Bot'), el('em', '', pick ? HEROES[pick.kind].name : '…'));
+        cell.append(el('span', '', view.players[slot] ? `${nameAt(slot)}${view.players[slot].gone ? ' (gone)' : ''}` : 'Bot'), el('em', '', pick ? HEROES[pick.kind].name : '…'));
         row.append(cell);
       }
       return row;
