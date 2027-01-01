@@ -2088,7 +2088,7 @@ function structRate(s, st) {
 }
 
 /** A Bargewright's Overclock drives the Mortars and Relays near that Cog harder still. */
-function bargeBoost(s, st) {
+export function bargeBoost(s, st) {
   if (!(s.teams[st.team].overclock > 0)) return 1;
   const cog = s.heroes.find((c) => c.kind === 'cog' && c.team === st.team && c.alive && aspectExtra(c).overclockTypes?.includes(st.type) &&
     dist2(c.x, c.y, st.x, st.y) <= 180 ** 2);

@@ -1032,7 +1032,7 @@ export function createRosterUI({ container = null, art = null, callbacks = {} } 
     toggleClass(box, 'selected', card.selected);
     box.dataset.kind = card.kind;
     box.append(portrait(card.kind, team, aspect), el('h3', '', card.name), el('p', 'role', a.roleTag && a.roleTag !== card.role ? `${card.role} · ${a.roleTag}` : card.role),
-      el('p', 'stats', `${short(card.hp)} health · speed ${short(card.speed)} · ${card.gun}`),
+      el('p', 'stats', `${Math.ceil(card.hp)} health · speed ${short(card.speed)} · ${card.gun}`),
       line('Passive', card.passive), line(`Q ${card.q.name}`, card.q.text), line(`R ${card.r.name}`, card.r.text));
     const switcher = el('div', 'aspectSwitch');
     switcher.setAttribute('role', 'group');

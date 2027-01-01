@@ -1,7 +1,7 @@
 // Emberhold browser client: sends this player's input and draws the snapshots the server
 // sends back. No rules live here: canBuild, moveHero and shotHit are the sim's own, imported
 // to colour the build ghost and to predict this player's own steps, shots and builds.
-import { WORLD, CELL, TEAMS, HEROES, HERO_IDS, HERO_R, EMBER_R, STRUCTS, structBaseHp, ENEMIES, BOSS_IDS, BUILD_RANGE, NO_BUILD_NEAR_RIVAL, SCAV_TIME, scavRange, visible, enemyShieldMax, canBuild, buildCost, refundAmount, structAt, TIER2, TIER3, upgradeCost, lampBuildRadius, SPRINT, CORE_BUFF, SCRAP_DROP, PICKUP_TTL, ECLIPSES, CORE_DEF, LORE_FRAGMENT_DEF, SHRINES, SHRINE_DEF, STAKES, coreContestants, sovereignStep, moveHero, dash, shotHit, heroFireMult, heroSpeed, canCast, harpoonReach, nearestHostile, inArena, ARENA, POWERUPS, RELICS, SYNERGIES, MASTERY_CHOICES, UNITY_BUFF, vanguardLunge, ELITES, heroSynergies, hasRelic, isEmpowered, TEAM_SIZE, teamOf, clamp, dist2, cellOf, ALL_HERO_IDS, heroDef, PINGS, MAP_IDS, MAPS, ECLIPSE_IDS, RELIC_IDS, SHRINE_IDS, HERO_ASPECTS, aspectExtra, computeAdjacencies, ADJACENCY_SYNERGIES, computeTrioResonances, TRIO_RESONANCES, createGame, step, tideArcs, MUTATOR_DEFAULTS } from './sim.js';
+import { WORLD, CELL, TEAMS, HEROES, HERO_IDS, HERO_R, EMBER_R, STRUCTS, structBaseHp, ENEMIES, BOSS_IDS, BUILD_RANGE, NO_BUILD_NEAR_RIVAL, SCAV_TIME, scavRange, visible, enemyShieldMax, canBuild, buildCost, refundAmount, structAt, TIER2, TIER3, upgradeCost, lampBuildRadius, SPRINT, CORE_BUFF, SCRAP_DROP, PICKUP_TTL, ECLIPSES, CORE_DEF, LORE_FRAGMENT_DEF, SHRINES, SHRINE_DEF, STAKES, coreContestants, sovereignStep, moveHero, dash, shotHit, heroFireMult, heroSpeed, canCast, harpoonReach, nearestHostile, inArena, ARENA, POWERUPS, RELICS, SYNERGIES, MASTERY_CHOICES, UNITY_BUFF, vanguardLunge, ELITES, heroSynergies, hasRelic, isEmpowered, TEAM_SIZE, teamOf, clamp, dist2, cellOf, ALL_HERO_IDS, heroDef, PINGS, MAP_IDS, MAPS, ECLIPSE_IDS, RELIC_IDS, SHRINE_IDS, HERO_ASPECTS, aspectExtra, computeAdjacencies, ADJACENCY_SYNERGIES, computeTrioResonances, TRIO_RESONANCES, createGame, step, tideArcs, MUTATOR_DEFAULTS, bargeBoost } from './sim.js';
 import { interpolate } from './interp.js';
 import { createTimeline, createPredictor, createGunPredictor, createBuildPredictor, createFxPredictor, createRemovePredictor, createHiddenFireClock, createUnpacker, storeSeat, takeStoredSeat } from './net.js';
 import { PX, TILE, MOODS, GOLD, ALARM, PIPS, setPalette, ground, heroSprite, relicIcon, trioCrestIcon, achievementIcon, createArt } from './art.js';
@@ -966,6 +966,7 @@ function marchResult(s, nights, held) {
   return [`Team ${name} wins`, `After ${nights} the Cradle stood on their leg, ${Math.round((M.along / MARCH.leg) * 100)}% of the way home`];
 }
 
+const UNDRIVEN = new Set(['wall', 'relay', 'jumppad', 'lamp', 'press']); // what Overclock mends and does not speed up
 /** The Eclipse that lies on this night, if any: a Solar Flare keeps its name until dawn, but it was over at dusk. */
 const nightEclipse = (s) => (s.phase === 'night' && s.eclipse !== 'solar_flare' ? s.eclipse : null);
 
@@ -1085,7 +1086,7 @@ function hud() {
     width(row, o.hp / o.max);
   });
 
-  $('meHp').textContent = h.out ? 'Out' : h.alive ? `${Math.ceil(h.hp)}/${h.max}${h.shieldMax ? ` +${Math.ceil(h.shield)}` : ''}` : h.respawn > 99 ? 'Down' : `Back in ${Math.ceil(h.respawn)}s`;
+  $('meHp').textContent = h.out ? 'Out' : h.alive ? `${Math.ceil(h.hp)}/${Math.ceil(h.max)}${h.shieldMax ? ` +${Math.ceil(h.shield)}` : ''}` : h.respawn > 99 ? 'Down' : `Back in ${Math.ceil(h.respawn)}s`;
   width($('hp'), h.hp / h.max);
   // Under the health bar: the Relics we carry, the Duo Synergies they make, and what is on us for a few seconds.
   const worn = [...['rush', 'fury'].filter((k) => h[k] > 0).map((k) => `${POWERUPS[k].name} ${Math.ceil(h[k])}s`), ...(h.chill > 0 ? ['Chilled'] : []), ...(h.burn > 0 ? ['Burning'] : []), ...(h.root > 0 || h.snared > 0 ? ['Rooted'] : []), ...(h.streak >= 3 ? [`Streak ${h.streak}`] : [])];
@@ -3216,7 +3217,7 @@ function draw(s, now) {
     }
     if (st.type === 'shield' && !(st.wait > 0)) art.field(st, x, y, now); // flat too, so it never tints whoever stands behind it
     if (st.type === 'frost' && !(st.wait > 0)) art.frostField(st, x, y, now); // and a Frost Pylon's, as flat
-    if (s.teams[st.team].overclock > 0 && st.type !== 'wall' && !(st.wait > 0)) {
+    if (s.teams[st.team].overclock > 0 && (!UNDRIVEN.has(st.type) || bargeBoost(s, st) > 1) && !(st.wait > 0)) {
       const oc = () => art.ring(x + TILE / 2, y + TILE / 2, 13, GOLD, { gap: 3, a0: now / 120 });
       if (flat) oc();
       else stand(st.y + CELL / 2 + 0.2, oc);
