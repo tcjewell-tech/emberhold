@@ -1650,7 +1650,15 @@ test('a player away when a match ended hears how it did, though the others have 
     const missed = back.inbox.find((m) => m.t === 'missed');
     assert.deepEqual([missed.match, missed.slot, missed.s.phase, missed.s.winner, missed.outcome?.outcome], [match, at, 'over', game.winner, mission ? 'victory' : undefined]);
     assert.ok(back.inbox.indexOf(missed) < back.inbox.findIndex((m) => isState(m) && m.s.phase !== 'over' && m.s.mapSeed === games.at(-1).mapSeed || isJoined(m)), 'before the match running now');
-    await Promise.all([host.close(), back.close()]);
+    const other = await connect(port); // a second line with the same key may come and go, and is told once
+    for (let i = 0; i < 3; i++) {
+      other.send({ t: 'joinRoom', code, key: 'g' });
+      await other.next(isRoomJoined);
+      other.send({ t: 'leaveRoom' });
+      await other.next((m) => m.t === 'leftRoom');
+    }
+    assert.equal(other.inbox.filter((m) => m.t === 'missed').length, 1);
+    await Promise.all([host.close(), back.close(), other.close()]);
   }
 });
 

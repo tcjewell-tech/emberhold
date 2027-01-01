@@ -693,7 +693,10 @@ export async function startServer({
     if (rt.draft) redraft(rt, ws);
     send(ws, { t: 'roomJoined', room: roomView(rt, ws) });
     const last = rt.ends.get(m.key);
-    if (last) post(ws, `{"t":"missed","slot":${last.slot},${last.end.slice(1)}`); // before anything of the match running now
+    if (last && ws.missed !== last) { // once for each line: it is a whole snapshot, and a line may come and go in a room its key stays in
+      ws.missed = last;
+      post(ws, `{"t":"missed","slot":${last.slot},${last.end.slice(1)}`); // before anything of the match running now
+    }
     tellRoom(rt);
     if (rt.draft) tellDraft(rt, true);
     return true;
@@ -1049,7 +1052,7 @@ export async function startServer({
     const addr = addrOf(req);
     if (wss.clients.size > maxClients || linesOf(addr) >= maxPerIp) return ws.close(1013, 'full');
     Object.assign(ws, {
-      slot: -1, alive: true, msgs: 0, orders: 0, addr, replayAt: -1e9, rt: null, key: '',
+      slot: -1, alive: true, msgs: 0, orders: 0, addr, replayAt: -1e9, missed: null, rt: null, key: '',
       up: slowLine(lag / 2, jitter), down: slowLine(lag / 2, jitter), z: createDeflateRaw(), out: [],
     });
     ws.z.on('data', (chunk) => ws.out.push(chunk));
