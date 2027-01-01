@@ -164,8 +164,8 @@ export const ACHIEVEMENTS = [
   A('eternal_flame', 'Eternal Flame', 'Reach Night 15 in Endless mode with your Ember standing.', 'endless_secret', 'fire', 15),
   A('endless_twenty', 'Twentieth Night', 'Reach Night 20 in Endless mode with your Ember standing.', 'endless_secret', 'moon', 20),
   A('citadel_defender', 'Citadel Bastion', 'Reach Night 10 in Citadel mode with your Ember standing.', 'endless_secret', 'shield', 10),
-  A('stake_climber', 'Stake Climber', 'On Ember Stake I or higher, win a match. In Endless or Citadel, reach Night 10.', 'endless_secret', 'fire', 1),
-  A('unscathed_ember', 'Unscathed Hearth', 'Win a match with your Ember at three quarters of its health or more.', 'endless_secret', 'shield', 1, 'Win a match with at least three quarters of your Ember\'s health left.'),
+  A('stake_climber', 'Stake Climber', 'On Ember Stake I or higher, win a match. In Endless or Citadel, reach Night 10. The Hollow Eclipse Challenge does not count.', 'endless_secret', 'fire', 1),
+  A('unscathed_ember', 'Unscathed Hearth', 'Win a match with your Ember at three quarters of its health or more. The Hollow Eclipse Challenge does not count.', 'endless_secret', 'shield', 1, 'Win a match with at least three quarters of your Ember\'s health left. The Hollow Eclipse Challenge does not count.'),
   A('against_all_odds', 'From Dying Coals', 'Win a match after your Ember fell below a quarter of its health.', 'endless_secret', 'fire', 1, 'Win a match after your Ember burned below a quarter health.'),
   A('over_empowered', 'Masterwork', 'Empower a Relic during a match.', 'endless_secret', 'relic', 1, 'Empower a Relic during a match.'),
   A('whispers_in_fog', 'Whispers in the Fog', 'Recover a lore fragment during a Phantom Fog Eclipse.', 'endless_secret', 'moon', 1, 'Read what can only be found when sight fails.'),
@@ -328,7 +328,7 @@ const count = (v) => (Number.isFinite(v) && v > 0 ? v : 0);
 /** What a run has seen of the night at hand: nothing yet. */
 const newNight = () => ({ night: null, bossFell: false, bosses: [], fallen: [], specialists: [], alone: false });
 /** What a hero has done in the match at hand, from one seat: nothing yet. */
-const newRun = (slot = -1) => ({ slot, t: 0, mood: null, wave: null, lastKills: 0, lastPvp: 0, lastHeal: 0, lastDeaths: 0, kills: 0, pvp: 0, heal: 0, relics: 0, sprints: 0, streak: 0, streakBase: 0, pinged: false, emberLow: false, duel: false, fragments: 0, levelIn: null, ...newNight() });
+const newRun = (slot = -1) => ({ slot, t: 0, mood: null, wave: null, lastKills: 0, lastPvp: 0, lastHeal: 0, lastDeaths: 0, kills: 0, pvp: 0, heal: 0, relics: 0, sprints: 0, streak: 0, streakBase: 0, pinged: false, emberLow: false, duel: false, fragments: 0, levelAsk: -1, levelIn: null, ...newNight() });
 /** A run as it was kept, each field of the kind it should be. */
 function restoreRun(kept) {
   const run = newRun();
@@ -338,7 +338,7 @@ function restoreRun(kept) {
     else if (Array.isArray(v)) run[k] = (k === 'specialists' ? SPECIALIST_IDS : BOSS_IDS).filter((id) => Array.isArray(kept?.[k]) && kept[k].includes(id));
   }
   if (typeof kept?.mood === 'string') run.mood = kept.mood;
-  for (const k of ['wave', 'levelIn']) if (Number.isFinite(kept?.[k])) run[k] = kept[k];
+  for (const k of ['wave', 'levelAsk', 'levelIn']) if (Number.isFinite(kept?.[k])) run[k] = kept[k];
   if (kept?.night) run.night = { deaths: count(kept.night.deaths) };
   return run;
 }
@@ -656,10 +656,9 @@ export function createAchievementStore(storage, onPooled = () => {}) {
     },
     /**
      * prev, next: two snapshots of the match in the order they came (prev null for the first one seen); slot: this player's hero.
-     * meta.orders: the structures this player has ordered and not yet seen drawn (the build predictor's list): one
-     * counts as ours when it appears where we ordered it, by our hand. meta.pinged: whether this player has
-     * called the bots (left out, any call on the team is taken for theirs). meta.level: whether they have just blown the Level
-     * call; meta.drafted, meta.weekly: whether this match began with a draft, and whether the room's Expedition is the week's; meta.match: the server's name for the match. meta.now: the time (ms), in place of the clock.
+     * meta.pinged: whether this player has
+     * called the bots (left out, any call on the team is taken for theirs). meta.level: whether the server has just let their Level
+     * call through; meta.drafted, meta.weekly: whether this match began with a draft, and whether the room's Expedition is the week's; meta.match: the server's name for the match. meta.now: the time (ms), in place of the clock.
      * An unlock is written to storage at once; counts on their way there, at most every two seconds. Returns the trophies this snapshot unlocked, as { id, name, desc, category, icon, secret }.
      */
     observe(prev, next, slot, meta = {}) {
@@ -689,7 +688,8 @@ export function createAchievementStore(storage, onPooled = () => {}) {
       const add = (o, k, n) => { if (n > 0) { o[k] += n; dirty = true; } };
       const gain = (k) => (cont ? Math.max(0, me.stats[k] - was.stats[k]) : 0);
       const fresh = cont ? (next.fx ?? []).filter((f) => f.id >= prev.nextId) : []; // effects new since the last snapshot
-      const standing = (list, o) => list.find((st) => st.cx === o.cx && st.cy === o.cy && st.team === me.team && st.type === o.type && (st.tier ?? 1) === (o.tier ?? 1));
+      // A trophy is for what players did, never for what a mission's script raised, captured or burst. What stands by nobody's order (`by`) is the script's.
+      const story = !!next.campaign, ordered = (st) => !story || st.by !== undefined;
       const duos = heroSynergies(me).length;
       // Lore: an entry is found once, ever, and never in a campaign mission, which has its own Salvage Records. newLore is this snapshot's finds; recentLore waits for the client's toasts.
       const newLore = [];
@@ -716,8 +716,11 @@ export function createAchievementStore(storage, onPooled = () => {}) {
       add(run, 'pvp', gain('pvp'));
       add(run, 'heal', gain('heal'));
       if (cont) {
-        for (const o of meta.orders ?? []) {
-          if (standing(next.structs, o)?.by !== slot || standing(prev.structs, o)) continue; // `by`: a teammate may have ordered the same on that cell first
+        // Ours by the sim's own word, not by our page's list of orders, which forgets one on a slow line.
+        // shortcut: `by` names the last order only, so a piece we built that a teammate upgraded between two snapshots is not counted. Needs the sim to keep each tier's hand.
+        const had = new Map(prev.structs.map((o) => [o.id, o.tier ?? 1]));
+        for (const o of next.structs) {
+          if (o.by !== slot || had.get(o.id) === (o.tier ?? 1)) continue;
           add(stats, (o.tier ?? 1) >= 2 ? 'upgraded' : 'built', 1);
           if (o.tier === 3) add(stats, 'tier3Built', 1);
           if ((o.tier ?? 1) === 1 && NEW_STRUCTS.includes(o.type) && !stats.newStructs.includes(o.type)) { stats.newStructs.push(o.type); dirty = true; }
@@ -761,7 +764,10 @@ export function createAchievementStore(storage, onPooled = () => {}) {
       if (meta.pinged !== undefined) {
         if (meta.pinged) run.pinged = true;
       } else if (T.ping) run.pinged = true; // bots never call, so a call on our team is a player's
-      if (meta.level) run.levelIn = next.mapSeed;
+      // Two may blow Level at once and the sim takes one: ours was the one if the team's fresh call, moments later, has our name.
+      if (meta.level) run.levelAsk = next.t;
+      const call = T.ping, heard = prev?.teams?.[me.team]?.ping;
+      if (run.levelAsk >= 0 && next.t - run.levelAsk <= 0.5 && call?.kind === 'defend' && call.by === slot && !(heard?.by === slot && heard.kind === 'defend' && heard.ttl >= call.ttl)) Object.assign(run, { levelIn: next.mapSeed, levelAsk: -1 });
       const ember = next.march ?? T.ember; // a March's one Ember rides its Cradle
       if (T.alive && ember.hp < ember.max * 0.25) run.emberLow = true;
       seats.set(seat, { since, stage, over: next.phase === 'over', run });
@@ -777,7 +783,7 @@ export function createAchievementStore(storage, onPooled = () => {}) {
       const gone = cont ? (prev.enemies ?? []).filter((e) => BOSS_IDS.includes(e.type) && !(next.enemies ?? []).some((n) => n.id === e.id)) : [];
       const at = (f, e) => Math.hypot(f.x - e.x, f.y - e.y) <= f.r;
       const bossPops = fresh.filter((f) => f.kind === 'pop' && f.r >= BOSS_POP && f.tag !== 'mini'); // only a boss bursts that wide, and a Twin Moon's mini-Colossus
-      if (bossPops.length) run.bossFell = true;
+      if (bossPops.length && (!story || run.bosses.length)) run.bossFell = true; // a script bursts as wide with no Boss about
       // Which boss fell: one gone from the field with a boss-wide burst where it stood.
       for (const e of gone) if (!e.mini && !run.fallen.includes(e.type) && bossPops.some((f) => at(f, e))) run.fallen.push(e.type);
       // A whole night completed to dawn with our Ember alive. A match can end in the very step of its last dawn
@@ -800,7 +806,7 @@ export function createAchievementStore(storage, onPooled = () => {}) {
       add(stats, 'synergies', duos - stats.synergies);
       // A match that ended while our line was down is over at our first look at it. Taking a seat as a match ends wins nothing: we were in it from the first day, or saw a dusk from it. A Challenge has one player, there from its start.
       const stayed = since === 0 || next.wave > since || !!next.scenario;
-      const over = next.phase === 'over' && (cont ? prev.phase !== 'over' : !!held && !held.over), story = !!next.campaign, won = over && !story && !next.expedition && next.winner === me.team && stayed; // a campaign mission is scripted, and an Expedition's stage is a third of a run: neither wins a match trophy nor clears a Stake
+      const over = next.phase === 'over' && (cont ? prev.phase !== 'over' : !!held && !held.over), won = over && !story && !next.expedition && next.winner === me.team && stayed; // a campaign mission is scripted, and an Expedition's stage is a third of a run: neither wins a match trophy nor clears a Stake
       if (over && MAP_IDS.includes(next.map) && !stats.mapsSeen.includes(next.map)) { stats.mapsSeen.push(next.map); dirty = true; }
       if (over) {
         discover(loreIdFor('map', next.map));
@@ -815,13 +821,17 @@ export function createAchievementStore(storage, onPooled = () => {}) {
       if (cleared) discover('lore_thaw_lockers');
       if (trio) discover('lore_thaw_graft');
       if (won) discover('lore_thaw_vigil');
-      const teamLinks = (s) => computeAdjacencies(s.structs ?? []).links.filter((l) => l.team === me.team).length;
+      const newLink = () => {
+        const links = (s) => computeAdjacencies(s.structs).links.filter((l) => l.team === me.team), had = new Set(links(prev).map((l) => `${l.a} ${l.b}`));
+        return links(next).some((l) => !had.has(`${l.a} ${l.b}`) && next.structs.some((st) => (st.id === l.a || st.id === l.b) && ordered(st)));
+      };
+      const works = next.structs.filter((st) => st.team === me.team && ordered(st));
       // A Stake is cleared by a normal win, or by Night 10 of a match with no such end, reached from our seat with our
       // Ember standing: joining a match already past it clears nothing.
       const long = next.endless === true || (next.citadel === true && !next.march); // an escort has an end to win
       const night10 = !story && long && T.alive && passed(10);
       if (long ? night10 : won) add(stats, 'maxStakeCleared', stakeOf(next.stake) - stats.maxStakeCleared);
-      const captured = fresh.some((f) => f.kind === 'capture' && f.team === me.team) && (next.phase === 'day' || (T.coreBuff > 0 && !(prev.teams[me.team].coreBuff > 0))); // at dusk a half-paid Core bursts too, but gives no Blessing
+      const captured = fresh.some((f) => f.kind === 'capture' && f.team === me.team) && ((next.phase === 'day' && !story) || (T.coreBuff > 0 && !(prev.teams[me.team].coreBuff > 0))); // at dusk a half-paid Core bursts too, but gives no Blessing
       const shrined = fresh.some((f) => f.kind === 'shrine' && f.team === me.team);
       const convoy = fresh.some((f) => f.kind === 'convoy' && f.team === me.team); // the convoy's arrival carries team -1
       if (shrined && prev?.shrine?.kind) discover(loreIdFor('shrine', prev.shrine.kind));
@@ -837,19 +847,19 @@ export function createAchievementStore(storage, onPooled = () => {}) {
         cleared, finished, stage: next.expedition?.stage, vows: size(next.expedition?.vows), weekly: meta.weekly === true,
         levelWon: mine && story && run.levelIn === next.mapSeed,
         awakened: cont && duos > heroSynergies(was).length, // one a bot in this seat already had is not ours
-        tier2: next.structs.filter((st) => st.team === me.team && (st.tier ?? 1) >= 2 && !(story && st.placedAt === 0)).length, // not what a mission opens on
+        tier2: works.filter((st) => (st.tier ?? 1) >= 2).length,
         endlessNight: !story && next.endless && !next.citadel && T.alive ? next.wave : 0,
         citadelNight: !story && next.citadel && T.alive ? next.wave : 0,
-        tier3: next.structs.filter((st) => st.team === me.team && st.tier === 3).length,
+        tier3: works.filter((st) => st.tier === 3).length,
         goldrush: fresh.some((f) => f.kind === 'goldrush' && f.team === me.team) || (cont && (T.goldrush ?? 0) > 0 && !((prev?.teams?.[me.team]?.goldrush ?? 0) > 0)),
-        unity: fresh.some((f) => f.kind === 'unity' && f.team === me.team) || (cont && (T.unity ?? 0) > 0 && !((prev?.teams?.[me.team]?.unity ?? 0) > 0)),
+        unity: fresh.some((f) => f.kind === 'unity' && f.team === me.team && (!story || f.owner !== undefined)) || (cont && (T.unity ?? 0) > 0 && !((prev?.teams?.[me.team]?.unity ?? 0) > 0)),
         empowered: cont && size(me.empowered) > size(was.empowered),
         duos, aspect: me.aspect, map: next.map, veteran: next.botDifficulty === 'veteran' && !next.citadel,
         drafted: meta.drafted === true && since === 0,
         reached: (n, night) => (passed(n) ? night : Math.min(n - 1, night)), // night n must not come with the seat
         night5: !story && T.alive && passed(5),
         convoy, fogLore, stakeLore,
-        linked: !data.unlocked.adjacency_craft && cont && teamLinks(next) > teamLinks(prev),
+        linked: !data.unlocked.adjacency_craft && cont && newLink(),
         others,
       };
 

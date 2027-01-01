@@ -327,7 +327,7 @@ function connect() {
           tutorialProgress = {};
         }
         telemetry.observe(trophySnap, m.s, slot);
-        award(trophies.observe(trophySnap, m.s, slot, { orders: builder.list(), pinged: localPinged, level: localLevel, drafted: lobby?.drafted, weekly: Boolean(lobby?.expedition?.week), match: matchId ?? undefined }));
+        award(trophies.observe(trophySnap, m.s, slot, { pinged: localPinged, level: localLevel, drafted: lobby?.drafted, weekly: Boolean(lobby?.expedition?.week), match: matchId ?? undefined }));
         const discovered = trophies.consumeLore(); // Chronicles entries this snapshot opened: a badge each, and the Codex rewritten if it is open
         if (discovered.length) {
           for (const entry of discovered) badge(`Lore: ${entry.title}`, 4000);

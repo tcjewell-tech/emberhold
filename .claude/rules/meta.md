@@ -15,7 +15,7 @@ paths:
 
 ## Trophies and Chronicles
 - All progress lives in `localStorage` and the server is never told. It is checked nowhere: an imported profile (`EHP2.`, or the older `EHP1.`) is merged on trust (earlier unlock, higher count; a loadout is only ever added) or refused whole, and the server starts any Stake for anyone.
-- So a bot's work never counts as the player's, `client.js` calls `observe` only when the seat is `confirmed`, has a `trophySnap` (null after join, close, refusal, new match) and uses `localPinged` (this player's own call). A structure is ours when it appears where we ordered it (`orders`) with our slot in `by`, the hero whose order its present tier was.
+- So a bot's work never counts as the player's, `client.js` calls `observe` only when the seat is `confirmed`, has a `trophySnap` (null after join, close, refusal, new match) and uses `localPinged` (this player's own call). A structure is ours when it is new, or of a new tier, with our slot in `by`, the hero whose order its present tier was.
 - Tabs share the one save. A save adds what this tab gained since its last write (`base`) to what is stored, so never write a count as it stands. The saves take turns under a browser lock held a moment past the write: without the hold, the next tab still read the old text.
 - The first night seen from a seat is kept by match id and slot (`seats`), so a "reach night N" trophy outlives a dropped line and a newcomer gets none. The same record, also in `localStorage` for a reload, settles a win: ours only from a seat held since day 1 or through a dusk. It also holds the whole `run` (this match's own counts), taken back for the same match, slot and stage. `restoreRun` checks what it reads: a new field of `run` that is not a plain number or true/false needs a line there.
 - A seat left on purpose, or lost to a kick, is forgotten (`leaveSeat`): the bot plays on, and its nights are not ours. A dropped line or a reload is not a leave.
@@ -23,9 +23,10 @@ paths:
 - A night is survived when the day follows, or when the match ends in the step of that dawn (a March, an Expedition's stage, Hollow Eclipse): the only sign of the second is `timer`, nothing at night and wound up by `startDay`.
 - Things earned outside a match come through `recordExternal`.
 - A campaign match gives no win, Stake or night trophy. See `campaign.md`.
+- A mission's script raises works, and draws the bursts of a Core, a Boss or Ember Unity for show. None of that is a player's: `observe` leaves out works with no `by`, and a script that upgrades a piece must clear its `by`.
 - A made challenge and the sandbox give nothing at all: `observe` returns early for them. A trophy recorded from outside a match needs its own check (`blueprint_stamp`).
 - `scenarioGolds` counts Gold runs, repeats too. The Gold trophies read `goldScenarios`, the list of which challenges, which `client.js` sends whole each time so older Golds count.
-- `drafted` is the server's word on this match (`lobby.drafted`), never the room's rule: a host can change that for the next match. `levelIn` holds the mission's `mapSeed`, so a call to Level lives through a checkpoint retry and does not carry to the next mission.
+- `drafted` is the server's word on this match (`lobby.drafted`), never the room's rule: a host can change that for the next match. A call to Level counts when the team's fresh call has our slot (`levelAsk`): the server says yes before the sim picks one of two. `levelIn` holds the mission's `mapSeed`, so a call to Level lives through a checkpoint retry and does not carry to the next mission.
 - First Thaw has its own row, not Act VI's: a friend in co-op can finish it without the rest of the act.
 - A lore entry is found once, ever, and is kept in the profile string. `consumeLore` gives new ones after `award`.
 
