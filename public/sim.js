@@ -112,7 +112,7 @@ export const SYNERGIES = {
   stormfire: { name: 'Stormfire', req: ['hollowpoint', 'arc_coil'], text: 'Arcs hit two foes for +25% arc damage' },
   bloodforged: { name: 'Bloodforged', req: ['vampiric', 'thorns'], text: 'Heal for all damage reflected by Thorns' },
   gatling: { name: 'Gatling', req: ['rapidbolt', 'pierce'], text: '+10% fire rate and pierced shots deal 80% damage' },
-  architect: { name: 'Architect', req: ['fortifier', 'salvager'], text: 'Friendly Turrets within 220 units fire 15% faster' },
+  architect: { name: 'Architect', req: ['fortifier', 'salvager'], text: 'Friendly Turrets and Flame Mortars within 220 units fire 15% faster' },
   ...EXTRA_SYNERGIES,
   ...THAW_SYNERGIES,
 };
@@ -211,10 +211,10 @@ export const HEROES = {
     r: { name: 'Second Wind', text: 'Revive downed teammates and fully heal the team' },
   },
   cog: {
-    name: 'Cog', role: 'Engineer', hp: 160, speed: 175, passive: 'Tinker Aura: nearby Turrets, Pylons and Generators run 15% faster. Build for 25% less in 30% less time',
+    name: 'Cog', role: 'Engineer', hp: 160, speed: 175, passive: 'Tinker Aura: nearby Turrets, Mortars, Beacons, Pylons and Generators run 15% faster. Build for 25% less in 30% less time',
     gun: { name: 'Nailgun', dmg: 16, pellets: 1, spread: 0.02, rate: 3.5, range: 420, speed: 850 },
     q: { name: 'Sentry', cd: 14, ttl: 20, hp: 100, text: 'Drop a free Turret for 20 s' },
-    r: { name: 'Overclock', time: 8, mult: 2, text: 'Repair your structures; Turrets, Frost Pylons, Spikes and Shield Generators run 2x faster for 8 s' },
+    r: { name: 'Overclock', time: 8, mult: 2, text: 'Repair your structures; Turrets, Flame Mortars, Arc Beacons, Frost Pylons, Spikes and Shield Generators run 2x faster for 8 s' },
   },
   forge: {
     name: 'Forge', role: 'Support', hp: 150, speed: 150, passive: 'Shield field: Forge and teammates beside it carry a 50-point barrier',
@@ -800,10 +800,10 @@ export function nearest(list, x, y, range, ok) {
   return best;
 }
 
-/** Nearest AI enemy or rival hero within range of (x, y). Used by Turrets and bots. */
-export function nearestHostile(s, team, x, y, range, skip = null, skip2 = null) {
+/** Nearest AI enemy or rival hero within range of (x, y). Used by Turrets and bots. kind: the hero who looks, for a Kestrel sees further into brush. */
+export function nearestHostile(s, team, x, y, range, skip = null, skip2 = null, kind = undefined) {
   let best = null, bd = range * range;
-  const observer = { team, x, y };
+  const observer = { team, x, y, kind };
   for (const o of s.enemies) {
     if (o.dead || o === skip || o === skip2) continue;
     const d = dist2(x, y, o.x, o.y);
@@ -870,7 +870,7 @@ function damageTo(h, target, dmg, source, s) {
   const resonance = trio(h, s);
   if (source === 'ability') dmg *= resonance.abilityDmgMult ?? 1;
   if (prize || target.kind) dmg *= resonance.eliteBossRivalMult ?? 1;
-  if (target.stun > 0 || target.root > 0 || target.frost > 0 || target.chill > 0) dmg *= 1 + stat(h, 'shatter_lens', 'ccCritBonus');
+  if (controlled(target)) dmg *= 1 + stat(h, 'shatter_lens', 'ccCritBonus');
   const execute = hasDuo(h, 'apex_hunter') ? SYNERGIES.apex_hunter.effect.executeBelow : 0.35;
   return prize || target.hp < target.max * execute ? dmg * relicBonus(h, 'executioner', 1.28) : dmg;
 }
@@ -937,6 +937,22 @@ const isSolar = s => s.phase === 'day' && (s.solar || s.eclipse === 'solar_flare
 const scrapMult = (s, T) => (T.goldrush > 0 ? POWERUPS.goldrush.mult : 1) * (isSolar(s) ? ECLIPSES.solar_flare.scrapMult : 1)
   * (s.eclipse === 'tide_surge' ? ECLIPSES.tide_surge.scrapMult : 1) * (s.campaign ? campaignScrap(s, T) : 1);
 
+/** What a kill at this spot pays with a Scrap Press of the killers' near it. The Press keeps the fraction, so kills worth one Scrap add up. */
+function pressed(s, team, at, bounty) {
+  const press = team >= 0 && cache(s).presses.find((st) => st.team === team && st.wait <= 0 && dist2(st.x, st.y, at.x, at.y) <= STRUCTS.press.radius ** 2);
+  if (!press) return bounty;
+  press.accrued = (press.accrued ?? 0) + bounty * STRUCTS.press.scrapBonus;
+  const whole = Math.floor(press.accrued + 1e-9);
+  press.accrued -= whole;
+  return bounty + whole;
+}
+
+/** Stunned, rooted or chilled: what Shatter Lens and Apex Hunter ask of a foe. */
+const controlled = (o) => o.stun > 0 || o.root > 0 || o.frost > 0 || o.chill > 0;
+const apexKill = (h) => {
+  if (h && hasDuo(h, 'apex_hunter')) h.ult = Math.min(100, h.ult + SYNERGIES.apex_hunter.effect.apexUlt);
+};
+
 function rewardKill(s, team, owner, bounty, rival) {
   if (team < 0) return;
   const h = s.heroes[owner];
@@ -993,16 +1009,9 @@ function hurtEnemy(s, e, dmg, team, owner, source) {
   const isBoss = ENEMIES[e.type].boss && !e.mini;
   const prize = isBoss ? 'bossScrap' : elite ? 'eliteScrap' : null;
   const bonus = prize ? Math.round(stat(h, 'bounty_hunter', prize)) : 0;
-  let bounty = bonus + ENEMIES[e.type].bounty + (elite?.scrapBonus ?? 0) + (chain.length ? 0 : eclipsed(s, 'scrap', 0));
-  const press = team >= 0 && cache(s).presses.find((st) => st.team === team && st.wait <= 0 && dist2(st.x, st.y, e.x, e.y) <= STRUCTS.press.radius ** 2);
-  if (press) { // the Press keeps the fraction, so kills worth one Scrap add up
-    press.accrued = (press.accrued ?? 0) + bounty * STRUCTS.press.scrapBonus;
-    const whole = Math.floor(press.accrued + 1e-9);
-    press.accrued -= whole;
-    bounty += whole;
-  }
-  if (h && (e.stun > 0 || e.root > 0 || e.frost > 0) && hasDuo(h, 'apex_hunter')) h.ult = Math.min(100, h.ult + SYNERGIES.apex_hunter.effect.apexUlt);
-  rewardKill(s, team, owner, bounty, false);
+  const bounty = bonus + ENEMIES[e.type].bounty + (elite?.scrapBonus ?? 0) + (chain.length ? 0 : eclipsed(s, 'scrap', 0));
+  if (controlled(e)) apexKill(h);
+  rewardKill(s, team, owner, pressed(s, team, e, bounty), false);
   addFx(s, 'pop', e.x, e.y, ENEMIES[e.type].r * 2, -1);
   hook(s, 'death', e, team);
   if (e.frost > 0 && hasDuo(h, 'shatter_storm')) shatter(s, e, h);
@@ -1062,6 +1071,8 @@ function hurtHero(s, h, dmg, team, owner, chill = 0, source) {
     if (source === 'ability') brand(s, h, owner);
     return;
   }
+  const killer = s.heroes[owner], chilled = h.chill > 0;
+  if (controlled(h)) apexKill(killer);
   Object.assign(h, { hp: 0, alive: false, respawn: RESPAWN, fieldShield: 0, fieldTtl: 0, fortify: 0, overdrive: 0, rush: 0, fury: 0, sprint: 0, sprintCd: 0, stun: 0, scav: 0, scavId: 0, chill: 0, streak: 0, streakTtl: 0 });
   h.tempo = h.haste = undefined;
   for (const key of ['burn', 'root', 'snared', 'weave', 'phoenix', 'adrenaline', 'warp', 'jumpCd', 'drift',
@@ -1072,8 +1083,9 @@ function hurtHero(s, h, dmg, team, owner, chill = 0, source) {
   const deaths = s.matchStats.deaths;
   deaths.push([Math.round(h.x), Math.round(h.y), h.team, h.i, r2(s.t)]);
   if (deaths.length > 64) deaths.shift();
-  rewardKill(s, team, owner, HERO_BOUNTY, true);
+  rewardKill(s, team, owner, pressed(s, team, h, HERO_BOUNTY), true);
   addFx(s, 'down', h.x, h.y, 40, h.team);
+  if (chilled && hasDuo(killer, 'shatter_storm')) shatter(s, h, killer);
 }
 
 function hurtStruct(s, st, dmg, owner, team = s.heroes[owner]?.team ?? -1, source) {
@@ -1091,7 +1103,8 @@ function hurtStruct(s, st, dmg, owner, team = s.heroes[owner]?.team ?? -1, sourc
   if (st.temper > 0) dmg *= 0.8;
   if (s.campaign?.doctrine) dmg *= 1 + doctrineEffect(s, st.team, 'structTaken');
   if (st.tier === 3 && s.heroes.some((h) => h.team === st.team && h.alive && trio(h, s).tier3Taken)) dmg *= TRIO_RESONANCES.bastion.effect.tier3Taken;
-  if (st.type !== 'spikes' && s.teams[st.team].aegis > 0) dmg *= HEROES.forge.r.structTaken;
+  // What Spikes spend on a foe is no hit, so Aegis leaves it.
+  if (source !== 'wear' && s.teams[st.team].aegis > 0) dmg *= HEROES.forge.r.structTaken;
   s.matchStats.teams[st.team].mitigated += raw - dmg;
   credit(s, owner, Math.min(dmg, st.hp), team, source);
   st.hp -= dmg;
@@ -1542,6 +1555,14 @@ function zone(s, kind, h, x, y, ttl, extra) {
   return z;
 }
 
+const qCooldown = (s, h) => heroDef(h).q.cd * relicBonus(h, 'overcharge', 0.82) * (trio(h, s).qHasteMult ?? 1);
+/** Echo Chime: an area a Q laid, its `hits` still empty, has reached its first target. */
+function echo(s, h, z) {
+  if (!z.hits) return;
+  h.qCd = Math.max(0, h.qCd - qCooldown(s, h) * stat(h, 'echo_chime', 'echoRefund'));
+  z.hits = undefined;
+}
+
 const BLOSSOM_R = 80;
 /** What a Breakwater Surge washes off the ground. */
 const WASHED = ['flameWall', 'mine', 'embers', 'obelisk', 'blossom', 'canopy', 'maelstrom'];
@@ -1581,6 +1602,7 @@ function hitUnit(s, o, dmg, team, owner, source) {
 }
 
 function ignite(o, h) {
+  if (o.burn?.owner === h.i && o.burn.dps !== undefined) return; // its own Pyre Brand burns hotter, and goes first
   if (!o.dead && o.hp > 0) o.burn = { owner: h.i, ttl: heroDef(h).gun.burn.time, dps: undefined };
 }
 
@@ -1652,6 +1674,7 @@ function updateZones(s, dt) {
         if (!inLane(z, o, q.depth / 2, q.width, q.depth / 2)) return;
         hitUnit(s, o, q.dps * slice, z.team, z.owner, 'ability');
         ignite(o, h);
+        echo(s, h, z);
       });
     } else if (z.kind === 'nova') {
       const r = def.r, previous = z.radius, ult = h?.ult;
@@ -1677,6 +1700,7 @@ function updateZones(s, dt) {
       const q = def.q;
       if (!nearestHostile(s, z.team, z.x, z.y, q.triggerR)) continue;
       z.ttl = 0;
+      echo(s, h, z);
       addFx(s, 'snare', z.x, z.y, q.r, z.team);
       foesIn(s, z.team, z, q.r, o => {
         o.root = Math.max(o.root ?? 0, q.root);
@@ -1724,10 +1748,14 @@ function updateZones(s, dt) {
       } else if ((z.cd -= slice) <= 0) {
         z.cd = 1 / q.rate;
         hitUnit(s, foe, q.dmg, z.team, z.owner, 'ability');
+        echo(s, h, z);
       }
     } else if (z.kind === 'blossom') { // a Rootling's mist, or a Botanist's bloom
       const hps = h.kind === 'vesper' ? def.q.mist.heal / def.q.mist.time : aspectExtra(h).blossom.hps;
-      for (const o of s.heroes) if (o.alive && o.team === z.team && o.hp < o.max && dist2(o.x, o.y, z.x, z.y) <= z.r ** 2) heal(s, h, o, hps * slice, true);
+      for (const o of s.heroes) if (o.alive && o.team === z.team && o.hp < o.max && dist2(o.x, o.y, z.x, z.y) <= z.r ** 2) {
+        heal(s, h, o, hps * slice, true);
+        echo(s, h, z);
+      }
     } else if (z.kind === 'canopy') {
       const r = def.r, inside = [];
       for (const o of s.heroes) if (o.alive && o.team === z.team && o.hp < o.max && dist2(o.x, o.y, z.x, z.y) <= z.r ** 2) heal(s, h, o, r.hps * slice, false);
@@ -1760,6 +1788,10 @@ function rollRelics(s, h, previous = []) {
   const unowned = allowed.filter((id) => !hasRelic(h, id));
   const fresh = unowned.filter((id) => !previous.includes(id));
   const pool = fresh.length >= 3 ? fresh : unowned;
+  if (s.daily) { // the same offers for everybody who plays the day: by the seat and how many Relics it has, whatever else the match has drawn
+    const order = (id) => loreHash(s.mapSeed, (h.i * 16 + h.relics.length) * RELIC_IDS.length + RELIC_IDS.indexOf(id));
+    return pool.sort((a, b) => order(a) - order(b)).slice(0, 3);
+  }
   const choices = [];
   while (choices.length < 3 && pool.length) choices.push(pool.splice(Math.floor(rand(s) * pool.length), 1)[0]);
   return choices;
@@ -1958,7 +1990,7 @@ function updateHero(s, h, raw, dt) {
   if (s.pvp !== false && under && under.type === 'spikes' && under.team !== h.team) {
     const d = Math.min(STRUCTS.spikes.dps * tier(under) * structRate(s, under) * dt, under.hp / STRUCTS.spikes.wearMult);
     hurtHero(s, h, d, under.team, -1);
-    hurtStruct(s, under, d * STRUCTS.spikes.wearMult, -1);
+    hurtStruct(s, under, d * STRUCTS.spikes.wearMult, -1, -1, 'wear');
     if (!h.alive) return;
   }
 
@@ -1989,11 +2021,12 @@ function updateHero(s, h, raw, dt) {
     }
     if (centre) centre.arc = true; // one arc per volley, even with the scattergun
   }
-  const before = h.stats.dmg + h.stats.heal;
+  const before = h.stats.dmg + h.stats.heal, firstId = s.nextId;
   if (inp.q && canCast(s, h, 'q') && ability(s, h, mx, my)) {
-    h.qCd = def.q.cd * relicBonus(h, 'overcharge', 0.82) * (trio(h, s).qHasteMult ?? 1);
-    // shortcut: Echo Chime hears only a Q that hits or heals as it is cast, not one that lands later (a flame wall, a mine); follow the zone's first hit if those should count
+    h.qCd = qCooldown(s, h);
+    const laid = s.zones?.at(-1);
     if (h.stats.dmg + h.stats.heal > before) h.qCd *= 1 - stat(h, 'echo_chime', 'echoRefund');
+    else if (hasRelic(h, 'echo_chime') && laid?.id >= firstId) laid.hits = []; // a flame wall, a mine or a Rootling: see echo()
     if (hasRelic(h, 'aegis_weave')) {
       const extra = weaveShield(h, s);
       if (!h.weave) h.shieldMax += extra;
@@ -2009,27 +2042,34 @@ function updateHero(s, h, raw, dt) {
     if (h.scavId !== wreck.id) h.scav = 0;
     h.scavId = wreck.id;
     h.scav += dt * (h.kind === 'dart' ? 2 : 1) * relicBonus(h, 'salvager', 1.4);
-    if (h.scav >= SCAV_TIME) {
-      wreck.dead = true;
-      const scrap = Math.round(wreck.scrap * (wreck.drop && hasDuo(h, 'greed_engine') ? 1 + SYNERGIES.greed_engine.effect.dropBonus : 1) * relicBonus(h, 'salvager', 1.25) * scrapMult(s, s.teams[h.team]));
-      s.teams[h.team].scrap += scrap;
-      h.stats.scrap += scrap;
-      if (hasRelic(h, 'slag_capacitor')) {
-        overshield(h, stat(h, 'slag_capacitor', 'scavShield') * (trio(h, s).shieldHealMult ?? 1));
-        h.ult = Math.min(100, h.ult + stat(h, 'slag_capacitor', 'scavUlt'));
-      }
-      h.scav = h.scavId = 0;
-      addFx(s, 'scrap', wreck.x, wreck.y, 30, h.team);
-      const chance = wreck.drop ? LORE_FRAGMENT_DEF.dropChance : LORE_FRAGMENT_DEF.wreckChance;
-      if (loreHash(s.mapSeed, wreck.id * 17 + s.wave * 131) < chance) {
-        const [dx, dy] = push(wreck, ARENA, 28);
-        spawnLore(s, wreck.x + dx, wreck.y + dy, wreck.drop ? 'drop' : 'wreck');
-      }
-    }
   }
 
   if (inp.build && typeof inp.build === 'object') tryBuild(s, h, inp.build);
   if (inp.remove && typeof inp.remove === 'object') tryRemove(s, h, inp.remove);
+}
+
+/** Pays for the wrecks scavenged this tick, once every hero has moved. Of several who finish one together the nearest has it, not the first slot. */
+function payScavengers(s) {
+  for (const { scav, scavId } of s.heroes) {
+    if (scav < SCAV_TIME) continue;
+    const wreck = s.wrecks.find((w) => w.id === scavId), done = (o) => o.scavId === scavId && o.scav >= SCAV_TIME;
+    const h = nearest(s.heroes, wreck.x, wreck.y, Infinity, done);
+    for (const o of s.heroes) if (done(o)) o.scav = o.scavId = 0;
+    wreck.dead = true;
+    const scrap = Math.round(wreck.scrap * (wreck.drop && hasDuo(h, 'greed_engine') ? 1 + SYNERGIES.greed_engine.effect.dropBonus : 1) * relicBonus(h, 'salvager', 1.25) * scrapMult(s, s.teams[h.team]));
+    s.teams[h.team].scrap += scrap;
+    h.stats.scrap += scrap;
+    if (hasRelic(h, 'slag_capacitor')) {
+      overshield(h, stat(h, 'slag_capacitor', 'scavShield') * (trio(h, s).shieldHealMult ?? 1));
+      h.ult = Math.min(100, h.ult + stat(h, 'slag_capacitor', 'scavUlt'));
+    }
+    addFx(s, 'scrap', wreck.x, wreck.y, 30, h.team);
+    const chance = wreck.drop ? LORE_FRAGMENT_DEF.dropChance : LORE_FRAGMENT_DEF.wreckChance;
+    if (loreHash(s.mapSeed, wreck.id * 17 + s.wave * 131) < chance) {
+      const [dx, dy] = push(wreck, ARENA, 28);
+      spawnLore(s, wreck.x + dx, wreck.y + dy, wreck.drop ? 'drop' : 'wreck');
+    }
+  }
 }
 
 // ---------------------------------------------------------------- structures
@@ -2058,7 +2098,7 @@ function lampWarmth(s, st, dt) {
   }
 }
 
-/** A Press mends the eight pieces round it, and at tier three throws a spark to the worst hurt piece in reach. Its Scrap bonus is paid in hurtEnemy. */
+/** A Press mends the eight pieces round it, and at tier three throws a spark to the worst hurt piece in reach. Its Scrap bonus is paid in pressed(). */
 function pressWork(s, st, dt) {
   const P = STRUCTS.press, looped = structureAdjacencies(s).byId[st.id]?.counts.foundry_loop > 0;
   const repair = P.repairHps * (looped ? ADJACENCY_SYNERGIES.foundry_loop.effect.pressRepairMult : 1) * dt;
@@ -2233,8 +2273,10 @@ const level = (s) => (s.campaign ? campaignLevel(s) : s.expedition ? expeditionL
 
 // Past level five, raise the pressure per enemy instead of growing the spawn queue faster.
 const enemyScale = (s, growth, late) => 1 + growth * Math.max(0, level(s) - 1) + late * Math.max(0, level(s) - 5) * (s.endless || s.citadel ? 1.8 : 1);
+/** Iron Tyrants: how much harder AI enemies hit on Stake IV and up. */
+const stakeDmg = (s) => (s.stake >= 4 ? 1.1 : 1);
 /** Damage per hit before elite or target modifiers. */
-export const enemyDmg = (s, type) => ENEMIES[type].dmg * enemyScale(s, 0.1, 0.38) * (s.stake >= 4 ? 1.1 : 1) * (s.campaign ? campaignEnemyDmg(s) : s.march ? marchTide(s) : 1);
+export const enemyDmg = (s, type) => ENEMIES[type].dmg * enemyScale(s, 0.1, 0.38) * stakeDmg(s) * (s.campaign ? campaignEnemyDmg(s) : s.march ? marchTide(s) : 1);
 
 /** Whether a structure stands between this enemy and its Ember: its own target team's, or anybody's in a March. */
 const inWay = (s, e, st) => s.march !== undefined || st.team === e.team;
@@ -2494,7 +2536,7 @@ function dragHero(s, e, T, dt) {
 
 function explodeSapper(s, e) {
   const f = ENEMIES.sapper.fuse;
-  const dmg = f.dmg * (ELITES[e.elite]?.dmgMult ?? 1);
+  const dmg = f.dmg * stakeDmg(s) * (ELITES[e.elite]?.dmgMult ?? 1);
   addFx(s, 'blast', e.x, e.y, f.r, -1);
   for (const h of s.heroes) if (dist2(e.x, e.y, h.x, h.y) < f.r ** 2) hurtHero(s, h, dmg, -1, -1);
   for (let i = s.structs.length - 1; i >= 0; i--) {
@@ -2536,7 +2578,7 @@ function burrow(s, e, em, tunnel, dt) {
     if (t.ttl > 0) return true;
     if (!cache(s).wall[cellOf(t.y) * COLS + cellOf(t.x)]) Object.assign(e, { x: t.x, y: t.y });
     addFx(s, 'burrow', e.x, e.y, tunnel.r, -1);
-    for (const h of s.heroes) if (dist2(h.x, h.y, e.x, e.y) < tunnel.r ** 2) hurtHero(s, h, tunnel.dmg, -1, -1);
+    for (const h of s.heroes) if (dist2(h.x, h.y, e.x, e.y) < tunnel.r ** 2) hurtHero(s, h, tunnel.dmg * stakeDmg(s), -1, -1);
     e.tunnel = undefined;
     e.digCd = tunnel.every;
     return true;
@@ -2581,7 +2623,7 @@ function fireFlanks(s, e, config, dt) {
     if (!target) continue;
     part.cd = 1 / config.rate;
     const bearing = Math.atan2(target.y - part.y, target.x - part.x);
-    shoot(s, part.x, part.y, bearing, config.speed, config.range + 40, config.dmg, -1, -1);
+    shoot(s, part.x, part.y, bearing, config.speed, config.range + 40, config.dmg * stakeDmg(s), -1, -1);
   }
 }
 
@@ -2624,7 +2666,7 @@ function sweepBeam(s, e, config, dt) {
   beam.aim = beam.start + config.sweep * Math.min(1, beam.age / config.time);
   const lane = { x: e.x, y: e.y, aim: beam.aim };
   for (const h of s.heroes) if (h.alive && inLane(lane, h, config.range, config.width + 2 * HERO_R))
-    hurtHero(s, h, config.dps * dt, -1, -1);
+    hurtHero(s, h, config.dps * stakeDmg(s) * dt, -1, -1);
   if (beam.age >= config.time) {
     e.beam = undefined;
     e.beamCd = config.every;
@@ -2658,7 +2700,7 @@ function updateEnemy(s, e, dt) {
     if (under.tier === 3) e.frost = Math.max(e.frost ?? 0, 0.25);
     hurtEnemy(s, e, d, under.team, -1);
     e.shred = 1.5;
-    hurtStruct(s, under, d * spikes.wearMult, -1);
+    hurtStruct(s, under, d * spikes.wearMult, -1, -1, 'wear');
     if (e.dead) return;
   }
   if (e.stun > 0) {
@@ -2734,19 +2776,21 @@ function updateEnemy(s, e, dt) {
 
   const prey = objective ? null : pickPrey(s, e), radius = enemyRadius(e);
   const taunted = e.tauntTtl > 0 && prey?.i === e.taunt;
+  // By day nothing can hurt a March's Cradle. The Ash are there to hold its ring, and shoot at the heroes as they walk in.
+  const contesting = s.march?.locked === false && !e.escort, short = contesting && emberD > MARCH.ring * 0.8;
   if (def.range) {
     const target = taunted || lure(prey) || prey?.kind === 'cradle' ? (dist2(e.x, e.y, prey.x, prey.y) < def.range ** 2 ? prey : null) :
       nearest(s.heroes, e.x, e.y, def.range, (h) => h.alive && visible(s, e, h, def.range)) ||
       nearest(s.structs, e.x, e.y, def.range, (st) => (st.type === 'turret' || st.type === 'mortar') && visible(s, e, st, def.range)) ||
-      (emberD < def.range + EMBER_R && visible(s, e, em, def.range + EMBER_R) ? em : null);
+      (!contesting && emberD < def.range + EMBER_R && visible(s, e, em, def.range + EMBER_R) ? em : null);
     if (target) {
       strike(() => {
         if (target.kind === 'cradle') return campaignHurtCradle(s, dmg);
         const sh = shoot(s, e.x, e.y, Math.atan2(target.y - e.y, target.x - e.x), 420, def.range + 80, dmg, -1, -1);
         if (elite?.chill) sh.chill = elite.chill;
       });
-      return;
-    }
+      if (!short) return;
+    } else if (contesting && !short) return;
   } else if (prey && dist2(e.x, e.y, prey.x, prey.y) < (radius + (prey.kind === 'cradle' ? EMBER_R : HERO_R) + 8) ** 2) { // a cradle may stand on an Ember, which keeps foes off its middle
     strike(() => {
       if (lure(prey)) return hitZone(s, prey, dmg);
@@ -2953,7 +2997,7 @@ function fireCone(s, h, g, dmg, arcVolley, rewind) {
     for (let i = 1; i <= steps; i++) {
       const x = h.x + (at.x - h.x) * i / steps, y = h.y + (at.y - h.y) * i / steps;
       const st = structAt(s, cellOf(x), cellOf(y));
-      if (pillar(s, x, y) || blocks(st) && st.team !== h.team) return;
+      if (pillar(s, x, y) || s.pvp !== false && blocks(st) && st.team !== h.team) return; // as in shotHit
     }
     chillGun(h, o);
     ignite(o, h);
@@ -3053,7 +3097,7 @@ function updateShots(s, dt) {
     if (s.zones) reflect(s, sh, x, y);
     const hit = shotHit(s, sh);
     if (!hit) continue;
-    const h = s.heroes[sh.owner];
+    const h = s.heroes[sh.owner], ult = h?.ult;
     if (hit.st) hurtStruct(s, hit.st, sh.dmg * (sh.team < 0 ? eclipsed(s, 'structDmg') : 1), sh.owner, sh.team, sh.source);
     else if (hit.turret) hurtFlank(s, hit, sh.dmg, sh.team, sh.owner);
     else if (hit.convoy) hurtConvoy(s, sh.dmg, sh.team, sh.owner);
@@ -3077,6 +3121,7 @@ function updateShots(s, dt) {
       }
       if (continueShot(s, sh, o, h)) continue;
     }
+    if (sh.source === 'ability') h.ult = ult; // only a Thorn Dome sends one back: as with Supernova, an Ultimate does not pay for the next
     sh.dead = true;
   }
 }
@@ -3405,7 +3450,7 @@ function updateShrine(s, dt) {
       const [st] = pool.splice(Math.floor(rand(s) * pool.length), 1);
       const baseHp = st.max / tier(st);
       st.tier = (st.tier ?? 1) + 1;
-      st.hp = st.max = baseHp * tier(st);
+      st.hp = st.max = baseHp * tier(st) * (st.tier === 3 ? trio(h, s).tier3HpMult ?? 1 : 1); // as tryBuild does
     }
   }
   addFx(s, 'shrine', sh.x, sh.y, D.radius, k);
@@ -3511,7 +3556,11 @@ function dropScrap(s) {
     const x = ARENA.x + Math.cos(a) * r, y = ARENA.y + Math.sin(a) * r;
     if (pillar(s, x, y) || blocks(structAt(s, cellOf(x), cellOf(y)))) continue;
     let nearest = Infinity;
-    for (const T of s.teams) if (T.alive) nearest = Math.min(nearest, dist2(x, y, T.ember.x, T.ember.y));
+    s.teams.forEach((T, k) => {
+      if (!T.alive) return;
+      const em = emberOf(s, k);
+      nearest = Math.min(nearest, dist2(x, y, em.x, em.y));
+    });
     if (nearest < D.minEmberDist ** 2) continue;
     const scale = clamp((Math.sqrt(nearest) - D.minEmberDist) / (ARENA.r - D.minEmberDist), 0, 1);
     const scrap = Math.round(D.minScrap + scale * (D.maxScrap - D.minScrap));
@@ -3652,6 +3701,7 @@ export function step(s, inputs, dt = 1 / 60) {
     dropScrap(s);
   }
   for (const h of s.heroes) updateHero(s, h, inputs[h.i], dt);
+  payScavengers(s);
   if (s.core) updateCore(s, dt);
   if (s.shrine) updateShrine(s, dt);
   if (s.march) marchStep(s, dt);
@@ -3705,10 +3755,13 @@ export function step(s, inputs, dt = 1 / 60) {
   for (const f of s.fx) f.ttl -= dt;
   compact(s.fx, hasTtl);
 
-  if (s.phase === 'night' && !s.spawn.length && !s.enemies.length) startDay(s);
+  // The last AI enemy can take the last Ember with it. That is a loss, settled below: no dawn comes to mend it first.
+  const fallen = () => s.march ? s.march.hp <= 0 : s.teams.every((T) => !T.alive || T.ember.hp <= 0);
+  if (s.phase === 'night' && !s.spawn.length && !s.enemies.length && !fallen()) startDay(s);
 
   if (s.scenarioProgress || s.sandbox) scenarioStepHook(s, dt, scenarioHelpers);
   if (s.campaign) campaignStepHook(s, dt, campaignHelpers);
+  compact(s.enemies, alive); // those a hook killed (No-Wall Bastion's flare) go this tick too, not one snapshot later
 
   // Decided once per step, so two Embers falling in the same step is a draw, not a win.
   let beforeCount = 0, beforeLast = -1, livingCount = 0, livingLast = -1;

@@ -25,16 +25,16 @@ Vesper and Kestrel), each in one of two or three **Aspects**, chosen on the hero
 | Anvil | Vanguard | A 100-point shield that refills after 4 s unhurt | **Shockwave**: lunges 95 units, then knocks back and stuns hostiles round it, and slows and taunts AI enemies | **Fortify**: 6 s of 75% less damage, drawing and slowing nearby AI enemies |
 | Dart | Striker | Scavenges 2x faster; 15% more damage to Spitters, elites, bosses and rivals | **Dash**, then **Tempo**: 25% more gun damage and 15% more speed for 2.5 s | **Overdrive**: 6 s of double fire rate |
 | Patch | Medic | **Triage**: 20% faster towards an injured teammate | **Mend**: heals 75 round it, clears stun and chill, and gives **Haste**, 20% more speed for 2.5 s | **Second Wind**: revives downed teammates and fully heals the team |
-| Cog | Engineer | **Tinker Aura**: nearby Turrets, Pylons and Generators run 15% faster; builds for 25% less, in 30% less time | **Sentry**: a free Turret for 20 s | **Overclock**: repairs your structures and runs them at 2x for 8 s |
+| Cog | Engineer | **Tinker Aura**: nearby Turrets, Flame Mortars, Arc Beacons, Pylons and Generators run 15% faster; builds for 25% less, in 30% less time | **Sentry**: a free Turret for 20 s | **Overclock**: repairs your structures and runs them at 2x for 8 s |
 | Forge | Support | A 50-point shield field for itself and teammates beside it | **Reforge**: repairs structures by 110, **tempers** them (20% less damage for 5 s, a cyan rim) and gives allies 25 shield | **Aegis**: 6 s of half damage for your team and 35% less for your structures |
 | Cinder | Pyromancer | **Flamethrower** (235 range) sets foes burning, 8 a second for 2 s, renewed by every hit | **Flame Wall**: a 240-wide line of fire for 4 s that burns whatever crosses it | **Supernova**: a ring that sweeps out 420 units and detonates every burning foe it reaches for 65, with 28 to those beside it |
 | Prism | Marksman | **Railgun** (44 a shot, 640 range) pierces two more targets | **Decoy Blink**: blinks 160 forward and leaves a decoy for 3 s | **Orbital Beam**: marks a lane 760 long and 96 wide, which is struck for 155 after 0.7 s |
 | Bramble | Controller | **Chakram** bounces to two more foes nearby | **Snare Mine**: a trap that roots foes within 105 units for 1.8 s, and for 4 s they take 20% more damage | **Thorn Dome**: for 6 s, a dome 175 units round that turns hostile shots back at its edge for 70% of their damage |
-| Loom | Controller | **Undertow**: casting Q makes teammates nearby 18% faster for 2 s. Its lance pushes foes back and **soaks** them: 15% more damage for 3 s | **Breakwater Surge**: a wide wave that knocks foes back for 18, clears enemy ground zones and gives allies 20 shield | **Maelstrom Well**: for 5 s, a vortex 190 units round drags foes in and deals 14 a second |
+| Loom | Controller | **Undertow**: casting Q makes teammates nearby 18% faster for 2 s. Its lance pushes foes back and **soaks** them: 15% more damage from Frost and Arc for 3 s | **Breakwater Surge**: a wide wave that knocks foes back for 18, clears enemy ground zones and gives allies 20 shield | **Maelstrom Well**: for 5 s, a vortex 190 units round drags foes in and deals 14 a second |
 | Vesper | Bio-Alchemist | **Symbiosis**: structures and Rootlings within 180 units mend 4 a second. Three hits of pollen burst for 20 and heal teammates there by 8 | **Seedling Pod**: grows a Rootling (two at most, 18 s) that chases foes and bursts into healing mist | **Canopy Bloom**: for 7 s, a field 200 units round heals allies 12 a second, roots foes that enter and stops Breakers tearing structures |
-| Kestrel | Aerial Skirmisher | **High Ground**: no sliding on ice, sees 50% further into brush, and 12% more damage for 3 s after a Jump Pad or a Tether | **Harpoon Tether**: pulls Kestrel to a friendly structure, a pillar or a foe up to 340 units off. A foe takes 26 and is marked for 4 s: 20% more damage | **Provident Salvo**: three shells along your aim, 110 each. The last leaves a 20 Scrap crate |
+| Kestrel | Aerial Skirmisher | **High Ground**: no sliding on ice, sees 50% further into brush, and 12% more damage for 3 s after a Jump Pad or a Tether | **Harpoon Tether**: pulls Kestrel to a friendly structure that blocks the way (not Spikes or a Jump Pad), a pillar or a foe up to 340 units off. A foe takes 22 and is marked for 4 s: 20% more damage | **Provident Salvo**: three shells along your aim, 90 each. The last leaves a 20 Scrap crate |
 
-An Ultimate's own hits never charge the next one: Supernova, Orbital Beam, Maelstrom Well and
+An Ultimate's own hits never charge the next one: Supernova, Orbital Beam, Thorn Dome, Maelstrom Well and
 Provident Salvo can hit a whole pack without paying for themselves.
 
 Each hero has two Aspects, and the five classic heroes a third. The first is the hero as above; the
@@ -46,10 +46,10 @@ second trades some numbers for others:
 | Dart | Runner | **Outrider**: 20% more range and 10% more damage at 85% fire rate; Dash 20% sooner; Overdrive 20% shorter; 5% faster |
 | Patch | Triage | **Field Medic**: Mend reaches 25% further and comes 20% sooner but heals 20% less; 10% less gun damage; 10% more health |
 | Cog | Tinker | **Machinist**: Sentries have 40% more health and last 25% longer, but come 25% later; Overclock 25% shorter; 10% faster fire; 5% slower |
-| Forge | Armorer | **Siege Smith**: Reforge repairs 40% more over 80% the reach; Aegis 25% longer; 20% more health; 10% slower |
+| Forge | Armorer | **Siege Smith**: Reforge repairs 40% more over 80% the reach; Aegis 25% longer; 20% more health; 10% less gun range; 10% slower |
 | Cinder | Kindler | **Firebreak**: a 30% wider flame and a 40% wider, 25% longer Flame Wall; 15% less damage; Supernova 20% less, splashing 30% wider; 5% slower |
-| Prism | Lancer | **Parallax**: 40% faster fire at 75% range and 80% damage; blinks 25% further; a 25% narrower Orbital Beam that lands sooner; 5% faster |
-| Bramble | Briar | **Hedge Warden**: roots 30% longer, Thorn Dome 25% wider and 15% longer; 15% less chakram damage; 5% slower |
+| Prism | Lancer | **Parallax**: 40% faster fire at 75% range and 80% damage; blinks 25% further, but the decoy lasts 30% less; a 25% narrower Orbital Beam that lands sooner; 5% faster |
+| Bramble | Briar | **Hedge Warden**: roots 30% longer, Thorn Dome 25% wider and 15% longer; chakrams bounce 15% further for 15% less damage; Snare Mine back 10% later; 5% slower |
 | Loom | Tidebreaker | **Riptide**: a 25% narrower Surge that pushes 20% further and comes 20% sooner; a 20% wider, 20% shorter Well; 10% more range at 90% damage; 5% faster |
 | Vesper | Grafter | **Blightwarden**: 15% more gun damage at 90% range; Rootlings have 30% more health and hit 40% harder, but come 10% later; Canopy Bloom heals 25% less and roots 40% longer; 10% more health |
 | Kestrel | Skyhand | **Spotter**: a Tether 20% longer and 15% sooner; a 20% wider Salvo for 15% less; 15% more range at 85% damage; 5% less health |
@@ -61,7 +61,7 @@ The third Aspect adds something new:
 | Anvil | **Gatekeeper**: Shockwave lunges half as far, sweeps a wide cone in front of you, and raises a 60-point barrier for 3 s; 12 damage back at whatever strikes you in melee; a 10% slower sprint |
 | Dart | **Harpoonist**: 25% more range at 85% fire rate, and shots pierce one foe; a kill adds 1.5 s to Tempo |
 | Patch | **Botanist**: Mend leaves a blossom that heals 10 a second for 3 s; Triage answers a teammate under 70% health |
-| Cog | **Bargewright**: Sentries make structure links; Overclock also drives Flame Mortars and Scrap Relays, 35% faster |
+| Cog | **Bargewright**: Sentries make structure links; Overclock also drives the Scrap Relays near that Cog, 35% faster, and its Flame Mortars 35% faster on top of the 2x |
 | Forge | **Ringmaster**: Reforge passes half its repair to the structures beside each one it mends; Aegis gives the Ember 60 health |
 
 ## Maps
@@ -406,7 +406,7 @@ that would complete one says so in gold, and the Synergy shows as a gold badge b
 | Stormfire | Hollow Point + Arc Coil | Arcs hit two foes, for 25% more damage |
 | Bloodforged | Vampiric + Thorns | You are healed by the damage Thorns sends back |
 | Gatling | Rapid Bolt + Pierce | +10% fire rate, and pierced shots do 80% damage |
-| Architect | Fortifier + Salvager | Your team's Turrets within 220 units fire 15% faster |
+| Architect | Fortifier + Salvager | Your team's Turrets and Flame Mortars within 220 units fire 15% faster |
 | Shatter Storm | Cryo Core + Ricochet | Chilled foes burst when they die, for 24 damage within 85 units |
 | Phoenix Protocol | Ember Heart + Aegis Weave | Back 2 seconds sooner after going down, with 50 shield |
 | Chain Lightning | Tesla Pylon + Arc Coil | Arcs jump to one more foe for 60% damage |
@@ -428,7 +428,7 @@ Resonance**, shown as a crest beside your Relics.
 | Pyre | Hollow Point, Overcharge, Arc Coil, Ricochet, Tesla Pylon, Berserker, Pyre Brand, Slag Capacitor | Abilities and burns do 15% more damage |
 | Bastion | Thorns, Salvager, Fortifier, Ember Heart, Siege Breaker, Scrap Magnet, Graft Sap, Barge Anchor | Your Tier 3 structures have 15% more health and take 20% less damage |
 | Hunter | Rapid Bolt, Pierce, Swiftstep, Executioner, Bounty Hunter, Adrenaline, Shatter Lens, Hearth Compass | 15% more damage to elites, bosses and rival heroes |
-| Tide | Vampiric, Capacitor, Cryo Core, Aegis Weave, Phase Cloak, Chrono Shard, Tidestone, Echo Chime | Q comes back 15% sooner, and your shields and heals are 15% stronger |
+| Tide | Vampiric, Capacitor, Cryo Core, Aegis Weave, Phase Cloak, Chrono Shard, Tidestone, Echo Chime | Q comes back 15% sooner. Your heals and the shields you raise are 15% stronger, but not the one you always carry (Anvil's own, or a Capacitor) |
 
 ## Elites, specialists, kill streaks and the seven bosses
 
@@ -463,9 +463,9 @@ it when it closes.
 | Hive Matriarch | Every 5.5 seconds 3 Skitters hatch beside it and it spits 5 shots at the nearest hero | Green |
 | Ash Sovereign | Every 5 seconds it steps up to 160 units towards the nearest hero and bursts 145 units out, taking 40 points of shield before it hurts | Violet |
 | Iron Leviathan | Two turrets ride on it (260 health each) and fire at whatever is near; each one standing cuts the damage the Leviathan takes by 20% | — |
-| Void Weaver | Every 7 seconds a beam winds up for 1.1 s and sweeps 360 units out for 2 s. At half health it splits off two mirages that hit half as hard and fade after 12 seconds | — |
+| Void Weaver | A beam winds up for 1.1 s and sweeps 360 units out for 2 s, and the next starts 7 seconds after it ends. At half health it splits off two mirages that hit half as hard and fade after 12 seconds | — |
 | The Chorus | Every 8 seconds it copies another hero: as Anvil it takes 55% less damage and slows down, as Dart it is faster and strikes more often, as Patch it heals itself and those round it | None |
-| The Hollow Star | Three rings (220 health each) turn round it and stop shots: shoot through the gaps or break them. Every 7 seconds a beam winds up for 1.1 s and sweeps 380 units out for 2 s | None |
+| The Hollow Star | Three rings (220 health each, and more by the night, as for every enemy) turn round it and stop shots: shoot through the gaps or break them. A beam winds up for 1.1 s and sweeps 380 units out for 2 s, and the next starts 7 seconds after it ends | None |
 
 ## Power-ups
 
@@ -887,7 +887,7 @@ refills after 4 seconds without being hit and lingers for 4 seconds after walkin
 shield field for itself and teammates beside it. **Reforge** (Q) repairs your structures around
 it by 110 and tempers them (20% less damage for 5 seconds), and gives teammates there 25 shield; **Aegis** (R) halves the damage your whole team
 takes and cuts damage to your structures by 35% for 6 seconds. **Cog**'s **Overclock** (R) repairs your structures and
-runs Turrets, Frost Pylons, Spikes and Shield Generators at 2x speed for 8 seconds.
+runs Turrets, Flame Mortars, Arc Beacons, Frost Pylons, Spikes and Shield Generators at 2x speed for 8 seconds.
 
 ## Controls
 

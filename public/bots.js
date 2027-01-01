@@ -154,6 +154,15 @@ export function nextPiece(s, h, reserve = 0, site = TEAMS[h.team]) {
   return null;
 }
 
+/**
+ * May this bot give an order to build this tick? Every bot of a tick reads the same Scrap, so two builders of one team would
+ * both spend it, and the second order on a cell be an upgrade. They take turns, a tick each. A player who builds has a turn that goes unused.
+ */
+function myTurn(s, h) {
+  const crew = s.heroes.filter((o) => o.team === h.team && o.alive && (o.kind === 'cog' || s.march && o.kind === 'forge')); // in a March the Forge builds too
+  return crew.length < 2 || crew[Math.round(s.t * 60) % crew.length] === h;
+}
+
 /** The rival Ember to raid: the next team round, unless the other rival's Ember is clearly (20%) weaker. */
 function raidTarget(s, h) {
   if (s.pvp === false || s.march) return null;
@@ -357,7 +366,7 @@ export function botInput(s, i, spend = true, difficulty = s.botDifficulty ?? 'st
   const sight = Math.max(SIGHT, gun.range) * skill.reaction;
   // The Cradle is every team's Ember at night: while the Tide is in sight, a bot leaves rival heroes alone.
   const tide = s.march && night ? nearest(s.enemies, h.x, h.y, sight, (e) => !e.dead && visible(s, h, e, sight)) : null;
-  const foe = tide ?? nearestHostile(s, h.team, h.x, h.y, sight);
+  const foe = tide ?? nearestHostile(s, h.team, h.x, h.y, sight, null, null, h.kind);
   const foeD = foe ? gap(h, foe) : Infinity;
   const hurt = h.hp < h.max * 0.35;
   // What a player on the team has called for, while the call stands: 'defend' brings every bot home, wherever it is; 'core'
@@ -477,7 +486,7 @@ export function botInput(s, i, spend = true, difficulty = s.botDifficulty ?? 'st
     for (const site of spend && order.sites || []) {
       const piece = nextPiece(s, h, reserve, site);
       if (!piece) continue;
-      if (piece.ready) out.build = { type: piece.type, cx: piece.cx, cy: piece.cy };
+      if (piece.ready && myTurn(s, h)) out.build = { type: piece.type, cx: piece.cx, cy: piece.cy };
       break;
     }
   } else if (h.kind === 'cinder' && defend && hurt && !h.shield && foe && foeD < Math.max(gun.range, ENEMIES[foe.type]?.range ?? 0)) {
@@ -533,7 +542,7 @@ export function botInput(s, i, spend = true, difficulty = s.botDifficulty ?? 'st
     const core = s.core && call !== 'raid' && (call === 'core' || raider || (h.kind === 'patch' && mateNearCore(2))) ? s.core : null;
     if (piece) {
       goal = em; // every blueprint cell is in build range from the Ember itself
-      if (piece.ready) out.build = { type: piece.type, cx: piece.cx, cy: piece.cy };
+      if (piece.ready && myTurn(s, h)) out.build = { type: piece.type, cx: piece.cx, cy: piece.cy };
     } else if (core) {
       goal = core;
       stopAt = CORE_DEF.radius * 0.5;
@@ -603,6 +612,9 @@ export function botInput(s, i, spend = true, difficulty = s.botDifficulty ?? 'st
       out.aim = Math.atan2(target.y - h.y + (home.y - target.y) * lead, target.x - h.x + (home.x - target.x) * lead);
     }
   }
+
+  // Called to raid an Ember with nothing standing in front of it, a gun too short for it from outside the alarm walks on until it reaches.
+  if (call === 'raid' && (!target || target === goal)) stopAt = Math.min(stopAt, gun.range);
 
   // How to move: hold a firing band around a foe worth fighting, or around a Turret we outrange; otherwise head for the goal.
   let to = goal;
