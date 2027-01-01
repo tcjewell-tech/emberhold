@@ -438,6 +438,7 @@ function connect() {
       localPinged = localLevel = false;
       pickAt = rerollAt = sprintAt = -1e9;
       me.known = false;
+      if (!$('select').hidden) for (const id of SHEETS) $(id).hidden = true; // a host at the room's rules is taken along by the others' vote
       $('select').hidden = true;
       $('hud').hidden = false;
       placeBadges(); // one may have come just before the seat (countMissed)

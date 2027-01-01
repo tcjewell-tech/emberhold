@@ -149,7 +149,8 @@ heroes on or off, bot skill (Casual, Standard or Veteran), the map, Endless, the
 Stake, a fixed seed,
 lag compensation, and how many players fit (up to 15). The host can remove a player. When the match
 ends, Play again is a vote: more than half the room starts the next match with the same heroes and
-seats. A player whose team the host has removed goes back to hero select when the next match
+seats. A host who went to **Main menu** to change the rules comes along in the old seat; if only the host's
+vote is missing, the match starts after 60 seconds. A player whose team the host has removed goes back to hero select when the next match
 starts. When the host leaves, another member becomes host; a host whose line only dropped is the
 host again on coming back within 60 seconds. A dropped player's seat is kept for those 60 seconds, unless
 the host removes them: then they are told so, and may join again. **Leave** goes back to the open match.

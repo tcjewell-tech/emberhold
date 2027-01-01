@@ -1156,6 +1156,43 @@ test('only the host configures or kicks; the crown passes on when the host leave
   await Promise.all([host.close(), guest.close(), third.close()]);
 });
 
+test('a host who went to the rules is taken along by the others\' vote, and holds nobody up for ever', async (t) => {
+  const games = [], { port } = await withServer(t, { grace: 0.4, newGame: (seed, opts) => (games.push(createGame(seed, opts)), games.at(-1)) });
+  const host = await connect(port), guests = [await connect(port), await connect(port)];
+  host.send({ t: 'createRoom', key: 'h' });
+  const { code } = (await host.next(isRoomJoined)).room;
+  host.send({ t: 'join', slot: 2 });
+  await host.next(isJoined);
+  for (const [i, g] of guests.entries()) {
+    g.send({ t: 'join', slot: 3 + i, code, key: `g${i}` });
+    await g.next(isJoined);
+  }
+  const toRules = async () => {
+    const over = host.next((m) => isState(m) && m.s.phase === 'over', 'the end');
+    Object.assign(games.at(-1), { phase: 'over', winner: 0 });
+    await over;
+    host.send({ t: 'leave' });
+    await host.next((m) => m.t === 'left');
+  };
+  await toRules();
+  host.send({ t: 'roomConfig', mutators: { dayLength: 40 } });
+  await host.next((m) => isLobby(m) && m.info.mutators.dayLength === 40);
+  const along = host.next(isJoined, 'the old seat');
+  for (const g of guests) g.send({ t: 'rematchVote' });
+  assert.equal((await along).slot, 2);
+  assert.deepEqual([games.length, games[1].dayLength], [2, 40]);
+
+  guests[1].send({ t: 'leaveRoom' }); // two are left: the vote needs them both
+  await guests[1].next((m) => m.t === 'leftRoom');
+  await toRules();
+  const later = host.next(isJoined, 'the wait to end');
+  guests[0].send({ t: 'rematchVote' });
+  assert.equal((await guests[0].next((m) => isLobby(m) && m.info.rematch.votes === 1)).info.status, 'over', 'the host still has time');
+  assert.equal((await later).slot, 2);
+  assert.equal(games.length, 3);
+  await Promise.all([host, ...guests].map((c) => c.close()));
+});
+
 test('room limits count scenarios, and at the limit an empty room gives way to a new one', async t => {
   const { port } = await withServer(t, { maxRoomsPerIp: 1, grace: 60 });
   const a = await connect(port), b = await connect(port);
