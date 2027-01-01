@@ -1524,7 +1524,7 @@ export function createTimelineUI({ container = null, art = null, badge = null } 
   trend.setAttribute('aria-label', 'Scrap earned and Ember health, wave by wave');
   const nights = el('div', 'timelineNights'), marks = el('div', 'timelineMarks');
   for (const row of [nights, marks]) row.setAttribute('aria-hidden', 'true');
-  chart.append(trend, nights, marks);
+  chart.append(trend, nights, marks, el('p', 'note', 'Bars: Scrap. Line: Ember health. D: day, N: night. Dots: red Boss, violet Eclipse.'));
   const story = el('div', 'milestoneBox'), items = el('ol', 'milestones'), earlier = el('p', 'note');
   story.append(el('h3', '', 'Your milestones'), el('p', 'note', 'Each time counts from the start of the match.'), items, earlier);
   root.append(chart, story);

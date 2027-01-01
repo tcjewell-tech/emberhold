@@ -949,6 +949,7 @@ test('timeline: a new width moves the marks a frame later, and never the height 
   const ui = hud.createTimelineUI({ art: () => ({ analyticsChart: () => {} }) });
   ui.update({ waves: [{ wave: 0 }, { wave: 1 }], waveMarkers: [{ wave: 0, t: 0 }, { wave: 1, t: 40 }], seenTo: 80, milestones: [50, 51, 52].map((at) => ({ kind: 'down', id: null, t: at, wave: 1 })) });
   const marks = byClass(ui.root, 'timelineMarks')[0], before = marks.style.height;
+  assert.match(byClass(ui.root, 'timelineChart')[0].textContent, /Bars: Scrap\. Line: Ember health\./, 'the chart says what it draws');
   byClass(ui.root, 'timelineChart')[0].clientWidth = 2000;
   assert.equal(byClass(watched, 'timelineMarks').length, 0, 'the lanes are no part of it');
   resized();
