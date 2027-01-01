@@ -3067,7 +3067,8 @@ const theaterUI = createReplayTheaterUI({
       if (r.error === 'too_large' || r.error === 'storage_full') {
         badge('Too big to keep in the library, so it plays from the file', 5000);
         openReplay(null, replay);
-      } else if (!r.ok) theaterUI.showImportError(r.error);
+      } else if (r.ok) openReplay(r.id); // kept, and shown at once like the big one
+      else theaterUI.showImportError(r.error);
     },
     onExportReplay: (id) => {
       const replay = id ? replays.get(id) : theater?.replay;

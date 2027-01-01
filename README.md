@@ -738,7 +738,7 @@ are kept on that computer.
 
 Every match but a sandbox's is recorded on the server as its inputs, so a replay is small and plays
 back exactly, skipped days included. **Replay Theater** keeps replays in your browser (twelve at most, within about 1.5 MB) and imports and
-exports `.ehrep` files. A file too big to keep, as a whole match often is, plays when you import it. Play, pause, seek, change speed (half, 1, 2 or 4 times) or step a tick at a
+exports `.ehrep` files. A file plays as soon as you import it, even one too big to keep, as a whole match often is. Play, pause, seek, change speed (half, 1, 2 or 4 times) or step a tick at a
 time, with markers for waves, bosses, fallen Embers, captures and Eclipses, and a camera that
 directs itself, follows one hero, or flies free. Watching plays the match in your browser; nothing
 is sent to the server meanwhile.
