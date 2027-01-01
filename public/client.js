@@ -389,6 +389,7 @@ function connect() {
       const vote = room?.rematch; // in a room with company Play again is a vote: say how it stands, and that ours is in
       $('again').textContent = vote?.needed > 1 ? `${vote.voted ? 'Voted' : 'Play again'} (${vote.votes}/${vote.needed})` : 'Play again';
       $('voteNote').hidden = !(vote?.needed > 1 && vote.voted);
+      $('voteNote').textContent = `You voted. The next match starts at ${vote?.needed} votes, or a minute after everybody still on this screen has voted.`;
       if (!m.running || (m.over && slot < 0)) { // over: the open match has ended, and its end screen is only for those who played it
         latest = null;
         prevT = Infinity;
@@ -519,6 +520,7 @@ function connect() {
       sandboxUI.setStatus(m);
     } else if (m.t === 'error') {
       if (m.error === 'sandbox_forbidden') sandboxUI.setStatus({ ok: false, error: m.error }, 'Sandbox commands work only in your own sandbox.');
+      else if (watching === 'asked' && ['rate_limited', 'slow_down'].includes(m.error)) setTimeout(() => watching === 'asked' && send({ t: 'getReplay' }), 1100); // an export just before it: the server sends one a second
       else badge(m.error === 'rate_limited' ? 'Slow down: one replay a second' : 'The server refused that');
     } else if (m.t === 'campaignResult') {
       const horn = m.ok && m.action === 'triggerHorn' ? hornSound(m.call ?? hornAsked) : null;
