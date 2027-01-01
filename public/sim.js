@@ -870,7 +870,7 @@ function damageTo(h, target, dmg, source, s) {
   const resonance = trio(h, s);
   if (source === 'ability') dmg *= resonance.abilityDmgMult ?? 1;
   if (prize || target.kind) dmg *= resonance.eliteBossRivalMult ?? 1;
-  if (target.stun > 0 || target.root > 0 || target.frost > 0 || target.chill > 0) dmg *= 1 + stat(h, 'shatter_lens', 'ccCritBonus');
+  if (controlled(target)) dmg *= 1 + stat(h, 'shatter_lens', 'ccCritBonus');
   const execute = hasDuo(h, 'apex_hunter') ? SYNERGIES.apex_hunter.effect.executeBelow : 0.35;
   return prize || target.hp < target.max * execute ? dmg * relicBonus(h, 'executioner', 1.28) : dmg;
 }
@@ -937,6 +937,22 @@ const isSolar = s => s.phase === 'day' && (s.solar || s.eclipse === 'solar_flare
 const scrapMult = (s, T) => (T.goldrush > 0 ? POWERUPS.goldrush.mult : 1) * (isSolar(s) ? ECLIPSES.solar_flare.scrapMult : 1)
   * (s.eclipse === 'tide_surge' ? ECLIPSES.tide_surge.scrapMult : 1) * (s.campaign ? campaignScrap(s, T) : 1);
 
+/** What a kill at this spot pays with a Scrap Press of the killers' near it. The Press keeps the fraction, so kills worth one Scrap add up. */
+function pressed(s, team, at, bounty) {
+  const press = team >= 0 && cache(s).presses.find((st) => st.team === team && st.wait <= 0 && dist2(st.x, st.y, at.x, at.y) <= STRUCTS.press.radius ** 2);
+  if (!press) return bounty;
+  press.accrued = (press.accrued ?? 0) + bounty * STRUCTS.press.scrapBonus;
+  const whole = Math.floor(press.accrued + 1e-9);
+  press.accrued -= whole;
+  return bounty + whole;
+}
+
+/** Stunned, rooted or chilled: what Shatter Lens and Apex Hunter ask of a foe. */
+const controlled = (o) => o.stun > 0 || o.root > 0 || o.frost > 0 || o.chill > 0;
+const apexKill = (h) => {
+  if (h && hasDuo(h, 'apex_hunter')) h.ult = Math.min(100, h.ult + SYNERGIES.apex_hunter.effect.apexUlt);
+};
+
 function rewardKill(s, team, owner, bounty, rival) {
   if (team < 0) return;
   const h = s.heroes[owner];
@@ -993,16 +1009,9 @@ function hurtEnemy(s, e, dmg, team, owner, source) {
   const isBoss = ENEMIES[e.type].boss && !e.mini;
   const prize = isBoss ? 'bossScrap' : elite ? 'eliteScrap' : null;
   const bonus = prize ? Math.round(stat(h, 'bounty_hunter', prize)) : 0;
-  let bounty = bonus + ENEMIES[e.type].bounty + (elite?.scrapBonus ?? 0) + (chain.length ? 0 : eclipsed(s, 'scrap', 0));
-  const press = team >= 0 && cache(s).presses.find((st) => st.team === team && st.wait <= 0 && dist2(st.x, st.y, e.x, e.y) <= STRUCTS.press.radius ** 2);
-  if (press) { // the Press keeps the fraction, so kills worth one Scrap add up
-    press.accrued = (press.accrued ?? 0) + bounty * STRUCTS.press.scrapBonus;
-    const whole = Math.floor(press.accrued + 1e-9);
-    press.accrued -= whole;
-    bounty += whole;
-  }
-  if (h && (e.stun > 0 || e.root > 0 || e.frost > 0) && hasDuo(h, 'apex_hunter')) h.ult = Math.min(100, h.ult + SYNERGIES.apex_hunter.effect.apexUlt);
-  rewardKill(s, team, owner, bounty, false);
+  const bounty = bonus + ENEMIES[e.type].bounty + (elite?.scrapBonus ?? 0) + (chain.length ? 0 : eclipsed(s, 'scrap', 0));
+  if (controlled(e)) apexKill(h);
+  rewardKill(s, team, owner, pressed(s, team, e, bounty), false);
   addFx(s, 'pop', e.x, e.y, ENEMIES[e.type].r * 2, -1);
   hook(s, 'death', e, team);
   if (e.frost > 0 && hasDuo(h, 'shatter_storm')) shatter(s, e, h);
@@ -1062,6 +1071,8 @@ function hurtHero(s, h, dmg, team, owner, chill = 0, source) {
     if (source === 'ability') brand(s, h, owner);
     return;
   }
+  const killer = s.heroes[owner], chilled = h.chill > 0;
+  if (controlled(h)) apexKill(killer);
   Object.assign(h, { hp: 0, alive: false, respawn: RESPAWN, fieldShield: 0, fieldTtl: 0, fortify: 0, overdrive: 0, rush: 0, fury: 0, sprint: 0, sprintCd: 0, stun: 0, scav: 0, scavId: 0, chill: 0, streak: 0, streakTtl: 0 });
   h.tempo = h.haste = undefined;
   for (const key of ['burn', 'root', 'snared', 'weave', 'phoenix', 'adrenaline', 'warp', 'jumpCd', 'drift',
@@ -1072,8 +1083,9 @@ function hurtHero(s, h, dmg, team, owner, chill = 0, source) {
   const deaths = s.matchStats.deaths;
   deaths.push([Math.round(h.x), Math.round(h.y), h.team, h.i, r2(s.t)]);
   if (deaths.length > 64) deaths.shift();
-  rewardKill(s, team, owner, HERO_BOUNTY, true);
+  rewardKill(s, team, owner, pressed(s, team, h, HERO_BOUNTY), true);
   addFx(s, 'down', h.x, h.y, 40, h.team);
+  if (chilled && hasDuo(killer, 'shatter_storm')) shatter(s, h, killer);
 }
 
 function hurtStruct(s, st, dmg, owner, team = s.heroes[owner]?.team ?? -1, source) {
@@ -1581,6 +1593,7 @@ function hitUnit(s, o, dmg, team, owner, source) {
 }
 
 function ignite(o, h) {
+  if (o.burn?.owner === h.i && o.burn.dps !== undefined) return; // its own Pyre Brand burns hotter, and goes first
   if (!o.dead && o.hp > 0) o.burn = { owner: h.i, ttl: heroDef(h).gun.burn.time, dps: undefined };
 }
 
@@ -2069,7 +2082,7 @@ function lampWarmth(s, st, dt) {
   }
 }
 
-/** A Press mends the eight pieces round it, and at tier three throws a spark to the worst hurt piece in reach. Its Scrap bonus is paid in hurtEnemy. */
+/** A Press mends the eight pieces round it, and at tier three throws a spark to the worst hurt piece in reach. Its Scrap bonus is paid in pressed(). */
 function pressWork(s, st, dt) {
   const P = STRUCTS.press, looped = structureAdjacencies(s).byId[st.id]?.counts.foundry_loop > 0;
   const repair = P.repairHps * (looped ? ADJACENCY_SYNERGIES.foundry_loop.effect.pressRepairMult : 1) * dt;
@@ -2244,8 +2257,10 @@ const level = (s) => (s.campaign ? campaignLevel(s) : s.expedition ? expeditionL
 
 // Past level five, raise the pressure per enemy instead of growing the spawn queue faster.
 const enemyScale = (s, growth, late) => 1 + growth * Math.max(0, level(s) - 1) + late * Math.max(0, level(s) - 5) * (s.endless || s.citadel ? 1.8 : 1);
+/** Iron Tyrants: how much harder AI enemies hit on Stake IV and up. */
+const stakeDmg = (s) => (s.stake >= 4 ? 1.1 : 1);
 /** Damage per hit before elite or target modifiers. */
-export const enemyDmg = (s, type) => ENEMIES[type].dmg * enemyScale(s, 0.1, 0.38) * (s.stake >= 4 ? 1.1 : 1) * (s.campaign ? campaignEnemyDmg(s) : s.march ? marchTide(s) : 1);
+export const enemyDmg = (s, type) => ENEMIES[type].dmg * enemyScale(s, 0.1, 0.38) * stakeDmg(s) * (s.campaign ? campaignEnemyDmg(s) : s.march ? marchTide(s) : 1);
 
 /** Whether a structure stands between this enemy and its Ember: its own target team's, or anybody's in a March. */
 const inWay = (s, e, st) => s.march !== undefined || st.team === e.team;
@@ -2505,7 +2520,7 @@ function dragHero(s, e, T, dt) {
 
 function explodeSapper(s, e) {
   const f = ENEMIES.sapper.fuse;
-  const dmg = f.dmg * (ELITES[e.elite]?.dmgMult ?? 1);
+  const dmg = f.dmg * stakeDmg(s) * (ELITES[e.elite]?.dmgMult ?? 1);
   addFx(s, 'blast', e.x, e.y, f.r, -1);
   for (const h of s.heroes) if (dist2(e.x, e.y, h.x, h.y) < f.r ** 2) hurtHero(s, h, dmg, -1, -1);
   for (let i = s.structs.length - 1; i >= 0; i--) {
@@ -2547,7 +2562,7 @@ function burrow(s, e, em, tunnel, dt) {
     if (t.ttl > 0) return true;
     if (!cache(s).wall[cellOf(t.y) * COLS + cellOf(t.x)]) Object.assign(e, { x: t.x, y: t.y });
     addFx(s, 'burrow', e.x, e.y, tunnel.r, -1);
-    for (const h of s.heroes) if (dist2(h.x, h.y, e.x, e.y) < tunnel.r ** 2) hurtHero(s, h, tunnel.dmg, -1, -1);
+    for (const h of s.heroes) if (dist2(h.x, h.y, e.x, e.y) < tunnel.r ** 2) hurtHero(s, h, tunnel.dmg * stakeDmg(s), -1, -1);
     e.tunnel = undefined;
     e.digCd = tunnel.every;
     return true;
@@ -2592,7 +2607,7 @@ function fireFlanks(s, e, config, dt) {
     if (!target) continue;
     part.cd = 1 / config.rate;
     const bearing = Math.atan2(target.y - part.y, target.x - part.x);
-    shoot(s, part.x, part.y, bearing, config.speed, config.range + 40, config.dmg, -1, -1);
+    shoot(s, part.x, part.y, bearing, config.speed, config.range + 40, config.dmg * stakeDmg(s), -1, -1);
   }
 }
 
@@ -2635,7 +2650,7 @@ function sweepBeam(s, e, config, dt) {
   beam.aim = beam.start + config.sweep * Math.min(1, beam.age / config.time);
   const lane = { x: e.x, y: e.y, aim: beam.aim };
   for (const h of s.heroes) if (h.alive && inLane(lane, h, config.range, config.width + 2 * HERO_R))
-    hurtHero(s, h, config.dps * dt, -1, -1);
+    hurtHero(s, h, config.dps * stakeDmg(s) * dt, -1, -1);
   if (beam.age >= config.time) {
     e.beam = undefined;
     e.beamCd = config.every;
@@ -2966,7 +2981,7 @@ function fireCone(s, h, g, dmg, arcVolley, rewind) {
     for (let i = 1; i <= steps; i++) {
       const x = h.x + (at.x - h.x) * i / steps, y = h.y + (at.y - h.y) * i / steps;
       const st = structAt(s, cellOf(x), cellOf(y));
-      if (pillar(s, x, y) || blocks(st) && st.team !== h.team) return;
+      if (pillar(s, x, y) || s.pvp !== false && blocks(st) && st.team !== h.team) return; // as in shotHit
     }
     chillGun(h, o);
     ignite(o, h);
@@ -3066,7 +3081,7 @@ function updateShots(s, dt) {
     if (s.zones) reflect(s, sh, x, y);
     const hit = shotHit(s, sh);
     if (!hit) continue;
-    const h = s.heroes[sh.owner];
+    const h = s.heroes[sh.owner], ult = h?.ult;
     if (hit.st) hurtStruct(s, hit.st, sh.dmg * (sh.team < 0 ? eclipsed(s, 'structDmg') : 1), sh.owner, sh.team, sh.source);
     else if (hit.turret) hurtFlank(s, hit, sh.dmg, sh.team, sh.owner);
     else if (hit.convoy) hurtConvoy(s, sh.dmg, sh.team, sh.owner);
@@ -3090,6 +3105,7 @@ function updateShots(s, dt) {
       }
       if (continueShot(s, sh, o, h)) continue;
     }
+    if (sh.source === 'ability') h.ult = ult; // only a Thorn Dome sends one back: as with Supernova, an Ultimate does not pay for the next
     sh.dead = true;
   }
 }
@@ -3418,7 +3434,7 @@ function updateShrine(s, dt) {
       const [st] = pool.splice(Math.floor(rand(s) * pool.length), 1);
       const baseHp = st.max / tier(st);
       st.tier = (st.tier ?? 1) + 1;
-      st.hp = st.max = baseHp * tier(st);
+      st.hp = st.max = baseHp * tier(st) * (st.tier === 3 ? trio(h, s).tier3HpMult ?? 1 : 1); // as tryBuild does
     }
   }
   addFx(s, 'shrine', sh.x, sh.y, D.radius, k);
@@ -3729,6 +3745,7 @@ export function step(s, inputs, dt = 1 / 60) {
 
   if (s.scenarioProgress || s.sandbox) scenarioStepHook(s, dt, scenarioHelpers);
   if (s.campaign) campaignStepHook(s, dt, campaignHelpers);
+  compact(s.enemies, alive); // those a hook killed (No-Wall Bastion's flare) go this tick too, not one snapshot later
 
   // Decided once per step, so two Embers falling in the same step is a draw, not a win.
   let beforeCount = 0, beforeLast = -1, livingCount = 0, livingLast = -1;

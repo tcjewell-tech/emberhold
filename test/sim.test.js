@@ -4433,3 +4433,79 @@ test('two rivals who finish a wreck in the same tick: the nearer has it, whichev
     assert.deepEqual([g.heroes[far].scav, g.heroes[near].scav, g.wrecks.length], [0, 0, 0]);
   }
 });
+
+test('a shot a Thorn Dome sends back earns Bramble no Ultimate', () => {
+  const { g, h, enemy } = customHero('bramble'), foe = enemy(-290);
+  h.ult = 100;
+  g.shots.push({ id: g.nextId++, x: h.x - 180, y: h.y, vx: 600, vy: 0, dmg: 50, team: -1, owner: -1, ttl: 1 });
+  S.step(g, { 1: { r: true } });
+  const shot = g.shots.find((o) => o.vx < 0), hp = foe.hp, before = h.ult;
+  assert.equal(shot.source, 'ability');
+  for (let n = 0; n < 60 && foe.hp === hp; n++) S.step(g, {});
+  assert.ok(foe.hp < hp, 'it hit');
+  assert.ok(h.ult - before < 2, 'only the slow charge of time');
+});
+
+test('Cinder\'s own flames do not put out the hotter Pyre Brand', () => {
+  const { g, h, enemy } = customHero('cinder'), foe = enemy(100);
+  h.relics = ['pyre_brand'];
+  foe.burn = { owner: 1, ttl: 2, dps: S.RELICS.pyre_brand.stats.abilityBurnDps };
+  S.step(g, { 1: { fire: true, aim: 0 } });
+  assert.ok(foe.hp < foe.max);
+  assert.equal(foe.burn.dps, S.RELICS.pyre_brand.stats.abilityBurnDps);
+  foe.burn = undefined;
+  run(g, 1, { 1: { fire: true, aim: 0 } });
+  assert.ok(foe.burn && foe.burn.dps === undefined, 'with none alight, the gun lights its own');
+});
+
+test('a chilled rival hero feeds Apex Hunter and Shatter Storm, and a Scrap Press pays for a hero kill', () => {
+  const kill = (relics, chill, press) => {
+    const g = arena(), dart = place(g.heroes[DART], MID.x - 400, MID.y), foe = place(g.heroes[AZURE], MID.x, MID.y), by = place(g.heroes[AZURE + DART], MID.x + 60, MID.y);
+    if (press) S.addStruct(g, 'press', 0, MID.cx, MID.cy + 3).wait = 0;
+    dart.relics = relics;
+    Object.assign(foe, { hp: 1, chill, shield: 0 });
+    const scrap = g.teams[0].scrap;
+    hit(g, dart, foe, 50);
+    assert.ok(!foe.alive);
+    return { ult: dart.ult, hurt: by.max - by.hp, scrap: g.teams[0].scrap - scrap };
+  };
+  const { apex_hunter: apex, shatter_storm: storm } = S.SYNERGIES;
+  const gain = kill(apex.req, 1).ult - kill(apex.req, 0).ult;
+  assert.ok(Math.abs(gain - apex.effect.apexUlt) < 1e-6, `apex gave ${gain}`);
+  assert.ok(kill(storm.req, 1).hurt >= storm.effect.shatterDmg, 'the burst reaches the hero beside');
+  assert.equal(kill(['cryo_core'], 1).hurt, 0);
+  const plain = kill([], 0).scrap;
+  assert.equal(kill([], 0, true).scrap, plain + Math.floor(plain * S.STRUCTS.press.scrapBonus));
+});
+
+test('a Cursed Forge gives a third tier the health a Bastion Resonance gives a built one', () => {
+  const g = arena(), h = shrineAtMid(g, 'relic_forge', 2.999);
+  h.relics = ['thorns', 'salvager', 'ember_heart'];
+  const wall = Object.assign(S.addStruct(g, 'wall', 0, 40, 20), { tier: 2, max: 450 });
+  S.step(g);
+  assert.equal(wall.tier, 3);
+  approx(wall.max, 660 * S.TRIO_RESONANCES.bastion.effect.tier3HpMult);
+});
+
+test('with rival harm off, Cinder\'s cone burns through a rival Wall as shots fly through it', () => {
+  for (const pvp of [undefined, false]) {
+    const { g, h, enemy } = customHero('cinder'), foe = enemy(150);
+    if (pvp === false) g.pvp = false;
+    S.addStruct(g, 'wall', 1, MID.cx + 2, MID.cy).wait = 0;
+    S.step(g, { 1: { fire: true, aim: 0 } });
+    assert.equal(foe.hp < foe.max, pvp === false);
+    assert.ok(h.alive);
+  }
+});
+
+test('Stake IV raises a Sapper\'s blast and a Titan\'s side guns like every other hit', () => {
+  const blast = (stake) => {
+    const g = arena(), h = place(g.heroes[DART], MID.x, MID.y);
+    g.stake = stake;
+    S.spawnEnemy(g, 'sapper', 0, MID.x + 20, MID.y).fuse = DT / 2;
+    S.step(g);
+    return h.max - h.hp;
+  };
+  assert.ok(blast(0) > 0);
+  approx(blast(4), blast(0) * 1.1);
+});

@@ -380,3 +380,13 @@ test('minimal sandbox worlds can use phase transitions and spawn without a globa
   assert.equal(JSON.stringify(s), before);
 });
 
+test('the Bastion flare leaves no dead enemy in the state it sends', () => {
+  const s = make('no_wall_bastion'), { ember } = s.teams[0];
+  startNight(s);
+  s.scenarioProgress.flare = 0;
+  spawnEnemy(s, 'skitter', 0, ember.x + 100, ember.y).hp = 1;
+  const far = spawnEnemy(s, 'skitter', 0, ember.x + 900, ember.y);
+  step(s, {}, 1 / 60);
+  assert.ok(s.enemies.includes(far));
+  assert.ok(s.enemies.every((e) => !e.dead));
+});
