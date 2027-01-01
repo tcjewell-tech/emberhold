@@ -46,13 +46,16 @@ function observeTutorial(s, slot, past, orders = []) {
   return { slot, origin, moved, sprinted, scavenged, built, drafted, captured, survived };
 }
 
+// hint: what to do, as one line, or { keys, touch, pad } where the three play it differently.
 function lesson(index, id, title, objective, hint, icon, test) {
+  const hints = typeof hint === 'string' ? { keys: hint } : hint;
   return Object.freeze({
     id,
     index,
     title,
     objective,
-    hint,
+    hint: hints.keys,
+    hints,
     icon,
     check(state, slot, progress = {}) {
       return !!test(observeTutorial(state, slot, progress));
@@ -64,14 +67,22 @@ export const TUTORIAL_STEPS = Object.freeze([
   lesson(
     0, 'move_sprint', 'Get moving',
     'Move away from your starting point and sprint.',
-    'Use WASD to move. Trigger Sprint while heading toward a wreck.',
+    {
+      keys: 'Use WASD to move. Sprint toward a wreck with Shift. Enter: the buttons below. Escape: back.',
+      touch: 'Drag anywhere to move. Tap Shift to sprint toward a wreck.',
+      pad: 'Use the left stick to move. Sprint toward a wreck with the left trigger. Y: the buttons below. B: back.',
+    },
     'sprint',
     p => p.moved && p.sprinted,
   ),
   lesson(
     1, 'scavenge_build', 'From scrap to shelter',
     'Salvage a wreck and build a permanent defense.',
-    'Stand by a wreck and hold F until the ring fills, then place a Wall near your Ember. Only the hero who fills it first is paid, so be quick.',
+    {
+      keys: 'Stand by a wreck and hold F until the ring fills, then place a Wall near your Ember. Only the hero who fills it first is paid, so be quick.',
+      touch: 'Stand by a wreck until the ring fills, then drag a Wall near your Ember, or tap Auto-build. Only the hero who fills it first is paid, so be quick.',
+      pad: 'Stand by a wreck and hold X until the ring fills. Then D-pad up picks a piece, and A places it near your Ember. Only the hero who fills it first is paid, so be quick.',
+    },
     'wall',
     p => p.scavenged && p.built,
   ),
@@ -154,11 +165,13 @@ function tutorialGuide(s, slot, step, progress) {
   }
 }
 
-export function evaluateTutorial(state, slot, progress = {}, orders = []) {
+/** device: 'keys', 'touch' or 'pad', for the hints' words. */
+export function evaluateTutorial(state, slot, progress = {}, orders = [], device = 'keys') {
   const prior = progress?.slot === slot || progress?.slot == null ? progress ?? {} : {};
   const nextProgress = observeTutorial(state, slot, prior, orders);
   const steps = TUTORIAL_STEPS.map(step => ({
     ...step,
+    hint: step.hints[device] ?? step.hint,
     completed: step.check(state, slot, nextProgress),
   }));
   const totalSteps = steps.length;

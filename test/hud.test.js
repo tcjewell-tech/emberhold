@@ -464,7 +464,10 @@ test('room lobby: browser, passcode prompt and create form', () => {
   button(ui.root, 'Refresh').click();
   assert.equal(cb.onListRooms.calls.length, 1);
   button(ui.root, 'Create room').click();
-  assert.equal(cb.onCreateRoom.calls.length, 0, 'a room needs a name');
+  assert.equal(cb.onCreateRoom.calls.pop()[0].name, 'Emberhold room', 'a room left unnamed gets a name: a controller cannot type one');
+  byClass(ui.root, 'newRoomName')[0].value = 'x'.repeat(41);
+  button(ui.root, 'Create room').click();
+  assert.equal(cb.onCreateRoom.calls.length, 0, 'a name must fit');
   assert.ok(byClass(ui.root, 'status')[0].classList.contains('bad'));
   byClass(ui.root, 'newRoomName')[0].value = '  Friday Siege ';
   byClass(ui.root, 'newRoomPass')[0].value = 'pw';

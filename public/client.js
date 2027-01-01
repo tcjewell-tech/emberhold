@@ -133,6 +133,7 @@ const mouse = { x: innerWidth / 2, y: innerHeight / 2, wx: 0, wy: 0, left: false
 const seen = { phase: '', wave: -1, alive: [true, true, true], core: false };
 let buildType = null, ghostWhy = null, lastOrder = '', dark = 0, lastFrame = performance.now(), zoom = 2, mood = -1, bannerUntil = 0;
 let lastBuild = Object.keys(STRUCTS)[0]; // the piece a controller's build button brings back
+let padLast = false; // a controller was used last, not the keys: for the tutorial's words
 let pad = null; // this frame's controller reading while one is in use, else null (see frame)
 let paused = false, frozen = false; // paused: our own match stands still (a player alone may stop it); frozen: the match the server is sending does
 let skipCount = 0, skipNeed = 0; // how many seated players voted to skip the rest of the day, and how many are needed
@@ -328,11 +329,12 @@ function connect() {
       if (slot >= 0 && !(stood && frozen)) killFeed.observe(snaps.at(-2)?.s ?? null, m.s, teamOf(slot)); // our own match only, and not a paused one's repeats: those would replay the last change
       for (const p of pingTracker.ingestTeamPings(m.s.teams)) if (slot >= 0 && p.team === teamOf(slot) && p.by !== slot) sound.play(sliceById(p.kind)?.urgent ? 'PingUrgent' : 'Ping', 0.7);
       if (slot >= 0 && m.s.scenario === 'tutorial') {
-        const r = evaluateTutorial(m.s, slot, tutorialProgress, builder.list());
+        const r = evaluateTutorial(m.s, slot, tutorialProgress, builder.list(), document.body.classList.contains('touch') ? 'touch' : padLast ? 'pad' : 'keys');
         tutorialProgress = r.nextProgress;
         const sig = JSON.stringify(r);
         if (sig !== tutorialSig) tutorialUI.update(r); // 30 snapshots a second, and nearly all of them say the same
         tutorialSig = sig;
+        tutorialNext.hidden = !r.done;
       }
       onState(m.s);
     } else if (m.t === 'draft') {
@@ -1651,8 +1653,25 @@ function pickBuild(type) {
 /** Is a sheet open over the game: the Trophy Codex, Settings or Quick help? */
 const SHEETS = ['lbSheet', 'bpSheet', 'scenarioSheet', 'campaignHub', 'expeditionSheet']; // the sheets the new menus open in, over everything but the corner
 const modalOpen = () => !$('achievements').hidden || !$('settings').hidden || !$('help').hidden || !$('expeditionCamp').hidden || SHEETS.some((id) => !$(id).hidden) || !$('draftSheet').hidden;
-/** The sheet a controller's D-pad walks through: the one on top. */
-const openSheet = () => ['achievements', ...SHEETS, 'help', 'settings', 'expeditionCamp', 'draftSheet', 'campaignDebrief', 'end', 'pauseOverlay', ...(slot < 0 ? ['theater', 'select'] : [])].map($).find((n) => !n.hidden) ?? null; // the draft after the sheets that open over it, hero select under everything
+/** The tutorial's panel or the sandbox's drawer. They stand beside live play, so they never take the focus: the player goes in with Enter, or Back or Y, and out with Escape or B. */
+const sidePanel = () => ['tutorialPanel', 'sandboxDrawer'].map($).find((n) => !n.hidden);
+/** The sheet a controller's D-pad walks through: the one on top, or under them all the side panel the player went into (not one only clicked with the mouse). */
+const openSheet = () => ['achievements', ...SHEETS, 'help', 'settings', 'expeditionCamp', 'draftSheet', 'theater', 'campaignDebrief', 'end', 'pauseOverlay', ...(slot < 0 ? ['select'] : [])].map($).find((n) => !n.hidden) // the draft after the sheets that open over it, hero select under everything
+  ?? (inSide && sidePanel()?.contains(document.activeElement) ? sidePanel() : null);
+/** What can be pressed in a sheet, in page order. Hero select has the corner's buttons too. */
+const sheetItems = (sheet) => [...sheet.querySelectorAll('button, input, select'), ...(sheet.id === 'select' ? $('corner').children : [])].filter((n) => !n.disabled && n.offsetParent !== null);
+let inSide = false; // the player is in the side panel by its key: the mouse ends that
+const enterSidePanel = () => {
+  const items = sidePanel() ? sheetItems(sidePanel()) : [];
+  inSide = items.length > 0;
+  items[0]?.focus({ focusVisible: true });
+};
+addEventListener('pointerdown', () => { inSide = false; }, true);
+/** Skip a mission's scene, if it is ours to skip. Not in its first half second: that press was meant for the match. */
+const skipScene = () => {
+  const scene = latest?.campaign?.cutscene;
+  return Boolean(scene) && scene.maxTtl - scene.ttl > 0.5 && cutsceneUI.skip();
+};
 // A sheet that opens takes the focus, so Tab starts inside it and not in the page behind. The sheet itself takes it, not a button: a key still held from play must not press one.
 // Closed, it gives the focus back to the button it was opened from, or if that sat on a sheet that has gone too, to the one that opened that. Not in play, where Enter and Space are the game's.
 const openedFrom = new Map();
@@ -1671,7 +1690,7 @@ const sheetOpened = new MutationObserver((list) => {
     }
   }
 });
-for (const sheet of document.querySelectorAll('section.overlay:not(#select)')) {
+for (const sheet of document.querySelectorAll('section.overlay:not(#select), #theater')) {
   sheet.firstElementChild.tabIndex = -1;
   sheetOpened.observe(sheet, { attributes: true, attributeFilter: ['hidden'] });
 }
@@ -1686,6 +1705,7 @@ function back() {
   } else if (wheel) closeWheel(true);
   else if (bpStamp) bpStamp = null;
   else if (theater || !$('theater').hidden) closeTheater();
+  else if (sidePanel()?.contains(document.activeElement)) document.activeElement.blur();
   else if (slot >= 0) setBuild(null);
 }
 /** K, Blueprints in Settings and on the hero select screen: the blueprint library, or (while stamping) stop stamping. */
@@ -1702,6 +1722,8 @@ function toggleBlueprints(open = $('bpSheet').hidden) {
 addEventListener('keydown', (e) => {
   if ($('film').open) return; // the dialog has its own keys: Escape, Tab, Enter
   const modal = modalOpen(), on = e.target;
+  padLast = false;
+  if (/^(Escape|Enter|Space)$/.test(e.code) && !e.repeat && !openSheet() && skipScene()) return void e.preventDefault();
   if (e.code === 'Escape') return void back();
   // Typing a name, a passcode, a wave number or a search is not playing: the keys are the field's (a tick box or a slider keeps the game's).
   if (on?.isContentEditable || on?.tagName === 'TEXTAREA' || on?.tagName === 'SELECT' || (on?.tagName === 'INPUT' && !/^(checkbox|radio|range|button|submit)$/.test(on.type))) return;
@@ -1715,10 +1737,11 @@ addEventListener('keydown', (e) => {
   if (modal) return; // keep Tab and gameplay keys out of an open Codex, Settings or Help sheet
   if (e.code === 'KeyP' && !e.repeat) return void togglePause();
   if (e.code === 'KeyN' && !e.repeat) return void skipDay();
-  // Enter goes to the Relic cards, where Tab walks them and Enter takes one. Held down it must not take the first.
-  if (e.key === 'Enter' && !$('draft').hidden && !openSheet() && (e.repeat || !$('draft').contains(document.activeElement))) {
+  // Enter goes to the Relic cards, or with none to the side panel, where Tab walks the buttons and Enter takes one. Held down it must not take the first.
+  const box = $('draft').hidden ? sidePanel() : $('draft');
+  if (e.key === 'Enter' && box && [null, box].includes(openSheet()) && (e.repeat || !box.contains(document.activeElement))) {
     e.preventDefault();
-    if (!e.repeat) $('draftCards').firstElementChild?.focus();
+    if (!e.repeat) box === $('draft') ? $('draftCards').firstElementChild?.focus() : enterSidePanel();
     return;
   }
   if (e.code === 'Tab') {
@@ -1813,11 +1836,12 @@ function padPress(gp, padReroll = false) {
     if (gp.pause && !modalOpen()) togglePause(); // Start lifts the pause it made
     return void padMenu(gp);
   }
+  if ((gp.confirm || gp.cancel) && skipScene()) return; // A or B skips a scene, as it does a film
   if (gp.cancel) return void (draftOpen ? toggleDraft() : back()); // B
   if (slot < 0) return; // as for the keys: nothing happens before a hero is chosen
   if (gp.pause) togglePause(); // Start
   if (gp.settings) return void $('gear').click(); // LT with D-pad down
-  if (gp.draft) toggleDraft(); // Back or Y
+  if (gp.draft) latest?.heroes[slot]?.draft ? toggleDraft() : enterSidePanel(); // Back or Y
   if (gp.q || gp.r) spectate(gp.r ? 1 : -1) || sendInput({ q: gp.q, r: gp.r }); // the bumpers
   if (draftOpen) {
     const cards = [...$('draftCards').children];
@@ -2093,12 +2117,12 @@ function showHelp(open) {
       line('` (held, left of 1)', 'the build wheel round the cursor: point at a structure and let go, or click it. Right-click or Esc drops it.'), line('K', 'the blueprint library: capture, turn, mirror and stamp a layout.'),
       line('Tab', 'the scores.'),
       line('F', 'scavenge the wreck beside you. Standing near one does it too.'), line('N', 'skip the rest of the day and start nightfall.'),
-      line('?', 'this sheet.'), line('O', 'Settings. Field of view: Low, Medium or High.'),
+      line('Enter', 'the Relic cards, or the buttons of the tutorial or the sandbox: Tab moves, Enter presses, Esc leaves. Enter, Space or Esc skips a mission scene.'), line('?', 'this sheet.'), line('O', 'Settings. Field of view: Low, Medium or High.'),
       line('U', 'your trophies.'), line('P', 'pause, while you are the one player in the match.'),
     ),
     el('h3', '', 'Gamepad'),
-    line('Left stick', 'moves, the right stick aims, the right trigger fires and X scavenges. The bumpers are Q and R, Start pauses, Back or Y is the Relic tray. While the Relic tray is open, D-pad left and right pick a card, A takes it, X rerolls and B hides it. D-pad up starts building, left and right change the piece, A builds or upgrades the cell ahead of your hero, D-pad down removes it, B stops.'),
-    line('L3 or the left trigger', 'sprints. Hold R3 and point the right stick for the ping wheel; let go to call. In build mode the same R3 hold opens the build wheel. The Guide button holds the scores open, and LT with D-pad up opens the blueprints (or stamps the one chosen). LT with D-pad down opens Settings. On hero select and in a menu sheet the D-pad moves between the buttons (left and right move a slider or change a list), A presses one and B closes the sheet.'),
+    line('Left stick', 'moves, the right stick aims, the right trigger fires and X scavenges. The bumpers are Q and R, Start pauses, Back or Y is the Relic tray, or with none waiting the buttons of the tutorial or the sandbox (B comes back). While the Relic tray is open, D-pad left and right pick a card, A takes it, X rerolls and B hides it. D-pad up starts building, left and right change the piece, A builds or upgrades the cell ahead of your hero, D-pad down removes it, B stops.'),
+    line('L3 or the left trigger', 'sprints. Hold R3 and point the right stick for the ping wheel; let go to call. In build mode the same R3 hold opens the build wheel. The Guide button holds the scores open, and LT with D-pad up opens the blueprints (or stamps the one chosen). LT with D-pad down opens Settings. On hero select and in a menu sheet the D-pad moves between the buttons (left and right move a slider or change a list, and A goes on from one, and up and down scroll when there is no button that way), A presses one and B closes the sheet. A or B skips a mission scene.'),
   );
 }
 $('helpOpen').onclick = () => showHelp(true);
@@ -2599,13 +2623,13 @@ function theaterKey(e) {
   theaterView();
 }
 
-/** A controller in an open sheet: the D-pad walks its buttons and fields (left and right move a slider or change a list), A presses, B closes it. */
+/** A controller in an open sheet: the D-pad walks its buttons and fields (left and right move a slider or a number, or change a list, and A goes on from it; up and down past the last one scroll), A presses, B closes it. */
 function padMenu(gp) {
   if (gp.back || gp.cancel) return void back();
-  const sheet = openSheet(), items = sheet ? [...sheet.querySelectorAll('button, input, select')].filter((n) => !n.disabled && n.offsetParent !== null) : [];
+  const sheet = openSheet(), items = sheet ? sheetItems(sheet) : [];
   if (!items.length || !(gp.navX || gp.navY || gp.confirm)) return; // an idle pad must not pull focus out of a field being typed in
-  const on = document.activeElement, at = items.indexOf(on);
-  if (gp.navX && at >= 0 && on.type === 'range') {
+  const on = document.activeElement, at = items.indexOf(on), steps = on.type === 'range' || on.type === 'number';
+  if (gp.navX && at >= 0 && steps) {
     on[gp.navX > 0 ? 'stepUp' : 'stepDown']();
     for (const type of ['input', 'change']) on.dispatchEvent(new Event(type, { bubbles: true }));
     return;
@@ -2621,8 +2645,19 @@ function padMenu(gp) {
   if (at >= 0) menuAt = at;
   else if (sheet !== menuSheet || on !== document.body) menuAt = -1; // a sheet just opened: start at its first button. Otherwise the button last pressed was redrawn: go on from its place
   menuSheet = sheet;
-  if (gp.navX || gp.navY) menuAt = menuStep(items.map((n) => n.getBoundingClientRect()), menuAt, gp.navX, gp.navY);
-  if (gp.confirm && at >= 0) return void on.click();
+  if (gp.navX || gp.navY) {
+    const parts = [sheet, sheet.firstElementChild], from = menuAt; // either may be the one that scrolls
+    const scrolled = parts.reduce((sum, n) => sum + n.scrollTop, 0);
+    menuAt = menuStep(items.map((n) => { // the corner stays on the screen, but counts as the top of the page: a walk up must not jump to it halfway
+      const { left, top, width, height } = n.getBoundingClientRect();
+      return { left, top: top - (sheet.contains(n) ? 0 : scrolled), width, height };
+    }), menuAt, gp.navX, gp.navY);
+    if (gp.navY && at >= 0 && menuAt === from) return void parts.forEach((n) => n.scrollBy(0, gp.navY * n.clientHeight / 2)); // no button that way: read on
+  }
+  if (gp.confirm && at >= 0) {
+    if (!steps && on.tagName !== 'SELECT') return void on.click();
+    menuAt++; // nothing to press, and left and right are its own: A goes on to what stands beside it
+  }
   items[clamp(menuAt, 0, items.length - 1)].focus({ focusVisible: true }); // A with nothing in focus only shows where it is: the press may have been meant for the match
 }
 
@@ -2921,6 +2956,10 @@ const tutorialUI = createTutorialUI({
   container: $('tutorialPanel'),
   callbacks: { onSkip: () => send({ t: 'leaveRoom' }), onRestart: () => startScenario('tutorial'), onClose: () => { tutorialShut = true; } }, // the 100 ms clock keeps it hidden until the next scenario
 });
+const tutorialNext = Object.assign(el('button', 'primary', 'Open Scenarios'), { title: 'Leaves this match' }); // the finished panel says to try a challenge
+tutorialNext.hidden = true;
+tutorialNext.onclick = () => { send({ t: 'leaveRoom' }); openScenarios(); };
+tutorialUI.root.append(tutorialNext);
 const scenarioUI = createScenariosUI({
   container: $('scenarioBox'),
   store: scenarioStore,
@@ -3336,6 +3375,7 @@ function frame(now) {
   const padReroll = gp.use && !padUseWas;
   padUseWas = gp.use;
   pad = gp.active ? gp : null;
+  if (pad) padLast = true;
   if (pad) padPress(pad, padReroll);
   if (pad?.pingWheel && slot >= 0 && me.known && !modalOpen()) { // R3 held: the ping wheel round our hero, the right stick picks, letting go calls
     if (!wheel) openWheel('pad', { x: me.x, y: me.y }, Boolean(buildType)); // in build mode it is the build wheel

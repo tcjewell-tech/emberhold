@@ -682,7 +682,7 @@ export function createRoomLobbyUI({ container = null, callbacks = {}, baseUrl = 
   }
 
   function createRoom() {
-    const name = nameIn.value.trim();
+    const name = nameIn.value.trim() || 'Emberhold room'; // a controller cannot type one
     if (!validateRoomName(name)) return setStatus('Give the room a name of 1 to 40 letters.', 'bad');
     const passcode = passIn.value;
     passIn.value = '';
