@@ -590,7 +590,7 @@ controller, hold the right stick's click while in build mode. On touch, rest a f
 
 ## Kill feed and spectating
 
-The kill feed lists what just happened: kills, bosses, fallen Embers, Cores, shrines,
+The kill feed lists what just happened: your AI kills (one line that counts up), rivals downed, bosses, fallen Embers, Cores, shrines,
 convoys, Eclipses, streaks and calls. Once your Ember is lost, a strip at the bottom follows the
 Embers and heroes still in the match: Prev, Next, Free Cam (W A S D flies the camera) and Exit.
 

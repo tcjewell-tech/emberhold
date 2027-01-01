@@ -343,7 +343,7 @@ function connect() {
         trophySnap = m.s;
       }
       hear(m.s);
-      if (slot >= 0 && !(stood && frozen)) killFeed.observe(snaps.at(-2)?.s ?? null, m.s, teamOf(slot), { ...lobby?.names, [slot]: '' }); // our own match only, and not a paused one's repeats: those would replay the last change
+      if (slot >= 0 && !(stood && frozen)) killFeed.observe(snaps.at(-2)?.s ?? null, m.s, teamOf(slot), { ...lobby?.names, [slot]: '' }, slot); // our own match only, and not a paused one's repeats: those would replay the last change
       for (const p of pingTracker.ingestTeamPings(m.s.teams)) if (slot >= 0 && p.team === teamOf(slot) && p.by !== slot) sound.play(sliceById(p.kind)?.urgent ? 'PingUrgent' : 'Ping', 0.7);
       if (slot >= 0 && m.s.scenario === 'tutorial') {
         const r = evaluateTutorial(m.s, slot, tutorialProgress, builder.list(), document.body.classList.contains('touch') ? 'touch' : padLast ? 'pad' : 'keys');

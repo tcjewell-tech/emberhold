@@ -250,7 +250,7 @@ const teamName = (team) => teamNames[team] ?? 'Team ' + team;
 const title = (id) => typeof id === 'string' && id
   ? id.split('_').map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(' ') : 'Hero';
 
-function heroEvents(prev, next, emit, names) {
+function heroEvents(prev, next, emit, names, me) {
   for (const [index, hero] of (next.heroes ?? []).entries()) {
     const before = prev.heroes?.[index];
     if (!hero || !before || before.team !== hero.team || before.kind !== hero.kind) continue;
@@ -265,6 +265,7 @@ function heroEvents(prev, next, emit, names) {
     ]) {
       const count = hero.stats?.[counter] - before.stats?.[counter];
       if (!Number.isSafeInteger(count) || count <= 0) continue;
+      if (kind === 'kill' && me >= 0 && by !== me) continue;
       const label = kind === 'pvp' && count > 1 ? 'rivals down' : noun;
       const suffix = kind === 'kill' && count > 1 ? 's' : '';
       emit({ kind, team, by, count, text: name + ' · ' + count + ' ' + label + suffix });
@@ -387,7 +388,8 @@ function crossedMatchBoundary(prev, next) {
  * Global events are visible to everyone. Orders only reach their own team.
  * observe returns all new entries in emission order, even if the display cap
  * was exceeded. Use items() for the visible subset. names: slot -> the name of
- * the player there, for those to be told by name.
+ * the player there, for those to be told by name. me: our slot; the AI kills of
+ * the other heroes are then left out.
  * @param {{maxItems?: number, ttl?: number}} [options]
  */
 export function createKillFeed({ maxItems = 6, ttl = 7 } = {}) {
@@ -433,7 +435,7 @@ export function createKillFeed({ maxItems = 6, ttl = 7 } = {}) {
     serial = 1;
   }
 
-  function observe(prev, next, myTeam, names = {}) {
+  function observe(prev, next, myTeam, names = {}, me = -1) {
     if (!next) return [];
     if (!prev || crossedMatchBoundary(prev, next)) {
       clear();
@@ -441,10 +443,16 @@ export function createKillFeed({ maxItems = 6, ttl = 7 } = {}) {
     }
     const added = [];
     function emit(event) {
+      // One line for a hero's AI kills while it lasts, so they do not push the news out.
+      const old = event.kind === 'kill' ? events.findIndex((e) => e.kind === 'kill' && e.by === event.by) : -1;
+      if (old >= 0) {
+        event.count += events.splice(old, 1)[0].count;
+        event.text = event.text.replace(/\d+ kills?$/, event.count + ' kills');
+      }
       const entry = push(event);
       if (entry) added.push(entry);
     }
-    heroEvents(prev, next, emit, names);
+    heroEvents(prev, next, emit, names, me);
     bossEvents(prev, next, emit);
     objectiveEvents(prev, next, emit);
     pingEvents(prev, next, myTeam, emit);
