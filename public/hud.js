@@ -965,11 +965,25 @@ export function createLeaderboardUI({ container = null, callbacks = {}, today = 
 // ---- Roster -------------------------------------------------------------------------------------
 
 /**
+ * The seat Play takes: on the team with the fewest players that has one open, the chosen seat's own team where
+ * they are equal. There the seat of the same number, else the first open one. open, players: true by slot. -1 for none.
+ */
+export function bestSeat(open, players, from = 0) {
+  const own = teamOf(from), seats = (team) => Array.from({ length: TEAM_SIZE }, (_, k) => team * TEAM_SIZE + k);
+  const count = (team) => seats(team).filter((i) => players[i]).length;
+  const [team] = TEAMS.map((_, k) => k).filter((k) => seats(k).some((i) => open[i]))
+    .sort((a, b) => count(a) - count(b) || (b === own) - (a === own) || a - b);
+  if (team === undefined) return -1;
+  const same = team * TEAM_SIZE + from % TEAM_SIZE;
+  return open[same] ? same : seats(team).find((i) => open[i]);
+}
+
+/**
  * The heroes as cards, each with its Standard and other Aspects, above a seat picker for the teams
  * the match allows. art: optional, { heroSprite(kind, team, f, aspect) } from art.js for the portraits.
- * callbacks: onSelectHero(slot, kind, aspect), onSelectSeat(slot).
- * update({ heroChoices, slot, mutators, taken }): heroChoices by slot as createGame takes them; taken[slot]
- * true for a seat another player holds.
+ * callbacks: onSelectHero(slot, kind, aspect), onSelectSeat(slot), onPlay(seat, kind, aspect).
+ * update({ heroChoices, slot, mutators, taken, play }): heroChoices by slot as createGame takes them; taken[slot]
+ * true for a seat another player holds; play: the seat the chosen hero's Play button takes, -1 for no button.
  */
 export function createRosterUI({ container = null, art = null, callbacks = {} } = {}) {
   const cb = callbacks;
@@ -979,7 +993,7 @@ export function createRosterUI({ container = null, art = null, callbacks = {} } 
   const grid = el('div', 'heroGrid');
   root.append(seats, grid);
   container?.append(root);
-  let view = { heroChoices: [], slot: 0, mutators: null, taken: [] };
+  let view = { heroChoices: [], slot: 0, mutators: null, taken: [], play: -1 };
   const showing = {}; // the aspect each unchosen card is showing, by kind
 
   const openSeat = (teams) => {
@@ -1033,7 +1047,14 @@ export function createRosterUI({ container = null, art = null, callbacks = {} } 
     const box = el('article', 'heroCard');
     toggleClass(box, 'selected', card.selected);
     box.dataset.kind = card.kind;
-    box.append(portrait(card.kind, team, aspect), el('h3', '', card.name), el('p', 'role', a.roleTag && a.roleTag !== card.role ? `${card.role} · ${a.roleTag}` : card.role),
+    const head = el('div', 'heroTop');
+    head.append(portrait(card.kind, team, aspect));
+    if (card.selected && view.play >= 0) {
+      const play = btn('Play', () => cb.onPlay?.(view.play, card.kind, aspect), 'primary play');
+      play.append(el('em', '', `Team ${TEAMS[teamOf(view.play)].name}`));
+      head.append(play);
+    }
+    box.append(head, el('h3', '', card.name), el('p', 'role', a.roleTag && a.roleTag !== card.role ? `${card.role} · ${a.roleTag}` : card.role),
       el('p', 'stats', `${Math.ceil(card.hp)} health · speed ${short(card.speed)} · ${card.gun}`),
       line('Passive', card.passive), line(`Q ${card.q.name}`, card.q.text), line(`R ${card.r.name}`, card.r.text));
     const switcher = el('div', 'aspectSwitch');

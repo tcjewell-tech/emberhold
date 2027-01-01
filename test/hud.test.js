@@ -631,6 +631,25 @@ test('roster: eleven cards, 27 Aspect buttons, seats by mode', () => {
   assert.equal(byClass(plainUi.root, 'placeholder').length, 11, 'a letter stands in without art');
 });
 
+test('roster: Play takes an open seat on the team with the fewest players, as the chosen hero', () => {
+  const all = Array(15).fill(true), none = Array(15).fill(false), at = (...on) => none.map((_, i) => on.includes(i));
+  const free = (players) => players.map((p) => !p);
+  assert.equal(hud.bestSeat(all, none, 7), 7, 'an empty match: the chosen seat');
+  assert.equal(hud.bestSeat(free(at(0, 6)), at(0, 6), 2), 12, 'Jade has nobody yet');
+  assert.equal(hud.bestSeat(free(at(0, 5, 10)), at(0, 5, 10), 5), 6, 'all equal: the own team, and its first open seat');
+  assert.equal(hud.bestSeat(at(1, 3), at(0, 2, 4), 9), 1, 'a Citadel: only Amber is open');
+  assert.equal(hud.bestSeat(none, all, 0), -1, 'a full match');
+
+  const cb = { onPlay: spy() }, ui = hud.createRosterUI({ callbacks: cb });
+  assert.equal(byClass(ui.root, 'play').length, 0, 'no button without a seat to take');
+  ui.update({ heroChoices: { 0: { kind: 'cinder', aspect: 1 } }, play: 12 });
+  const [play, ...more] = byClass(ui.root, 'play');
+  assert.equal(more.length, 0, 'on the chosen card only');
+  assert.match(play.textContent, /^Play.*Team Jade$/);
+  play.click();
+  assert.deepEqual(cb.onPlay.calls, [[12, 'cinder', 1]]);
+});
+
 test('blueprints: preview, transform, save, rename, delete, export and import', async () => {
   const cb = { onRotate: spy(), onMirror: spy(), onStamp: spy(), onExport: spy(), onImport: spy(), onCapture: spy() };
   const store = createBlueprintStore(memoryStorage());

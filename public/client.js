@@ -20,7 +20,7 @@ import { parseReplay, createReplayPlayer, createHighlightReel, createReplayLibra
 import { SCENARIO_IDS, SCENARIOS, evaluateTutorial, evaluateScenarioMedal, createScenarioStore } from './scenarios.js';
 import { createForgeStore, encodeForge } from './challenge-forge.js';
 import { createForgeUI } from './forge-ui.js';
-import { createRoomLobbyUI, createLeaderboardUI, createRosterUI, createBlueprintUI, createKillFeedUI, createSpectatorUI, createPostMatchUI, createProfileTransferUI, createTimelineUI, abilityText } from './hud.js';
+import { createRoomLobbyUI, createLeaderboardUI, createRosterUI, bestSeat, createBlueprintUI, createKillFeedUI, createSpectatorUI, createPostMatchUI, createProfileTransferUI, createTimelineUI, abilityText } from './hud.js';
 import { replayDownload, replayOverview, createReplayTheaterUI, createTutorialUI, createScenariosUI, createSandboxUI } from './theater.js';
 import { CAMPAIGN_FILMS, classicKit, createCampaignStore, doctrineEffect, getMission, loadMissionPacks, nextMissionId } from './campaign.js';
 import { campaignNote, createCampaignHudUI, createDebriefUI, createWarTableUI } from './campaign-ui.js';
@@ -570,6 +570,7 @@ const canRaid = (s, team) => s.pvp !== false && s.teams.some((T, k) => k !== tea
 function renderSelect() {
   renderModes();
   const citadel = $('citadel').checked; // only Team Amber is played in a Citadel
+  const open = [];
   const cells = [el('span')]; // the corner over the team names
   for (let k = 0; k < TEAM_SIZE; k++) cells.push(el('div', 'hero', `Seat ${k + 1}`)); // which hero a seat plays is its own choice (the roster above)
   TEAMS.forEach((T, team) => {
@@ -579,19 +580,23 @@ function renderSelect() {
     cells.push(head);
     for (let k = 0; k < TEAM_SIZE; k++) {
       const i = team * TEAM_SIZE + k, { kind, aspect } = choiceOf(i), state = citadel && team ? 'Closed' : lobby.out[team] ? gone : lobby.seat === i ? 'Yours' : lobby.humans[i] ? 'Taken' : lobby.away.includes(i) ? 'Away' : 'Open';
+      open[i] = state === 'Open';
       const join = el('button', 'panel join');
       join.style.setProperty('--team', T.color);
       join.disabled = state !== 'Open';
       join.setAttribute('aria-label', `${HEROES[kind].name}, Team ${T.name}, ${state.toLowerCase()}`);
       join.append(portrait(kind, team, 0, aspect), el('em', '', state));
-      join.onclick = () => takeSeat({ t: 'join', slot: i, key, endless: $('endless').checked, citadel: $('citadel').checked, march: $('march').checked, stake: Number($('stake').value) || 0, daily: $('daily').checked ? today() : '', kind: choiceOf(i).kind, aspect: choiceOf(i).aspect, map: $('mapPick').value, playerName: playerName() });
+      join.onclick = () => joinSeat(i, choiceOf(i));
       cells.push(join);
     }
   });
   $('teams').replaceChildren(...cells);
-  rosterUI.update({ heroChoices, slot: rosterSlot, mutators: room?.mutators ?? (citadel ? { citadel: true, march: $('march').checked } : null), taken: lobby.humans.map((h, i) => (h && i !== lobby.seat) || lobby.away.includes(i)) });
+  const players = lobby.humans.map((h, i) => h || lobby.away.includes(i));
+  rosterUI.update({ heroChoices, slot: rosterSlot, mutators: room?.mutators ?? (citadel ? { citadel: true, march: $('march').checked } : null), taken: players.map((h, i) => h && i !== lobby.seat), play: lobby.seat >= 0 ? -1 : bestSeat(open, players, rosterSlot) });
   showCareer();
 }
+/** Join at seat i as that hero, in the modes the page shows. */
+const joinSeat = (i, { kind, aspect }) => takeSeat({ t: 'join', slot: i, key, endless: $('endless').checked, citadel: $('citadel').checked, march: $('march').checked, stake: Number($('stake').value) || 0, daily: $('daily').checked ? today() : '', kind, aspect, map: $('mapPick').value, playerName: playerName() });
 /** The first seat of this room's match that is open: neither taken nor kept for a player whose line dropped. -1 for none. */
 const freePlace = () => lobby.humans.findIndex((taken, i) => !taken && !lobby.away.includes(i) && !lobby.out[teamOf(i)]);
 /** The hero a slot will play: the one picked for it on the roster (the server's lobby echoes every pick), else the slot's own. */
@@ -2807,6 +2812,7 @@ const rosterUI = createRosterUI({
   callbacks: {
     onSelectHero: (i, kind, aspect) => rosterPick(i, kind, aspect),
     onSelectSeat: (i) => { rosterSlot = i; renderSelect(); },
+    onPlay: (i, kind, aspect) => joinSeat(i, { kind, aspect }),
   },
 });
 const bpUI = createBlueprintUI({
