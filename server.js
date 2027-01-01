@@ -14,7 +14,7 @@ import {
 } from './public/sim.js';
 import { botInput, RESERVE } from './public/bots.js';
 import {
-  createRoomManager, createLeaderboard, sanitizeMutators, diffMutators, summarizeRoom, rematchStatus, formatRoomCode, computeRunScore,
+  createRoomManager, createLeaderboard, sanitizeMutators, diffMutators, summarizeRoom, rematchStatus, formatRoomCode, computeRunScore, validateRoomName, MUTATOR_DEFAULTS,
 } from './public/rooms.js';
 import { createReplayRecorder, exportReplay } from './public/replay.js';
 import { createDraft, draftAct, draftTick, draftGone, draftView } from './public/draft.js';
@@ -64,6 +64,7 @@ const HOUSE_RULES = ['teams', 'startScrap', 'dayLength', 'pvp', 'botDifficulty']
 const teamsIn = (opts, game) => (game?.citadel || opts.citadel ? 1 : opts.mutators?.teams ?? TEAMS.length);
 /** Whether nobody may sit on this team: a match of fewer teams has no such team, and a mission's players all keep its one hold. */
 const shut = (team, opts, game) => (opts.campaign ? team !== getMission(opts.campaign.missionId).team : team >= teamsIn(opts, game));
+const SANDBOX_ENEMIES = 512; // on the field at once in a sandbox, as many as it lets a player place: a late wave asks for tens of thousands, and every room shares this process
 const ROOM_ORDERS = 120; // draft and Waystation orders one connection may send per heartbeat: each that works is told to the whole room
 const CAMPAIGN_ORDERS = 8; // campaign actions a player may have waiting for the sim
 
@@ -160,8 +161,9 @@ function mainPlan(req) {
   const opts = { ...mode }, diff = raw ? diffMutators(raw) : {};
   if (citadel) delete diff.endless; // createGame also reads the mutators on replay
   if (march) opts.march = true; // not in mode: begin() lays mode over the state, where s.march is the Cradle itself
+  if (mode.daily) delete diff.map; // the day's match is the same for everyone
+  else if (MAP_IDS.includes(req.map)) opts.map = req.map;
   if (Object.keys(diff).length) opts.mutators = diff; // only what differs, so the Stake still sets the day's length
-  if (MAP_IDS.includes(req.map)) opts.map = req.map;
   return { opts, mode, seed: mut?.seed ?? null };
 }
 
@@ -400,6 +402,9 @@ export async function startServer({
     }
     tellRoom(rt);
   }
+
+  /** The seat a player gets: a challenge has one hero for its player, and every other seat is a bot's. */
+  const seatIn = (rt, slot) => (Number.isInteger(rt.game?.scenarioProgress?.slot) ? rt.game.scenarioProgress.slot : slot);
 
   function sit(rt, ws, slot, key) {
     ws.slot = slot;
@@ -657,7 +662,7 @@ export async function startServer({
     else opts = id === 'tutorial' ? { citadel: true, scenario: 'tutorial' } : { scenario: id };
     // A challenge is ranked, so its seed is the server's: a seed of the player's choosing could be tried until one was easy.
     begin(rt, { opts, mode: null, seed: !forge && !SCENARIO_IDS.includes(id) && Number.isInteger(m.seed) && m.seed >= 0 && m.seed <= 0x7fffffff ? m.seed : null });
-    if (Number.isInteger(rt.game.scenarioProgress?.slot)) slot = rt.game.scenarioProgress.slot; // the challenge's own hero
+    slot = seatIn(rt, slot);
     ws.slot = slot;
     rt.seats.set(slot, newSeat(ws, m.key, rec.members.get(m.key)?.playerName ?? 'Player'));
     send(ws, { t: 'roomJoined', room: roomView(rt, ws), scenario: id });
@@ -799,7 +804,7 @@ export async function startServer({
     const patch = {};
     for (const k of ['mutators', 'name', 'public']) if (m[k] !== undefined) patch[k] = m[k];
     const wasWaiting = waiting(ws.rt);
-    if (!manager.updateConfig(ws.rt.code, ws.key, patch)) return deny(ws, 'bad');
+    if (!manager.updateConfig(ws.rt.code, ws.key, patch)) return deny(ws, m.name === undefined || validateRoomName(m.name) ? 'crowd' : 'bad'); // a good name: then it was the seats
     if (wasWaiting && !drafts(ws.rt)) for (const seat of [...ws.rt.seats.values()]) unseat(ws.rt, seat.ws); // the draft was switched off: choose again, which starts the match
     tellRoom(ws.rt);
   }
@@ -848,6 +853,7 @@ export async function startServer({
     if (rt.game?.sandbox !== true || ws.slot < 0 || rt.seats.size !== 1 || rt.seats.get(ws.slot)?.ws !== ws) {
       return send(ws, { t: 'error', error: 'sandbox_forbidden' });
     }
+    if (++ws.orders > ROOM_ORDERS) return send(ws, { t: 'error', error: 'busy' }); // a late wave takes a while to draw up
     send(ws, { ...applySandboxCommand(rt.game, ws.slot, m.cmd), t: 'sandboxResult' });
   }
 
@@ -873,6 +879,7 @@ export async function startServer({
     if (back && !back.startsWith(boot)) return deny(ws, 'restarted');
     if (request.code !== undefined && formatRoomCode(request.code) !== ws.rt.code && !enterRoom(ws, request)) return;
     const rt = ws.rt, game = rt.game;
+    slot = seatIn(rt, slot);
     if (rt.draft) return deny(ws, 'draft'); // a newcomer watches, and gets a seat when the match starts
     key = rt === main ? (typeof key === 'string' ? key.slice(0, 64) : '') : ws.key; // in a room, the key it was let in with
     const old = rt.seats.get(slot), ours = Boolean(key) && old?.key === key;
@@ -881,9 +888,11 @@ export async function startServer({
     const plan = game ? rt.plan : rt === main ? mainPlan(request) : replan(rt);
     if (shut(teamOf(slot), plan.opts, game)) return deny(ws, 'out');
     if (game && game.phase !== 'over' && !game.teams[teamOf(slot)].alive) return deny(ws, 'out');
-    if (old && old.ws !== ws) { // ws itself: a waiting player pressing their own seat again
-      old.ws.slot = -1; // so its close does not give the seat away
-      old.ws.terminate();
+    for (const [at, seat] of key ? [...rt.seats] : []) { // one seat for each key: another connection that holds one with it gives it up
+      if (seat.key !== key || seat.ws === ws) continue; // ws itself: a waiting player pressing their own seat again
+      if (at === slot) seat.ws.slot = -1; // so its close does not give the seat away
+      else unseat(rt, seat.ws);
+      seat.ws.terminate();
     }
     clearTimeout(rt.idle);
     const pick = heroPick(request.kind, request.aspect);
@@ -894,6 +903,7 @@ export async function startServer({
       return tellRoom(rt);
     }
     if (!game) rt.expedition ? beginRun(rt) : begin(rt, plan); // a run everybody left is over; whoever starts the match picks its mode
+    slot = seatIn(rt, slot); // of the match just made
     ws.slot = slot;
     rt.seats.set(slot, newSeat(ws, key, rt === main ? nameOf(request.playerName) : rt.rec.members.get(key)?.playerName ?? 'Player'));
     if (rt.seats.size > 1) rt.paused = false;
@@ -990,13 +1000,13 @@ export async function startServer({
       const rt = ws.rt, seated = ws.slot >= 0;
       rt.clients.delete(ws);
       let changed = removeMember(rt, ws);
-      if (changed) recheckRematch(rt);
       if (seated) {
         unseat(rt, ws); // a bot takes the hero over (or a draft stops waiting for them)
-        if (!rt.seats.size) rt.paused = false;
+        if (!rt.seats.size && rt.rec.mutators.maxPlayers > 1) rt.paused = false; // a room of one stands still until its player is back, or the room goes
         else resolveReady(rt);
         changed = true;
       }
+      if (changed && rt.seats.size) recheckRematch(rt); // once they are out of their seat, or the next match would count on them
       if (changed) tellRoom(rt);
       if (!rt.seats.size && (seated || (rt !== main && !rt.clients.size))) linger(rt);
     });
@@ -1046,6 +1056,7 @@ export async function startServer({
       return inp;
     });
     const recorder = rt.recorder, n = recorder?.tickCount();
+    const room = SANDBOX_ENEMIES - game.enemies.length, held = game.sandbox === true && game.spawn.length > room ? game.spawn.splice(Math.max(0, room)) : null;
     if (recorder && game.phase !== 'over' && recorder.recordTick(n, inputs)) {
       const { wave, eclipse, nextId } = game, alive = game.teams.map(T => T.alive);
       step(game, recorder.getLastInputs(), TICK);
@@ -1055,6 +1066,7 @@ export async function startServer({
       }
       if (game.phase === 'over') recorder.recordEvent(n, 'end', { winner: game.winner, wave: game.wave });
     } else step(game, inputs, TICK); // sandbox or the recorder reached its limit: never repeat a stale sample
+    if (held && game.phase === 'night') game.spawn = game.spawn.concat(held); // they come as others fall
     for (const [i, seat] of seats) if (seat.shots && game.heroes[i].fireCd > seat.prevCd) seat.shots--; // only firing raises a cooldown
   }
 
@@ -1092,8 +1104,8 @@ export async function startServer({
       return tellRoom(rt); // the Waystation, or the end of the run
     }
     const scenario = SCENARIO_IDS.includes(rt.scenarioId) ? rt.scenarioId : null;
-    // A Daily Run under house rules (more Scrap, easier bots, fewer teams, no rivals, a longer day) is not the day's match, and is not ranked.
-    const house = HOUSE_RULES.some((k) => Object.hasOwn(rt.plan?.opts.mutators ?? {}, k));
+    // A Daily Run under house rules (more Scrap, easier bots, fewer teams, no rivals, a longer day, another map) is not the day's match, and is not ranked.
+    const house = HOUSE_RULES.some((k) => Object.hasOwn(rt.plan?.opts.mutators ?? {}, k)) || teamsIn(rt.plan.opts, game) < TEAMS.length || game.map !== MUTATOR_DEFAULTS.map;
     const board = scenario ? `scenario:${scenario}` : daily(game.daily) && today(game.daily) && !house ? `daily:${game.daily}` : null;
     if (!board) return;
     const medal = scenario ? evaluateScenarioMedal(scenario, game) : null;

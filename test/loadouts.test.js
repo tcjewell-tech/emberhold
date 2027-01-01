@@ -17,7 +17,8 @@ test('presets are saved, replaced by name, renamed, deleted, kept, and held to e
   assert.deepEqual(createLoadoutStore(storage).list(), [preset('Wall', { hero: 'cog' })]);
   for (let i = 1; i < MAX_LOADOUTS; i++) store.save(preset(`n${i}`));
   assert.equal(store.save(preset('one more')).error, 'full');
-  assert.equal(store.rename('Wall', 'n1').error, 'name');
+  assert.equal(store.rename('Wall', ' ').error, 'name');
+  assert.equal(store.rename('Wall', 'n1').error, 'used');
   assert.ok(store.rename('Wall', 'Gate').ok);
   store.remove('Gate');
   assert.equal(store.list().length, MAX_LOADOUTS - 1);

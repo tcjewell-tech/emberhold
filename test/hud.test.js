@@ -163,6 +163,14 @@ test('mutator badges show only what differs from the defaults', () => {
   assert.equal(hud.describeMutators({ dayLength: 9999 }).find((r) => r.key === 'dayLength').value, 120, 'cleaned as the server does');
 });
 
+test('a room shows the Scrap and the day its Stake sets, unless the host set them', () => {
+  for (const stake of [2, 5]) {
+    const g = createGame(1, { stake }), m = hud.matchMutators({ stake });
+    assert.deepEqual([m.startScrap, m.dayLength], [g.teams[0].scrap, g.dayLength], `Stake ${stake}`);
+  }
+  assert.deepEqual([hud.matchMutators({ stake: 5, startScrap: 200, dayLength: 90 })].map((m) => [m.startScrap, m.dayLength]), [[200, 90]]);
+});
+
 test('buildShareUrl carries only the room (and seed), never a passcode', () => {
   assert.equal(hud.buildShareUrl('http://host:3000/play?pass=secret&x=1#frag', 'abcd'), 'http://host:3000/play?room=ABCD');
   assert.equal(hud.buildShareUrl('https://user:pw@example.com/', 'WXYZ', 77), 'https://example.com/?room=WXYZ&seed=77');

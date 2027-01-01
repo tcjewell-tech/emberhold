@@ -138,8 +138,10 @@ export function draftAct(d, slot, action) {
   const pick = heroPick(action.kind, action.aspect ?? 0), mine = turn?.slot === slot;
   if (!pick) return false;
   if (action.type === 'choose') {
-    if (mine && turn.ban) d.hover = pick.kind;
-    else player.choice = pick;
+    if (mine && turn.ban) {
+      if (d.bans.includes(pick.kind)) return false;
+      d.hover = pick.kind;
+    } else player.choice = pick;
     return true;
   }
   if (!mine) return false;

@@ -13,7 +13,7 @@
 import {
   ALL_HERO_IDS, HERO_IDS, HEROES, HERO_ASPECTS, MAP_IDS, MAPS, STRUCTS, BOT_DIFFICULTIES, MUTATOR_DEFAULTS,
   sanitizeMutators, TEAMS, TEAM_SIZE, STAKES, SCENARIOS, teamOf, buildCost, upgradeCost,
-  RELICS, SYNERGIES, TRIO_RESONANCES,
+  RELICS, SYNERGIES, TRIO_RESONANCES, createGame,
 } from './sim.js';
 import { formatRoomCode, validateCode, validateRoomName, diffMutators, decodeProfile, MAX_PROFILE_LENGTH } from './rooms.js';
 import { STARTER_BLUEPRINTS, rotateBlueprint, mirrorBlueprint, validateBlueprint, blueprintStats, blueprintCostEstimate } from './blueprints.js';
@@ -175,6 +175,18 @@ function mutatorValue(key, v) {
     case 'daily': return v || 'Off';
     default: return typeof v === 'boolean' ? (v ? 'On' : 'Off') : String(v);
   }
+}
+
+const stakeGames = new Map(); // Stake -> a match under it, for the sim's own numbers: made once each, as it takes a while
+/** A room's settings as its next match will have them: a Stake sets the Scrap and the day where the host has not. */
+export function matchMutators(mutators) {
+  const m = sanitizeMutators(mutators);
+  if (!m.stake) return m;
+  if (!stakeGames.has(m.stake)) stakeGames.set(m.stake, createGame(1, { stake: m.stake }));
+  const game = stakeGames.get(m.stake);
+  if (m.startScrap === MUTATOR_DEFAULTS.startScrap) m.startScrap = game.teams[0].scrap;
+  if (m.dayLength === MUTATOR_DEFAULTS.dayLength) m.dayLength = game.dayLength;
+  return m;
 }
 
 /** Every bar setting of a room as { key, label, value, text }, cleaned as the server cleans it. */
@@ -714,7 +726,7 @@ export function createRoomLobbyUI({ container = null, callbacks = {}, baseUrl = 
 
   function syncBar(m) {
     for (const [key, c] of Object.entries(controls)) {
-      if (c === document.activeElement) continue; // never overwrite what the host is typing
+      if (c === document.activeElement && ['number', 'text'].includes(c.type)) continue; // never overwrite what the host is typing
       if (c.type === 'checkbox') c.checked = m[key] === true;
       else if (c.value !== String(m[key] ?? '')) c.value = m[key] == null ? '' : String(m[key]);
     }
@@ -772,8 +784,8 @@ export function createRoomLobbyUI({ container = null, callbacks = {}, baseUrl = 
       hostMode = Boolean(isHost);
       buildBar(hostMode);
     }
-    if (hostMode) syncBar(m);
-    else showReadOnly(m);
+    if (hostMode) syncBar(matchMutators(m));
+    else showReadOnly(matchMutators(m));
     const sig = formatMutatorBadges(m).map((b) => b.text);
     if (badges.dataset.sig !== sig.join('|')) {
       badges.dataset.sig = sig.join('|');

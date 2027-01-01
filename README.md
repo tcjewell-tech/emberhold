@@ -241,8 +241,8 @@ A Daily Run and each challenge scenario have a board on the server, kept across 
 ranks what it played itself: a medal first (challenges), then the night reached, then the score
 (kills, rival kills, Scrap, damage and healing, raised 10% for each Stake), then the time. A Daily
 Run is ranked only within a day and a half of its date, and not when it was played in a room whose
-teams, starting Scrap, day length, rival heroes or bot skill were changed. **Leaderboards** on the hero select screen
-shows them.
+teams, starting Scrap, day length, rival heroes, map or bot skill were changed, nor as a Citadel, which has
+one team. **Leaderboards** on the hero select screen shows them.
 
 ## Endless mode
 
@@ -263,7 +263,7 @@ the one Ember from three sides, the nights climb as they do in Endless mode, and
 when the Ember falls. Citadel and Endless are one or the other.
 
 **Daily Run** plays today's match: the same map, wrecks, Relic offers and Eclipses for everyone
-who ticks it that day. The day turns at midnight UTC, and the date is shown beside the box with
+who ticks it that day, so **Map** cannot be changed while it is ticked. The day turns at midnight UTC, and the date is shown beside the box with
 the furthest night you have reached in it on that computer.
 
 **Ember Stakes** make a match harder, each on top of the ones below it:
