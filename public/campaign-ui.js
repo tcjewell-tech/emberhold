@@ -620,11 +620,12 @@ export function createWarTableUI({ container, store, art, callbacks = {} } = {})
     name.addEventListener('input', () => { draft.name = name.value; });
     const pack = tickBox('Traveler\'s Pack', draft.travelerPack, (on) => { draft.travelerPack = on; });
     const create = btn('Begin the vigil', does(() => {
-      store.create(index, { name: plain(name.value, 24), difficulty: draft.difficulty, travelerPack: draft.travelerPack });
+      const made = store.create(index, { name: plain(name.value, 24), difficulty: draft.difficulty, travelerPack: draft.travelerPack });
       Object.assign(draft, { name: '', difficulty: 'veteran', travelerPack: false });
       editing = -1;
       resetView();
-      say('Save started.', 'good');
+      if (made) say('Save started.', 'good');
+      else say('That save could not be started: the slot has changed in another tab.', 'bad');
     }), 'primary');
     const row = el('div', 'row');
     row.append(create, btn('Cancel', does(() => { editing = -1; })));
