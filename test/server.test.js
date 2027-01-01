@@ -531,11 +531,11 @@ test('a player whose line went dead takes their seat back with their key; nobody
 });
 
 test('a player whose dead line still holds their seat gets it back in the next match', async (t) => {
-  let made = 0;
+  let first;
   const { port } = await withServer(t, {
     newGame(seed) {
       const g = createGame(seed);
-      if (made++ === 0) g.teams[1].ember.hp = g.teams[2].ember.hp = 0; // the first match ends on its first tick
+      first ??= g;
       return g;
     },
   });
@@ -543,6 +543,8 @@ test('a player whose dead line still holds their seat gets it back in the next m
   a.send({ t: 'join', slot: AMBER_DART, key: 'a' });
   const { match } = await a.next((m) => isLobby(m) && m.humans[AMBER_DART], 'the first match');
   b.send({ t: 'join', slot: 0, key: 'b' });
+  await b.next((m) => m.t === 'joined', 'their seat');
+  first.teams[1].ember.hp = first.teams[2].ember.hp = 0; // with both in it, or the second would start the next match
   await b.next((m) => isState(m) && m.s.phase === 'over', 'the match to end');
   b.send({ t: 'restart' });
   await b.next((m) => isLobby(m) && m.running && m.match !== match, 'the next match');
