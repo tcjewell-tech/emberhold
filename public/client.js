@@ -302,7 +302,7 @@ function connect() {
           tutorialProgress = {};
         }
         telemetry.observe(trophySnap, m.s, slot);
-        award(trophies.observe(trophySnap, m.s, slot, { orders: builder.list(), pinged: localPinged, level: localLevel, drafted: room?.mutators?.draftPick, weekly: Boolean(lobby?.expedition?.week) }));
+        award(trophies.observe(trophySnap, m.s, slot, { orders: builder.list(), pinged: localPinged, level: localLevel, drafted: room?.mutators?.draftPick, weekly: Boolean(lobby?.expedition?.week), match: matchId ?? undefined }));
         const discovered = trophies.consumeLore(); // Chronicles entries this snapshot opened: a badge each, and the Codex rewritten if it is open
         if (discovered.length) {
           for (const entry of discovered) badge(`Lore: ${entry.title}`, 4000);
@@ -2107,11 +2107,11 @@ function newRun() {
   showRun();
 }
 
-/** list: what observe says this snapshot unlocked, nearly always nothing; or the ids recordExternal gives. */
-function award(list) {
+/** list: what observe says this snapshot unlocked, nearly always nothing; or the ids recordExternal gives. ours: whether this match unlocked it, not an import. */
+function award(list, ours = true) {
   if (!list.length) return;
   list = list.map((a) => ACHIEVEMENTS.find((t) => t.id === (a.id ?? a)));
-  runUnlocks.push(...list);
+  if (ours) runUnlocks.push(...list);
   toasts.push(...list);
   showTrophies();
   showRun();
@@ -2680,9 +2680,10 @@ const profile = {
   exportProfile: (extra = {}) => trophies.exportProfile({ ...extra, campaign: campaignStore.exportCampaignBlock(), loadouts: loadouts.list() }),
   importProfile(text) {
     const res = trophies.importProfile(text);
+    if (res.earned) award(res.earned, false);
     if (res.campaign && campaignStore.importCampaignBlock(res.campaign)) {
       const more = trophies.recordExternal('campaign_progress', campaignStore.progress());
-      award(more);
+      award(more, false);
       res.unlocked = [...(res.unlocked ?? []), ...more]; // the merged save can open trophies of its own: the count says all that are new
       warTableUI.update({ refresh: true });
     }

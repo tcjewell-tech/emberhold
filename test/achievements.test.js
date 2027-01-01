@@ -11,7 +11,6 @@ import { ACHIEVEMENTS, ACHIEVEMENT_CATEGORIES, CATEGORY_LABELS, TITLES, STAKE_TH
 import * as lore from '../public/lore.js';
 import { LORE_IDS, LORE_GROUPS, LORE_ENTRIES } from '../public/lore.js';
 
-const PICKUP_R = 26; // sim.js does not export its own
 const BOSSES = ['colossus', 'matriarch', 'sovereign'];
 const ICONS = ['sword', 'wall', 'star', 'fort', 'coin', 'gem', 'relic', 'target', 'skull', 'shield', 'heart', 'fire', 'core', 'moon', 'flag', 'shrine', 'boss', 'crown', 'trophy', 'map', 'convoy', 'blueprint', 'replay', 'medal', 'prism', 'flame', 'bramble', 'scroll', 'book'];
 const ORIGINAL_40 = ['first_blood', 'builders_apprentice', 'master_tinkerer', 'tier3_master', 'scrapper', 'spark_of_power', 'relic_collector', 'crate_chaser',
@@ -31,7 +30,7 @@ function memory(kept) {
   const box = { writes: 0, getItem: (k) => m.get(k) ?? null, setItem: (k, v) => { box.writes++; m.set(k, String(v)); }, removeItem: (k) => m.delete(k), has: (k) => m.has(k) };
   return box;
 }
-const fx = (g, kind, at, team, r = 30) => g.fx.push({ id: g.nextId++, kind, x: at.x, y: at.y, r, team, ttl: 0.45 });
+const fx = (g, kind, at, team, r = 30, owner) => g.fx.push({ id: g.nextId++, kind, x: at.x, y: at.y, r, team, ttl: 0.45, owner });
 const boss = (g, type) => g.enemies.push({ id: g.nextId++, type, x: 0, y: 0, hp: 1, max: 1 });
 const unlockedAt = (ids, at = 1) => Object.fromEntries(ids.map((id) => [id, at]));
 
@@ -46,6 +45,7 @@ function play({ slot = 0, storage = memory(), endless = false, citadel = false, 
     const prev = structuredClone(g);
     g.t += 1 / 30;
     change(g, g.heroes[slot], g.teams[team]);
+    for (const o of meta.orders ?? []) { const st = g.structs.find((b) => b.cx === o.cx && b.cy === o.cy); if (st) st.by ??= slot; } // the sim names who ordered it
     return store.observe(prev, g, slot, { now: (clock += 5000), ...meta }).map((a) => a.id);
   };
   /** A new match on the same server: its clock starts again. */
@@ -158,17 +158,15 @@ test('Junkyard Scavenger: 50 Scrap from wrecks, counted across matches', () => {
   assert.equal(p.progress('scrapper'), 50, 'never shown past its target');
 });
 
-test('Gem Hunter: three power-ups taken where we stand', () => {
+test('Gem Hunter: three power-ups our own hero takes', () => {
   const p = play();
-  assert.deepEqual(p.step((s, h) => fx(s, 'power', { x: h.x + 400, y: h.y }, p.team)), [], 'a teammate far off took that one');
-  assert.deepEqual(p.step((s, h) => fx(s, 'power', h, 1)), [], 'a rival took that one');
-  assert.deepEqual(p.step((s, h) => { h.alive = false; fx(s, 'power', h, p.team); }), [], 'nobody takes one while down');
-  p.step((s, h) => (h.alive = true));
-  assert.deepEqual(p.step((s, h) => fx(s, 'power', h, p.team)), []);
-  assert.deepEqual(p.step((s, h) => fx(s, 'power', { x: h.x + PICKUP_R, y: h.y }, p.team)), []);
+  assert.deepEqual(p.step((s, h) => fx(s, 'power', h, p.team, 34, 1)), [], 'a teammate beside us took that one');
+  assert.deepEqual(p.step((s, h) => fx(s, 'power', h, 1, 34, 5)), [], 'a rival took that one');
+  assert.deepEqual(p.step((s, h) => fx(s, 'power', h, p.team, 34, 0)), []);
+  assert.deepEqual(p.step((s, h) => fx(s, 'power', h, p.team, 34, 0)), []);
   assert.deepEqual(p.step(), [], 'a burst still on screen is not counted again');
   assert.equal(p.progress('spark_of_power'), 2);
-  assert.deepEqual(p.step((s, h) => fx(s, 'power', h, p.team)), ['spark_of_power']);
+  assert.deepEqual(p.step((s, h) => fx(s, 'power', h, p.team, 34, 0)), ['spark_of_power']);
 });
 
 // ---------------------------------------------------------------- combat
@@ -902,12 +900,12 @@ test('Goldrush and One Flame: our team sets them off, by burst or by the team ti
   assert.deepEqual(q.observe(g, Object.assign(structuredClone(g), { t: 1 }), 0), [], 'already on when we joined');
 });
 
-test('Gem Hunter counts Goldrush and Unity gems taken where we stand', () => {
+test('Gem Hunter counts the Goldrush and Unity gems we take', () => {
   const p = play();
-  p.step((s, h) => fx(s, 'goldrush', h, p.team));
-  p.step((s, h) => fx(s, 'unity', h, p.team));
+  p.step((s, h) => fx(s, 'goldrush', h, p.team, 44, 0));
+  p.step((s, h) => fx(s, 'unity', h, p.team, 64, 0));
   assert.equal(p.progress('spark_of_power'), 2);
-  assert.ok(p.step((s, h) => fx(s, 'power', h, p.team)).includes('spark_of_power'));
+  assert.ok(p.step((s, h) => fx(s, 'power', h, p.team, 34, 0)).includes('spark_of_power'));
 });
 
 test('Red Citadel: five of our team\'s structures at Tier 3 at once', () => {
@@ -1012,7 +1010,7 @@ test('a Twin Moon mini-Colossus is no Boss: seeing or felling one opens none of 
   const fall = (p, mini) => {
     let e;
     p.step((s) => { e = { id: s.nextId++, type: 'colossus', x: 900, y: 900, hp: 1, max: 1, ...(mini ? { mini: true } : {}) }; s.enemies.push(e); });
-    return p.step((s) => { s.enemies = s.enemies.filter((o) => o.id !== e.id); fx(s, 'pop', e, -1, ENEMIES.colossus.r * 2); }); // the sim bursts a mini as wide as a whole one
+    return p.step((s) => { s.enemies = s.enemies.filter((o) => o.id !== e.id); fx(s, 'pop', e, -1, ENEMIES.colossus.r * 2); if (mini) s.fx.at(-1).tag = 'mini'; }); // the sim bursts a mini as wide as a whole one
   };
   const trio = play();
   trio.night(1);
@@ -1037,7 +1035,7 @@ test('a Twin Moon mini-Colossus is no Boss: seeing or felling one opens none of 
   const pair = play();
   pair.night(1);
   pair.step((s) => { s.enemies.push({ id: s.nextId++, type: 'colossus', x: 900, y: 900, hp: 1, max: 1, mini: true }, { id: s.nextId++, type: 'colossus', x: 900, y: 900, hp: 1, max: 1 }); });
-  pair.step((s) => { s.enemies.length = 0; fx(s, 'pop', { x: 900, y: 900 }, -1, ENEMIES.colossus.r * 2); });
+  pair.step((s) => { s.enemies.length = 0; for (const tag of ['mini', undefined]) { fx(s, 'pop', { x: 900, y: 900 }, -1, ENEMIES.colossus.r * 2); s.fx.at(-1).tag = tag; } });
   assert.ok(pair.dawn().includes('colossus_bane'), 'a whole Colossus falling where a mini fell still counts');
 });
 
@@ -1938,10 +1936,10 @@ test('Ninety-Fourth Hand: the last of the team on their feet, until dawn', () =>
   assert.deepEqual(thaw(p.step((s, h) => { for (const o of s.heroes) o.alive = true; })), [], 'the others are back, and the night is not over');
   assert.deepEqual(thaw(p.dawn()), ['ninety_fourth_hand']);
   for (const winner of [0, -1]) { // an Expedition's stage is over at its last dawn
-    const stage = play({ citadel: true, setup: (g) => (g.expedition = { stage: 0, tyrant: 'chorus', blessings: [], vows: [], last: 3 }) });
+    const stage = play({ citadel: true, setup: (g) => Object.assign(g, { timer: 0, expedition: { stage: 0, tyrant: 'chorus', blessings: [], vows: [], last: 3 } }) });
     stage.night(3);
     stage.step(down);
-    assert.equal(stage.step((s) => Object.assign(s, { phase: 'over', winner })).includes('ninety_fourth_hand'), winner === 0);
+    assert.equal(stage.step((s) => Object.assign(s, { phase: 'over', winner, timer: winner ? 0 : 40 })).includes('ninety_fourth_hand'), winner === 0);
   }
   const benched = play();
   benched.step((s, h) => { for (const o of s.heroes) if (o.team === h.team && o !== h) Object.assign(o, { alive: false, out: true }); });
@@ -1993,4 +1991,180 @@ test('an old 92-trophy save keeps all it had: Emberlord, its title and the meani
   book1.recordExternal('campaign_progress', { missions: CAMPAIGN_ACTS.filter((a) => a.book === 1 && a.id !== 'tales').flatMap((a) => a.missions), records: RECORD_IDS.slice(0, 12), ironVow: ['c12_citadel'] });
   for (const id of ['campaign_complete', 'campaign_records', 'campaign_iron_vow']) assert.ok(book1.state.unlocked[id], `${id} still asks for Book I alone`);
   assert.deepEqual(thaw(Object.keys(book1.state.unlocked)), []);
+});
+
+// ---------------------------------------------------------------- the trophy audit: shared storage, dropped lines and whose work it was
+
+test('two tabs: kills and builds of both add up, once each, and an import still keeps the higher count', () => {
+  const shared = memory(), a = play({ storage: shared }), b = play({ storage: shared, slot: 1 });
+  for (let k = 0; k < 3; k++) for (const p of [a, b]) p.step((s, h) => h.stats.kills++);
+  for (const p of [a, b, a, b]) p.step((s, h) => h.stats.heal++); // writes that bring no kills
+  assert.equal(createAchievementStore(shared).state.stats.kills, 6);
+  a.store.importProfile(a.store.exportProfile());
+  b.step((s, h) => h.stats.kills++);
+  assert.equal(createAchievementStore(shared).state.stats.kills, 7, 'our own profile back in adds nothing');
+});
+
+test('two tabs: a tab whose write was lost or overwritten puts its counts back, never lower and never twice', () => {
+  const shared = memory(), a = play({ storage: shared });
+  a.step((s, h) => h.stats.kills++);
+  const old = shared.getItem(KEY), write = shared.setItem;
+  a.step((s, h) => (h.stats.kills += 2));
+  write(KEY, old); // another tab wrote over it in the same moment
+  a.step((s, h) => h.stats.kills++);
+  assert.equal(createAchievementStore(shared).state.stats.kills, 4);
+  shared.setItem = () => { throw new Error('full'); };
+  a.step((s, h) => h.stats.kills++);
+  a.step((s, h) => h.stats.kills++);
+  assert.equal(a.store.state.stats.kills, 6, 'kept in the tab while storage is full');
+  shared.setItem = write;
+  a.step((s, h) => h.stats.kills++);
+  assert.equal(createAchievementStore(shared).state.stats.kills, 7);
+});
+
+test('two tabs: the title chosen last stays when the other tab saves', () => {
+  const shared = memory({ unlocked: unlockedAt(['first_blood']) }), a = play({ storage: shared }), b = createAchievementStore(shared);
+  a.store.selectTitle('kindled');
+  b.selectTitle('spark');
+  a.step((s, h) => h.stats.kills++);
+  assert.equal(createAchievementStore(shared).snapshot().titleId, 'spark');
+  assert.equal(a.store.snapshot().titleId, 'spark');
+});
+
+/** The real sim from the dusk of `wave` in `g`, seen from hero 0 a tick at a time. during(g) runs once the night is under way, and the field is then cleared. */
+function lastNight(g, wave, during = () => {}) {
+  const store = createAchievementStore(memory());
+  g.wave = wave - 1;
+  let prev = structuredClone(g);
+  store.observe(null, prev, 0);
+  const see = () => { store.observe(prev, g, 0); prev = structuredClone(g); };
+  sim.startNight(g);
+  see();
+  during(g);
+  see();
+  if (g.phase === 'night') g.spawn = g.enemies = [];
+  sim.step(g, []);
+  see();
+  return { g, has: (id) => id in store.snapshot().unlocked, seen: store.state.stats };
+}
+
+test('a match that ends on its last dawn: a drawn March and Hollow Eclipse count the night, an end at night does not', () => {
+  const march = () => createGame(5, { march: true, stake: 3 });
+  const drawn = lastNight(march(), 8);
+  assert.deepEqual([drawn.g.phase, drawn.g.winner], ['over', -1]);
+  assert.ok(drawn.has('untouchable') && drawn.seen.eclipsesSeen.length === 1);
+
+  const cut = lastNight(march(), 8, (g) => { for (const T of g.teams.slice(1)) T.ember.hp = 0; Object.assign(g, { phase: 'over', winner: 0 }); });
+  assert.ok(!cut.has('untouchable') && cut.seen.eclipsesSeen.length === 0, 'over with the night still on');
+
+  const star = lastNight(createGame(3, { scenario: 'hollow_eclipse' }), 8, (g) => {
+    g.enemies = [{ ...g.enemies[0], id: g.nextId++, type: 'hollow_star', x: 900, y: 900 }];
+  });
+  assert.equal(star.g.phase, 'over');
+  assert.ok(star.has('untouchable') && star.seen.bossesSeen.includes('hollow_star') && star.seen.eclipsesSeen.length === 1);
+});
+
+test('the end of a match is written at once, though it unlocks nothing', () => {
+  const p = play({ storage: memory({ unlocked: unlockedAt(ACHIEVEMENTS.map((a) => a.id)), stats: { loreSeen: LORE_IDS } }) }), g = createGame(1);
+  p.store.observe(null, g, 0, { now: 1e6 });
+  const shot = Object.assign(structuredClone(g), { t: 1 });
+  shot.heroes[0].stats.kills = 1;
+  p.store.observe(g, shot, 0, { now: 1e6 + 10 }); // written: the last save is now
+  const end = Object.assign(structuredClone(shot), { t: 2, phase: 'over', winner: 1 });
+  end.heroes[0].stats.kills = 2;
+  p.store.observe(shot, end, 0, { now: 1e6 + 20 });
+  const { stats } = createAchievementStore(p.storage).state;
+  assert.deepEqual([stats.kills, stats.mapsSeen], [2, [g.map]]);
+});
+
+test('two teammates order the same piece on the same cell: only the one who got it built is credited', () => {
+  const g = createGame(1), stores = [0, 1].map(() => createAchievementStore(memory()));
+  const [a, b] = g.heroes, order = { type: 'jumppad', cx: Math.floor(a.x / sim.CELL) + 2, cy: Math.floor(a.y / sim.CELL) + 2 };
+  Object.assign(b, { x: a.x, y: a.y });
+  g.teams[0].scrap = 500;
+  const see = (tier) => {
+    const prev = structuredClone(g);
+    sim.step(g, [{ build: order }, { build: order }]);
+    stores.forEach((s, slot) => s.observe(prev, g, slot, { orders: [{ ...order, tier }] }));
+  };
+  see(1);
+  assert.equal(g.structs.length, 1);
+  assert.deepEqual(stores.map((s) => s.state.stats.built), [1, 0]);
+  assert.equal(JSON.parse(sim.snapshot(g)).structs[0].by, 0, 'and the client is told whose it is');
+});
+
+test('Heart of the Arena: a whole Core taken in the same look as the dusk counts, a half-paid one does not', () => {
+  const at = (coreBuff) => play().step((s, h, T) => { Object.assign(s, { phase: 'night', wave: 1 }); T.coreBuff = coreBuff; fx(s, 'capture', h, 0, 135); });
+  assert.deepEqual([at(1).includes('core_claimer'), at(0).includes('core_claimer')], [true, false]);
+});
+
+test('Colossus Bane: a mini-Colossus that walked away from where we last saw it is still no Boss', () => {
+  const g = Object.assign(createGame(1), { phase: 'night', wave: 2, spawn: [] }), store = createAchievementStore(memory());
+  const e = sim.spawnEnemy(g, 'colossus', 0, 900, 900);
+  Object.assign(e, { mini: true, hp: 1 });
+  const prev = structuredClone(g);
+  Object.assign(e, { x: 1000, y: 900 });
+  g.shots.push({ id: g.nextId++, x: 1000, y: 900, vx: 1, vy: 0, ttl: 1, dmg: 999, team: 0, owner: 0 });
+  sim.step(g, []);
+  store.observe(prev, g, 0);
+  assert.ok(g.fx.some((f) => f.kind === 'pop' && f.tag === 'mini'));
+  const day = Object.assign(structuredClone(g), { phase: 'day', t: g.t + 1 });
+  assert.ok(!store.observe(g, day, 0).some((a) => a.id === 'colossus_bane'));
+});
+
+test('Gem Hunter: a gem a teammate beside us takes in the real match is theirs', () => {
+  const take = (slot, kind) => {
+    const g = createGame(1), store = createAchievementStore(memory()), [me, mate] = g.heroes;
+    Object.assign(me, { x: 1200, y: 1200 });
+    Object.assign(mate, { x: 1250, y: 1200 });
+    const h = g.heroes[slot];
+    g.pickups = [{ id: g.nextId++, kind, x: h.x + (slot ? 5 : -5), y: h.y, ttl: 9 }];
+    const prev = structuredClone(g);
+    sim.step(g, []);
+    assert.equal(g.pickups.length, 0, 'it was taken');
+    store.observe(prev, g, 0);
+    return store.state.stats.powerups;
+  };
+  for (const kind of ['rush', 'goldrush', 'unity']) assert.deepEqual([take(0, kind), take(1, kind)], [1, 0], kind);
+});
+
+test('a Citadel that is also endless, as No-Wall Bastion is, gives Citadel Bastion and no Endless trophy', () => {
+  const got = play({ citadel: true, endless: true }).night(20);
+  assert.ok(got.includes('citadel_defender'));
+  for (const id of ['night_owl', 'eternal_flame', 'endless_twenty']) assert.ok(!got.includes(id), id);
+});
+
+test('Junkyard Scavenger: the Salvage Cache card is no scavenging', () => {
+  const g = createGame(1), store = createAchievementStore(memory());
+  g.heroes[0].draft = { mastery: true, choices: ['scrap', 'mend_ember'] };
+  const prev = structuredClone(g);
+  sim.step(g, [{ pick: 0 }]);
+  assert.equal(g.heroes[0].stats.scrap, 45, 'the card paid');
+  store.observe(prev, g, 0);
+  assert.equal(store.state.stats.scrap, 0);
+});
+
+test('importProfile: the maps, Eclipses and Bosses of two browsers settle at once, and only what neither had is `earned`', () => {
+  const half = (from, to) => ({ mapsSeen: MAP_IDS.slice(from, to), eclipsesSeen: ECLIPSE_IDS.slice(from, to), bossesSeen: BOSS_IDS.slice(from, to) });
+  const store = createAchievementStore(memory({ unlocked: unlockedAt(['eclipse_survivor', 'boss_trinity', 'shroud_fall_survivor', 'king_tide_survivor']), stats: half(0, 4) }));
+  const res = store.importProfile(encodeProfile({ achievements: { unlocked: { first_blood: 1 }, stats: half(4) } }));
+  assert.deepEqual(res.earned.sort(), ['boss_pentad', 'eclipse_master', 'map_explorer']);
+  assert.ok(res.unlocked.includes('first_blood'));
+});
+
+test('a night that falls while our line is down still counts on our return, and never for a newcomer', () => {
+  const look = (wave, t) => Object.assign(createGame(1), { endless: true, stake: 1, phase: 'night', wave, t });
+  const back = (first, second, slot = 0) => {
+    const store = createAchievementStore(memory());
+    store.observe(null, look(9, 500), 0, { match: first });
+    store.resetRun(); // a new connection starts in the open match, which may not be running
+    return store.observe(null, look(10, 530), slot, { match: second }).map((a) => a.id);
+  };
+  assert.deepEqual(back('m1', 'm1'), ['first_chronicle', 'night_owl', 'stake_climber', 'first_ember_echo']);
+  assert.deepEqual(back('m1', 'm2'), [], 'another match');
+  assert.deepEqual(back('m1', 'm1', 1), [], 'another seat');
+  const reset = createAchievementStore(memory());
+  reset.observe(null, look(9, 500), 0);
+  reset.reset();
+  assert.deepEqual(reset.observe(null, look(10, 530), 0), [], 'a reset forgets the seat too');
 });

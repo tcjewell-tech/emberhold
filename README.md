@@ -665,7 +665,9 @@ profile** on another browser merges it in, keeping the earlier unlock and the hi
 An import cannot be undone.
 
 Only what your own hero does while you are in its seat counts: not what a bot did there before
-you joined, and nothing while the connection is down. A Challenge a player made gives no trophies,
+you joined, and nothing while the connection is down. Trophies for your team ("Be on the team
+that ...", or structures of your team standing) also count what your teammates do while you are in the
+match, and a night trophy still comes if your line dropped as that night fell and you return to your seat. A Challenge a player made gives no trophies,
 and neither does the sandbox.
 
 ### Lore Fragments and the Chronicles

@@ -537,7 +537,7 @@ export function snapshot(s) {
     })),
     structs: s.structs.map((st) => ({
       id: st.id, type: st.type, team: st.team, cx: st.cx, cy: st.cy, x: st.x, y: st.y, hp: r2(st.hp), max: r2(st.max),
-      cd: r2(st.cd), aim: r2(st.aim), ttl: r2(st.ttl), wait: r2(st.wait), cost: st.cost, placedAt: r2(st.placedAt), tier: st.tier, temper: st.temper > 0 ? r2(st.temper) : undefined, linked: st.linked,
+      cd: r2(st.cd), aim: r2(st.aim), ttl: r2(st.ttl), wait: r2(st.wait), cost: st.cost, placedAt: r2(st.placedAt), tier: st.tier, temper: st.temper > 0 ? r2(st.temper) : undefined, linked: st.linked, by: st.by,
     })),
     wrecks: s.wrecks.map((w) => ({ id: w.id, x: r2(w.x), y: r2(w.y), scrap: w.scrap, ...(w.drop && { drop: true }) })),
     pickups: s.pickups.map((p) => ({ id: p.id, kind: p.kind, x: r2(p.x), y: r2(p.y), ttl: r2(p.ttl) })),
@@ -705,7 +705,7 @@ const blocks = (st) => st !== undefined && STRUCTS[st.type].blocks;
 export function addStruct(s, type, team, cx, cy, ttl = 0) {
   const hp = STRUCTS[type].hp;
   const st = { id: s.nextId++, type, team, cx, cy, x: cx * CELL + CELL / 2, y: cy * CELL + CELL / 2, hp, max: hp, cd: 0, aim: 0, ttl, wait: STRUCTS[type].buildTime ?? 0, cost: STRUCTS[type].cost, placedAt: s.t,
-    tier: undefined, temper: undefined, accrued: undefined, linked: undefined, dead: undefined };
+    tier: undefined, temper: undefined, accrued: undefined, linked: undefined, by: undefined, dead: undefined };
   s.structs.push(st);
   s.sv++;
   return st;
@@ -1012,7 +1012,8 @@ function hurtEnemy(s, e, dmg, team, owner, source) {
   const bounty = bonus + ENEMIES[e.type].bounty + (elite?.scrapBonus ?? 0) + (chain.length ? 0 : eclipsed(s, 'scrap', 0));
   if (controlled(e)) apexKill(h);
   rewardKill(s, team, owner, pressed(s, team, e, bounty), false);
-  addFx(s, 'pop', e.x, e.y, ENEMIES[e.type].r * 2, -1);
+  const pop = addFx(s, 'pop', e.x, e.y, ENEMIES[e.type].r * 2, -1);
+  if (e.mini) pop.tag = 'mini'; // it bursts as wide as the Boss it is not
   hook(s, 'death', e, team);
   if (e.frost > 0 && hasDuo(h, 'shatter_storm')) shatter(s, e, h);
   if (rand(s) < (e.mini ? 0.35 : elite?.dropChance ?? DROP[e.type])) {
@@ -1283,6 +1284,7 @@ function tryBuild(s, h, b) {
     if (h.kind === 'cog') st.wait *= 0.7;
     st.cost = paid;
   }
+  st.by = h.i; // whose order its present tier was, for the trophies
   // A fortified build retains its bonus through an upgrade, but cannot earn it twice.
   st.hp = st.max = Math.max(baseHp, base * relicBonus(h, 'fortifier', 1.2)) * tier(st) * (st.tier === 3 ? trio(h, s).tier3HpMult ?? 1 : 1);
 }
@@ -3451,6 +3453,7 @@ function updateShrine(s, dt) {
       const [st] = pool.splice(Math.floor(rand(s) * pool.length), 1);
       const baseHp = st.max / tier(st);
       st.tier = (st.tier ?? 1) + 1;
+      st.by = undefined; // the altar's work, nobody's order
       st.hp = st.max = baseHp * tier(st) * (st.tier === 3 ? trio(h, s).tier3HpMult ?? 1 : 1); // as tryBuild does
     }
   }
@@ -3721,7 +3724,7 @@ export function step(s, inputs, dt = 1 / 60) {
     const T = s.teams[h.team];
     if (p.kind === 'goldrush') {
       T.goldrush = Math.min(45, T.goldrush + POWERUPS.goldrush.time);
-      addFx(s, 'goldrush', p.x, p.y, 44, h.team);
+      addFx(s, 'goldrush', p.x, p.y, 44, h.team, h.i);
       continue;
     }
     if (p.kind === 'unity') {
@@ -3732,7 +3735,7 @@ export function step(s, inputs, dt = 1 / 60) {
         o.shield = Math.min(o.shieldMax, o.shield + UNITY_BUFF.shield);
         o.chill = 0;
       }
-      addFx(s, 'unity', p.x, p.y, 64, h.team);
+      addFx(s, 'unity', p.x, p.y, 64, h.team, h.i);
       continue;
     }
     if (p.kind === 'mend') h.hp = Math.min(h.max, h.hp + h.max * POWERUPS.mend.heal);
@@ -3740,7 +3743,7 @@ export function step(s, inputs, dt = 1 / 60) {
       h.ult = Math.min(100, h.ult + POWERUPS.surge.ult);
       h.qCd *= POWERUPS.surge.qCut;
     } else h[p.kind] = Math.min(45, h[p.kind] + POWERUPS[p.kind].time);
-    addFx(s, 'power', p.x, p.y, 34, h.team);
+    addFx(s, 'power', p.x, p.y, 34, h.team, h.i);
   }
   compact(s.pickups, hasTtl);
   if (s.lore?.length) {
