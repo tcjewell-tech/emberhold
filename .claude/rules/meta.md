@@ -31,6 +31,7 @@ paths:
 - Every non-sandbox match records inputs after the server builds them, before `step`, up to half an hour.
 - The file keeps inputs rounded, so `tick` steps the live match with those same rounded inputs (`getLastInputs`). Without that a replay is not exact.
 - The recorder keeps its deltas as JSON text to save memory. End one with `seal` on the server; `finalize` and `toObject` parse the whole file back into arrays, so leave them to the browser and tests.
+- **Rules number.** Raise `RULES_VERSION` in `sim.js` with every change that makes the same seed and inputs play out differently. The Theater warns about a replay with another number or none.
 - `createReplayPlayer` seeks from checkpoints and puts each through `reshape`.
 - `parseReplay` refuses a bad file whole. Export of a live match is rate limited.
 - Playback reruns `createGame` and `step`, so it is exact only while the match went through `step` alone. Anything the server adds to a match must be an input, and in the recorder's `FIELDS`: `tick` steps with what was recorded, so a field left out never reaches the sim.
