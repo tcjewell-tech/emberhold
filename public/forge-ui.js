@@ -96,6 +96,7 @@ export function createForgeUI({ container, store = null, callbacks = {} } = {}) 
     clipboard.writeText(text).then(() => { status.textContent = 'Code copied.'; }, failed);
   }
 
+  code.addEventListener('keydown', (e) => { if (e.key === 'Enter') load(code.value); });
   playHero.addEventListener('change', () => options(playAspect, aspects(playHero.value)));
   const root = el('div', { cls: 'forge' },
     el('div', { cls: 'forgeGrid' },
