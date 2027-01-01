@@ -253,13 +253,16 @@ export async function startServer({
   }
 
   const playersIn = (rt) => (rt === main ? rt.seats.size : rt.rec.members.size);
-  const statusOf = (rt) => (!rt.game ? 'lobby' : rt.game.phase === 'over' ? 'over' : 'playing');
+  /** The open match is over: whoever takes a seat now starts the next one, as they would with none running. */
+  const ended = (rt) => rt === main && rt.game?.phase === 'over';
+  const statusOf = (rt) => (!rt.game || ended(rt) ? 'lobby' : rt.game.phase === 'over' ? 'over' : 'playing');
   const publicRooms = () => manager.listPublic().map((r) => {
     const rt = runtimes.get(r.code);
     if (!rt) return r;
-    const set = rt.game && fixed(rt) && { mutators: { ...r.mutators, map: rt.game.map } }; // not a map the host chose
-    return { ...r, players: playersIn(rt), status: statusOf(rt), ...set, ...(rt.expedition && { expedition: rt.expedition.stage + 1 }) };
-  }).filter((r) => r.code === MAIN || r.players || r.status !== 'lobby'); // an empty lobby is only kept for its host to come back to
+    const status = statusOf(rt), idle = rt === main && status === 'lobby';
+    const set = (idle || (rt.game && fixed(rt))) && { mutators: { ...r.mutators, map: idle ? '' : rt.game.map } }; // not a map the host chose, and none yet in an idle open match
+    return { ...r, ...(rt === main && { players: playersIn(rt) }), status, ...set, ...(rt.expedition && { expedition: rt.expedition.stage + 1 }) };
+  }).filter((r) => r.code === MAIN || runtimes.get(r.code)?.rec.members.size || r.status !== 'lobby'); // an empty lobby is only kept for its host to come back to
   const boardView = (board, limit) => {
     const name = typeof board === 'string' ? board.slice(0, 80) : '';
     return { board: name, entries: leaderboard.getBoard(name, { limit }), boards: leaderboard.listBoards() };
@@ -340,10 +343,10 @@ export async function startServer({
     const { game } = rt, away = held(rt, ws?.key), ready = [...rt.ready, ...[...rt.rec.away.values()].filter((p) => p.slot >= 0 && !p.waits).map((p) => p.slot)]; // nobody waits for those
     const opts = game ? rt.plan.opts : rt === main ? {} : fixed(rt) ? rt.plan?.opts ?? {} : roomPlan(rt).opts;
     return {
-      t: 'lobby', humans: humans(rt), running: game !== null, match: rt.match, endless: game?.endless ?? false,
+      t: 'lobby', humans: humans(rt), running: game !== null, over: ended(rt), match: rt.match, endless: game?.endless ?? false,
       citadel: game?.citadel ?? false, march: game?.march !== undefined, stake: game?.stake ?? 0, daily: game?.daily ?? '', paused: rt.paused,
       drafted: game !== null && rt.plan.drafted === true, // this match, whatever the room's rules say of the next
-      out: game && game.phase !== 'over' && !rt.campaign ? game.teams.map((T) => !T.alive) : TEAMS.map((_, k) => shut(k, opts, game)),
+      out: ended(rt) ? TEAMS.map(() => false) : game && game.phase !== 'over' && !rt.campaign ? game.teams.map((T) => !T.alive) : TEAMS.map((_, k) => shut(k, opts, game)),
       ...(rt.expedition && game && { expedition: { ...rt.expedition, ready, away } }),
       away, room: rt.code, heroChoices: Object.fromEntries(rt.heroChoices), ...(rt !== main && { info: roomView(rt, ws) }),
       ...(ws && waiting(rt) && { seat: ws.slot }), // the seat they wait in; -1 for none
@@ -921,7 +924,7 @@ export async function startServer({
     if (ws.slot >= 0 && !waiting(ws.rt)) return deny(ws, 'seated');
     if (back && !back.startsWith(boot)) return deny(ws, 'restarted');
     if (request.code !== undefined && formatRoomCode(request.code) !== ws.rt.code && !enterRoom(ws, request)) return;
-    const rt = ws.rt, game = rt.game;
+    const rt = ws.rt, game = ended(rt) && !back ? null : rt.game;
     if (rt.draft) return deny(ws, 'draft'); // a newcomer watches, and gets a seat when the match starts
     key = rt === main ? (typeof key === 'string' ? key.slice(0, 64) : '') : ws.key; // in a room, the key it was let in with
     const kept = back && game ? rt.rec.away.get(key)?.slot ?? -1 : -1; // the next mission may have moved it to another team
@@ -1142,6 +1145,7 @@ export async function startServer({
       }
       return tellRoom(rt); // the Waystation, or the end of the run
     }
+    if (rt === main) tellRoom(rt); // whoever is at hero select may start the next one
     const scenario = SCENARIO_IDS.includes(rt.scenarioId) ? rt.scenarioId : null;
     // A Daily Run under house rules (more Scrap, easier bots, fewer teams, no rivals, a longer day, another map) is not the day's match, and is not ranked.
     const house = HOUSE_RULES.some((k) => Object.hasOwn(rt.plan?.opts.mutators ?? {}, k)) || teamsIn(rt.plan.opts, game) < TEAMS.length || game.map !== MUTATOR_DEFAULTS.map;

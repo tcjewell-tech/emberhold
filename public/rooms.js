@@ -3,8 +3,8 @@
 
 export const MUTATOR_DEFAULTS = Object.freeze({
   teams: 3,
-  startScrap: 60,
-  dayLength: 50,
+  startScrap: null, // not chosen: the match sets it, by its Stake
+  dayLength: null,
   pvp: true,
   botDifficulty: 'standard',
   map: 'glacier',
@@ -189,7 +189,7 @@ export function summarizeRoom(room) {
     public: room.public,
     locked: !!room.passcode,
     status: room.status,
-    players: room.members.size,
+    players: headcount(room),
     maxPlayers: capacity(room.mutators),
     createdAt: room.createdAt,
     lastActiveAt: room.lastActiveAt,
