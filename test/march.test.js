@@ -244,3 +244,36 @@ test('every burst a March adds has a sound', async () => {
   assert.ok(kinds.length >= 3);
   for (const kind of kinds) assert.match(client.match(/const FX_SOUND = \{([^}]+)\}/)[1], new RegExp(`\\b${kind}: '`));
 });
+
+test('an escort\'s Ash walk into the ring by themselves and stop the haul, on every map', () => {
+  for (const map of S.MAP_IDS) {
+    const g = march({ citadel: true, map });
+    S.startNight(g);
+    dawn(g);
+    run(g, MARCH.ash.at - 1);
+    gather(g, AMBER, 1);
+    g.heroes[0].godmode = true;
+    let held = false;
+    for (let n = 0; n < 60 * 15 && !held; n++) { S.step(g, {}, DT); held = g.march.haul === -1; }
+    assert.ok(held && g.phase === 'day', map);
+  }
+});
+
+test('a Scrap drop keeps its distance from the Cradle, not from the cold Hearthstones', () => {
+  let drops = 0, byStone = 0;
+  for (let seed = 1; seed <= 40; seed++) {
+    const g = S.createGame(seed, { march: true });
+    g.wrecks = [];
+    g.timer = 1e9;
+    for (let n = 0; n < 4; n++) {
+      g.dropTimer = 0;
+      S.step(g, {}, DT);
+    }
+    for (const w of g.wrecks) {
+      drops++;
+      assert.ok(Math.hypot(w.x - g.march.x, w.y - g.march.y) >= S.SCRAP_DROP.minEmberDist, `seed ${seed}`);
+      byStone += S.TEAMS.some((T) => Math.hypot(w.x - T.x, w.y - T.y) < S.SCRAP_DROP.minEmberDist);
+    }
+  }
+  assert.ok(drops > 100 && byStone > 0);
+});

@@ -2745,19 +2745,21 @@ function updateEnemy(s, e, dt) {
 
   const prey = objective ? null : pickPrey(s, e), radius = enemyRadius(e);
   const taunted = e.tauntTtl > 0 && prey?.i === e.taunt;
+  // By day nothing can hurt a March's Cradle. The Ash are there to hold its ring, and shoot at the heroes as they walk in.
+  const contesting = s.march?.locked === false && !e.escort, short = contesting && emberD > MARCH.ring * 0.8;
   if (def.range) {
     const target = taunted || lure(prey) || prey?.kind === 'cradle' ? (dist2(e.x, e.y, prey.x, prey.y) < def.range ** 2 ? prey : null) :
       nearest(s.heroes, e.x, e.y, def.range, (h) => h.alive && visible(s, e, h, def.range)) ||
       nearest(s.structs, e.x, e.y, def.range, (st) => (st.type === 'turret' || st.type === 'mortar') && visible(s, e, st, def.range)) ||
-      (emberD < def.range + EMBER_R && visible(s, e, em, def.range + EMBER_R) ? em : null);
+      (!contesting && emberD < def.range + EMBER_R && visible(s, e, em, def.range + EMBER_R) ? em : null);
     if (target) {
       strike(() => {
         if (target.kind === 'cradle') return campaignHurtCradle(s, dmg);
         const sh = shoot(s, e.x, e.y, Math.atan2(target.y - e.y, target.x - e.x), 420, def.range + 80, dmg, -1, -1);
         if (elite?.chill) sh.chill = elite.chill;
       });
-      return;
-    }
+      if (!short) return;
+    } else if (contesting && !short) return;
   } else if (prey && dist2(e.x, e.y, prey.x, prey.y) < (radius + (prey.kind === 'cradle' ? EMBER_R : HERO_R) + 8) ** 2) { // a cradle may stand on an Ember, which keeps foes off its middle
     strike(() => {
       if (lure(prey)) return hitZone(s, prey, dmg);
@@ -3522,7 +3524,11 @@ function dropScrap(s) {
     const x = ARENA.x + Math.cos(a) * r, y = ARENA.y + Math.sin(a) * r;
     if (pillar(s, x, y) || blocks(structAt(s, cellOf(x), cellOf(y)))) continue;
     let nearest = Infinity;
-    for (const T of s.teams) if (T.alive) nearest = Math.min(nearest, dist2(x, y, T.ember.x, T.ember.y));
+    s.teams.forEach((T, k) => {
+      if (!T.alive) return;
+      const em = emberOf(s, k);
+      nearest = Math.min(nearest, dist2(x, y, em.x, em.y));
+    });
     if (nearest < D.minEmberDist ** 2) continue;
     const scale = clamp((Math.sqrt(nearest) - D.minEmberDist) / (ARENA.r - D.minEmberDist), 0, 1);
     const scrap = Math.round(D.minScrap + scale * (D.maxScrap - D.minScrap));
