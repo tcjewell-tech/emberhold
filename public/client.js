@@ -2428,6 +2428,7 @@ function showCodex(open) {
       ...head,
       bar(t.loreCount / t.loreTotal),
       el('b', 'num', `${t.loreCount} / ${t.loreTotal} Lore Collected · ${Math.round((t.loreCount / t.loreTotal) * 100)}%`),
+      el('p', 'note', 'Entries count outside the campaign, which keeps its own Salvage Record.'),
       row('row', shelf('all', 'All', t.lore), ...LORE_CATEGORIES.map((id) => shelf(id, LORE_CATEGORY_LABELS[id], t.lore.filter((e) => e.category === id)))),
       row('loreGrid', ...t.lore.filter((e) => loreTab === 'all' || e.category === loreTab).map(loreCard)),
     );
