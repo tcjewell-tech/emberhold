@@ -42,11 +42,11 @@ Only the picture is predicted, never an outcome. Damage, kills, healing and Scra
 - `follow` walks with `moveHero` and the predicted hero position, so Sprint, `tempo`, `haste`, Triage and ice match. `cast` runs `dash` and `vanguardLunge`.
 
 ## Connections and abuse limits
-- A client makes a `key`; showing it again takes its seat back. One key holds one seat: a second connection that sits down with it puts the first one out.
+- A client makes a `key`; showing it again takes its seat back. One key holds one seat: a second connection that sits down with it puts the first one out. Every way into a seat goes through `sit`, which sees to that.
 - **The next page.** A page in a room leaves its seat behind (`storeSeat`) for a reload, Back and Forward, or the tab opened again, and the next page asks for it as after a dropped line. It is written only on `pagehide` and taken out as it is read. Never write it while the page lives: a second tab would find the key and push the first out. A browser that crashes, or a phone that kills the tab, leaves nothing.
 - A server restart ends every match and run. Nothing is kept on the server, so the client can only say so (`MATCH_GONE`).
 - Each match has a name (`rt.match`). A client sends the one it had (`matchId`) with the `join` after a dropped line. If that match is gone, the server answers `denied` with `restarted` or `ended` and starts nothing, and the client shows the reason (`MATCH_GONE`) at hero select.
-- Wrong passcodes and unknown room codes are limited per room and address, not per connection, so reconnecting does not reset the count.
+- Wrong passcodes and unknown room codes are limited per room and address, not per connection, so reconnecting does not reset the count. A join with no passcode only asks whether the room is locked, and is not counted.
 - `addrOf(req)`: with `trustProxy` (Render) use only `cf-connecting-ip`, which the edge always writes itself. Read no other header: a client can write `true-client-ip` or the head of `x-forwarded-for`. **`trustProxy` must stay off on a server reached directly.**
 - DNS rebinding: page and WebSocket are refused unless Host is an IP, `localhost` or `ownHost`. `anyHost` (Render, `--any-host`) lifts that.
 - `tick` runs each room in a `try`: a room that throws ends alone.
@@ -57,7 +57,9 @@ Only the picture is predicted, never an outcome. Damage, kills, healing and Scra
 - `MAIN` is hostless; a client that never names a room plays as before. A room's match starts on the first human and is dropped a while after the last leaves; a leaver's hero goes to a bot.
 - A room view never holds the passcode or anyone's key.
 - Mutators apply from the next match. `diffMutators` sends `createGame` only what differs from `MUTATOR_DEFAULTS`, so a Stake still sets day length.
-- If the host cuts `teams` below a taken seat, `begin` unseats that player. A leaver re-counts the rematch vote, or the rest wait forever. The host's crown passes on when the host leaves, and comes back (`rt.crown`) to one whose line dropped if they return within `grace`. An empty room is dropped at once when its last member left on purpose, and after `grace` when the line dropped.
+- If the host cuts `teams` below a taken seat, `begin` unseats that player. A leaver re-counts the rematch vote, or the rest wait forever. The host's crown passes on when the host leaves.
+- **A dropped player's place** (`rec.away`, `hold`): seat, room for one more and crown are kept until one deadline, `grace` after the drop, whoever else comes or goes. Newcomers get `taken` or `full`. It ends early when they sit down, leave on purpose, or the host uses Kick (`release`). The lobby's `away` names the seats kept for others. MAIN keeps none: there a reload is a new key, which would be shut out of its own seat. For the same reason a page closed (1001) before a match seated it keeps none.
+- **An empty room** goes at once when its last member left on purpose and nobody is away. Otherwise it goes at one deadline (`linger`), which only sitting down clears: a visitor who never sits neither moves it nor ends the room early.
 - On `roomJoined`, `leftRoom` and `kicked` the client resets its timeline, every predictor, `trophySnap` and `dropBorn`, since the new room's `n` is unrelated.
 - A reconnect starts in `MAIN`, so the client names its old room: `matchRoom` in `join` when it held a seat, `was` in `joinRoom` when it had not picked one. `roomPass` is kept in memory only.
 - A room with Draft on (`draft.js`): `join` only takes a seat until the host sends `startDraft`, so such a client has no slot and learns its seat from the lobby's `seat`. `play` (not `begin`) starts every next match, so a rematch drafts again. A seated member is found again by their key; anyone else who enters mid-draft is seated when the match starts. The draft's chance comes from the match's seed, on its own stream.
@@ -67,7 +69,7 @@ Only the picture is predicted, never an outcome. Damage, kills, healing and Scra
 - The run lives in `rt.expedition`, and `lobby` carries it with the slots that are `ready`. The Waystation is the time between two matches: the last stage's match stays in `phase` over until all are ready.
 - All stages of a run share one `rt.match`, so a dropped line finds its seat whichever stage the run has reached.
 - `expeditionActionError` is the one judge of an order, on the server and for the buttons. Orders have their own limit for each heartbeat, because each that works is told to the whole room.
-- Whoever leaves must be counted out (`resolveReady`), or the rest wait for ever. One whose line dropped at the Waystation before they were ready is still waited for (`rt.away`) until `grace` runs out. For one who is there and does nothing, the host has Kick.
+- Whoever leaves must be counted out (`resolveReady`), or the rest wait for ever. One whose line dropped at the Waystation before they were ready is still waited for (`waits` of their place) until `grace` after their first drop there (`rt.waits`), however often the line comes and goes. The host has Kick for them, and for one who is there and does nothing.
 - A run's week comes from the server's clock. The client's own clock only names the board its sheet asks for. `saveBoard` drops boards older than five weeks.
 
 ## Solo pause

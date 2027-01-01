@@ -1489,6 +1489,118 @@ test('one key holds one seat: a second connection with it takes the first one\'s
   await b.close();
 });
 
+test('a draft\'s end gives no second seat to a key that has one', async (t) => {
+  const { port } = await withServer(t);
+  const a = await connect(port), b = await connect(port);
+  a.send({ t: 'createRoom', key: 'k', mutators: { draftPick: true, teams: 1, maxPlayers: 1 } });
+  const { code } = (await a.next(isRoomJoined)).room;
+  a.send({ t: 'join', slot: 0 });
+  await a.first((m) => m.seat === 0, 'the seat');
+  b.send({ t: 'joinRoom', code, key: 'k' });
+  await b.next(isRoomJoined);
+  a.send({ t: 'startDraft' });
+  await a.first((m) => m.t === 'draft' && m.view, 'the draft');
+  a.send({ t: 'draft', action: 'vote', map: 0 });
+  await a.first((m) => m.t === 'draft' && m.view?.turn?.slot === 0, 'the pick');
+  a.send({ t: 'draft', action: 'lock', kind: 'anvil' });
+  const { humans } = await b.first(isState, 'the match');
+  assert.deepEqual([humans.filter(Boolean).length, b.inbox.some(isJoined)], [1, false]);
+  await Promise.all([a.close(), b.close()]);
+});
+
+test('a second connection that starts the next mission with the host\'s key takes over the host\'s seat', async (t) => {
+  const { port } = await withServer(t);
+  const a = await connect(port), b = await connect(port), launch = { t: 'startCampaign', key: 'k', missionId: 'p1_cradle', difficulty: 'keeper', maxPlayers: 2 };
+  a.send(launch);
+  const { code } = (await a.next(isRoomJoined)).room, gone = new Promise((resolve) => a.ws.addEventListener('close', resolve));
+  b.send({ t: 'joinRoom', code, key: 'k' });
+  await b.next(isRoomJoined);
+  b.send(launch);
+  await b.next(isJoined);
+  assert.equal((await b.next(isState)).humans.filter(Boolean).length, 1);
+  await gone;
+  await b.close();
+});
+
+test('a dropped player\'s seat goes along to the next mission, and the room lists them so that the host can let them go', async (t) => {
+  const { port } = await withServer(t);
+  const host = await connect(port), guest = await connect(port), launch = { t: 'startCampaign', key: 'h', difficulty: 'keeper', maxPlayers: 2 };
+  host.send({ ...launch, missionId: 'p1_cradle' });
+  const { code } = (await host.next(isRoomJoined)).room, { slot } = await host.first(isJoined);
+  const { match } = await host.first((m) => isLobby(m) && m.room === code && m.match), first = slot - slot % TEAM_SIZE, at = first + (slot + 1) % TEAM_SIZE;
+  guest.send({ t: 'join', slot: at, code, key: 'g', playerName: 'Ash' });
+  await guest.next(isJoined);
+  const drop = host.next((m) => isLobby(m) && m.away.length, 'the drop');
+  await guest.close();
+  const { info } = await drop;
+  assert.deepEqual(info.members.map((m) => [m.playerName, m.slot]), [['Player', slot], ['Ash (away)', at]]);
+  host.send({ ...launch, missionId: 'c01_landfall' });
+  const moved = (await host.next(isJoined)).slot;
+  assert.notEqual(Math.floor(moved / TEAM_SIZE), Math.floor(slot / TEAM_SIZE), 'a hold of another team');
+  const back = await connect(port);
+  back.send({ t: 'join', slot: at, code, key: 'g', match });
+  assert.equal((await back.next((m) => isJoined(m) || isDenied(m))).slot, moved - moved % TEAM_SIZE + at % TEAM_SIZE);
+
+  const again = host.next((m) => isLobby(m) && m.away.length, 'the second drop');
+  await back.close();
+  const { id } = (await again).info.members.at(-1), gone = host.next((m) => isLobby(m) && !m.away.length, 'the place let go');
+  host.send({ t: 'kick', targetId: id });
+  assert.equal((await gone).info.members.length, 1);
+  await host.close();
+});
+
+test('visitors who never sit down cannot keep an empty match going', async (t) => {
+  const { port } = await withServer(t, { grace: 1 });
+  const a = await connect(port);
+  a.send({ t: 'createRoom', key: 'a' });
+  const { code } = (await a.next(isRoomJoined)).room;
+  a.send({ t: 'join', slot: 0 });
+  await a.next(isJoined);
+  await a.close();
+  let running = true;
+  for (const end = Date.now() + 10_000; running && Date.now() < end;) { // one after another, each gone well inside the grace
+    const v = await connect(port);
+    v.send({ t: 'joinRoom', code, key: 'v' });
+    running = (await v.next((m) => isDenied(m) || (isLobby(m) && m.room === code), 'the room')).running === true;
+    await v.close();
+  }
+  assert.equal(running, false);
+});
+
+test('a page closed before it took a seat keeps no place: its key went with it', async (t) => {
+  const { port } = await withServer(t);
+  const host = await connect(port);
+  host.send({ t: 'createRoom', key: 'h', mutators: { maxPlayers: 2 } });
+  const { code } = (await host.next(isRoomJoined)).room;
+  const filled = (n) => host.next((m) => isLobby(m) && m.info.players === n, `${n} in the room`);
+  const page = new WS(`ws://127.0.0.1:${port}`);
+  await new Promise((resolve) => page.on('open', resolve));
+  let told = filled(2);
+  page.send(JSON.stringify({ t: 'joinRoom', code, key: 'old' }));
+  await told;
+  told = filled(1);
+  page.close(1001); // as a browser does on a reload
+  await told;
+  const reloaded = await connect(port);
+  reloaded.send({ t: 'joinRoom', code, key: 'new' });
+  await reloaded.next(isRoomJoined);
+  await Promise.all([host.close(), reloaded.close()]);
+});
+
+test('asking a locked room in without a passcode is not a wrong guess', async (t) => {
+  const { port } = await withServer(t);
+  const a = await connect(port), b = await connect(port);
+  a.send({ t: 'createRoom', key: 'a', passcode: 'secret' });
+  const { code } = (await a.next(isRoomJoined)).room, ask = { t: 'joinRoom', key: 'b', code };
+  for (const passcode of ['', undefined, '', undefined, '', 'wrong', 'wrong', 'wrong', 'wrong']) {
+    b.send({ ...ask, passcode });
+    assert.equal((await b.next(isDenied)).why, 'passcode');
+  }
+  b.send({ ...ask, passcode: 'secret' });
+  await b.next(isRoomJoined);
+  await Promise.all([a.close(), b.close()]);
+});
+
 test('a room of one stands still while its player is away, and is theirs again with the same key', async (t) => {
   const { port } = await withServer(t, { grace: 5 });
   const a = await connect(port);

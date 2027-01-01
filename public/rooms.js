@@ -178,6 +178,8 @@ function matchesPasscode(expected, candidate) {
 
 const seatCount = mutators => mutators.teams * TEAM_SIZE;
 const capacity = mutators => Math.min(mutators.maxPlayers, seatCount(mutators));
+// Places taken: the members, and those whose line dropped and who may be back.
+const headcount = room => new Set([...room.members.keys(), ...room.away.keys()]).size;
 
 /** Public, detached data only. Even gameRef may contain connection secrets. */
 export function summarizeRoom(room) {
@@ -302,6 +304,7 @@ export function createRoomManager({
       lastActiveAt: now,
       mutators: sanitizeMutators(own(opts, 'mutators')),
       members: new Map(), // key -> { playerName, slot }
+      away: new Map(), // key -> the place kept for a member whose line dropped. The server fills and empties it
       seats: new Map(),
       heroChoices: new Map(),
       rematchVotes: new Set(),
@@ -336,7 +339,7 @@ export function createRoomManager({
       return { ok: false, error: 'passcode' };
     }
     const existing = room.members.get(key);
-    if (!existing && room.members.size >= capacity(room.mutators)) return { ok: false, error: 'full' };
+    if (!existing && !room.away.has(key) && headcount(room) >= capacity(room.mutators)) return { ok: false, error: 'full' };
     const playerName = label(own(request, 'playerName'), 24) || existing?.playerName || 'Player';
     const slot = existing?.slot ?? null;
     room.members.set(key, { playerName, slot });
@@ -413,7 +416,7 @@ export function createRoomManager({
     const room = getRoom(code);
     if (!room || !key || room.hostKey !== key || !isRecord(patch)) return false;
     const mutators = patchedMutators(room.mutators, own(patch, 'mutators') ?? patch);
-    if (room.members.size > capacity(mutators)) return false;
+    if (headcount(room) > capacity(mutators)) return false;
     for (const slot of room.seats.keys()) if (slot >= seatCount(mutators)) return false;
     const passcode = own(patch, 'passcode');
     if (passcode !== undefined && (typeof passcode !== 'string' || passcode.length > MAX_PASSCODE)) return false;

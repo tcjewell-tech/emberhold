@@ -169,7 +169,7 @@ export function createExpeditionCamp({ container, unlocks, art, callbacks }) {
       row.append(art.portrait(kit.kind, 0, 0, kit.aspect), el('b', '', HEROES[kit.kind].name), el('span', '', names[i] || 'Bot'), relics);
       if (ready) {
         const state = el('div', 'expRow');
-        if (view.host && names[i] && i !== view.slot && !run.away?.includes(i)) state.append(btn('Kick', () => callbacks.onKick(i), 'kick'));
+        if (view.host && names[i] && i !== view.slot) state.append(btn('Kick', () => callbacks.onKick(i), 'kick'));
         state.append(el('em', !names[i] || ready.includes(i) ? 'good' : '', !names[i] || ready.includes(i) ? 'Ready' : 'Not ready'));
         row.append(state);
       }
