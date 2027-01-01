@@ -181,9 +181,10 @@ Keeper who rises from the fire leaves the mantle to go on walking.
 - Keepers can agree to **call the dusk**, banking the fire so night comes early. A Keeper
   alone at the Ember can hold the fire's breath and stop a vigil entirely (the solo pause);
   two Keepers cannot agree to.
-- A Keeper's deeds are written in **the Codex**, forty of them, and the Codex gives ranks:
+- A Keeper's deeds are written in **the Codex**, forty of them in Book I, and the Codex gives ranks:
   **Spark**, **Kindled**, **Ember Guard**, **Siegebreaker**, **Eclipse Walker**, **Warden of
-  Ash**, **Grand Emberlord**.
+  Ash**, **Grand Emberlord**. (The game has grown to 124 trophies and thirteen ranks, the last of
+  them **Hearthstar Sovereign**. In Book I's pages it stays forty and seven.)
 
 ## 7. The Embers
 
