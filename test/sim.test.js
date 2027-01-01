@@ -778,6 +778,9 @@ test('a snapshot is JSON for the client, with a count in place of the spawn queu
   assert.equal(snap.spawn, undefined);
   assert.equal(snap.pending, g.spawn.length);
   assert.ok(snap.pending > 0);
+  const sentry = S.addStruct(g, 'turret', 0, 30, 30);
+  sentry.ttl = 1e-13; // a Sentry's last tick, by the sum's rounding
+  assert.ok(JSON.parse(S.snapshot(g)).structs.find((st) => st.id === sentry.id).ttl > 0, 'not 0: that is a Turret which stays, and links');
   assert.ok(!S.snapshot(Object.assign(g, { onlyEclipse: 'volatile' })).includes('onlyEclipse'), 'what the balance harness sets on a match is not sent either');
 });
 

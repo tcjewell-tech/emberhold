@@ -34,7 +34,8 @@ leaves hands their hero to a bot.
 - **The Codex.** A Keeper's deeds are written in the Codex, forty of them, and the Codex gives
   ranks.
   *In play:* the trophies, kept on that computer and checked nowhere else. Trophies (top right, or
-  U) opens the Codex. Only what your own hero does while you are in its seat counts.
+  U) opens the Codex. Only what your own hero does while you are in its seat counts; trophies for
+  your team count what your teammates do too.
 
 ## The ranks
 

@@ -23,7 +23,7 @@ A story mode over the same sim: 23 main missions in two books (Book I: `p1` to `
 - `bots.js`: `campaignBotDirective`. A player's ping comes before the mission's call.
 - `server.js`: the messages below. A campaign room's rules are fixed.
 - `rooms.js`: the room's `campaign` tag and the profile's `campaign` block.
-- `achievements.js`: progress comes through `recordExternal('campaign_progress', store.progress())`. A campaign match gives no win, Stake or night trophy, no lore fragments and no Chronicles entries.
+- `achievements.js`: progress comes through `recordExternal('campaign_progress', store.progress())`. A campaign match gives no win, Stake or "reach night N" trophy, no lore fragments and no Chronicles entries.
 - `client.js`: nothing is predicted during a cutscene.
 
 ## Messages

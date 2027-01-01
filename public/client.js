@@ -2299,7 +2299,7 @@ function countMissed({ match, slot: at, s, drafted, weekly, outcome }) {
   trophies.resetRun(); // the next match is another run, even one that is further on by now than this one ever was
   recordRun(s, at);
   if (s.daily) keepDaily(s);
-  badge(gains ? 'Won while you were away: the mission is in your save' : 'Your last match ended while you were away: counted', 12000);
+  badge(gains ? 'Won while you were away: the mission is in your save' : 'Counted: the match that ended while you were away', 12000);
 }
 /** Another match, or none: nothing of the last one is compared with what comes next. */
 function newRun() {

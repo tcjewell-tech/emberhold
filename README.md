@@ -682,9 +682,10 @@ you joined, and nothing while the connection is down. Trophies for your team ("B
 that ...", or structures of your team standing) also count what your teammates do while you are in the
 match. Works of your team that already stand when you take your seat count too, and a night trophy still comes if your line dropped as that night fell and you return to your seat. A win counts if you
 held your seat from day 1 or saw a night fall from it, and it still does after a dropped line or a reload.
+Duelist and Called It need the seat from day 1.
 Official Challenges give trophies, but a win in Hollow Eclipse clears no Stake and gives neither Stake Climber
 nor Unscathed Hearth: inside, it is a Citadel match. In a mission, what the story itself raises, captures or
-bursts counts for nobody. A Challenge a player made gives none, and neither does the sandbox.
+bursts counts for nobody, and a won mission gives no trophy for winning a match, for a Stake or for reaching a night. A Challenge a player made gives none, and neither does the sandbox.
 
 ### Lore Fragments and the Chronicles
 

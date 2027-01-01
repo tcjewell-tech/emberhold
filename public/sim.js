@@ -540,7 +540,7 @@ export function snapshot(s) {
     })),
     structs: s.structs.map((st) => ({
       id: st.id, type: st.type, team: st.team, cx: st.cx, cy: st.cy, x: st.x, y: st.y, hp: r2(st.hp), max: r2(st.max),
-      cd: r2(st.cd), aim: r2(st.aim), ttl: r2(st.ttl), wait: r2(st.wait), cost: st.cost, placedAt: r2(st.placedAt), tier: st.tier, temper: st.temper > 0 ? r2(st.temper) : undefined, linked: st.linked, by: st.by,
+      cd: r2(st.cd), aim: r2(st.aim), ttl: st.ttl > 0 ? Math.max(0.01, r2(st.ttl)) : st.ttl /* a Sentry's last tick is not 0, which means a lasting work */, wait: r2(st.wait), cost: st.cost, placedAt: r2(st.placedAt), tier: st.tier, temper: st.temper > 0 ? r2(st.temper) : undefined, linked: st.linked, by: st.by,
     })),
     wrecks: s.wrecks.map((w) => ({ id: w.id, x: r2(w.x), y: r2(w.y), scrap: w.scrap, ...(w.drop && { drop: true }) })),
     pickups: s.pickups.map((p) => ({ id: p.id, kind: p.kind, x: r2(p.x), y: r2(p.y), ttl: r2(p.ttl) })),

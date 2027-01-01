@@ -22,7 +22,7 @@ paths:
 - A count that other tabs brought to its target opens its trophy when the save adds them up, so the store tells the page through `onPooled`.
 - A night is survived when the day follows, or when the match ends in the step of that dawn (a March, an Expedition's stage, Hollow Eclipse): the only sign of the second is `timer`, nothing at night and wound up by `startDay`.
 - Things earned outside a match come through `recordExternal`.
-- A campaign match gives no win, Stake or night trophy. See `campaign.md`.
+- A campaign match gives no win, Stake or "reach night N" trophy (living to dawn counts). See `campaign.md`.
 - A mission's script raises works, and draws the bursts of a Core, a Boss or Ember Unity for show. None of that is a player's: `observe` leaves out works with no `by`, and a script that upgrades a piece must clear its `by`.
 - A made challenge and the sandbox give nothing at all: `observe` returns early for them. A trophy recorded from outside a match needs its own check (`blueprint_stamp`).
 - `scenarioGolds` counts Gold runs, repeats too. The Gold trophies read `goldScenarios`, the list of which challenges, which `client.js` sends whole each time so older Golds count.
