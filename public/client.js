@@ -9,7 +9,7 @@ import { createSound, panFromWorld } from './sound.js';
 import { createTouch } from './touch.js';
 import { botInput, nextPiece } from './bots.js';
 import { ACHIEVEMENTS, ACHIEVEMENT_CATEGORIES, CATEGORY_LABELS, LORE_CATEGORIES, LORE_CATEGORY_LABELS, STAKE_THRESHOLDS, unlockedStakes, selectedTitle, createAchievementStore } from './achievements.js';
-import { createGamepad, createMenuNavigator } from './gamepad.js';
+import { createGamepad, menuStep } from './gamepad.js';
 import { createRunTelemetry } from './telemetry.js';
 import { buildMatchInsights } from './analytics.js';
 import { PING_WHEEL, BUILD_WHEEL, sliceById, sliceFromVector, createPingTracker, createKillFeed } from './pings.js';
@@ -115,7 +115,7 @@ let room = null, heroChoices = {}, rosterSlot = 0, roomAsked = false, tutorialSh
 const campaignStore = createCampaignStore(localStorage);
 let campHeard = null, campOutcome = null, campGains = null, hornAsked = '', campAsked = false, hubNext = false, filmFor = null, packs = null, sceneCam = null;
 let padScores = false; // the scores sheet is held open by a controller's button
-const menuNav = createMenuNavigator({ count: 0, cols: 1 }); // a controller's D-pad through the open sheet's buttons
+let menuAt = -1, menuSheet = null; // where a controller's D-pad stands among the open sheet's buttons
 let qAt = -1e9, rAt = -1e9, qSeq = 0, rSeq = 0; // when we last showed our own Q and R ahead of the server (ms), and the inputs that carried them
 let sprintAt = -1e9, sprintSeq = 0; // and our own Sprint, the same way
 const fresh = (at) => performance.now() - at < 1000; // still waiting for the server's word on it (a second at most, if the line has died)
@@ -1594,7 +1594,15 @@ function pickBuild(type) {
 const SHEETS = ['lbSheet', 'bpSheet', 'scenarioSheet', 'campaignHub', 'expeditionSheet']; // the sheets the new menus open in, over everything but the corner
 const modalOpen = () => !$('achievements').hidden || !$('settings').hidden || !$('help').hidden || !$('expeditionCamp').hidden || SHEETS.some((id) => !$(id).hidden) || !$('draftSheet').hidden;
 /** The sheet a controller's D-pad walks through: the one on top. */
-const openSheet = () => [...SHEETS, 'help', 'achievements', 'settings', 'expeditionCamp', 'draftSheet'].map($).find((n) => !n.hidden) ?? null; // the draft last: the others open over it
+const openSheet = () => [...SHEETS, 'help', 'achievements', 'settings', 'expeditionCamp', 'draftSheet', 'campaignDebrief', 'end', 'pauseOverlay', ...(slot < 0 ? ['theater', 'select'] : [])].map($).find((n) => !n.hidden) ?? null; // the draft after the sheets that open over it, hero select under everything
+// A sheet that opens takes the focus, so Tab starts inside it and not in the page behind. The sheet itself takes it, not a button: a key still held from play must not press one.
+const sheetOpened = new MutationObserver((list) => {
+  for (const { target } of list) if (!target.hidden && !target.contains(document.activeElement)) target.firstElementChild.focus({ preventScroll: true });
+});
+for (const sheet of document.querySelectorAll('section.overlay:not(#select)')) {
+  sheet.firstElementChild.tabIndex = -1;
+  sheetOpened.observe(sheet, { attributes: true, attributeFilter: ['hidden'] });
+}
 /** Escape, and a controller's B: close whatever sheet is open, which leaves build mode alone; with none open, stop stamping, or building. */
 function back() {
   if (wheel) return void closeWheel(true);
@@ -1635,6 +1643,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyP' && !e.repeat) return void togglePause();
   if (e.code === 'KeyN' && !e.repeat) return void skipDay();
   if (e.code === 'Tab') {
+    if (openSheet()) return; // the end, pause and debrief screens have buttons to walk, and no use for the scores
     e.preventDefault();
     if ($('scores').hidden && latest) $('scores').firstElementChild.replaceChildren(scoreTable(latest));
     $('scores').hidden = !latest;
@@ -1721,7 +1730,10 @@ canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 function padPress(gp, padReroll = false) {
   if ($('film').open) return void ((gp.confirm || gp.back || gp.pause) && $('film').close()); // A, B or Start skips a film
   const draftOpen = slot >= 0 && !modalOpen() && !$('draft').hidden;
-  if (modalOpen()) return void padMenu(gp); // the D-pad walks the open sheet's buttons, A presses, B closes
+  if (openSheet()) { // the D-pad walks the open sheet's buttons, A presses, B closes
+    if (gp.pause && !modalOpen()) togglePause(); // Start lifts the pause it made
+    return void padMenu(gp);
+  }
   if (gp.cancel) return void (draftOpen ? toggleDraft() : back()); // B
   if (slot < 0) return; // as for the keys: nothing happens before a hero is chosen
   if (gp.pause) togglePause(); // Start
@@ -2006,7 +2018,7 @@ function showHelp(open) {
     ),
     el('h3', '', 'Gamepad'),
     line('Left stick', 'moves, the right stick aims, the right trigger fires and X scavenges. The bumpers are Q and R, Start pauses, Back or Y is the Relic tray. While the Relic tray is open, D-pad left and right pick a card, A takes it, X rerolls and B hides it. D-pad up starts building, left and right change the piece, A builds or upgrades the cell ahead of your hero, D-pad down removes it, B stops.'),
-    line('L3 or the left trigger', 'sprints. Hold R3 and point the right stick for the ping wheel; let go to call. In build mode the same R3 hold opens the build wheel. The Guide button holds the scores open, and LT with D-pad up opens the blueprints (or stamps the one chosen). In a menu sheet the D-pad moves between its buttons, A presses one and B closes the sheet.'),
+    line('L3 or the left trigger', 'sprints. Hold R3 and point the right stick for the ping wheel; let go to call. In build mode the same R3 hold opens the build wheel. The Guide button holds the scores open, and LT with D-pad up opens the blueprints (or stamps the one chosen). On hero select and in a menu sheet the D-pad moves between the buttons (left and right move a slider), A presses one and B closes the sheet.'),
   );
 }
 $('helpOpen').onclick = () => showHelp(true);
@@ -2495,15 +2507,23 @@ function theaterKey(e) {
   theaterView();
 }
 
-/** A controller in an open sheet: the D-pad walks its buttons and fields, A presses, B closes it. */
+/** A controller in an open sheet: the D-pad walks its buttons and fields (left and right move a slider), A presses, B closes it. */
 function padMenu(gp) {
   if (gp.back || gp.cancel) return void back();
-  const sheet = openSheet(), items = sheet ? [...sheet.querySelectorAll('button:not([disabled]), input, select')].filter((n) => n.offsetParent !== null) : [];
-  if (!items.length) return;
-  menuNav.resize(items.length, 1);
-  const r = menuNav.apply(gp);
-  if (gp.navX || gp.navY || r.confirm) items[r.index]?.focus(); // only when the pad moves or presses: an idle one must not pull focus out of a field being typed in
-  if (r.confirm) items[r.index]?.click();
+  const sheet = openSheet(), items = sheet ? [...sheet.querySelectorAll('button, input, select')].filter((n) => !n.disabled && n.offsetParent !== null) : [];
+  if (!items.length || !(gp.navX || gp.navY || gp.confirm)) return; // an idle pad must not pull focus out of a field being typed in
+  const on = document.activeElement, at = items.indexOf(on);
+  if (gp.navX && at >= 0 && on.type === 'range') {
+    on[gp.navX > 0 ? 'stepUp' : 'stepDown']();
+    for (const type of ['input', 'change']) on.dispatchEvent(new Event(type, { bubbles: true }));
+    return;
+  }
+  if (at >= 0) menuAt = at;
+  else if (sheet !== menuSheet || on !== document.body) menuAt = -1; // a sheet just opened: start at its first button. Otherwise the button last pressed was redrawn: go on from its place
+  menuSheet = sheet;
+  if (gp.navX || gp.navY) menuAt = menuStep(items.map((n) => n.getBoundingClientRect()), menuAt, gp.navX, gp.navY);
+  if (gp.confirm && at >= 0) return void on.click();
+  items[clamp(menuAt, 0, items.length - 1)].focus({ focusVisible: true }); // A with nothing in focus only shows where it is: the press may have been meant for the match
 }
 
 const roomUI = createRoomLobbyUI({

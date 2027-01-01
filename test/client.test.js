@@ -346,7 +346,7 @@ test('a dropped line goes back to its room, typing is not playing, and the small
   assert.ok(client.includes('else myPicks = { ...myPicks, [i]: { kind, aspect } }') && client.includes('.filter(([i]) => !m.humans[i])'), 'a hero picked for the open match outlives its lobby messages');
   assert.ok(client.includes('if (!bpStamp) return false;'), 'a long press with nothing armed is left to touch.js as a build press');
   assert.ok(client.includes("const won = r.medal && r.medal !== 'none';"), 'no medal, no Medal sound');
-  assert.ok(client.includes('if (gp.navX || gp.navY || r.confirm) items[r.index]?.focus();'), 'an idle controller leaves the focus alone');
+  assert.ok(client.includes('!(gp.navX || gp.navY || gp.confirm)) return;'), 'an idle controller leaves the focus alone');
   assert.ok(client.includes('if (sig !== tutorialSig) tutorialUI.update(r);'), 'the tutorial panel is rewritten only when it changes');
   assert.ok(!client.includes('copyText'), 'hud.js does the copying and says how it went: the client does not copy a second time');
 });
@@ -371,7 +371,7 @@ test('blueprints, the Replay Theater and scenarios are wired and counted for the
 });
 
 test('a controller and a thumb reach the new pieces: Sprint, the ping wheel, scores, blueprints and sheets', () => {
-  for (const wired of ['if (gp.sprint) sprint()', 'if (gp.blueprint)', 'pad?.pingWheel', 'aimWheel(pad.pingVec.dx, pad.pingVec.dy)', 'pad?.scoreboard', 'menuNav.apply(gp)']) assert.ok(client.includes(wired), `the controller: ${wired}`);
+  for (const wired of ['if (gp.sprint) sprint()', 'if (gp.blueprint)', 'pad?.pingWheel', 'aimWheel(pad.pingVec.dx, pad.pingVec.dy)', 'pad?.scoreboard', 'menuStep(items']) assert.ok(client.includes(wired), `the controller: ${wired}`);
   for (const gesture of ['onPingStart:', 'onPingMove:', 'onPingEnd:', 'onBlueprintStamp:', 'onScoreboard:']) assert.ok(client.includes(gesture), `the touch layer: ${gesture}`);
 });
 

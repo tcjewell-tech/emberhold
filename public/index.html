@@ -215,6 +215,7 @@
   /* ---- overlays */
   .overlay { position: fixed; inset: 0; display: grid; place-items: center; background: var(--scrim); overflow: auto; padding: var(--s16); }
   .sheet { width: min(1120px, 100%); display: grid; gap: var(--s8); }
+  .sheet:focus { outline: none; } /* it takes the focus when it opens, so Tab starts inside it */
   .sheet.small { width: min(460px, 100%); }
   .sheet.medium { width: min(860px, 100%); }
   .sheet h1 { font-size: var(--l); line-height: 1.1; letter-spacing: 0.04em; color: var(--ember); text-shadow: var(--drop); }
