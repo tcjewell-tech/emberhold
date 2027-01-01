@@ -415,6 +415,7 @@ export function createAchievementStore(storage, onPooled = () => {}) {
       data = disk;
       base = { ...data.stats };
       pick = null;
+      run = newRun(); // this match's tally too, as reset does
       seats.clear();
       for (const id of keptLore) if (!data.stats.loreSeen.includes(id)) data.stats.loreSeen.push(id);
       for (const [id, ts] of foundAt) if (ts <= disk.resetAt) foundAt.delete(id);
@@ -783,9 +784,11 @@ export function createAchievementStore(storage, onPooled = () => {}) {
       const gone = cont ? (prev.enemies ?? []).filter((e) => BOSS_IDS.includes(e.type) && !(next.enemies ?? []).some((n) => n.id === e.id)) : [];
       const at = (f, e) => Math.hypot(f.x - e.x, f.y - e.y) <= f.r;
       const bossPops = fresh.filter((f) => f.kind === 'pop' && f.r >= BOSS_POP && f.tag !== 'mini'); // only a boss bursts that wide, and a Twin Moon's mini-Colossus
-      if (bossPops.length && (!story || run.bosses.length)) run.bossFell = true; // a script bursts as wide with no Boss about
+      // After a gap the burst may have come and gone. Outside a mission a whole Boss leaves the field only by falling; a mini or a Void Weaver's mirage is none.
+      const unseen = !story && cont && next.t - prev.t > 0.4 ? gone.filter((e) => !e.mini && e.mirage === undefined) : [];
+      if (unseen.length || bossPops.length && (!story || run.bosses.length)) run.bossFell = true; // a script bursts as wide with no Boss about
       // Which boss fell: one gone from the field with a boss-wide burst where it stood.
-      for (const e of gone) if (!e.mini && !run.fallen.includes(e.type) && bossPops.some((f) => at(f, e))) run.fallen.push(e.type);
+      for (const e of gone) if (!e.mini && !run.fallen.includes(e.type) && (unseen.includes(e) || bossPops.some((f) => at(f, e)))) run.fallen.push(e.type);
       // A whole night completed to dawn with our Ember alive. A match can end in the very step of its last dawn
       // (a March, an Expedition's stage, Hollow Eclipse), won or not: the day's clock, at nothing all night, is then wound up.
       const dawn = cont && prev.phase === 'night' && T.alive && (next.phase === 'day' || (next.phase === 'over' && !next.campaign && next.wave === prev.wave && !(prev.timer > 0) && next.timer > 0));

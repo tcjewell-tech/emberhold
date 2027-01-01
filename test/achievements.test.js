@@ -1010,6 +1010,25 @@ test('Leviathan Bane and Weaver Unwoven: that boss gone in a boss-wide burst whe
   assert.ok(!stale.dawn().includes('void_weaver_bane'), 'last night\'s fall does not count for this one');
 });
 
+test('a Boss that falls between two snapshots a second apart still counts, and a mini or a mirage that goes does not', () => {
+  const gone = (extra, gap = 1) => {
+    const p = play();
+    p.night();
+    p.step((s) => { boss(s, 'colossus'); Object.assign(s.enemies.at(-1), extra); });
+    p.step((s) => { s.enemies = []; s.t += gap; });
+    return p.dawn().includes('colossus_bane');
+  };
+  assert.deepEqual([gone({}), gone({ mini: true }), gone({ mirage: 0 }), gone({}, 0)], [true, false, false, false]);
+});
+
+test('a reset in another tab takes this match\'s tally too', () => {
+  const storage = memory(), p = play({ storage });
+  p.step((s, h) => h.relics.push('swiftstep', 'pierce'));
+  createAchievementStore(storage).reset();
+  p.step((s, h) => { h.stats.kills++; });
+  assert.ok(p.progress('relic_collector') < 2);
+});
+
 test('a Twin Moon mini-Colossus is no Boss: seeing or felling one opens none of the boss trophies, and a whole Colossus still does', () => {
   const bossTrophies = ['colossus_bane', 'boss_trinity', 'boss_pentad'];
   const others = BOSS_IDS.filter((id) => id !== 'colossus');
