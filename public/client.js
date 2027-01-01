@@ -558,6 +558,9 @@ const teamName = (k) => (prefs.contrast ? `${PIPS[k]} ` : '') + TEAMS[k].name;
 /** A rival this match never had: it has not lost. */
 const absent = (s, k) => (s.campaign ? k !== s.campaign.team && !getMission(s.campaign.missionId).rivals.includes(k) : s.citadel && k > 0);
 
+/** Is there a rival left to raid? Not in a mission of our own team alone, nor in a Citadel, nor with rivals at peace. */
+const canRaid = (s, team) => s.pvp !== false && s.teams.some((T, k) => k !== team && T.alive && !absent(s, k));
+
 // ---------------------------------------------------------------- screens
 
 /**
@@ -1042,7 +1045,7 @@ function onState(s) {
     if (s.expedition && s.phase !== 'over') say(`${stageLabel(s)}: ${eclipse ? eclipse.text : s.phase === 'day' ? 'scavenge and build' : 'defend your Ember'}`);
     else if (eclipse && s.phase !== 'over') say(`${s.phase === 'night' ? `Night ${s.wave}` : `Day ${s.wave + 1}`}, ${eclipse.name}: ${eclipse.text}`);
     else if (s.phase === 'night') say(`Night ${s.wave}: defend ${s.march ? 'the Cradle' : 'your Ember'}`);
-    else if (s.phase === 'day') say(s.march ? `Day ${s.wave + 1}: haul the Cradle home` : s.citadel ? `Day ${s.wave + 1}: scavenge and build` : `Day ${s.wave + 1}: scavenge, build, raid`);
+    else if (s.phase === 'day') say(s.march ? `Day ${s.wave + 1}: haul the Cradle home` : `Day ${s.wave + 1}: ${canRaid(s, team) ? 'scavenge, build, raid' : 'scavenge and build'}`);
     if (s.phase === 'night' && eclipse) badge(`Eclipse dusk: ${eclipse.name}`);
   }
   const call = s.teams[team].ping; // a teammate's call shows here as our own does

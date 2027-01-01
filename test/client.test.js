@@ -638,6 +638,19 @@ test('the night an Ember fell in does not count as held, for any viewer', async 
   assert.equal(over(STAGE_NIGHTS, stagePlan(createExpedition({ seed: 5 })).opts, atDawn)[0], STAGE_NIGHTS, 'an Expedition stage is won at dawn, in the tick that ends its last night');
 });
 
+test('the day\'s banner says raid only where a rival can be raided', async () => {
+  const { createGame } = await import('../public/sim.js'), { getMission } = await import('../public/campaign.js');
+  const [, absent, canRaid] = client.match(/const absent = (.+);\r?\n[^]+?const canRaid = (.+);\r?\n/);
+  const raid = new Function('getMission', `const absent = ${absent}; return ${canRaid};`)(getMission), s = createGame(3);
+  assert.equal(raid(s, 0), true);
+  assert.equal(raid({ ...s, pvp: false }, 0), false);
+  assert.equal(raid({ ...s, citadel: true }, 0), false);
+  assert.equal(raid({ ...s, campaign: { team: 0, missionId: 'p2_first_night' } }, 0), false, 'a mission of our team alone');
+  assert.equal(raid({ ...s, campaign: { team: 2, missionId: 'c03_the_mantle' } }, 2), true, 'one with a rival');
+  for (const T of s.teams.slice(1)) T.alive = false;
+  assert.equal(raid(s, 0), false, 'the last Ember of an endless match');
+});
+
 test('on touch a Q is drawn down the aim that goes out with it', () => {
   const at = client.indexOf('function sendInput('), source = client.slice(at, client.indexOf('\n/**', at));
   const order = (auto, move) => { // the aim the cast was drawn with, and the one sent
