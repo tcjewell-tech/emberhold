@@ -533,6 +533,18 @@ test('the host can let a dropped player go, and the others set out', async (t) =
   assert.deepEqual((await off).away, []);
 });
 
+test('a stand-in host can send the others off without the host, but not take the crown', async (t) => {
+  const { host, guest, back } = await atWaystation(t, 2), alone = guest.next(empty(2), 'the drop');
+  await host.close();
+  await alone;
+  await guest.order({ type: 'ready', on: true });
+  const off = guest.run('stage', 1);
+  guest.send({ t: 'kick', slot: 2 });
+  await off;
+  const [, lobby] = await back('host', 2);
+  assert.deepEqual([lobby.expedition.stage, lobby.info.host], [1, true]);
+});
+
 test('a Waystation waits for a player until one deadline, however often their line drops', async (t) => {
   const grace = 2.5, { host, guest, back } = await atWaystation(t, 2, { grace });
   await host.order({ type: 'ready', on: true });
