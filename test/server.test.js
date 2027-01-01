@@ -45,7 +45,7 @@ async function connect(port, headers = {}) {
       const seen = inbox.find(pred);
       return seen ? Promise.resolve(seen) : this.next(pred, what);
     },
-    close: () => new Promise((resolve) => (ws.addEventListener('close', resolve), ws.close())),
+    close: () => new Promise((resolve) => (ws.readyState === WebSocket.CLOSED ? resolve() : ws.addEventListener('close', resolve), ws.close())), // the server may have dropped it first
   };
 }
 
