@@ -1204,7 +1204,7 @@ export function createDebriefUI({ container, store = null, callbacks = {} } = {}
     row.append(btn('War Table', () => call(callbacks.onLeave)));
     root.append(row);
     if (v.canRetry) root.append(el('p', 'note', 'Each retry mends the fire, and the Tide comes back weaker.'));
-    if (isHost && v.canNext && shut) root.append(el('p', 'note', 'The next mission is still shut in your save. A host who has come further can start it.'));
+    if (isHost && v.canNext && shut) root.append(el('p', 'note', `The next mission is still shut in your save. ${lockHint(store, after)}`));
     if (!isHost) root.append(el('p', 'note', 'The host chooses what comes next.'));
   }
 

@@ -471,7 +471,10 @@ test('debrief: after chapter 16 Next Mission asks for the doctrine and then goes
   assert.equal(onAction.calls.length, 2, 'asked once');
   debrief.update(won('t04_iron_and_void'), null, { isHost: true });
   assert.equal(button(root, 'Next Mission'), undefined, 'the tale after it is told later');
-  assert.match(text(root), /still shut in your save/);
+  assert.match(text(root), /still shut in your save\. Turn on the Traveler's Pack/);
+  store.configure({ travelerPack: true });
+  debrief.update(won('t04_iron_and_void'), null, { isHost: true, doctrine: '' });
+  assert.match(text(root), /still shut in your save\. Told after The Unburnt Band\./);
   debrief.update(won('t04_iron_and_void'), null, { isHost: true, doctrine: 'alloy' });
   assert.ok(button(root, 'Next Mission'), 'a crew that has a doctrine goes on under a host whose own save is behind');
 });
