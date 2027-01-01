@@ -558,7 +558,7 @@ function connect() {
     } else if (m.t === 'denied') {
       if ((slot >= 0 || kept) && !confirmed) unseat(); // our hero was not there to take back: choose again, with the last match's sheets out of the way
       $('note').textContent =
-        m.why === 'taken' ? 'Someone just took that hero. Pick another.' : m.why === 'out' ? 'That team has already fallen. Pick another.' : m.why === 'canon' ? campaignNote(m.why) : 'Could not join that slot.';
+        m.why === 'taken' ? 'Someone just took that hero. Pick another.' : m.why === 'out' ? 'That team is not playing in this match any more. Pick another.' : m.why === 'canon' ? campaignNote(m.why) : 'Could not join that slot.';
     }
   });
   ws.onmessage = (ev) => feed(ev.data);
