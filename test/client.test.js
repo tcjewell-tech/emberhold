@@ -335,7 +335,10 @@ test('the match insights, the trend chart, a blueprint\'s thumbnail and the map\
 });
 
 test('a dropped line goes back to its room, typing is not playing, and the small review fixes hold', () => {
-  assert.ok(client.includes('const was = room?.code;') && client.includes("send({ t: 'join', slot, key, match: matchId, playerName: playerName(), ...(matchRoom && { code: matchRoom, passcode: roomPass }) });"), 'a reconnect names its match, its player and the room it fell out of, with its passcode');
+  assert.ok(client.includes('const was = room?.code;') && client.includes("send({ t: 'join', slot, key, match: matchId, playerName: playerName(), ...(matchRoom && { code: matchRoom, passcode: roomTried = roomPass }) });"), 'a reconnect names its match, its player and the room it fell out of, with its passcode');
+  assert.ok(client.includes('roomTried = message.passcode;') && client.includes('roomTried = run.passcode;'), 'the War Table and the Expedition sheet leave a locked room\'s passcode for the way back');
+  assert.ok(client.includes('const back = seated && !confirmed;') && client.includes('campAsked = back;'), 'a seat asked for and refused is not followed by another one in a different run');
+  assert.ok(client.includes('if (campOutcome) showDebrief(campOutcome, campGains);'), 'an open debrief follows the host\'s crown');
   assert.ok(/if \(confirmed\) \{\s+\[matchId, matchRoom\] = \[m\.match, m\.info\?\.code\];/.test(client), 'the match to come back to, and its room, are those we hold a seat in, however often the line drops');
   for (const why of ['restarted', 'ended']) assert.match(client, new RegExp(`\\n  ${why}: '[^']+Pick a hero`), `a match that is gone (${why}) is explained, with what to do next`);
   assert.ok(client.includes("else if (slot < 0 && was && !room) send({ t: 'joinRoom', code: was, key, passcode: roomTried = roomPass"), 'so does one who had not picked a seat');

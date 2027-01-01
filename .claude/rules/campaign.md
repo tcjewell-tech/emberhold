@@ -32,7 +32,7 @@ A story mode over the same sim: 23 main missions in two books (Book I: `p1` to `
 - `joined` comes again at each mission, and the player's team may change.
 - `campaignAction` is answered by `campaignResult`. All are host only, except `triggerHorn`, which anyone seated may send. During play it reaches the sim as a `campaign_*` word in that hero's `ping`, so replays have it.
 - `campaignOutcome` goes to the room when a mission ends, and again to a player who sits down after that. Each browser saves its own.
-- A page that comes back after a dropped line sends `join` twice. The second is answered `denied` `seated`, which the client ignores.
+- A player coming back asks for the seat they had. If the answer is no, the client does not take another seat for them (`campAsked`): it may be another run or mission by now.
 - Unlocks are taken on trust. There is no campaign leaderboard.
 
 ## State
