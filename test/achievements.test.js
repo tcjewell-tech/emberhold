@@ -1025,8 +1025,9 @@ test('a reset in another tab takes this match\'s tally too', () => {
   const storage = memory(), p = play({ storage });
   p.step((s, h) => h.relics.push('swiftstep', 'pierce'));
   createAchievementStore(storage).reset();
-  p.step((s, h) => { h.stats.kills++; });
-  assert.ok(p.progress('relic_collector') < 2);
+  p.step((s, h) => { h.stats.kills++; }); // it hears of the reset as it saves
+  p.step((s, h) => h.relics.push('thorns'));
+  assert.equal(p.progress('relic_collector'), 1, 'only the one picked since');
 });
 
 test('a Twin Moon mini-Colossus is no Boss: seeing or felling one opens none of the boss trophies, and a whole Colossus still does', () => {
