@@ -509,6 +509,8 @@ function directorFocus(state = {}) {
     if (nearby) consider(h, 'battle', nearby);
   }
   for (const shot of state.shots ?? []) consider(shot, 'battle', 0);
+  if (best) return best;
+  for (const t of state.teams ?? []) if (t.alive !== false && active(t.ember)) consider(t.ember, 'ember', 1 - t.ember.hp / t.ember.max || 0); // a quiet moment: an Ember, the worst off, rather than empty ground
   return best ?? target(center, 'center');
 }
 

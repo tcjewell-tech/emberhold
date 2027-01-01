@@ -993,7 +993,7 @@ export function createRosterUI({ container = null, art = null, callbacks = {} } 
   const grid = el('div', 'heroGrid');
   root.append(seats, grid);
   container?.append(root);
-  let view = { heroChoices: [], slot: 0, mutators: null, taken: [], play: -1, late: false };
+  let view = { heroChoices: [], slot: 0, mutators: null, taken: [], play: -1, note: '' };
   const showing = {}; // the aspect each unchosen card is showing, by kind
 
   const openSeat = (teams) => {
@@ -1050,14 +1050,11 @@ export function createRosterUI({ container = null, art = null, callbacks = {} } 
     const head = el('div', 'heroTop');
     head.append(portrait(card.kind, team, aspect));
     if (card.selected && view.play >= 0) {
-      const play = btn('Play', () => cb.onPlay?.(view.play, card.kind, aspect), 'primary play');
-      play.append(el('em', '', `Team ${TEAMS[teamOf(view.play)].name}`));
-      head.append(play);
-    }
+      head.append(playButton(card.kind, aspect, 'primary play'));
+    } else if (card.selected && view.note) head.append(el('p', 'note', view.note));
     box.append(head, el('h3', '', card.name), el('p', 'role', a.roleTag && a.roleTag !== card.role ? `${card.role} · ${a.roleTag}` : card.role),
       el('p', 'stats', `${Math.ceil(card.hp)} health · speed ${short(card.speed)} · ${card.gun}`),
       line('Passive', card.passive), line(`Q ${card.q.name}`, card.q.text), line(`R ${card.r.name}`, card.r.text));
-    if (card.selected && view.play < 0 && view.late) box.append(el('p', 'note', 'Not in this match: it has already begun. Take an open seat above, or wait for the next match.'));
     const switcher = el('div', 'aspectSwitch');
     switcher.setAttribute('role', 'group');
     switcher.setAttribute('aria-label', `${card.name} Aspect`);
@@ -1074,7 +1071,14 @@ export function createRosterUI({ container = null, art = null, callbacks = {} } 
     const pick = btn(card.selected ? 'Chosen' : `Pick ${card.name}`, () => choose(card.kind, aspect), 'pick');
     pressed(pick, card.selected);
     box.append(switcher, el('p', 'aspectDesc', `${a.name}: ${a.desc}`), pick);
+    if (card.selected && view.play >= 0) box.append(playButton(card.kind, aspect, 'primary play low')); // in a short window the card's head is out of sight once a hero is picked
     return box;
+  }
+
+  function playButton(kind, aspect, cls) {
+    const play = btn('Play', () => cb.onPlay?.(view.play, kind, aspect), cls);
+    play.append(el('em', '', `Team ${TEAMS[teamOf(view.play)].name}`));
+    return play;
   }
 
   function choose(kind, aspect) {

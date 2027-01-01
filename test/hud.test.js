@@ -643,12 +643,12 @@ test('roster: Play takes an open seat on the team with the fewest players, as th
   const cb = { onPlay: spy() }, ui = hud.createRosterUI({ callbacks: cb });
   assert.equal(byClass(ui.root, 'play').length, 0, 'no button without a seat to take');
   ui.update({ heroChoices: { 0: { kind: 'cinder', aspect: 1 } }, play: 12 });
-  const [play, ...more] = byClass(ui.root, 'play');
-  assert.equal(more.length, 0, 'on the chosen card only');
+  const [play, low, ...more] = byClass(ui.root, 'play');
+  assert.ok(low.classList.contains('low') && !more.length, 'on the chosen card only: at its head, and at its foot for a short window');
   assert.match(play.textContent, /^Play.*Team Jade$/);
   play.click();
   assert.deepEqual(cb.onPlay.calls, [[12, 'cinder', 1]]);
-  ui.update({ play: -1, late: true });
+  ui.update({ play: -1, note: 'Not in this match' });
   assert.equal(byClass(ui.root, 'play').length, 0);
   assert.match(ui.root.textContent, /Not in this match/, 'a hero the running match does not have is not promised');
 });

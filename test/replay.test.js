@@ -189,6 +189,9 @@ test('director priorities follow combat, contested objectives and Ember danger',
   assert.deepEqual(CAMERA_MODES, ['director', 'follow', 'free']);
   const s = { enemies: [], heroes: [], teams: [] };
   assert.deepEqual(p.directorFocus(s), { x: ARENA.x, y: ARENA.y, reason: 'center' });
+  s.teams = [{ ember: { x: 10, y: 20, hp: 9, max: 10 } }, { ember: { x: 30, y: 40, hp: 5, max: 10 } }, { alive: false, ember: { x: 1, y: 1, hp: 0, max: 10 } }];
+  assert.deepEqual(p.directorFocus(s), { x: 30, y: 40, reason: 'ember' }, 'in a quiet moment an Ember, not empty ground');
+  s.teams = [];
   s.heroes.push({ team: 0, x: 50, y: 60 }, { team: 1, x: 60, y: 60 });
   assert.equal(p.directorFocus(s).reason, 'battle');
   s.teams.push({ ember: { x: 900, y: 50, hp: 1, max: 100 } });

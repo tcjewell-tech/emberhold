@@ -604,7 +604,7 @@ function renderSelect() {
   $('teams').replaceChildren(...cells);
   const players = lobby.humans.map((h, i) => h || lobby.away.includes(i));
   const play = lobby.seat >= 0 ? -1 : bestSeat(open.map((free, i) => free && playsHere(i, choiceOf(rosterSlot))), players, rosterSlot);
-  rosterUI.update({ heroChoices, slot: rosterSlot, mutators: room?.mutators ?? (citadel ? { citadel: true, march: $('march').checked } : null), taken: players.map((h, i) => h && i !== lobby.seat), play, late: play < 0 && !(lobby.seat >= 0) && open.includes(true) });
+  rosterUI.update({ heroChoices, slot: rosterSlot, mutators: room?.mutators ?? (citadel ? { citadel: true, march: $('march').checked } : null), taken: players.map((h, i) => h && i !== lobby.seat), play, note: lobby.seat >= 0 ? (room?.host ? 'You have this seat. Press Start draft in the room panel below.' : 'You have this seat. The host starts the draft.') : open.includes(true) ? 'Not in this match: it has already begun. Take an open seat above, or wait for the next one.' : 'Every seat is taken. Make a room below, or wait.' });
   showCareer();
 }
 /** Does seat i give that hero? A match under way keeps the heroes it began with. */
@@ -3666,6 +3666,7 @@ setInterval(() => {
   if (h) sandboxUI.sync(latest, slot);
   $('tutorialPanel').hidden = !(h && latest.scenario === 'tutorial' && !tutorialShut);
   const out = Boolean(h?.out) && latest.phase !== 'over';
+  $('build').hidden = out; // nothing to build any more, and the bar below may reach over it
   $('spectatorBar').hidden = !out; // our Ember is lost: Prev, Next, Free Cam, Exit
   if (out) specUI.update(latest, { slot, spectator: true, watch });
   const mission = h ? latest.campaign ?? null : null; // a mission's strip (hidden in any other match), and its cutscene over everything
