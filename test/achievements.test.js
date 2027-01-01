@@ -24,10 +24,10 @@ const THAW_32 = ['trio_resonance', 'chorus_bane', 'hollow_star_bane', 'pear_keep
   'endless_twenty', 'bloom_in_winter', 'ninety_fourth_hand', 'silence_the_choir'];
 
 const KEY = 'emberhold-achievements-v1';
-/** A stand-in for localStorage that counts its writes. kept: what is already in it. */
+/** A stand-in for localStorage that counts the writes of the trophies. kept: what is already in it. */
 function memory(kept) {
   const m = new Map(kept === undefined ? [] : [[KEY, typeof kept === 'string' ? kept : JSON.stringify(kept)]]);
-  const box = { writes: 0, getItem: (k) => m.get(k) ?? null, setItem: (k, v) => { box.writes++; m.set(k, String(v)); }, removeItem: (k) => m.delete(k), has: (k) => m.has(k) };
+  const box = { writes: 0, getItem: (k) => m.get(k) ?? null, setItem: (k, v) => { box.writes += k === KEY; m.set(k, String(v)); }, removeItem: (k) => m.delete(k), has: (k) => m.has(k) };
   return box;
 }
 const fx = (g, kind, at, team, r = 30, owner) => g.fx.push({ id: g.nextId++, kind, x: at.x, y: at.y, r, team, ttl: 0.45, owner });
@@ -1135,6 +1135,8 @@ test('Duelist: a win in a match that began with two Embers', () => {
 test('Veteran Conqueror: a win against Veteran bots', () => {
   assert.ok(play({ setup: (g) => (g.botDifficulty = 'veteran') }).win().includes('veteran_conqueror'));
   assert.ok(!play({ setup: (g) => (g.botDifficulty = 'recruit') }).win().includes('veteran_conqueror'));
+  const alone = play({ citadel: true, setup: (g) => Object.assign(g, { botDifficulty: 'veteran', march: { hp: 100, max: 100 } }) }).win();
+  assert.ok(alone.includes('march_victor') && !alone.includes('veteran_conqueror'), 'a March with one team has no rival bots');
 });
 
 // ---------------------------------------------------------------- recordExternal
@@ -1851,14 +1853,15 @@ test('the Expedition four: a stage cleared, a run finished, two Vows, and the we
 });
 
 test('Called It: a win in a match that began with a draft', () => {
-  const run = (first, last, wave = 0) => {
-    const store = createAchievementStore(memory()), g = Object.assign(createGame(1), { wave });
-    store.observe(null, g, 0, { drafted: first });
-    return thaw(store.observe(g, Object.assign(structuredClone(g), { t: 1, phase: 'over', winner: 0 }), 0, { drafted: last }).map((a) => a.id));
+  const run = (drafted, wave = 0) => { // drafted: the server's word on this match
+    const store = createAchievementStore(memory()), g = Object.assign(createGame(1), { wave }), night = Object.assign(structuredClone(g), { t: 1, phase: 'night', wave: wave + 1 });
+    store.observe(null, g, 0, { drafted });
+    store.observe(g, night, 0, { drafted });
+    return thaw(store.observe(night, Object.assign(structuredClone(night), { t: 2, phase: 'over', winner: 0 }), 0, { drafted }).map((a) => a.id));
   };
-  assert.deepEqual(run(true, true), ['draft_victor']);
-  assert.deepEqual(run(false, true), [], 'the host turned drafts on during the match');
-  assert.deepEqual(run(true, true, 3), [], 'joined too late to know how it began');
+  assert.deepEqual(run(true), ['draft_victor']);
+  assert.deepEqual(run(false), []);
+  assert.deepEqual(run(true, 3), [], 'not there on the first day');
   const back = (seed) => { // the line drops on the way
     const store = createAchievementStore(memory()), g = createGame(1);
     store.observe(null, g, 0, { drafted: true });
@@ -2167,4 +2170,53 @@ test('a night that falls while our line is down still counts on our return, and 
   reset.observe(null, look(9, 500), 0);
   reset.reset();
   assert.deepEqual(reset.observe(null, look(10, 530), 0), [], 'a reset forgets the seat too');
+});
+
+test('a win is ours only from a seat held since day 1 or through a dusk, and a dropped line or a reload does not lose it', () => {
+  const look = (wave, t, more = {}) => Object.assign(createGame(1, { map: 'ruin' }), { stake: 5, phase: 'night', wave, t, ...more });
+  const meta = { match: 'm1', drafted: true }, WIN = ['win_anvil', 'ruin_tactician', 'stake_climber', 'unscathed_ember'];
+  const won = (store, slot = 0, more = {}) => store.observe(look(5, 700, more), look(5, 701, { ...more, phase: 'over', winner: 0 }), slot, meta).map((a) => a.id);
+  const wins = (ids) => WIN.filter((id) => ids.includes(id));
+
+  const late = createAchievementStore(memory());
+  late.observe(null, look(5, 699), 0, meta);
+  assert.deepEqual(wins(won(late)), [], 'a seat taken in the last night');
+  assert.equal(late.state.stats.maxStakeCleared, 0, 'nor is the Stake cleared');
+
+  const dusk = createAchievementStore(memory());
+  dusk.observe(null, look(4, 600, { phase: 'day' }), 0, meta);
+  assert.deepEqual(wins(won(dusk)), WIN, 'the last night fell while we sat there');
+
+  const two = (g) => Object.assign(g.teams[2], { alive: false }) && g, storage = memory();
+  const first = createAchievementStore(storage);
+  first.observe(null, two(look(0, 1, { phase: 'day' })), 0, meta);
+  first.observe(two(look(0, 1, { phase: 'day' })), two(look(0, 2, { phase: 'day' })), 0, { ...meta, pinged: true });
+  first.resetRun(); // the line drops
+  first.observe(null, look(5, 690), 0, meta);
+  const page = createAchievementStore(storage); // and then the page is loaded again
+  page.observe(null, look(5, 699), 0, meta);
+  const got = won(page);
+  assert.deepEqual(wins(got), WIN);
+  for (const id of ['duel_champion', 'draft_victor', 'squad_commander']) assert.ok(got.includes(id), `${id} is kept too`);
+
+  const other = createAchievementStore(storage);
+  other.observe(null, look(5, 699), 1, meta);
+  assert.deepEqual(won(other, 1).filter((id) => id.startsWith('win_')), [], 'another seat is a newcomer\'s');
+  page.reset();
+  const after = createAchievementStore(storage);
+  after.observe(null, look(5, 699), 0, meta);
+  assert.deepEqual(wins(won(after)), [], 'a reset forgets the seat');
+  storage.setItem('emberhold-seats-v1', '[null,["m1 0"],7]');
+  assert.doesNotThrow(() => createAchievementStore(storage), 'a broken record is dropped');
+
+  const blitz = createAchievementStore(memory());
+  blitz.observe(null, look(5, 0.1, { scenario: 'core_blitz' }), 0, meta);
+  assert.ok(won(blitz, 0, { scenario: 'core_blitz' }).includes('win_anvil'), 'a Challenge may open past day 1, and its player is there from the start');
+});
+
+test('a stage of an Expedition joined as it is cleared is not ours', () => {
+  const look = (t, more) => Object.assign(createGame(1), { citadel: true, phase: 'night', wave: 9, t, expedition: { stage: 2, tyrant: 'colossus', blessings: [], vows: [], last: 9 }, ...more });
+  const store = createAchievementStore(memory());
+  store.observe(null, look(300), 0);
+  assert.ok(!store.observe(look(300), look(301, { phase: 'over', winner: 0 }), 0).some((a) => a.id === 'expedition_complete'));
 });

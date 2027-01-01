@@ -259,11 +259,11 @@
   /* the score table is wider than a phone: it scrolls by itself, so it cannot stretch the rest of the sheet off the screen */
   #end .sheet { grid-template-columns: minmax(0, 1fr); }
   #endScores { overflow-x: auto; }
-  #bests, #endRelics, #endUnlocks { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s8) var(--s16); }
-  #bests:empty, #endRelics:empty, #endUnlocks:empty { display: none; }
-  #endUnlocks b { color: var(--gold); }
-  #endUnlocks span { display: flex; align-items: center; gap: var(--s4); color: var(--dim); }
-  #endUnlocks canvas { width: 16px; height: 16px; }
+  #bests, #endRelics, .unlocks { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s8) var(--s16); }
+  #bests:empty, #endRelics:empty, .unlocks:empty { display: none; }
+  .unlocks b { color: var(--gold); }
+  .unlocks span { display: flex; align-items: center; gap: var(--s4); color: var(--dim); }
+  .unlocks canvas { width: 16px; height: 16px; }
   /* the run in numbers: the chart wave by wave, and where the damage came from */
   #endBreakdown { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s8) var(--s16); align-items: center; }
   #endChart { width: 360px; max-width: 100%; background: var(--map); outline: var(--in) solid var(--line); image-rendering: pixelated; }
@@ -302,11 +302,14 @@
   #pauseOverlay .sheet { justify-items: center; text-align: center; }
 
   /* ---- trophies: the Codex, the toast that slides in when one is unlocked, and the strip on the end screen */
-  .ach canvas, #achToast canvas, #endUnlocks canvas { image-rendering: pixelated; }
+  .ach canvas, #achToast canvas, .unlocks canvas { image-rendering: pixelated; }
   /* under the corner, whichever way that is laid out; it takes no clicks, so nothing beneath it is blocked */
   #achToast { position: fixed; top: 128px; right: var(--s8); width: min(330px, calc(100% - 16px)); display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 0 var(--s12); align-items: center; pointer-events: none; box-shadow: inset 0 0 0 var(--in) var(--gold), var(--drop); transform: translateX(calc(100% + 24px)); opacity: 0; transition: transform 0.3s, opacity 0.3s; }
   #achToast.show { transform: none; opacity: 1; }
-  #end:not([hidden]) ~ #achToast { display: none; } /* the end screen lists the run's trophies itself, where a toast would cover its numbers */
+  /* over every sheet, and clear of its buttons: at the top of the debrief and the Waystation, which have only headings there, and at the foot of the end screen, whose buttons are at the top */
+  #achievements, #achToast { z-index: 2; }
+  #campaignDebrief:not([hidden]) ~ #achievements[hidden] ~ #achToast, #expeditionCamp:not([hidden]) ~ #achievements[hidden] ~ #achToast { top: var(--s8); }
+  #end:not([hidden]) ~ #achievements[hidden] ~ #achToast { top: auto; bottom: var(--s8); }
   #achToast canvas { width: 48px; height: 48px; }
   #achToast em { display: block; color: var(--gold); }
   #achToast b { display: block; font-size: var(--m); }
@@ -955,7 +958,7 @@
     <p id="mvp"></p>
     <div id="bests"></div>
     <div id="endRelics"></div>
-    <div id="endUnlocks"></div>
+    <div id="endUnlocks" class="unlocks"></div>
     <div id="endBreakdown" title="Counted from what this browser saw of the match">
       <canvas id="endChart" width="360" height="120" role="img" aria-label="The match wave by wave: your damage a second and your team's, the Scrap earned, and your Ember's health"></canvas>
       <div id="endSources"></div>
