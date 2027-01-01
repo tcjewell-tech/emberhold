@@ -2819,6 +2819,7 @@ const campaignHudUI = createCampaignHudUI({
 });
 const debriefUI = createDebriefUI({
   unlocks: missionUnlocks,
+  charts: $('missionTimeline'),
   container: $('debriefBox'),
   store: campaignStore, // the host's save: after chapter 16 the debrief asks it for a doctrine
   callbacks: {
