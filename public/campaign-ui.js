@@ -568,7 +568,7 @@ export function createWarTableUI({ container, store, art, callbacks = {} } = {})
   let tab = 'table', book = 1, choosing = false, actId = CAMPAIGN_ACTS[0].id, wins = 0, selected = null, hover = null, pinned = '', now = 0, room = null, guest = false, baseUrl = null;
   let armed = -1, editing = -1, renaming = false;
   const draft = { name: '', difficulty: 'veteran', travelerPack: false };
-  const pick = { seat: 0, kind: HERO_IDS[0], aspect: 0, coop: false, players: 2, passcode: '', open: false };
+  const pick = { seat: 0, kind: HERO_IDS[0], aspect: 0, coop: false, players: HERO_IDS.length, passcode: '', open: false };
 
   // -- the frame
   const head = el('div', 'campHead'), salvage = el('span', 'campSalvage');
