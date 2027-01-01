@@ -45,6 +45,7 @@ function play({ slot = 0, storage = memory(), endless = false, citadel = false, 
     const prev = structuredClone(g);
     g.t += 1 / 30;
     change(g, g.heroes[slot], g.teams[team]);
+    for (const o of meta.orders ?? []) { const st = g.structs.find((b) => b.cx === o.cx && b.cy === o.cy); if (st) st.by ??= slot; } // the sim names who ordered it
     return store.observe(prev, g, slot, { now: (clock += 5000), ...meta }).map((a) => a.id);
   };
   /** A new match on the same server: its clock starts again. */
@@ -1009,7 +1010,7 @@ test('a Twin Moon mini-Colossus is no Boss: seeing or felling one opens none of 
   const fall = (p, mini) => {
     let e;
     p.step((s) => { e = { id: s.nextId++, type: 'colossus', x: 900, y: 900, hp: 1, max: 1, ...(mini ? { mini: true } : {}) }; s.enemies.push(e); });
-    return p.step((s) => { s.enemies = s.enemies.filter((o) => o.id !== e.id); fx(s, 'pop', e, -1, ENEMIES.colossus.r * 2); }); // the sim bursts a mini as wide as a whole one
+    return p.step((s) => { s.enemies = s.enemies.filter((o) => o.id !== e.id); fx(s, 'pop', e, -1, ENEMIES.colossus.r * 2); if (mini) s.fx.at(-1).tag = 'mini'; }); // the sim bursts a mini as wide as a whole one
   };
   const trio = play();
   trio.night(1);
@@ -1034,7 +1035,7 @@ test('a Twin Moon mini-Colossus is no Boss: seeing or felling one opens none of 
   const pair = play();
   pair.night(1);
   pair.step((s) => { s.enemies.push({ id: s.nextId++, type: 'colossus', x: 900, y: 900, hp: 1, max: 1, mini: true }, { id: s.nextId++, type: 'colossus', x: 900, y: 900, hp: 1, max: 1 }); });
-  pair.step((s) => { s.enemies.length = 0; fx(s, 'pop', { x: 900, y: 900 }, -1, ENEMIES.colossus.r * 2); });
+  pair.step((s) => { s.enemies.length = 0; for (const tag of ['mini', undefined]) { fx(s, 'pop', { x: 900, y: 900 }, -1, ENEMIES.colossus.r * 2); s.fx.at(-1).tag = tag; } });
   assert.ok(pair.dawn().includes('colossus_bane'), 'a whole Colossus falling where a mini fell still counts');
 });
 
@@ -1935,10 +1936,10 @@ test('Ninety-Fourth Hand: the last of the team on their feet, until dawn', () =>
   assert.deepEqual(thaw(p.step((s, h) => { for (const o of s.heroes) o.alive = true; })), [], 'the others are back, and the night is not over');
   assert.deepEqual(thaw(p.dawn()), ['ninety_fourth_hand']);
   for (const winner of [0, -1]) { // an Expedition's stage is over at its last dawn
-    const stage = play({ citadel: true, setup: (g) => (g.expedition = { stage: 0, tyrant: 'chorus', blessings: [], vows: [], last: 3 }) });
+    const stage = play({ citadel: true, setup: (g) => Object.assign(g, { timer: 0, expedition: { stage: 0, tyrant: 'chorus', blessings: [], vows: [], last: 3 } }) });
     stage.night(3);
     stage.step(down);
-    assert.equal(stage.step((s) => Object.assign(s, { phase: 'over', winner })).includes('ninety_fourth_hand'), winner === 0);
+    assert.equal(stage.step((s) => Object.assign(s, { phase: 'over', winner, timer: winner ? 0 : 40 })).includes('ninety_fourth_hand'), winner === 0);
   }
   const benched = play();
   benched.step((s, h) => { for (const o of s.heroes) if (o.team === h.team && o !== h) Object.assign(o, { alive: false, out: true }); });
@@ -2030,19 +2031,85 @@ test('two tabs: the title chosen last stays when the other tab saves', () => {
   assert.equal(a.store.snapshot().titleId, 'spark');
 });
 
-test('Hollow Eclipse: the win is the last dawn, for its Star, its Eclipse and its Boss', () => {
-  const run = (scenario) => {
-    const p = play({ citadel: true, setup: (g) => (g.scenario = scenario) });
-    p.night(8, 'iron_tide');
-    p.step((s) => boss(s, 'hollow_star'));
-    p.step((s) => { s.enemies = []; fx(s, 'pop', { x: 0, y: 0 }, -1, 80); });
-    p.win();
-    return p;
+/** The real sim from the dusk of `wave` in `g`, seen from hero 0 a tick at a time. during(g) runs once the night is under way, and the field is then cleared. */
+function lastNight(g, wave, during = () => {}) {
+  const store = createAchievementStore(memory());
+  g.wave = wave - 1;
+  let prev = structuredClone(g);
+  store.observe(null, prev, 0);
+  const see = () => { store.observe(prev, g, 0); prev = structuredClone(g); };
+  sim.startNight(g);
+  see();
+  during(g);
+  see();
+  if (g.phase === 'night') g.spawn = g.enemies = [];
+  sim.step(g, []);
+  see();
+  return { g, has: (id) => id in store.snapshot().unlocked, seen: store.state.stats };
+}
+
+test('a match that ends on its last dawn: a drawn March and Hollow Eclipse count the night, an end at night does not', () => {
+  const march = () => createGame(5, { march: true, stake: 3 });
+  const drawn = lastNight(march(), 8);
+  assert.deepEqual([drawn.g.phase, drawn.g.winner], ['over', -1]);
+  assert.ok(drawn.has('untouchable') && drawn.seen.eclipsesSeen.length === 1);
+
+  const cut = lastNight(march(), 8, (g) => { for (const T of g.teams.slice(1)) T.ember.hp = 0; Object.assign(g, { phase: 'over', winner: 0 }); });
+  assert.ok(!cut.has('untouchable') && cut.seen.eclipsesSeen.length === 0, 'over with the night still on');
+
+  const star = lastNight(createGame(3, { scenario: 'hollow_eclipse' }), 8, (g) => {
+    g.enemies = [{ ...g.enemies[0], id: g.nextId++, type: 'hollow_star', x: 900, y: 900 }];
+  });
+  assert.equal(star.g.phase, 'over');
+  assert.ok(star.has('untouchable') && star.seen.bossesSeen.includes('hollow_star') && star.seen.eclipsesSeen.length === 1);
+});
+
+test('the end of a match is written at once, though it unlocks nothing', () => {
+  const p = play({ storage: memory({ unlocked: unlockedAt(ACHIEVEMENTS.map((a) => a.id)), stats: { loreSeen: LORE_IDS } }) }), g = createGame(1);
+  p.store.observe(null, g, 0, { now: 1e6 });
+  const shot = Object.assign(structuredClone(g), { t: 1 });
+  shot.heroes[0].stats.kills = 1;
+  p.store.observe(g, shot, 0, { now: 1e6 + 10 }); // written: the last save is now
+  const end = Object.assign(structuredClone(shot), { t: 2, phase: 'over', winner: 1 });
+  end.heroes[0].stats.kills = 2;
+  p.store.observe(shot, end, 0, { now: 1e6 + 20 });
+  const { stats } = createAchievementStore(p.storage).state;
+  assert.deepEqual([stats.kills, stats.mapsSeen], [2, [g.map]]);
+});
+
+test('two teammates order the same piece on the same cell: only the one who got it built is credited', () => {
+  const g = createGame(1), stores = [0, 1].map(() => createAchievementStore(memory()));
+  const [a, b] = g.heroes, order = { type: 'jumppad', cx: Math.floor(a.x / sim.CELL) + 2, cy: Math.floor(a.y / sim.CELL) + 2 };
+  Object.assign(b, { x: a.x, y: a.y });
+  g.teams[0].scrap = 500;
+  const see = (tier) => {
+    const prev = structuredClone(g);
+    sim.step(g, [{ build: order }, { build: order }]);
+    stores.forEach((s, slot) => s.observe(prev, g, slot, { orders: [{ ...order, tier }] }));
   };
-  const p = run('hollow_eclipse');
-  assert.ok(p.has('hollow_star_bane'));
-  assert.deepEqual([p.store.state.stats.eclipsesSeen, p.store.state.stats.bossesSeen], [['iron_tide'], ['hollow_star']]);
-  assert.ok(!run('glass_cannon').has('hollow_star_bane'), 'any other match that ends at night has no dawn');
+  see(1);
+  assert.equal(g.structs.length, 1);
+  assert.deepEqual(stores.map((s) => s.state.stats.built), [1, 0]);
+  assert.equal(JSON.parse(sim.snapshot(g)).structs[0].by, 0, 'and the client is told whose it is');
+});
+
+test('Heart of the Arena: a whole Core taken in the same look as the dusk counts, a half-paid one does not', () => {
+  const at = (coreBuff) => play().step((s, h, T) => { Object.assign(s, { phase: 'night', wave: 1 }); T.coreBuff = coreBuff; fx(s, 'capture', h, 0, 135); });
+  assert.deepEqual([at(1).includes('core_claimer'), at(0).includes('core_claimer')], [true, false]);
+});
+
+test('Colossus Bane: a mini-Colossus that walked away from where we last saw it is still no Boss', () => {
+  const g = Object.assign(createGame(1), { phase: 'night', wave: 2, spawn: [] }), store = createAchievementStore(memory());
+  const e = sim.spawnEnemy(g, 'colossus', 0, 900, 900);
+  Object.assign(e, { mini: true, hp: 1 });
+  const prev = structuredClone(g);
+  Object.assign(e, { x: 1000, y: 900 });
+  g.shots.push({ id: g.nextId++, x: 1000, y: 900, vx: 1, vy: 0, ttl: 1, dmg: 999, team: 0, owner: 0 });
+  sim.step(g, []);
+  store.observe(prev, g, 0);
+  assert.ok(g.fx.some((f) => f.kind === 'pop' && f.tag === 'mini'));
+  const day = Object.assign(structuredClone(g), { phase: 'day', t: g.t + 1 });
+  assert.ok(!store.observe(g, day, 0).some((a) => a.id === 'colossus_bane'));
 });
 
 test('Gem Hunter: a gem a teammate beside us takes in the real match is theirs', () => {

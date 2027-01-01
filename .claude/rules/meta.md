@@ -15,9 +15,10 @@ paths:
 
 ## Trophies and Chronicles
 - All progress lives in `localStorage` and the server is never told. It is checked nowhere: an imported profile (`EHP2.`, or the older `EHP1.`) is merged on trust (earlier unlock, higher count; a loadout is only ever added) or refused whole, and the server starts any Stake for anyone.
-- So a bot's work never counts as the player's, `client.js` calls `observe` only when the seat is `confirmed`, has a `trophySnap` (null after join, close, refusal, new match) and uses `localPinged` (this player's own call). A structure has no builder, so it is ours when it appears where we ordered it (`orders`).
+- So a bot's work never counts as the player's, `client.js` calls `observe` only when the seat is `confirmed`, has a `trophySnap` (null after join, close, refusal, new match) and uses `localPinged` (this player's own call). A structure is ours when it appears where we ordered it (`orders`) with our slot in `by`, the hero whose order its present tier was.
 - Tabs share the one save. A save adds what this tab gained since its last write (`base`) to what is stored, so never write a count as it stands. The saves take turns under a browser lock held a moment past the write: without the hold, the next tab still read the old text.
 - The first night seen from a seat is kept by match id and slot (`seats`), so a "reach night N" trophy outlives a dropped line and a newcomer gets none.
+- A night is survived when the day follows, or when the match ends in the step of that dawn (a March, an Expedition's stage, Hollow Eclipse): the only sign of the second is `timer`, nothing at night and wound up by `startDay`.
 - Things earned outside a match come through `recordExternal`.
 - A campaign match gives no win, Stake or night trophy. See `campaign.md`.
 - A made challenge and the sandbox give nothing at all: `observe` returns early for them. A trophy recorded from outside a match needs its own check (`blueprint_stamp`).

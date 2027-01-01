@@ -360,7 +360,8 @@ function restore(text) {
  * had (a private window, Node) the store still works and simply forgets when the page closes.
  */
 export function createAchievementStore(storage) {
-  const locks = storage === undefined ? globalThis.navigator?.locks : undefined; // only on a secure page (https or localhost)
+  const browser = storage === undefined;
+  const locks = browser ? globalThis.navigator?.locks : undefined; // only on a secure page (https or localhost)
   if (storage === undefined) try { storage = globalThis.localStorage; } catch { /* not allowed to look: do without */ }
   const read = () => { try { return storage.getItem(KEY); } catch { return null; } };
   let unsaved = false, savedAt = -Infinity;
@@ -415,7 +416,7 @@ export function createAchievementStore(storage) {
     }
   }
   function save(now = savedAt) {
-    unsaved = false;
+    unsaved = true; // until it is written
     savedAt = now;
     // Two tabs that save in the same instant would each read the counts without the other's: they take turns,
     // and each turn lasts until the browser has shown the write to the other tabs.
@@ -433,14 +434,18 @@ export function createAchievementStore(storage) {
       storage.setItem(KEY, JSON.stringify(data));
       base = { ...data.stats };
       pick = null;
+      unsaved = false;
     } catch { /* not remembered: still to be written */ }
   }
   const newRun = (slot = -1) => ({ slot, t: 0, mood: null, wave: null, lastKills: 0, lastPvp: 0, lastHeal: 0, lastDeaths: 0, kills: 0, pvp: 0, heal: 0, relics: 0, sprints: 0, streak: 0, streakBase: 0, pinged: false, emberLow: false, bossFell: false, bosses: [], fallen: [], night: null, duel: false, fragments: 0, specialists: [], drafted: false, alone: false, levelIn: null });
   let data = restore(read()), run = newRun();
   base = { ...data.stats };
-  if (locks) globalThis.addEventListener?.('pagehide', write); // a turn still waited for would be lost with the page
   const open = (title) => unlockedTitles(countOf(data.unlocked)).some((t) => t.id === title);
   let recentLore = []; // lore discovered since the client last asked (consumeLore), for its toasts
+  if (browser) { // what is not written yet would be lost with the page
+    globalThis.addEventListener?.('pagehide', () => unsaved && write());
+    globalThis.document?.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && unsaved && save());
+  }
   const others = () => countOf(data.unlocked) - (data.unlocked.emberlord ? 1 : 0);
 
   /** Moves each trophy (of `only`, if given) up to value(id) and unlocks those at their target. Returns what unlocked and whether anything moved. */
@@ -601,8 +606,8 @@ export function createAchievementStore(storage) {
     },
     /**
      * prev, next: two snapshots of the match in the order they came (prev null for the first one seen); slot: this player's hero.
-     * meta.orders: the structures this player has ordered and not yet seen drawn (the build predictor's list): a structure
-     * carries no builder, so one counts as ours when it appears where we ordered it. meta.pinged: whether this player has
+     * meta.orders: the structures this player has ordered and not yet seen drawn (the build predictor's list): one
+     * counts as ours when it appears where we ordered it, by our hand. meta.pinged: whether this player has
      * called the bots (left out, any call on the team is taken for theirs). meta.level: whether they have just blown the Level
      * call; meta.drafted, meta.weekly: whether the room drafts, and whether its Expedition is the week's; meta.match: the server's name for the match. meta.now: the time (ms), in place of the clock.
      * An unlock is written to storage at once; counts on their way there, at most every two seconds. Returns the trophies this snapshot unlocked, as { id, name, desc, category, icon, secret }.
@@ -636,7 +641,7 @@ export function createAchievementStore(storage) {
       const add = (o, k, n) => { if (n > 0) { o[k] += n; dirty = true; } };
       const gain = (k) => (cont ? Math.max(0, me.stats[k] - was.stats[k]) : 0);
       const fresh = cont ? (next.fx ?? []).filter((f) => f.id >= prev.nextId) : []; // effects new since the last snapshot
-      const built = (list, o) => list.some((st) => st.cx === o.cx && st.cy === o.cy && st.team === me.team && st.type === o.type && (st.tier ?? 1) === (o.tier ?? 1));
+      const standing = (list, o) => list.find((st) => st.cx === o.cx && st.cy === o.cy && st.team === me.team && st.type === o.type && (st.tier ?? 1) === (o.tier ?? 1));
       const duos = heroSynergies(me).length;
       // Lore: an entry is found once, ever, and never in a campaign mission, which has its own Salvage Records. newLore is this snapshot's finds; recentLore waits for the client's toasts.
       const newLore = [];
@@ -661,7 +666,7 @@ export function createAchievementStore(storage) {
       add(run, 'heal', gain('heal'));
       if (cont) {
         for (const o of meta.orders ?? []) {
-          if (!built(next.structs, o) || built(prev.structs, o)) continue;
+          if (standing(next.structs, o)?.by !== slot || standing(prev.structs, o)) continue; // `by`: a teammate may have ordered the same on that cell first
           add(stats, (o.tier ?? 1) >= 2 ? 'upgraded' : 'built', 1);
           if (o.tier === 3) add(stats, 'tier3Built', 1);
           if ((o.tier ?? 1) === 1 && NEW_STRUCTS.includes(o.type) && !stats.newStructs.includes(o.type)) { stats.newStructs.push(o.type); dirty = true; }
@@ -718,13 +723,13 @@ export function createAchievementStore(storage) {
         next.heroes.every((h) => h === me || h.team !== me.team || !h.alive)) run.alone = true;
       const gone = cont ? (prev.enemies ?? []).filter((e) => BOSS_IDS.includes(e.type) && !(next.enemies ?? []).some((n) => n.id === e.id)) : [];
       const at = (f, e) => Math.hypot(f.x - e.x, f.y - e.y) <= f.r;
-      // Only a boss bursts that wide, but a mini-Colossus bursts as wide as a whole one: its burst, where no whole boss went with it, is not a boss falling.
-      const bossPops = fresh.filter((f) => f.kind === 'pop' && f.r >= BOSS_POP && !(gone.some((e) => e.mini && at(f, e)) && !gone.some((e) => !e.mini && at(f, e))));
+      const bossPops = fresh.filter((f) => f.kind === 'pop' && f.r >= BOSS_POP && f.tag !== 'mini'); // only a boss bursts that wide, and a Twin Moon's mini-Colossus
       if (bossPops.length) run.bossFell = true;
       // Which boss fell: one gone from the field with a boss-wide burst where it stood.
       for (const e of gone) if (!e.mini && !run.fallen.includes(e.type) && bossPops.some((f) => at(f, e))) run.fallen.push(e.type);
-      // A whole night completed to dawn with our Ember alive. An Expedition's stage and Hollow Eclipse end on their last dawn.
-      const dawn = cont && prev.phase === 'night' && T.alive && (next.phase === 'day' || (next.phase === 'over' && (!!next.expedition || next.scenario === 'hollow_eclipse') && next.winner === me.team));
+      // A whole night completed to dawn with our Ember alive. A match can end in the very step of its last dawn
+      // (a March, an Expedition's stage, Hollow Eclipse), won or not: the day's clock, at nothing all night, is then wound up.
+      const dawn = cont && prev.phase === 'night' && T.alive && (next.phase === 'day' || (next.phase === 'over' && !next.campaign && next.wave === prev.wave && !(prev.timer > 0) && next.timer > 0));
       if (dawn) {
         for (const [k, id] of [['eclipsesSeen', prev.eclipse], ...run.bosses.map((b) => ['bossesSeen', b])]) {
           if (!LISTS[k].includes(id) || stats[k].includes(id)) continue;
@@ -761,7 +766,7 @@ export function createAchievementStore(storage) {
       const long = next.endless === true || (next.citadel === true && !next.march); // an escort has an end to win
       const night10 = !story && long && T.alive && passed(10);
       if (long ? night10 : won) add(stats, 'maxStakeCleared', stakeOf(next.stake) - stats.maxStakeCleared);
-      const captured = next.phase === 'day' && fresh.some((f) => f.kind === 'capture' && f.team === me.team);
+      const captured = fresh.some((f) => f.kind === 'capture' && f.team === me.team) && (next.phase === 'day' || (T.coreBuff > 0 && !(prev.teams[me.team].coreBuff > 0))); // at dusk a half-paid Core bursts too, but gives no Blessing
       const shrined = fresh.some((f) => f.kind === 'shrine' && f.team === me.team);
       const convoy = fresh.some((f) => f.kind === 'convoy' && f.team === me.team); // the convoy's arrival carries team -1
       if (shrined && prev?.shrine?.kind) discover(loreIdFor('shrine', prev.shrine.kind));
@@ -796,7 +801,7 @@ export function createAchievementStore(storage) {
       dirty ||= moved;
       if (cont && prev.phase === 'night' && next.phase === 'day') Object.assign(run, { night: null, bossFell: false, bosses: [], fallen: [], specialists: [], alone: false }); // the night is over, after the trophies have read it
       unsaved ||= dirty;
-      if (unsaved && (earned.length || newLore.length || now - savedAt >= SAVE_EVERY)) save(now); // a lore find is written at once, as an unlock is
+      if (unsaved && (earned.length || newLore.length || over || now - savedAt >= SAVE_EVERY)) save(now); // a lore find is written at once, as an unlock is
       return earned;
     },
   };
