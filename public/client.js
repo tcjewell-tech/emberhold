@@ -586,6 +586,7 @@ function showCareer() {
 
 /** The match is over: count it, keep whatever records of ours it broke, and return a line for each of those. */
 function recordRun(s) {
+  if (s.sandbox || s.scenario === 'tutorial') return []; // practice is not a match of ours, and a sandbox's kills would be a record for ever
   const h = s.heroes[slot], bests = [];
   const beat = (k, v, text) => {
     if (v <= career[k]) return;
