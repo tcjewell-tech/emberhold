@@ -235,6 +235,7 @@ export async function startServer({
       draft: null, // the draft before the room's next match: { d, plan, keys (member key -> slot), late, sent }
       expedition: null, weekly: false, ready: new Set(), // an Expedition room's run, whether it is the week's, and the seats ready to leave the Waystation
       waits: new Map(), // member key -> when this Waystation stops waiting for them, set as their line first drops at it
+      last: [], // slot -> the key that last sat there in this match: whose seat in a fallen team it is
       ends: new Map(), // member key -> { slot, end }: how the match before this one ended for them, for one whose line was down (keepEnd)
       kicked: new Set(), // keys of the players removed while their line was down, who have not been told yet
     };
@@ -432,6 +433,7 @@ export async function startServer({
     rt.idle = null;
     rt.rec.away.delete(key);
     ws.slot = slot;
+    rt.last[slot] = key;
     rt.seats.set(slot, newSeat(ws, key, playerName));
   }
 
@@ -564,6 +566,7 @@ export async function startServer({
     if (rt.heroChoices.size) opts.heroChoices = Object.fromEntries(rt.heroChoices);
     const gameSeed = seedOf(plan);
     Object.assign(rt, { plan, paused: false, matchRecorded: false, match: `${boot} ${++matches}`, recorder: null, liveReplay: null });
+    rt.last = Array.from({ length: SLOTS }, (_, i) => rt.seats.get(i)?.key);
     rt.skipVotes.clear();
     for (const [slot, seat] of rt.seats) { // the host cut a team (or made it a Citadel) since the last match: its players go back to hero select
       seat.words.length = 0; // meant for the last match
@@ -1002,7 +1005,7 @@ export async function startServer({
     if (old && !ours || held(rt, key).includes(slot)) return deny(ws, 'taken');
     const plan = game ? rt.plan : rt === main ? mainPlan(request) : replan(rt);
     if (shut(teamOf(slot), plan.opts, game)) return deny(ws, 'out');
-    if (game && game.phase !== 'over' && !game.teams[teamOf(slot)].alive && !back) return deny(ws, 'out'); // one who watches their lost match may come back to it
+    if (game && game.phase !== 'over' && !game.teams[teamOf(slot)].alive && !(back && key && rt.last[slot] === key)) return deny(ws, 'out'); // one who watches their lost match may come back to it
     const pick = heroPick(request.kind, request.aspect);
     if (pick && (!rt.campaign || mayPlay(rt.campaign, pick))) rt.heroChoices.set(slot, pick);
     if (waiting(rt)) { // a drafting room: take a seat (or move to another) and wait for the host to start

@@ -1244,8 +1244,10 @@ test('a player whose team has fallen comes back to watch after a dropped line, a
   const back = await connect(port), other = await connect(port);
   back.send({ t: 'join', slot: TEAM_SIZE, code, key: 'g', match });
   assert.equal((await back.next(isJoined)).slot, TEAM_SIZE);
-  other.send({ t: 'join', slot: TEAM_SIZE + 1, code, key: 'o' });
-  assert.equal((await other.next(isDenied)).reason, 'out');
+  for (const claim of [{}, { match }]) { // also one who names the match as if they had been in it
+    other.send({ t: 'join', slot: TEAM_SIZE + 1, code, key: 'o', ...claim });
+    assert.equal((await other.next(isDenied)).reason, 'out');
+  }
   await Promise.all([host, back, other].map((c) => c.close()));
 });
 
