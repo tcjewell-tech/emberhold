@@ -74,7 +74,7 @@ export const CAMPAIGN_FILMS = freeze({
   citadel: freeze({ id: 'citadel', title: 'The Sixteenth Citadel', src: 'citadel.mp4', kind: 'campaign', mission: 'c12_citadel', when: 'end' }),
   sundering: freeze({ id: 'sundering', title: 'The Sundering', src: 'sundering.mp4', kind: 'canon', mission: 'p3_sundering', when: 'end' }),
   nightfall: freeze({ id: 'nightfall', title: 'Nightfall', src: 'nightfall.mp4', kind: 'canon', mission: 'c02_the_count', when: 'start' }),
-  'last-ember': freeze({ id: 'last-ember', title: 'Last Ember', src: 'last-ember.mp4', kind: 'canon', mission: null, when: 'skirmish' }),
+  'last-ember': freeze({ id: 'last-ember', title: 'The Last Ember', src: 'last-ember.mp4', kind: 'canon', mission: null, when: 'skirmish' }),
 });
 
 // ---------------------------------------------------------------- the Hold (War Table upgrades)
@@ -88,7 +88,7 @@ export const HOLD_UPGRADES = freeze([
   U('oiled_chain', 'Oiled Cradle Chain', 'The cradle has 25% more health and rolls 10% faster.', 'p1_cradle', 40, 0, { cradleHp: 0.25, cradleSpeed: 0.1 }),
   U('scrap_cache', 'Banked Scrap', 'Start each mission with 40 more Scrap.', 'p2_first_night', 50, 2, { scrap: 40 }),
   U('seed_oil', 'Seed-oil Ration', 'The Ember holds 200 more health.', 'p3_sundering', 60, 4, { emberHp: 200 }),
-  U('breakwater_blocks', 'Breakwater Blocks', 'Four Walls stand before the hold when a mission starts.', 'c02_the_count', 70, 6, { walls: 4 }),
+  U('breakwater_blocks', 'Breakwater Blocks', 'Up to four Walls stand before the hold when a mission starts, wherever nothing stands yet.', 'c02_the_count', 70, 6, { walls: 4 }),
   U('second_breath', 'Second Breath', 'Heroes start with 30% Ultimate charge.', 'c03_the_mantle', 80, 8, { ult: 30 }),
   U('frost_kale', 'Frost-kale Broth', 'Heroes have 10% more health.', 'c04_blood_moon', 90, 11, { heroHp: 0.1 }),
   U('sea_horn', 'Sea-beast Horn', 'Horn calls carry 12 breaths and can be blown again sooner.', 'c05_wellfire', 90, 13, { hornTtl: 4, hornCd: -4 }),
@@ -861,7 +861,7 @@ function runTriggers(ctx) {
 }
 
 function measure(ctx) {
-  const { c, rt, phase, mission } = ctx;
+  const { s, c, rt, phase, mission } = ctx;
   for (const o of [...(phase.objectives ?? []), ...mission.bonus]) {
     const v = c.objectives.find(x => x.id === o.id), guard = GUARDS[o.kind];
     if (!v || (v.done && !guard)) continue;
@@ -872,9 +872,9 @@ function measure(ctx) {
     }
     else {
       v.cur = clamp(cur, 0, v.target);
-      // orElse: 'dusk': an errand of the day. Night comes whether it was done or not; a missed one is only a missed one.
+      // orElse: 'dusk': an errand of the day. Night comes whether it was done or not; a missed one is only a missed one. A phase may also begin after dusk.
       if (v.cur >= v.target - 1e-6) v.done = true;
-      else if (o.orElse === 'dusk' && rt.events.some(e => e.on === 'dusk')) rt.missed[o.id] = true;
+      else if (o.orElse === 'dusk' && s.phase === 'night') rt.missed[o.id] = true;
     }
   }
 }
@@ -884,11 +884,15 @@ function runComms(c, rt, dt) {
   if (!c.comms && rt.queue.length) c.comms = rt.queue.shift();
 }
 
+/** Whether the day waits for the phase. */
+const holdsDay = (s, phase) => s.phase === 'day' && (phase.clock === 'held' || (phase.clock === 'objective' && !!(s.core || s.shrine)));
+
 /** Keep what the phase left behind: its optional objectives, and how the cradle came in. */
 function leavePhase(ctx) {
   const { c, rt, phase } = ctx;
   for (const o of phase.objectives ?? []) {
     const v = c.objectives.find(x => x.id === o.id);
+    if (v.done) v.label = line(o.label, 80); // a count that ran in the label is over
     rt.results.push({ id: o.id, label: v.label, cur: v.cur, target: v.target, done: v.done, optional: o.optional === true || !!o.orElse });
   }
   if (c.cradle) rt.cradleEnd = 100 * c.cradle.hp / c.cradle.max;
@@ -918,6 +922,7 @@ function enterPhase(ctx, index) {
   if (phase.cutscene) ctx.cutscene(phase.cutscene);
   ctx.say(phase.say);
   mission.hooks.onPhase?.(ctx, { phase, entering: true });
+  c.clock = holdsDay(s, phase) ? 'held' : undefined; // now, not at the next tick: an opening cutscene would leave the day open to a skip
   if (phase.checkpoint !== false) createCheckpoint(s);
 }
 
@@ -983,7 +988,7 @@ export function campaignStepHook(s, dt = 1 / 60, helpers) {
   }
   if (c.canonLock) s.convoySpawned = true; // the convoys are the travelers' story
   if (s.shrine && !s.shrine.prog) s.shrine.kind = mission.shrine ?? (c.canonLock && s.shrine.kind === 'merchant_anvil' ? 'blood_altar' : s.shrine.kind);
-  const held = s.phase === 'day' && (phase.clock === 'held' || (phase.clock === 'objective' && !!(s.core || s.shrine)));
+  const held = holdsDay(s, phase);
   if (held) s.timer += dt; // put back what step() took
   if (held) c.clock = 'held';
   else c.clock = undefined;
@@ -1031,7 +1036,7 @@ export const campaignScrap = (s, T) => (s.teams[s.campaign.team] === T ? difficu
 export function campaignEvent(s, on, data) {
   s.campaign.rt.events.push({ on, ...data });
 }
-const FX_EVENTS = ['capture', 'shrine', 'down', 'convoy', 'goldrush', 'unity'];
+const FX_EVENTS = ['power', 'capture', 'shrine', 'down', 'convoy', 'goldrush', 'unity'];
 export function campaignFx(s, on, team, owner) {
   if (FX_EVENTS.includes(on)) campaignEvent(s, on, { team, ...(owner !== undefined && { owner }) });
 }
@@ -1285,7 +1290,8 @@ export function applyCampaignAction(s, slot, raw, isHost = false) {
       c.cutscene = undefined;
       break;
     case 'retryCheckpoint':
-      restoreCheckpoint(s);
+      // The second press of a double click finds the phase only just begun again: nothing to put back, and no retry to count.
+      if (c.outcome || !c.rt.retries || c.rt.clock >= 1 || c.phaseIndex !== c.checkpointPhase) restoreCheckpoint(s);
       result.phaseIndex = s.campaign.phaseIndex;
       break;
     case 'requestNext':

@@ -274,6 +274,12 @@ test('Fortress Architect: ten of our team\'s structures at Tier 2 at once', () =
   assert.deepEqual(p.step((s) => { for (let k = 0; k < 5; k++) addStruct(s, 'spikes', p.team, 40 + k, 31).tier = 2; }), ['fortress_architect']);
 });
 
+test('Fortress Architect: what a mission opens on is nobody\'s work, what is raised in it is', () => {
+  const p = play(), walls = (s, row, placedAt) => { for (let k = 0; k < 10; k++) Object.assign(addStruct(s, 'wall', p.team, 40 + k, row), { tier: 2, placedAt }); };
+  assert.deepEqual(p.step((s) => { s.campaign = { missionId: 'c13_pear_whip' }; walls(s, 30, 0); }), []);
+  assert.deepEqual(p.step((s) => walls(s, 31, 12)), ['fortress_architect']);
+});
+
 test('Heart of the Arena: our team takes the Core', () => {
   const p = play();
   assert.deepEqual(p.step((s) => fx(s, 'capture', s.teams[0].ember, 2, 135)), [], 'Jade took that one');

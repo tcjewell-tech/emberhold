@@ -278,6 +278,13 @@ test('phases follow one another as their objectives are done, and the last one w
   assert.deepEqual([o.recordsUnlocked, o.outcome], [['rec_02_first_night'], 'victory']);
 });
 
+test('a count that ran in an objective\'s label is gone once it is done', (t) => {
+  stage(t, { phases: [{ id: 'a', label: 'A', objectives: [{ ...wait('fast', 1), label: 'Make it fast' }], onStep: (ctx) => ctx.objective('fast', { label: '88 fathoms, and sinking' }) }] });
+  const s = run(launch(), 0.5);
+  assert.equal(wire(s).objectives[0].label, '88 fathoms, and sinking');
+  assert.deepEqual(evaluateCampaignOutcome(run(s, 1)).objectives.map((o) => [o.label, o.done]), [['Make it fast', true]]);
+});
+
 test('an errand of the day may be missed: night comes, and the mission goes on', (t) => {
   stage(t, { wave: 1, phases: [{ id: 'core', label: 'Core', objectives: [{ id: 'well', kind: 'core', label: 'Take it', target: 1, orElse: 'dusk' }] }, { id: 'night', label: 'Night', begin: 'night', objectives: [wait()] }] });
   const s = launch();

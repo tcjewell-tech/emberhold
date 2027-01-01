@@ -736,7 +736,7 @@ export function createAchievementStore(storage) {
         cleared, finished, stage: next.expedition?.stage, vows: size(next.expedition?.vows), weekly: meta.weekly === true,
         levelWon: mine && story && run.levelIn === next.mapSeed,
         awakened: cont && duos > heroSynergies(was).length, // one a bot in this seat already had is not ours
-        tier2: next.structs.filter((st) => st.team === me.team && (st.tier ?? 1) >= 2).length,
+        tier2: next.structs.filter((st) => st.team === me.team && (st.tier ?? 1) >= 2 && !(story && st.placedAt === 0)).length, // not what a mission opens on
         endlessNight: !story && next.endless && T.alive ? next.wave : 0,
         citadelNight: !story && next.citadel && T.alive ? next.wave : 0,
         tier3: next.structs.filter((st) => st.team === me.team && st.tier === 3).length,

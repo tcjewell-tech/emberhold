@@ -13,7 +13,7 @@
 
 import { el, clear, btn, copyText, formatDuration, heroAspectLabel, buildShareUrl } from './hud.js';
 import {
-  CAMPAIGN_ACTS, CAMPAIGN_FILMS, DIFFICULTIES, DOCTRINES, HOLD_UPGRADES, MEDALS, RECORD_IDS, TALE_IDS, SAVE_SLOTS,
+  CAMPAIGN_ACTS, CAMPAIGN_FILMS, DIFFICULTIES, DOCTRINES, HOLD_UPGRADES, MEDALS, MISSION_IDS, RECORD_IDS, TALE_IDS, SAVE_SLOTS,
   getMission, missionHeroes, nextMissionId, usesDoctrine, vaultSize,
 } from './campaign.js';
 import {
@@ -215,13 +215,14 @@ function guardIds(missionId) {
 /**
  * The objectives of a mission's snapshot (or of its outcome), a row each. state: 'done', 'open', and for a guard
  * 'holding' (true so far) or 'missed'. A guard is never 'done' before the mission ends, because it can still break.
+ * One the mission stopped waiting for says 'done', not a count that falls short.
  */
 export function objectiveRows(campaign) {
   const guards = guardIds(campaign?.missionId), over = Boolean(campaign?.outcome);
   return list(campaign?.objectives).filter(isRecord).map((o) => {
     const guard = guards.has(o.id), done = o.done === true, target = count(o.target), cur = Math.min(count(o.cur), target || count(o.cur));
     const state = guard ? (done ? (over ? 'done' : 'holding') : 'missed') : done ? 'done' : 'open';
-    const tally = guard ? (done ? (over ? 'held' : 'holding') : 'missed') : target > 1 ? `${cur}/${target}` : done ? 'done' : '';
+    const tally = guard ? (done ? (over ? 'held' : 'holding') : 'missed') : target > 1 && !(done && cur < target) ? `${cur}/${target}` : done ? 'done' : '';
     return { id: plain(String(o.id ?? ''), 40), label: plain(o.label, 80), state, tally, optional: o.optional === true, guard };
   });
 }
@@ -336,6 +337,9 @@ export function slotRows(store) {
   });
 }
 
+/** All that counts for the medal: the mission's bonus, and what its phases ask but do not insist on. */
+const medalGoals = (m) => [...new Set([...list(m.bonus), ...list(m.phases).flatMap((p) => list(p?.objectives)).filter((o) => o?.optional === true || o?.orElse)].map((o) => plain(o?.label, 80)).filter(Boolean))];
+
 /** The briefing of one mission: its script, where it is, who speaks and what the story recommends. */
 export function briefingView(store, missionId) {
   const m = getMission(missionId), script = own(MISSION_SCRIPTS, missionId), slot = store?.active?.() ?? null;
@@ -344,7 +348,7 @@ export function briefingView(store, missionId) {
   return {
     id: m.id, title: m.title, subtitle: script?.subtitle ?? '', era: ERA_LABELS[m.era] ?? '', summary: m.summary ?? script?.summary ?? '',
     region: region ? { name: region.name, tooltip: region.tooltip ?? '', lore: eras[era] ?? eras['262D'] ?? eras['263D'] ?? '' } : null,
-    lines: list(script?.briefing).map(dialogueLine), bonus: list(m.bonus).map((o) => plain(o?.label, 80)).filter(Boolean),
+    lines: list(script?.briefing).map(dialogueLine), bonus: medalGoals(m),
     hero: Number.isInteger(m.hero) && m.hero >= 0 && m.hero < HERO_IDS.length ? m.hero : 0,
     ready: list(m.phases).length > 0, locked: !slot || !store.isUnlocked(missionId), hint: lockHint(store, missionId),
     tale: m.era === 'tales', medal: medalOf(slot?.missions?.[missionId]?.medal),
@@ -389,7 +393,7 @@ export function debriefView(outcome, gains = null) {
     else if (saved) rewards.push({ kind: 'salvage', label: 'Salvage', text: 'Already paid for this medal' });
     for (const id of list(saved ? gains.records : outcome.recordsUnlocked)) rewards.push({ kind: 'record', label: 'Salvage Record', text: recordTitle(id) });
     for (const id of list(saved ? gains.relics : outcome.relicRewards)) rewards.push({ kind: 'relic', label: 'Relic for the Vault', text: remembrance(id).name });
-    for (const id of list(outcome.upgradesEarned)) rewards.push({ kind: 'upgrade', label: 'Hold upgrade opened', text: HOLD_UPGRADES.find((u) => u.id === id)?.name ?? id });
+    for (const id of list(saved && !gains.first ? [] : outcome.upgradesEarned)) rewards.push({ kind: 'upgrade', label: 'Hold upgrade opened', text: HOLD_UPGRADES.find((u) => u.id === id)?.name ?? id });
     for (const id of list(saved ? gains.pack : outcome.packUnlocks)) rewards.push({ kind: 'pack', label: 'Traveler\'s Pack', text: REWARD_NAMES(id) });
   }
   const script = own(MISSION_SCRIPTS, outcome.missionId), st = isRecord(outcome.stats) ? outcome.stats : {};
@@ -560,7 +564,7 @@ const PASSCODE_MAX = 24;
  */
 export function createWarTableUI({ container, store, art, callbacks = {} } = {}) {
   const root = el('div', 'campHub ui');
-  let tab = 'table', book = 1, choosing = false, actId = CAMPAIGN_ACTS[0].id, selected = null, hover = null, pinned = '', now = 0, room = null, baseUrl = null;
+  let tab = 'table', book = 1, choosing = false, actId = CAMPAIGN_ACTS[0].id, wins = 0, selected = null, hover = null, pinned = '', now = 0, room = null, baseUrl = null;
   let armed = -1, editing = -1, renaming = false;
   const draft = { name: '', difficulty: 'veteran', travelerPack: false };
   const pick = { seat: 0, kind: HERO_IDS[0], aspect: 0, coop: false, players: 2, passcode: '', open: false };
@@ -607,6 +611,7 @@ export function createWarTableUI({ container, store, art, callbacks = {} } = {})
   /** A press that is not the second press on Erase puts Erase away again. */
   const does = (fn) => () => { armed = -1; fn(); refresh(); };
   const slot = () => store?.active?.() ?? null;
+  const countWins = () => Object.values(slot()?.missions ?? {}).reduce((n, m) => n + count(m.clears), 0);
 
   // -- save slots
   function newSaveForm(index) {
@@ -677,10 +682,8 @@ export function createWarTableUI({ container, store, art, callbacks = {} } = {})
 
   // -- acts and missions
   function resetView() {
-    selected = null;
-    const next = store?.nextMission?.();
-    actId = getMission(next)?.act ?? actId;
-    book = isDone(store, BOOK_ONE_END) ? 2 : 1;
+    wins = countWins();
+    openAct(getMission(store?.nextMission?.() ?? MISSION_IDS.at(slot() ? -1 : 0)).act); // with the story told, its last act
     choosing = store?.needsDoctrine?.() === true;
   }
   /** The act shown, and the book it is in; the tales are in whichever book is open. */
@@ -1008,7 +1011,7 @@ export function createWarTableUI({ container, store, art, callbacks = {} } = {})
     if (state.refresh || code !== room?.code) {
       if (state.room !== undefined) room = state.room;
       armed = -1;
-      if (state.refresh && (!selected || store?.needsDoctrine?.())) resetView();
+      if (state.refresh && (!selected || countWins() !== wins || store?.needsDoctrine?.())) resetView();
       refresh();
     } else drawMap();
   }
@@ -1125,7 +1128,7 @@ export function createCampaignHudUI({ container, callbacks = {} } = {}) {
  * createDebriefUI({ container, store, callbacks }) -> { root, update(outcome, gains, { isHost, doctrine }), destroy() }
  *   store      optional, createCampaignStore's: when its save must choose a doctrine before the next mission, Next Mission
  *              shows the three here and goes on once one is chosen, so a co-op crew stays together in its room.
- *   callbacks  onAction('requestNext' | 'retryCheckpoint'): the host's. onLeave(): back to the War Table.
+ *   callbacks  onAction('requestNext' | 'retryCheckpoint'): the host's. onLeave(): back to the War Table. onExportReplay(): optional.
  *   update     outcome: the server's campaignOutcome (nothing hides the sheet). gains: store.recordResult's answer,
  *              or null for a guest, who is shown what was earned and that it was not saved. doctrine: the match's own, if it has one.
  */
@@ -1193,14 +1196,16 @@ export function createDebriefUI({ container, store = null, callbacks = {} } = {}
 
     if (v.invite) root.append(el('p', 'campBookNote', v.invite));
     const row = el('div', 'row campDebriefActs');
-    // A tale's next tale may still be shut behind its chapter and a doctrine, and then there is nowhere to go on to. A crew whose match has a doctrine goes on with that one.
-    const after = nextMissionId(v.missionId), shut = !doctrine && usesDoctrine(getMission(after)) && Boolean(store?.active?.()) && !store.isUnlocked(after) && !(store.needsDoctrine() && store.nextMission() === after);
+    // A tale's next tale may still be shut behind its chapter or a doctrine, and then there is nowhere to go on to. A crew whose match has a doctrine goes on with that one.
+    const after = nextMissionId(v.missionId), lent = Boolean(doctrine) && usesDoctrine(getMission(after));
+    const shut = Boolean(after && store?.active?.()) && !store.isUnlocked(after) && !lent && !(store.needsDoctrine() && store.nextMission() === after);
     if (isHost && v.canNext && !shut) row.append(btn('Next Mission', next, 'primary'));
     if (isHost && v.canRetry) row.append(btn('Retry Checkpoint', () => call(callbacks.onAction, 'retryCheckpoint'), 'primary'));
+    if (callbacks.onExportReplay) row.append(btn('Export Replay', () => call(callbacks.onExportReplay)));
     row.append(btn('War Table', () => call(callbacks.onLeave)));
     root.append(row);
     if (v.canRetry) root.append(el('p', 'note', 'Each retry mends the fire, and the Tide comes back weaker.'));
-    if (isHost && v.canNext && shut) root.append(el('p', 'note', 'The next mission is still shut in your save. A host who has come further can start it.'));
+    if (isHost && v.canNext && shut) root.append(el('p', 'note', `The next mission is still shut in your save. ${lockHint(store, after)}`));
     if (!isHost) root.append(el('p', 'note', 'The host chooses what comes next.'));
   }
 
