@@ -4404,15 +4404,15 @@ test('the Tide is marked on the shore behind our Ember, then in the directions i
   assert.deepEqual(S.tideArcs(g, 0, () => false), [shore], 'what we cannot see marks nothing');
 });
 
-test('everybody on a Daily Run is offered the same Relics, whatever they shot', () => {
+test('everybody on a Daily Run is offered the same Relics and finds the same wrecks, whatever they shot', () => {
   const deal = (daily, drawn) => {
     const g = S.createGame(77, { daily });
     for (let n = 0; n < drawn; n++) S.step(g, { [DART]: { fire: true, aim: 0 } }, DT);
     S.startNight(g);
     S.startDay(g);
-    const offers = g.heroes.map((h) => h.draft.choices);
+    const offers = g.heroes.map((h) => h.draft.choices), wrecks = g.wrecks.map(({ x, y, scrap }) => [x, y, scrap]);
     S.step(g, { [DART]: { reroll: true } }, DT);
-    return [offers, g.heroes[DART].draft.choices];
+    return [offers, g.heroes[DART].draft.choices, wrecks];
   };
   const quiet = deal('2026-12-31', 1), busy = deal('2026-12-31', 90);
   assert.deepEqual(quiet, busy);

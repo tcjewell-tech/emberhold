@@ -3141,6 +3141,7 @@ function objective(s) {
  */
 function spawnWrecks(s) {
   s.wrecks = [];
+  const roll = s.daily ? { seed: (s.mapSeed + Math.imul(s.wave + 1, 0x9e3779b1)) | 0 } : s; // a Daily Run's are the same for everybody, whatever else the match has drawn
   const inWorld = (p) => inArena(p.x, p.y, 100) && !pillar(s, p.x, p.y);
   if (s.citadel) {
     const em = s.teams[0].ember, mid = objective(s);
@@ -3156,8 +3157,8 @@ function spawnWrecks(s) {
       return { x, y };
     };
     for (let i = 0; i < WRECKS_PER_TEAM; i++) {
-      const a = (i + 0.2 + rand(s) * 0.6) * Math.PI / WRECKS_PER_TEAM;
-      const r = 220 + rand(s) * (Math.cos(a) < 0 ? 150 : 580);
+      const a = (i + 0.2 + rand(roll) * 0.6) * Math.PI / WRECKS_PER_TEAM;
+      const r = 220 + rand(roll) * (Math.cos(a) < 0 ? 150 : 580);
       for (const side of [-1, 1]) {
         const pt = clearSpot(em.x + side * Math.sin(a) * r, em.y + Math.cos(a) * r);
         s.wrecks.push({ id: s.nextId++, x: pt.x, y: pt.y, scrap: Math.round(8 + r / 60), drop: undefined, dead: undefined });
@@ -3170,7 +3171,7 @@ function spawnWrecks(s) {
     return;
   }
   for (let tries = 0; s.wrecks.length < WRECKS_PER_TEAM * 3 && tries < 500; tries++) {
-    const r = Math.sqrt(220 ** 2 + rand(s) * (900 ** 2 - 220 ** 2)), a = rand(s) * Math.PI * 2;
+    const r = Math.sqrt(220 ** 2 + rand(roll) * (900 ** 2 - 220 ** 2)), a = rand(roll) * Math.PI * 2;
     const trio = TEAMS.map((T, k) => ({ x: T.x + Math.cos(FACING[k] + a) * r, y: T.y + Math.sin(FACING[k] + a) * r }));
     if (!trio.every(inWorld)) continue;
     for (const p of trio) s.wrecks.push({ id: s.nextId++, ...p, scrap: Math.round(8 + r / 60), drop: undefined, dead: undefined });

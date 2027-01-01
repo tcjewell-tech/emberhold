@@ -230,7 +230,7 @@ in a crack of the first hearthstone. It flowered on the twenty-eighth night of t
 Citadel. Light comes up along its roots, and the Tide cannot rise where that shines.
 
 *In play:* a shrine. For 30 Scrap it grows a grove that heals your team 8 health a second within
-240 units and reforges one Relic.
+240 units and empowers one Relic.
 
 ### The Blood Altar
 

@@ -319,7 +319,7 @@ Relics.
 | **Stormfire** | A gate-guard and the engineer he argued with. | Hollow Point + Arc Coil | Arcs hit two foes, for 25% more damage |
 | **Bloodforged** | The surgeon Halla Reeve and her patient, Bryn Aldous. | Vampiric + Thorns | You are healed by the damage Thorns sends back |
 | **Gatling** | Petra Loam and Tam Orrel, two gunners who shared a post. | Rapid Bolt + Pierce | +10% fire rate, and pierced shots do 80% damage |
-| **Architect** | The mason Yusta Kell, and Hob Dray, the diver who found him his stone. | Fortifier + Salvager | Your team's Turrets within 220 units of you fire 15% faster |
+| **Architect** | The mason Yusta Kell, and Hob Dray, the diver who found him his stone. | Fortifier + Salvager | Your team's Turrets and Flame Mortars within 220 units of you fire 15% faster |
 
 ### The Mastery Draft
 

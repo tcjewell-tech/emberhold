@@ -3135,7 +3135,7 @@ function draw(s, now) {
       if (flat) oc();
       else stand(st.y + CELL / 2 + 0.2, oc);
     }
-    if (s.teams[st.team].aegis > 0 && st.type !== 'spikes') {
+    if (s.teams[st.team].aegis > 0) {
       const ag = () => art.ring(x + TILE / 2, y + TILE / 2, 14, '#bfe9ff', { gap: 2, a0: -now / 220 });
       if (flat) ag();
       else stand(st.y + CELL / 2 + 0.25, ag);
