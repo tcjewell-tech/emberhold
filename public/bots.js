@@ -539,7 +539,8 @@ export function botInput(s, i, spend = true, difficulty = s.botDifficulty ?? 'st
     const lead = front ? dartMate : null;
     const rival = call === 'raid' || (raider && (lead || striker && guard)) ? raidTarget(s, h) : null; // a striker raids only with its bodyguard up
     // While the Core stands it is worth more than a raid: the Dart and the Anvil go and hold it, and the medic joins them once one is there.
-    const core = s.core && call !== 'raid' && (call === 'core' || raider || (h.kind === 'patch' && mateNearCore(2))) ? s.core : null;
+    // In the tutorial it is left for the player, whose step it is, unless they call for it.
+    const core = s.core && call !== 'raid' && (call === 'core' || (s.scenario !== 'tutorial' && (raider || (h.kind === 'patch' && mateNearCore(2))))) ? s.core : null;
     if (piece) {
       goal = em; // every blueprint cell is in build range from the Ember itself
       if (piece.ready && myTurn(s, h)) out.build = { type: piece.type, cx: piece.cx, cy: piece.cy };

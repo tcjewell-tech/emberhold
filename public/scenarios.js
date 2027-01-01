@@ -42,7 +42,7 @@ function observeTutorial(s, slot, past, orders = []) {
   const built = past.built || orders.some(o => (o.tier ?? 1) === 1 && (s.structs ?? []).some(st =>
     st.by === slot && !st.dead && st.type === o.type && st.cx === o.cx && st.cy === o.cy));
   const drafted = past.drafted || h.relics?.length > 0;
-  const captured = past.captured || team?.coreBuff > 0 || stats.captures > 0 || inContest(s, h);
+  const captured = past.captured || stats.captures > 0 || inContest(s, h); // never the team's Blessing: a bot may have won that
   const survived = !!(past.survived || (hasEmber(team) && clearedNight(s) >= 1));
   return { slot, origin, moved, sprinted, scavenged, built, drafted, captured, survived };
 }
@@ -156,6 +156,7 @@ function tutorialGuide(s, slot, step, progress) {
         action: s.core ? 'contest' : 'wait_for_core',
         progress: 0,
         target: point(s.core),
+        hint: s.core ? undefined : 'No Core stands right now. One rises early on every second day, from Day 2 on.',
       };
     case 'survive_night':
       return {
