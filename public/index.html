@@ -534,7 +534,7 @@
   .heat-low, .heat-high, .heatNote, .shareSummary { color: var(--dim); }
   .shareSummary { font: 400 var(--s)/1.35 var(--plain); user-select: text; }
   #profileBox:empty, #postMatch:empty { display: none; }
-  #achievements > #profileBox { width: min(1120px, 100%); margin-top: var(--s8); }
+  #achievements > #profileBox { width: min(1120px, 100%); margin-top: calc(-1 * var(--out)); } /* one rim between the two: they read as one panel */
 
   /* docked panels: they leave the game in view. None takes the whole screen */
   #theater { position: fixed; left: 50%; bottom: var(--s8); transform: translateX(-50%); width: min(760px, calc(100% - 16px)); max-height: 45vh; overflow: auto; padding: var(--s4) var(--s8); }
@@ -806,6 +806,7 @@
   @media (max-width: 760px) { #squad, #minimap { display: none; } .ember { width: 64px; } .ember.wide { width: 100px; } .join canvas { width: 26px; height: 31px; } #teams h3.row { white-space: normal; } .src { grid-template-columns: minmax(0, 1fr); } .heroBanner { min-height: 112px; } }
   /* a phone on its side is narrow only in number: zoomed out, its top panel has the room for whole team names */
   @media (max-height: 520px) { .ember { width: 92px; } .ember.wide { width: 120px; } }
+  @media (max-height: 520px) { #achievements > #profileBox { width: min(calc(1120px * 0.6), 100%); } } /* as wide as the zoomed-out Codex it is joined to */
   /* in a match the corner's row (301px) would reach the top panel in a narrow window, so under 1292px its
      buttons stack down the right edge, which no panel uses (on touch the build bar does, and the top panel is out of the way on the left) */
   @media (max-width: 1292px) { #hud:not([hidden]) ~ #corner { flex-direction: column; align-items: flex-end; } body.touch #hud:not([hidden]) ~ #corner { flex-direction: row; } }
