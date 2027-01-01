@@ -79,6 +79,9 @@ const PLACED_CALLS = ['build', 'heal', 'boss']; // calls that carry the point th
 const WHEEL_R = 44, BUILD_WHEEL_R = 64; // the radius of the ping wheel and of the build wheel, in art pixels
 const HERO_HOLD = 30; // how near our hero a thumb must rest to open the build wheel, in screen pixels
 
+// The browser's storage, or null where site data is blocked and even a look at it throws: the game then plays, and remembers nothing.
+const [localStorage, sessionStorage] = ['localStorage', 'sessionStorage'].map((k) => { try { return window[k]; } catch { return null; } });
+
 let ws, slot = -1, lobby = null, latest = null, humans = [], seq = 0, timeline = createTimeline();
 // Our seat in a room ({ key, slot, match, room, menu }), for the page that comes after this one: see storeSeat. Null in the open match, where the seat is simply picked again.
 // Until the server has answered for it, it is the one the page before this left. menu: the button that starts such a match.
@@ -3085,8 +3088,8 @@ $('openTheater').onclick = () => openTheater();
 $('openScenarios').onclick = () => openScenarios();
 $('openLeaderboard').onclick = () => openLeaderboard();
 $('mapPick').replaceChildren(new Option('Random', ''), ...MAP_IDS.map((id) => new Option(MAPS[id].name, id)));
-$('playerName').value = localStorage.getItem('emberhold-name') ?? '';
-$('playerName').onchange = () => localStorage.setItem('emberhold-name', playerName());
+$('playerName').value = localStorage?.getItem('emberhold-name') ?? '';
+$('playerName').onchange = () => { try { localStorage.setItem('emberhold-name', playerName()); } catch { /* not remembered */ } };
 setInterval(sendInput, 33);
 
 // ---------------------------------------------------------------- camera and prediction
