@@ -388,9 +388,9 @@ function connect() {
       heroChoices = { ...m.heroChoices, ...Object.fromEntries(Object.entries(myPicks).filter(([i]) => !m.humans[i])) }; // our own picks stand until someone sits there (myPicks is emptied on entering a room)
       roomUI.update(room, Boolean(room?.host));
       const vote = room?.rematch; // in a room with company Play again is a vote: say how it stands, and that ours is in
-      $('again').textContent = vote?.needed > 1 ? `${vote.voted ? 'Voted' : 'Play again'} (${vote.votes}/${vote.needed})` : 'Play again';
+      $('again').textContent = vote?.needed > 1 ? `${vote.voted ? 'Voted' : 'Play again'} (${Math.min(vote.votes, vote.needed)}/${vote.needed})` : 'Play again';
       $('voteNote').hidden = !(vote?.needed > 1 && vote.voted);
-      $('voteNote').textContent = `You voted. The next match starts at ${vote?.needed} votes, or a minute after everybody still on this screen has voted.`;
+      $('voteNote').textContent = vote?.held ? 'You voted. The host lost their connection: the next match waits for them, a minute at most.' : `You voted. The next match starts at ${vote?.needed} votes, or a minute after everybody still on this screen has voted.`;
       if (!m.running || (m.over && slot < 0)) { // over: the open match has ended, and its end screen is only for those who played it
         latest = null;
         prevT = Infinity;

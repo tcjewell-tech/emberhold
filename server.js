@@ -333,7 +333,7 @@ export async function startServer({
   /** What a member sees of a room: never its passcode, nor anyone's key. */
   const roomView = (rt, ws) => ({
     ...summarizeRoom(rt.rec), players: playersIn(rt), status: statusOf(rt), scenario: rt.scenarioId, expedition: !!rt.expedition,
-    host: !!ws?.key && ws.key === rt.rec.hostKey, rematch: { ...rematchStatus(rt.rec), voted: rt.rec.rematchVotes.has(ws?.key) },
+    host: !!ws?.key && ws.key === rt.rec.hostKey, rematch: { ...rematchStatus(rt.rec), voted: rt.rec.rematchVotes.has(ws?.key), ...(hostAway(rt) && { held: true }) },
     members: [...[...rt.rec.members].map(([key, member]) => ({
       id: rt.memberIds.get(key), playerName: member.playerName, host: key === rt.rec.hostKey,
       slot: [...rt.seats].find(([, seat]) => seat.key === key)?.[0] ?? null,
@@ -737,6 +737,7 @@ export async function startServer({
       ws.missed = last;
       post(ws, `{"t":"missed","slot":${last.slot},${last.end.slice(1)}`); // before anything of the match running now
     }
+    if (place?.host) recheckRematch(rt); // a full vote may have waited for them
     tellRoom(rt);
     if (rt.draft) tellDraft(rt, true);
     return true;

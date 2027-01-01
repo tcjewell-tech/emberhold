@@ -1262,6 +1262,35 @@ test('a vote with enough votes waits for a host whose line dropped at the rules,
   await Promise.all(all.slice(1).map((c) => c.close()));
 });
 
+test('a host whose line dropped at the rules comes back to a full vote, and plays', async (t) => {
+  const games = [], { port } = await withServer(t, { grace: 30, newGame: (seed, opts) => (games.push(createGame(seed, opts)), games.at(-1)) });
+  const all = [await connect(port), await connect(port), await connect(port), await connect(port), await connect(port)], [host, a, b, d] = all; // five: three votes are enough with the host or without
+  host.send({ t: 'createRoom', key: 'h' });
+  const { code } = (await host.next(isRoomJoined)).room;
+  for (const [slot, c] of all.entries()) {
+    c.send({ t: 'join', slot, code, key: `k${slot}`.replace('k0', 'h') });
+    await c.next(isJoined);
+  }
+  const over = host.next((m) => isState(m) && m.s.phase === 'over', 'the end');
+  Object.assign(games[0], { phase: 'over', winner: 0 });
+  await over;
+  host.send({ t: 'leave' });
+  await host.next((m) => m.t === 'left');
+  const gone = a.next((m) => isLobby(m) && m.info.members.some((p) => p.playerName.endsWith('(away)')), 'the drop');
+  await host.close();
+  await gone;
+  for (const c of [a, d]) c.send({ t: 'rematchVote' });
+  const full = a.next((m) => isLobby(m) && m.info.rematch.votes === 3 && m.info.rematch.held, 'the votes, held for the host');
+  b.send({ t: 'rematchVote' });
+  await full;
+  assert.equal(games.length, 1);
+  const back = await connect(port);
+  back.send({ t: 'joinRoom', code, key: 'h' });
+  assert.equal((await back.next(isJoined)).slot, 0);
+  assert.equal(games.length, 2);
+  await Promise.all([back, ...all.slice(1)].map((c) => c.close()));
+});
+
 test('a player who left the end screen holds the others\' rematch up for a while only, also when a voter goes', async (t) => {
   const games = [], { port } = await withServer(t, { grace: 0.3, newGame: (seed, opts) => (games.push(createGame(seed, opts)), games.at(-1)) });
   const all = [await connect(port), await connect(port), await connect(port)], [host, guest, third] = all;
