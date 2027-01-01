@@ -741,6 +741,10 @@ test('a page from before saves had a name of their own writes one without it: a 
   disk.setItem('emberhold-campaign-v1', JSON.stringify({ ...old, slots: [{ name: 'Old', difficulty: 'iron_vow', missions: {} }] }));
   assert.ok(a.recordResult(won('p1_cradle'), place));
   assert.ok(createCampaignStore(disk).active().missions.p1_cradle);
+
+  const later = a.place();
+  disk.setItem('emberhold-campaign-v1', JSON.stringify({ ...old, slots: [{ name: 'Second', missions: {} }] }));
+  assert.ok(!a.recordResult(won('p2_first_night'), later), 'but not in another campaign begun there');
 });
 
 test('the saves go through an EHP1 profile and join the ones already there', () => {

@@ -244,7 +244,7 @@ export function roomTags(room) {
   if (m.daily) tags.push('Daily');
   if (!m.pvp) tags.push('PvE');
   if (Number.isInteger(room?.expedition)) tags.push(`Expedition, stage ${room.expedition}`);
-  if (room?.status && room.status !== 'lobby') tags.push('In match');
+  if (room?.status && room.status !== 'lobby') tags.push(room.status === 'over' ? 'Match over' : 'In match');
   return tags;
 }
 
@@ -789,7 +789,7 @@ export function createRoomLobbyUI({ container = null, callbacks = {}, baseUrl = 
     hostBadge.hidden = !isHost;
     setText(roomTitle, `${plain(info.name, 40) || 'Room'} · ${code}`);
     setText(roomInfo, [`${count(info.players)}/${count(info.maxPlayers)} players`, info.locked && 'Locked',
-      info.public === false && 'Unlisted', info.status && info.status !== 'lobby' && 'In match'].filter(Boolean).join(' · '));
+      info.public === false && 'Unlisted', info.status && info.status !== 'lobby' && (info.status === 'over' ? 'Match over' : 'In match')].filter(Boolean).join(' · '));
     drawMembers(info, Boolean(isHost));
     // The server refuses every setting of these rooms, and the ones it sends are not what the match plays by.
     const ruler = info.campaign ? 'mission' : info.expedition ? 'Expedition' : info.scenario ? 'scenario' : '';

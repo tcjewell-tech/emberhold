@@ -309,8 +309,7 @@
   #achToast.show { transform: none; opacity: 1; }
   /* over every sheet, and clear of its buttons: at the top of the debrief and the Waystation, which have only headings there, and at the foot of the end screen, whose buttons are at the top */
   #achievements, #achToast { z-index: 2; }
-  #campaignDebrief:not([hidden]) ~ #achievements[hidden] ~ #achToast, #expeditionCamp:not([hidden]) ~ #achievements[hidden] ~ #achToast { top: var(--s8); }
-  #end:not([hidden]) ~ #achievements[hidden] ~ #achToast { top: auto; bottom: var(--s8); }
+  #campaignDebrief:not([hidden]) ~ #achievements[hidden] ~ #achToast, #expeditionCamp:not([hidden]) ~ #achievements[hidden] ~ #achToast, #end:not([hidden]) ~ #achievements[hidden] ~ #achToast { top: auto; bottom: var(--s8); } /* clear of the result */
   #achToast canvas { width: 48px; height: 48px; }
   #achToast em { display: block; color: var(--gold); }
   #achToast b { display: block; font-size: var(--m); }
@@ -714,7 +713,7 @@
     #campaignHud { width: min(176px, calc(100% - 16px)); }
     .campHud .campObj.optional { display: none; } /* a phone shows the phase's own objectives only */
   }
-  @media (min-width: 640px) and (max-width: 1345px) { body:not(.touch) #campaignHud { width: 248px; top: calc(50% - 12px); } } /* the build bar is two rows high here: wider, so the strip is short enough to end above it */
+  @media (min-width: 640px) and (max-width: 1345px) { body:not(.touch) #campaignHud { width: 272px; top: calc(50% - 12px); } body:not(.touch) .campHornLabel { display: none; } } /* the build bar is two rows high here: wider, so the strip is short enough to end above it */
 
   /* ---- the Expedition: the sheet that starts a run, the Waystation and the run's end (expedition-ui.js) */
   .expSalvage { color: var(--gold); margin-left: auto; }

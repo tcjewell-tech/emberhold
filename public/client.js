@@ -617,7 +617,7 @@ function renderModes() {
   $('mapPick').value = run ? latest?.map ?? '' : $('daily').checked ? MUTATOR_DEFAULTS.map : mapWanted; // the lobby does not name the map: the match's own snapshots do
   $('dailyInfo').textContent = `${date}${best ? ` · best night ${best}` : ''}`;
   $('modeText').textContent = [
-    run && 'A match is in progress: join it as it was started.',
+    run && (room?.status === 'over' ? 'The match is over: take a seat to see how it ended and to vote for another.' : 'A match is in progress: join it as it was started.'),
     $('daily').checked && 'Daily Run: today\'s match, on the same map for everyone.',
     $('endless').checked && 'Endless: play on until every Ember has fallen; each night is harder than the last.',
     $('march').checked && ($('citadel').checked ? 'Cradle March, as a Citadel: co-op against the AI alone. Haul the one Ember home to Team Amber\'s Hearthstone; if its Cradle breaks, the run is over.'

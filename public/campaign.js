@@ -1425,12 +1425,14 @@ function mergeSlots(a, b) {
 export function createCampaignStore(storage) {
   if (storage === undefined) try { storage = globalThis.localStorage; } catch { /* not allowed to look: do without */ }
   let data;
+  /** A page from before they had a name writes a save without it: still the campaign we know, unless another was begun there. */
+  const same = (was, o) => was?.name === o.name && Object.keys(was.missions).every(id => o.missions[id]);
   const read = () => {
     try {
       const text = storage.getItem(CAMPAIGN_KEY);
       if (typeof text !== 'string' || text.length > SAVE_MAX) return null;
       const disk = cleanSave(JSON.parse(text));
-      disk.slots.forEach((o, i) => { if (o && !o.born) o.born = data?.slots[i]?.born || bornOf(o, i); }); // a tab from before they had one writes them without: still the campaign we know
+      disk.slots.forEach((o, i) => { if (o && !o.born) o.born = same(data?.slots[i], o) ? data.slots[i].born : bornOf(o, i); });
       return disk;
     } catch { return null; }
   };
