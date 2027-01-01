@@ -127,6 +127,14 @@ test('decimal hero damage leaves no phantom structure credit', () => {
   assert.equal(run.summary().sources.structures, 0);
 });
 
+test('Scrap spent between two snapshots does not hide what the squad gathered', () => {
+  const run = createRunTelemetry(), a = state(0), b = state(1);
+  b.heroes[1].stats.scrap = 30;
+  b.teams[0].scrap = a.teams[0].scrap + 30 - 20;
+  run.observe(a, b, 0);
+  assert.equal(run.summary().totalScrapEarned, 30);
+});
+
 test('missing team Scrap falls back to positive squad gains only', () => {
   const run = createRunTelemetry(), a = state(0), b = state(1);
   delete b.teams[0].scrap;

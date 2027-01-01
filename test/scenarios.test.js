@@ -63,6 +63,13 @@ test('tutorial credits an earlier dawn and a finished Core even after its ring i
   assert.equal(result.stepIndex, 0);
 });
 
+test('a challenge result reads as words, with or without a medal', () => {
+  const s = make('zero_turrets');
+  assert.equal(evaluateScenarioMedal('zero_turrets', s).summary, '0 nights · no medal this time');
+  s.scenarioProgress.nights = 4;
+  assert.equal(evaluateScenarioMedal('zero_turrets', s).summary, '4 nights · silver medal');
+});
+
 test('scenario IDs are closed, absent hooks do nothing, no mode enables sandbox', () => {
   assert.equal(SCENARIO_IDS.length, 14);
   assert.deepEqual(Object.keys(SCENARIOS), SCENARIO_IDS);

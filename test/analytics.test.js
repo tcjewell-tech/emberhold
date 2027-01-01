@@ -53,6 +53,8 @@ test('computeMatchAwards: each award goes to the hero best at it, with the full 
   assert.equal(award(awards, 'guardian_angel').slot, 7);
   assert.equal(award(awards, 'scrap_baron').slot, 13);
   assert.equal(award(awards, 'relic_master').slot, 11);
+  s.heroes[11].relics = ['magnet'];
+  assert.equal(award(computeMatchAwards({ ...s, heroes: [s.heroes[11]] }, { waves: [] }), 'relic_master').label, '1 Relic, 0 Duos');
   assert.equal(award(awards, 'sharpshooter').slot, 6); // 24 a shot beats 10
   assert.ok(award(awards, 'team_mvp'));
   assert.equal(award(awards, 'boss_slayer'), undefined, 'no boss night, no Boss Slayer');

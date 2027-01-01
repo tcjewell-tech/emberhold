@@ -8,6 +8,7 @@ const num = (v) => (Number.isFinite(v) ? v : 0);
 const pos = (v) => Math.max(0, num(v));
 const list = (v) => (Array.isArray(v) ? v : []);
 const round = (v, places = 0) => { const k = 10 ** places; return Math.round(num(v) * k) / k; };
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const centreDist = (p) => Math.hypot(num(p?.x) - ARENA.x, num(p?.y) - ARENA.y);
 const teamName = (t) => TEAMS[t]?.name ?? 'Unknown';
 const heroName = (h) => HEROES[h?.kind]?.name ?? 'Hero';
@@ -121,7 +122,7 @@ export function computeMatchAwards(state, telemetrySummary) {
   // Fewest downs first; among equals, the one with more takedowns made the clutch plays.
   add(grant('clutch_survivor', rank(standing, (h) => 1000 - 100 * pos(stats(h).deaths) + pos(stats(h).kills) + pos(stats(h).pvp)),
     (t) => `${pos(stats(t.h).deaths)} down${pos(stats(t.h).deaths) === 1 ? '' : 's'}, still standing`));
-  add(grant('relic_master', rank(heroes, relicScore), (t) => `${list(t.h.relics).length} Relics, ${heroSynergies({ relics: list(t.h.relics) }).length} Duo`));
+  add(grant('relic_master', rank(heroes, relicScore), (t) => `${plural(list(t.h.relics).length, 'Relic')}, ${plural(heroSynergies({ relics: list(t.h.relics) }).length, 'Duo')}`));
   add(grant('sharpshooter', rank(heroes, perShot), (t) => `${round(t.v, 1)} damage a shot`));
 
   const graded = rank(heroes, (h) => gradeHeroPerformance(h, state).score);

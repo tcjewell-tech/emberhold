@@ -190,7 +190,8 @@ export function createRunTelemetry() {
     sources.structures += structures;
 
     const scrap = team.scrap - prev.teams?.[me.team]?.scrap;
-    row.scrapEarned += Number.isFinite(scrap) ? positive(scrap) : gathered;
+    // shortcut: Scrap spent in the same snapshot still hides other income (bounties, Relays); a server-side total would end that.
+    row.scrapEarned += Math.max(positive(scrap), gathered);
     row.kills += positive(me.stats?.kills - was.stats?.kills);
     row.duration += positive(next.t - prev.t);
     row.myDmg += myDmg;

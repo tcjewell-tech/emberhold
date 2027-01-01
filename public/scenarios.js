@@ -84,7 +84,7 @@ export const TUTORIAL_STEPS = Object.freeze([
   lesson(
     3, 'capture_core', 'Hold the center',
     'Capture the Core or contest its ring.',
-    'Enter the glowing circle. Bring allies to outnumber the other teams.',
+    'Enter the glowing circle. Stay inside until the Core is yours.',
     'core',
     p => p.captured,
   ),
@@ -703,7 +703,7 @@ export const SCENARIOS = Object.freeze({
     name: 'Boss Rush',
     role: 'anvil',
     diff: 'hard',
-    desc: 'Fight the Colossus, Matriarch and Sovereign in rotation.',
+    desc: 'Face a different Boss every night, all seven in turn.',
     rules: ['Start before Night 5', 'One boss every night', 'Six seconds to rebuild'],
     medals: { bronze: 1, silver: 3, gold: 5 },
     metric: 'bosses',
@@ -1008,7 +1008,7 @@ function resultFor(def, value) {
     medal,
     passed: medal !== 'none',
     nextTarget,
-    summary: value + ' ' + label + ' · ' + medal,
+    summary: value + ' ' + label + ' · ' + (medal === 'none' ? 'no medal this time' : medal + ' medal'),
   };
 }
 

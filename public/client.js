@@ -17,7 +17,7 @@ import { generateMap, groveStatus } from './maps.js';
 import { MARCH, emberOf, marchEnd, openAnchors, trackPoint } from './march.js';
 import { captureBlueprint, previewBlueprint, createBlueprintQueue, createBlueprintStore } from './blueprints.js';
 import { parseReplay, createReplayPlayer, createHighlightReel, createReplayLibrary } from './replay.js';
-import { SCENARIO_IDS, evaluateTutorial, evaluateScenarioMedal, createScenarioStore } from './scenarios.js';
+import { SCENARIO_IDS, SCENARIOS, evaluateTutorial, evaluateScenarioMedal, createScenarioStore } from './scenarios.js';
 import { createForgeStore, encodeForge } from './challenge-forge.js';
 import { createForgeUI } from './forge-ui.js';
 import { createRoomLobbyUI, createLeaderboardUI, createRosterUI, createBlueprintUI, createKillFeedUI, createSpectatorUI, createPostMatchUI, createProfileTransferUI, createTimelineUI } from './hud.js';
@@ -594,7 +594,7 @@ function recordRun(s) {
   };
   beat('bestKills', h.stats.kills, `Personal best: ${h.stats.kills} AI kills`);
   beat('bestStreak', runStreak, `Personal best: a streak of ${runStreak}`);
-  if (s.endless) beat('bestEndless', s.wave, `Personal best: ${s.wave} nights of endless mode`);
+  if (s.endless) beat('bestEndless', s.wave, `Personal best: ${s.wave} ${s.wave === 1 ? 'night' : 'nights'} of endless mode`);
   career.runs++;
   if (s.winner === h.team) career.wins++;
   try { localStorage.setItem('emberhold-career', JSON.stringify(career)); } catch { /* not remembered */ }
@@ -959,10 +959,12 @@ function onState(s) {
       if (beaten) try { localStorage.setItem('emberhold-daily', JSON.stringify({ date: s.daily, best: s.wave })); } catch { /* not remembered */ }
       sub.push(`Daily Run ${s.daily}: night ${s.wave}${beaten ? (best ? `, a new best (it was ${best})` : ', your first today') : best ? `, best ${best}` : ''}`);
     }
+    if (played && !medalDone && SCENARIO_IDS.includes(s.scenario)) sub.unshift(scenarioMedal(s));
+    if (played && !medalDone && s.scenario === 'forge') sub.unshift(forgeMedal(s));
     $('resultSub').textContent = sub.join(' · ');
-    // The hero who did most, by damage dealt and health given back; then what we carried, and any record of ours this match broke.
-    const h = s.heroes[slot], mvp = s.heroes.reduce((a, b) => (b.stats.dmg + b.stats.heal > a.stats.dmg + a.stats.heal ? b : a));
-    $('mvp').replaceChildren(el('b', '', 'MVP'), ` ${TEAMS[mvp.team].name} ${HEROES[mvp.kind].name} (${who(mvp.i).toLowerCase()}): ${Math.round(mvp.stats.dmg)} damage, ${Math.round(mvp.stats.heal)} healed or repaired`);
+    // The match's MVP, the same one the Overview's awards name; then what we carried, and any record of ours this match broke.
+    const h = s.heroes[slot], report = telemetry.buildReport(), insights = buildMatchInsights(s, report, slot), mvp = s.heroes[insights.mvp?.slot];
+    $('mvp').replaceChildren(...(mvp ? [el('b', '', 'MVP'), ` ${TEAMS[mvp.team].name} ${HEROES[mvp.kind].name} (${who(mvp.i).toLowerCase()}): ${insights.mvp.label}, ${Math.round(mvp.stats.dmg)} damage, ${Math.round(mvp.stats.heal)} healed or repaired`] : []));
     $('bests').replaceChildren(...(played ? recordRun(s) : []).map((text) => el('b', '', text)));
     $('endRelics').replaceChildren(
       ...h.relics.map((id) => { const one = el('span'); one.append(relicBadge(id, h), RELICS[id]?.name ?? id); return one; }),
@@ -970,13 +972,10 @@ function onState(s) {
     );
     showRun();
     showBreakdown();
-    const report = telemetry.buildReport();
-    postUI.update(report, { team, slot, won: s.winner === team, wave: s.wave, hero: latest.heroes[slot]?.kind, insights: buildMatchInsights(s, report, slot) }); // the grade, the awards and what happened, at the head of the Overview
+    postUI.update(report, { team, slot, won: s.winner === team, wave: s.wave, hero: latest.heroes[slot]?.kind, insights }); // the grade, the awards and what happened, at the head of the Overview
     if (s.expedition) stageTimeline.update(report); // these two end on sheets of their own
     if (s.campaign) missionTimeline.update(report);
     $('endBreakdown').hidden = true; // the Overview draws the waves and the damage by source: the older chart stays only as a fallback
-    if (played && SCENARIO_IDS.includes(s.scenario) && !medalDone) scenarioMedal(s);
-    if (played && s.scenario === 'forge' && !medalDone) forgeMedal(s);
     if (played && s.winner === team && !s.campaign && !s.expedition) setTimeout(() => slot >= 0 && latest?.phase === 'over' && firstFilm('last-ember'), 2500); // once the fanfare has rung out
     $('endScores').replaceChildren(scoreTable(s));
     setBuild(null);
@@ -2391,7 +2390,7 @@ function gotReplay(m) {
   download(replayDownload(parsed.replay, `emberhold-${new Date().toISOString().slice(0, 10)}`));
   badge(kept.ok ? 'Replay downloaded and saved in the Replay Theater' : 'Replay downloaded');
 }
-/** A challenge is over: its medal, kept in this browser and counted for the trophies. Once a match. */
+/** A challenge is over: its medal, kept in this browser and counted for the trophies. Once a match. Returns the end screen's line for it: a badge would lie under that sheet. */
 function scenarioMedal(s) {
   medalDone = true;
   const r = evaluateScenarioMedal(s.scenario, s);
@@ -2402,16 +2401,16 @@ function scenarioMedal(s) {
     award(trophies.recordExternal('scenario_medal', { medal: r.medal, golds: scenarioStore.list().filter((o) => o.bestMedal === 'gold').map((o) => o.id) }));
     sound.play('Medal');
   }
-  badge(r.summary || (won ? `${r.medal} medal` : 'No medal this time'), 5000);
+  return `${SCENARIOS[s.scenario].name}: ${r.summary}`;
 }
-/** A player's own challenge is over: the best on its code, kept here. No trophy, since anyone can write an easy one. */
+/** A player's own challenge is over: the best on its code, kept here. No trophy, since anyone can write an easy one. Returns its line, as scenarioMedal does. */
 function forgeMedal(s) {
   medalDone = true;
   const r = evaluateScenarioMedal('forge', s);
   forgeStore.record(encodeForge(s.scenarioProgress.forge), r.value);
   forgeUI.refresh();
   if (r.medal !== 'none') sound.play('Medal');
-  badge(r.summary, 5000);
+  return `${s.scenarioProgress.forge.title || 'Your challenge'}: ${r.summary}`;
 }
 
 /** The leaderboards: open the sheet and ask the server for a board. */

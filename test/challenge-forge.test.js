@@ -100,7 +100,7 @@ test('forged goals count Tyrants, Cores and Relics, and grant medals from the ma
   tyrants.enemies = tyrants.enemies.filter((e) => e !== boss);
   run(tyrants, 0.1);
   assert.deepEqual(evaluateScenarioMedal('forge', tyrants), {
-    id: 'forge', metric: 'bosses', value: 1, medal: 'bronze', passed: true, nextTarget: 2, summary: '1 boss · bronze',
+    id: 'forge', metric: 'bosses', value: 1, medal: 'bronze', passed: true, nextTarget: 2, summary: '1 boss · bronze medal',
   });
 
   const cores = forge({ goal: 'cores', target: 1 });
