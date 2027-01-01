@@ -2,6 +2,7 @@
 // Tick n is the input that advances state n to state n + 1. A missing slot
 // keeps its last input. A present slot supplies a complete sample ({} stops).
 // Feed the same quantized samples to the original sim for bit-exact playback.
+import { checkpointOf } from './campaign.js';
 import { ARENA, BOSS_IDS, CORE_DEF, ENEMIES, REWIND_TICKS, RULES_VERSION, SHRINE_DEF, TEAMS, heroDef, reshape } from './sim.js';
 
 // Version 2 adds a skipped day and a shot's aimTick to the inputs. A file that holds neither is still
@@ -522,6 +523,7 @@ export function createReplayPlayer(replay, {
   requireValid(integer(checkpointEvery, 1, MAX_TICKS), 'invalid_checkpoint_interval');
   const { seed, opts, tickRate, totalTicks, deltas, markers } = parsed.replay;
   const cache = new Map();
+  const missions = new Map(); // tick -> the mission's own checkpoint there, for a Retry checkpoint after it
   let cacheBytes = 0;
   let hits = 0;
   let simulatedTicks = 0;
@@ -546,8 +548,10 @@ export function createReplayPlayer(replay, {
       const spare = kept[kept.reduce((best, _, i) => gap(i) < gap(best) ? i : best, 0)];
       cacheBytes -= cache.get(spare).length * 2;
       cache.delete(spare);
+      missions.delete(spare);
     }
     cache.set(n, json);
+    missions.set(n, checkpointOf(state));
     cacheBytes += size;
   }
 
@@ -566,6 +570,7 @@ export function createReplayPlayer(replay, {
     } else {
       ({ state, cursor } = JSON.parse(cache.get(n)));
       state = reshape(state);
+      if (missions.get(n)) checkpointOf(state, missions.get(n));
       hits++;
     }
     tick = n;

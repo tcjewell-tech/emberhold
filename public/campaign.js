@@ -1184,6 +1184,9 @@ export function createCheckpoint(s) {
   return true;
 }
 
+/** The checkpoint behind a state, or with `kept` sets it: for a replay's copy of that state, which JSON leaves without one. */
+export const checkpointOf = (s, kept) => (kept ? void checkpoints.set(s, kept) : checkpoints.get(s));
+
 /**
  * Puts the match back to its checkpoint, in the same object. Ids and s.sv go on from where they are, never back: a
  * client tells things apart by id, and sim.js's caches by s.sv. The hero relics, Scrap and clock are the checkpoint's; the

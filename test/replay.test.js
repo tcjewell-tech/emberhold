@@ -10,6 +10,7 @@ import {
 } from '../public/replay.js';
 import { createGame, step, ARENA, RULES_VERSION } from '../public/sim.js';
 import { botInput } from '../public/bots.js';
+import { campaignOrderWord, loadMissionPacks, sanitizeCampaignLaunch } from '../public/campaign.js';
 
 const createGameFn = (seed, opts) => ({ seed, opts, x: 0, t: 0, shots: 0, builds: [], picks: [], actions: 0 });
 function stepFn(s, inputs, dt) {
@@ -456,4 +457,21 @@ test('the highlight reel plays each clip in turn, then stops', () => {
   p.seek(60);
   reel.step();
   assert.equal(p.getTick(), 60, 'a reel that was stopped does not move on');
+});
+
+test('a mission replay seeks to before a Retry checkpoint and still plays it', async () => {
+  await loadMissionPacks();
+  const opts = { campaign: sanitizeCampaignLaunch({ missionId: 'c01_landfall', difficulty: 'keeper' }) }, retryAt = 1230, end = 1500;
+  const game = createGame(3, structuredClone(opts)), rec = createReplayRecorder({ seed: 3, opts: structuredClone(opts) });
+  for (let tick = 0; tick < end; tick++) {
+    const inputs = game.heroes.map((h) => botInput(game, h.i, true));
+    if (tick === retryAt) inputs[opts.campaign.slot].ping = campaignOrderWord({ type: 'retryCheckpoint' });
+    rec.recordTick(tick, inputs);
+    step(game, rec.getLastInputs(), 1 / 60);
+  }
+  assert.equal(game.campaign.rt.retries, 1, 'the mission went back');
+  const p = createReplayPlayer(rec.toObject(), { createGameFn: createGame, stepFn: step });
+  p.seek(1220);
+  p.seek(1210); // from the seek point at 1200, which is a copy
+  assert.equal(JSON.stringify(p.seek(end)), JSON.stringify(game));
 });

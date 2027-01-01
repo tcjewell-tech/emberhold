@@ -799,7 +799,7 @@ const c15TheUnremembered = {
       label: 'The manifest of ninety-one',
       objectives: [
         { id: 'list', kind: 'beacon', label: 'Fetch the list from the ladder', target: 1 },
-        { id: 'names', kind: 'manual', label: 'Stand by Orrin while he reads', target: ALL_HANDS },
+        { id: 'names', kind: 'manual', label: 'Keep Orrin by the Chorus, and foes away from him', target: ALL_HANDS },
         holdUntilDawn,
       ],
       beacons: [marker('list', LADDER, 'Joss with the list', { kind: 'crate', r: 110, hold: 1.5 })],
