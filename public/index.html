@@ -246,7 +246,8 @@
   #modes { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4) var(--s16); }
   #modes label { cursor: pointer; white-space: nowrap; }
   #modes input[type="checkbox"] { width: 16px; height: 16px; vertical-align: -3px; margin: 0 var(--s4) 0 0; accent-color: var(--gold); }
-  #modes select, #playerName { font: inherit; color: var(--text); background: var(--well); border: var(--in) solid var(--edge); padding: var(--s2) var(--s4); max-width: 264px; } /* a locked Stake's line says what opens it, and is long: the list shows it whole */
+  #select .sheet { grid-template-columns: minmax(0, 1fr); } /* a wide row must not stretch the page */
+  #modes select, #playerName { font: inherit; color: var(--text); background: var(--well); border: var(--in) solid var(--edge); padding: var(--s2) var(--s4); max-width: min(264px, 60vw); } /* a locked Stake's line says what opens it, and is long: the list shows it whole */
   #modes em { color: var(--gold); }
   #playerName { width: 152px; cursor: text; }
   #modeText:empty { display: none; }
@@ -778,6 +779,12 @@
   body.touch #top { justify-self: start; }
   body.touch #build { align-self: start; margin-top: var(--s24); }
   body.touch #squad { display: none; }
+  /* a phone has no height to spare: there the build bar is one row, clear of our Ember */
+  @media (max-height: 520px) and (orientation: landscape) {
+    body.touch #build { margin-top: 0; grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: auto; }
+    body.touch #build > *, body.touch.autobuild #auto { grid-area: auto; }
+    body.touch #build .btn { padding-inline: var(--s8); }
+  }
   body.touch #minimap { grid-area: 4 / 1 / 5 / 2; }
   /* a mission: its goals and horn go under the build bar; who is speaking goes on the left, under the kill feed */
   body.touch #campaignHud { top: 232px; transform: none; }
@@ -793,6 +800,12 @@
     #achToast canvas { width: 32px; height: 32px; } #achToast small { display: none; } #achToast b { font-size: var(--s); }
     body.touch #achToast { top: 140px; } /* the same place: the build bar is zoomed and the toast is not */
     .heroBanner { min-height: 92px; }
+    /* zoomed out, these are still a thumb's 40px */
+    body.touch #achievements button { padding: var(--s24) var(--s16); }
+    body.touch #tutorialPanel button { padding: var(--s24) var(--s8); }
+    /* the tutorial whole, its buttons too: the step we are on, and the count for the rest. 150vh zoomed is nine tenths of the window */
+    #tutorialPanel { max-height: 150vh; } #tutorialPanel .th-steps { display: none; }
+    @media (max-width: 760px) { #tutorialPanel { top: 55%; } } /* clear of the build bar: there is no minimap under it here */
   }
 
   /* the one desktop breakpoint. One row along the bottom needs me + 2 x (build + gap) + 2 x edge. Measured in Chrome with
@@ -807,6 +820,11 @@
   @media (max-width: 900px) { #endBreakdown { grid-template-columns: minmax(0, 1fr); } }
   /* a narrow window: no room for the squad or the map, and the hero select scrolls */
   @media (max-width: 760px) { #squad, #minimap { display: none; } .ember { width: 64px; } .ember.wide { width: 100px; } .join canvas { width: 26px; height: 31px; } #teams h3.row { white-space: normal; } .src { grid-template-columns: minmax(0, 1fr); } .heroBanner { min-height: 112px; } }
+  /* narrower still: a team's name stands over its seats, the player panel has the abilities under the health, and the top panel leaves the corner its place */
+  @media (max-width: 480px) { #teams { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--s4); } #teams > span { display: none; } #teams h3.row { grid-column: 1 / -1; } .join { display: grid; justify-items: center; padding: var(--s4) 0; } }
+  @media (max-width: 480px) { #me { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s2) var(--s4); } #hp { grid-column: 1 / -1; } #top { justify-self: start; flex-wrap: wrap; gap: var(--s4); } #embers { gap: var(--s4); } .ember { width: 60px; } #build { grid-template-columns: auto repeat(4, auto); } #scrap { grid-row: 1 / 4; } }
+  /* and the sandbox's drawer stands between the corner and the build bar */
+  @media (max-width: 760px) and (min-height: 521px) { body:not(.touch) #sandboxDrawer { top: 116px; transform: none; max-height: calc(100vh - 330px); } }
   /* a phone on its side is narrow only in number: zoomed out, its top panel has the room for whole team names */
   @media (max-height: 520px) { .ember { width: 92px; } .ember.wide { width: 120px; } }
   @media (max-height: 520px) { #achievements > #profileBox { width: min(calc(1120px * 0.6), 100%); } } /* as wide as the zoomed-out Codex it is joined to */
@@ -820,6 +838,7 @@
   /* in the sandbox its drawer has the right edge: the same place */
   body:not(.touch) #sandboxDrawer:not([hidden]) ~ #killFeed { left: var(--s8); right: auto; top: 196px; }
   body.touch #killFeed { left: var(--s8); right: auto; top: 64px; } /* on touch the build bar has the right in every match: the feed goes under the top panel, above who is speaking */
+  @media (max-height: 520px) and (max-width: 640px) { body.touch #killFeed { top: 136px; } } /* the smallest phones: the one-row build bar reaches the left edge, so under it */
   #campaignHud:not([hidden]) ~ #killFeed .killFeed, #sandboxDrawer:not([hidden]) ~ #killFeed .killFeed, body.touch .killFeed { justify-items: start; text-align: left; }
   /* and a trophy's toast comes in on the left too, just above the minimap, which is higher where the player panel has a row of its own under it */
   #campaignHud:not([hidden]) ~ #achToast { left: var(--s8); right: auto; top: auto; bottom: 164px; }

@@ -422,3 +422,11 @@ test('the Bastion flare leaves no dead enemy in the state it sends', () => {
   assert.ok(s.enemies.includes(far));
   assert.ok(s.enemies.every((e) => !e.dead));
 });
+
+test('the tutorial names the controls of the device in hand', () => {
+  const s = createGame(1), hint = (device) => evaluateTutorial(s, 0, {}, [], device).current.hint;
+  assert.match(hint('keys'), /WASD/);
+  assert.match(hint('touch'), /Drag/);
+  assert.match(hint('pad'), /stick/);
+  for (const step of TUTORIAL_STEPS) for (const device of ['touch', 'pad']) assert.doesNotMatch(step.hints[device] ?? step.hint, /WASD|hold F|Shift to move/, `${step.id} on ${device}`);
+});

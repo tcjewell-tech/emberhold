@@ -768,17 +768,19 @@ after it was last touched.
 | Left trigger + D-pad up | Blueprints |
 | Left trigger + D-pad down | Settings |
 | Start | Pause, playing alone |
-| Back or Y | Show or hide the Dawn Relic Draft tray |
+| Back or Y | Show or hide the Dawn Relic Draft tray; with no draft waiting, go to the buttons of the tutorial panel or the sandbox drawer |
 | D-pad up | Build mode on or off, with the piece you last built |
 | D-pad left / right | The piece before / the next (or pick a Relic card while the tray is open) |
 | A | Build, or upgrade, the cell 100 units ahead of your hero, where the ghost shows (or take the focused Relic card) |
 | D-pad down | Remove what stands in that cell (while in build mode) |
 | X (tap, tray open) | Reroll the Dawn Relic Draft cards |
-| B | Hide the Relic tray, close an open sheet, or stop building |
+| B | Hide the Relic tray, close an open sheet, leave the tutorial panel or the sandbox drawer, or stop building |
+| A or B, in a mission scene | Skip it (the host) |
 
 While the Dawn Relic Draft tray is open, D-pad left and right move the focus ring, A picks the card, X rerolls and B hides the tray.
 In an open sheet (the Codex, Settings, Quick help, Blueprints, hero select) the D-pad moves the focus,
-A takes the focused item and B closes the sheet.
+A takes the focused item and B closes the sheet. Left and right change a slider, a number or a list,
+A goes on from it to the next item, and up and down scroll the sheet when there is no button that way.
 
 ## Settings
 
@@ -911,7 +913,8 @@ runs Turrets, Flame Mortars, Arc Beacons, Frost Pylons, Spikes and Shield Genera
 | 1 to 9, 0 and - | Build Wall / Turret / Spikes / Shield Generator / Frost Pylon / Flame Mortar / Scrap Relay / Jump Pad / Arc Beacon / Hearth Lamp / Scrap Press: left-click places (drag to paint), left-click on your own structure upgrades it (to Tier 2, then Tier 3), right-click removes, Esc stops |
 | K | Blueprint library: save, turn, mirror and stamp whole bases |
 | B | Show or hide the Dawn Relic Draft tray |
-| Enter | Go to the Relic cards in the tray: Tab moves, Enter takes one |
+| Enter | Go to the Relic cards in the tray, or with none there to the buttons of the tutorial panel or the sandbox drawer: Tab moves, Enter takes one, Esc leaves the panel |
+| Enter, Space or Esc, in a mission scene | Skip it (the host) |
 | O | Settings |
 | Tab (hold) | Scoreboard |
 | Q / E, Space or left-click (once your Ember is lost) | Follow the previous / next Ember or hero still in the match; W A S D flies the camera freely again |
