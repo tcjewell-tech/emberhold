@@ -4530,6 +4530,47 @@ test('Echo Chime also pays for a Q that lands after it is cast', () => {
   }
 });
 
+test('Echo Chime: an area of an older Q pays nothing once the next Q is cast', () => {
+  for (const kind of ['cinder', 'bramble', 'vesper']) {
+    const { g, h, enemy } = customHero(kind);
+    h.relics = ['echo_chime'];
+    S.step(g, { 1: { q: true, aim: 0 } });
+    const old = g.zones.at(-1);
+    h.qCd = 0;
+    S.step(g, { 1: { q: true, aim: Math.PI } });
+    const fresh = h.qCd;
+    enemy(old.x - h.x + 10, old.y - h.y);
+    run(g, 1);
+    assert.ok(Math.abs(fresh - h.qCd - 1) < 0.02, `${kind}: only time takes from it: ${fresh} to ${h.qCd}`);
+  }
+  const { g, h, enemy } = customHero('vesper'); // a Canopy's own list of who is in it stays
+  h.relics = ['echo_chime'];
+  h.ult = 100;
+  S.step(g, { 1: { r: true } });
+  const foe = enemy(60);
+  S.step(g, { 1: { q: true, aim: Math.PI } });
+  run(g, 0.1);
+  assert.deepEqual(g.zones.find((z) => z.kind === 'canopy').hits.length, 1);
+  assert.ok(foe.root > 0);
+});
+
+test('a Solar Flare strike still on its way at dusk never lands', () => {
+  const g = arena(), flare = S.ECLIPSES.solar_flare;
+  Object.assign(g, { wave: 2, onlyEclipse: 'solar_flare' });
+  S.startDay(g);
+  const h = place(g.heroes[PATCH], MID.x, MID.y);
+  g.timer = g.dayLength - flare.every + DT / 2;
+  S.step(g);
+  assert.ok(g.zones.some((z) => z.kind === 'solar'));
+  S.step(g, { [PATCH]: { skipDay: true } });
+  assert.equal(g.phase, 'night');
+  assert.ok(!g.zones?.some((z) => z.kind === 'solar'), 'its warning goes too');
+  g.spawn = [{ type: 'skitter', team: 0, at: g.t + 99 }];
+  run(g, flare.windup);
+  assert.equal(h.hp, h.max);
+  assert.ok(!g.fx.some((f) => f.kind === 'eruption'));
+});
+
 test('Aegis shields Spikes from a hit, but not from their own wear', () => {
   const lost = (aegis, by) => {
     const g = arena(), spikes = S.addStruct(g, 'spikes', 0, MID.cx, MID.cy);

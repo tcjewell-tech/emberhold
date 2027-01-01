@@ -2,7 +2,7 @@
 // Tick n is the input that advances state n to state n + 1. A missing slot
 // keeps its last input. A present slot supplies a complete sample ({} stops).
 // Feed the same quantized samples to the original sim for bit-exact playback.
-import { ARENA, BOSS_IDS, CORE_DEF, ENEMIES, REWIND_TICKS, SHRINE_DEF, TEAMS, heroDef, reshape } from './sim.js';
+import { ARENA, BOSS_IDS, CORE_DEF, ENEMIES, REWIND_TICKS, RULES_VERSION, SHRINE_DEF, TEAMS, heroDef, reshape } from './sim.js';
 
 // Version 2 adds a skipped day and a shot's aimTick to the inputs. A file that holds neither is still
 // written as version 1, so an older browser can play it, and a version 1 file plays as it always did.
@@ -274,7 +274,8 @@ export function createReplayRecorder({
   tickRate = 60,
   maxTicks = 60 * 60 * 60,
 } = {}) {
-  const base = validateBase({ version: 1, seed, header, opts, tickRate });
+  // The rules go in the header, where a browser from before them still takes the file.
+  const base = validateBase({ version: 1, seed, header: { ...header, rules: RULES_VERSION }, opts, tickRate });
   requireValid(integer(maxTicks, 0, MAX_TICKS), 'invalid_max_ticks');
   const deltas = []; // each as its JSON text: as arrays a match takes about 15 times the memory
   const markers = [];

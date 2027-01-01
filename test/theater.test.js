@@ -12,7 +12,7 @@ import {
   TUTORIAL_STEPS, SCENARIO_IDS, SANDBOX_COMMANDS, evaluateTutorial, createScenarioStore, applySandboxCommand,
 } from '../public/scenarios.js';
 import {
-  createGame, addStruct, BOSS_IDS, ECLIPSE_IDS, RELIC_IDS, ALL_HERO_IDS, MAP_IDS, ENEMIES,
+  createGame, addStruct, BOSS_IDS, ECLIPSE_IDS, RELIC_IDS, ALL_HERO_IDS, MAP_IDS, ENEMIES, RULES_VERSION,
 } from '../public/sim.js';
 
 // ---- A minimal DOM: just what theater.js touches ----------------------------
@@ -184,12 +184,12 @@ test('buildSparklinePath maps values into the box, top for the highest, and hand
 test('replayCardInfo formats a library row and falls back for missing fields', () => {
   const info = replayCardInfo({
     id: 'abc', name: '  Big win  ', meta: { map: 'ruin', date: '2026-12-01T10:00:00Z' },
-    header: {}, tickRate: 60, totalTicks: 60 * 125, summary: { winner: 1, wave: 7 }, size: 2048,
+    header: { rules: RULES_VERSION }, tickRate: 60, totalTicks: 60 * 125, summary: { winner: 1, wave: 7 }, size: 2048,
   });
   assert.deepEqual(
     { ...info, subtitle: undefined },
     { id: 'abc', title: 'Big win', map: 'Sunken Ruin', duration: '02:05', winner: 'Azure won', wave: 'Wave 7',
-      sizeKB: '2.0 KB', date: '2026-12-01', subtitle: undefined },
+      sizeKB: '2.0 KB', date: '2026-12-01', rules: '', subtitle: undefined },
   );
   assert.equal(info.subtitle, 'Sunken Ruin · 02:05 · Azure won · Wave 7 · 2.0 KB · 2026-12-01');
   const bare = replayCardInfo(null);
@@ -218,6 +218,24 @@ test('replayOverview and replayStatRows summarise a real recording', () => {
   assert.equal(rows.APM, String(Math.round(view.stats.actions / (12 / 60))));
   assert.deepEqual(replayStatRows(null, 10), []);
   assert.ok(replayStatRows({ movingTicks: 999 }, 0).every(r => r.value === '0' || r.value === '0%'));
+});
+
+test('a replay made with other rules says so, in its row and over the player', () => {
+  const now = recorded(), row = (header) => replayCardInfo({ header }).subtitle;
+  const made = (header) => replayOverview({ ...now, header }).rulesNote;
+  assert.equal(now.header.rules, RULES_VERSION, 'the recorder stamps it');
+  assert.equal(made(now.header), '');
+  assert.match(made({}), /older rules.*may not match/, 'a file from before the number');
+  assert.match(made({ rules: RULES_VERSION - 1 }), /older rules/);
+  assert.match(made({ rules: RULES_VERSION + 1 }), /newer rules/, 'a page left open over an update');
+  assert.ok(row({}).endsWith('Older rules') && !row(now.header).includes('rules'));
+  const ui = createReplayTheaterUI({ container: fakeDom() }), note = act(ui.root, 'rules-note');
+  assert.equal(note.hidden, true);
+  ui.update(replayOverview({ ...now, header: {} }));
+  assert.equal(note.hidden, false);
+  assert.match(note.textContent, /older rules/);
+  ui.clear();
+  assert.equal(note.hidden, true);
 });
 
 test('replayDownload names a safe .ehrep that parses back, and errors read as words', () => {
@@ -261,6 +279,7 @@ test('tutorialViewModel follows evaluateTutorial step by step to the completion 
   h.stats.scrap = 20;
   assert.match(next().hint, /Still missing: a defense/);
   const wall = addStruct(s, 'wall', 0, Math.floor(h.x / 40), Math.floor(h.y / 40));
+  wall.by = 0;
   vm = next([wall]);
   assert.equal(vm.currentId, 'relic_draft');
   assert.equal(vm.completed, 2);

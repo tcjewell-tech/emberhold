@@ -28,7 +28,8 @@ function clearedNight(s) {
 // The caller carries nextProgress from observation to observation. Record
 // achievements even out of order so the player can learn while exploring.
 // orders: the structures this player has ordered (the build predictor's list).
-// A structure carries no builder, so it is theirs when it stands where they ordered it.
+// A structure is theirs when it stands where they ordered it and `by` names them:
+// a teammate may have been first to build the same thing in the same cell.
 function observeTutorial(s, slot, past, orders = []) {
   const h = s?.heroes?.[slot];
   if (!h) return { ...past };
@@ -39,7 +40,7 @@ function observeTutorial(s, slot, past, orders = []) {
   const moved = past.moved || distance(h, origin) >= 32 || stats.distance >= 32;
   const scavenged = past.scavenged || stats.scavenged > 0 || stats.scrap > 0;
   const built = past.built || orders.some(o => (o.tier ?? 1) === 1 && (s.structs ?? []).some(st =>
-    st.team === h.team && !st.dead && st.type === o.type && st.cx === o.cx && st.cy === o.cy));
+    st.by === slot && !st.dead && st.type === o.type && st.cx === o.cx && st.cy === o.cy));
   const drafted = past.drafted || h.relics?.length > 0;
   const captured = past.captured || team?.coreBuff > 0 || stats.captures > 0 || inContest(s, h);
   const survived = !!(past.survived || (hasEmber(team) && clearedNight(s) >= 1));

@@ -8,7 +8,7 @@ import {
   createReplayLibrary, replayTimelineSummary, computeInputStats,
   findHighlights, createHighlightReel, formatReplayTime,
 } from '../public/replay.js';
-import { createGame, step, ARENA } from '../public/sim.js';
+import { createGame, step, ARENA, RULES_VERSION } from '../public/sim.js';
 import { botInput } from '../public/bots.js';
 
 const createGameFn = (seed, opts) => ({ seed, opts, x: 0, t: 0, shots: 0, builds: [], picks: [], actions: 0 });
@@ -55,6 +55,8 @@ test('EHREP1 delta round trip reproduces every frame of an independent sim', () 
   const json = exportReplay(rec);
   assert.equal(rec.sizeEstimate(), new TextEncoder().encode(json).length);
   assert.deepEqual(parseReplay(json), { ok: true, replay });
+  assert.equal(replay.header.rules, RULES_VERSION);
+  assert.equal(createReplayRecorder({ header: { rules: 99 } }).toObject().header.rules, RULES_VERSION, 'the recorder has the last word');
   const p = play(json);
   for (const frame of expected.slice(1)) assert.deepEqual(p.stepFrame(), frame);
   assert.equal(p.getProgress(), 1);
@@ -217,7 +219,7 @@ test('parser rejects malformed files, corrupt data, bounds violations and strips
   assert.throws(() => play(replay), /checksum/);
   const header = JSON.parse('{"__proto__":{"bad":1},"name":"é","nested":{"constructor":{}}}');
   const rec = createReplayRecorder({ header });
-  assert.deepEqual(parseReplay(rec.toObject()).replay.header, { name: 'é', nested: {} });
+  assert.deepEqual(parseReplay(rec.toObject()).replay.header, { name: 'é', nested: {}, rules: RULES_VERSION });
   assert.equal({}.bad, undefined);
 });
 
