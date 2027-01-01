@@ -758,6 +758,7 @@ after it was last touched.
 | Right stick click (hold) | Ping wheel: the right stick picks a call, letting go sends it. In build mode: the build wheel |
 | Guide (hold) | Scoreboard |
 | Left trigger + D-pad up | Blueprints |
+| Left trigger + D-pad down | Settings |
 | Start | Pause, playing alone |
 | Back or Y | Show or hide the Dawn Relic Draft tray |
 | D-pad up | Build mode on or off, with the piece you last built |
@@ -902,6 +903,8 @@ runs Turrets, Frost Pylons, Spikes and Shield Generators at 2x speed for 8 secon
 | 1 to 9, 0 and - | Build Wall / Turret / Spikes / Shield Generator / Frost Pylon / Flame Mortar / Scrap Relay / Jump Pad / Arc Beacon / Hearth Lamp / Scrap Press: left-click places (drag to paint), left-click on your own structure upgrades it (to Tier 2, then Tier 3), right-click removes, Esc stops |
 | K | Blueprint library: save, turn, mirror and stamp whole bases |
 | B | Show or hide the Dawn Relic Draft tray |
+| Enter | Go to the Relic cards in the tray: Tab moves, Enter takes one |
+| O | Settings |
 | Tab (hold) | Scoreboard |
 | Q / E, Space or left-click (once your Ember is lost) | Follow the previous / next Ember or hero still in the match; W A S D flies the camera freely again |
 | M | Sound on or off |
