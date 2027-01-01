@@ -685,9 +685,9 @@ The [Story Campaign](#story-campaign) has no Lore Fragments and opens no entries
 
 ## Blueprints
 
-K (or **Blueprints** in Settings) opens the blueprint library: eight ready-made bases (Citadel Box,
-Turret Corner, Frost Killbox, Mortar Battery, Relay Outpost, Field Station, First Watch, Spike Gate)
-and any you save. Save the pieces your team has round a point as a blueprint, turn it a quarter at a
+K (or **Blueprints** in Settings) opens the blueprint library: ten ready-made bases (Citadel Box,
+Turret Corner, Frost Killbox, Mortar Battery, Relay Outpost, Field Station, First Watch, Spike Gate,
+Storm Bastion, Foundry Loop) and any you save. Save the pieces your team has round a point as a blueprint, turn it a quarter at a
 time or mirror it, then stamp it: a ghost shows where every piece will go and what it costs, and the
 pieces are ordered one a tick, each paid for and checked like a piece you place yourself. Blueprints
 are kept on that computer.
@@ -839,7 +839,7 @@ A **Scrap Relay** (45 Scrap, key 7) starts working 2 seconds after you place it,
 your team 0.4 Scrap a second. A rival team that destroys one is paid 18 Scrap.
 
 A **Jump Pad** (25 Scrap, key 8) lies flat and starts working a second after you place it. A
-teammate who steps onto it is thrown 240 units the way they are aiming (a Wall stops the throw),
+teammate who steps onto it is thrown 240 units the way they are aiming (a rival Wall stops the throw, your own does not),
 and can use a pad again 4 seconds later.
 
 ## Arc Beacon, Hearth Lamp and Scrap Press

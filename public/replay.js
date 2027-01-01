@@ -896,6 +896,7 @@ export function computeInputStats(replay, slot = null) {
   const held = [];
   const bySlot = {};
   const last = [];
+  const pressed = {}; // the tick each slot last gave each bare order
   function blank() {
     return {
       changes: 0,
@@ -928,6 +929,11 @@ export function computeInputStats(replay, slot = null) {
       const orders = readSample(row, held);
       stats.changes++;
       for (const key of Object.keys(orders)) {
+        if (FLAGS.includes(key)) { // a bot holds Q or R down tick after tick: one press
+          const before = (pressed[i] ??= {})[key];
+          pressed[i][key] = delta[0];
+          if (before === delta[0] - 1) continue;
+        }
         stats[key]++;
         if (key !== 'pingPos' && key !== 'aimTick') stats.actions++; // each is part of another order
       }

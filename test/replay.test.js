@@ -256,6 +256,13 @@ test('library evicts oldest, survives quota failure, isolates reads, and persist
   assert.equal(createReplayLibrary().save('bad').ok, false);
 });
 
+test('an order held down tick after tick is one action, and a new press is another', () => {
+  const { replay } = fixture(), q = [0, 1 << 5]; // bit 5 is q
+  const held = { ...replay, totalTicks: 20, deltas: [[1, q], [2, q], [3, q], [9, q]] };
+  const stats = computeInputStats(held, 0);
+  assert.deepEqual([stats.q, stats.actions], [2, 2]);
+});
+
 test('analytics count spans and distinct orders, sort clips, and format long times', () => {
   const { replay } = fixture();
   const stats = computeInputStats(replay);

@@ -15,9 +15,9 @@ import { buildMatchInsights } from './analytics.js';
 import { PING_WHEEL, BUILD_WHEEL, sliceById, sliceFromVector, createPingTracker, createKillFeed } from './pings.js';
 import { generateMap, groveStatus } from './maps.js';
 import { MARCH, emberOf, marchEnd, openAnchors, trackPoint } from './march.js';
-import { captureBlueprint, previewBlueprint, createBlueprintQueue, createBlueprintStore } from './blueprints.js';
+import { captureBlueprint, previewBlueprint, stampCoverage, createBlueprintQueue, createBlueprintStore } from './blueprints.js';
 import { parseReplay, createReplayPlayer, createHighlightReel, createReplayLibrary } from './replay.js';
-import { SCENARIO_IDS, evaluateTutorial, evaluateScenarioMedal, createScenarioStore } from './scenarios.js';
+import { SCENARIO_IDS, SCENARIOS, evaluateTutorial, evaluateScenarioMedal, createScenarioStore } from './scenarios.js';
 import { createForgeStore, encodeForge } from './challenge-forge.js';
 import { createForgeUI } from './forge-ui.js';
 import { createRoomLobbyUI, createLeaderboardUI, createRosterUI, createBlueprintUI, createKillFeedUI, createSpectatorUI, createPostMatchUI, createProfileTransferUI, createTimelineUI } from './hud.js';
@@ -316,7 +316,7 @@ function connect() {
       if (slot >= 0 && !(stood && frozen)) killFeed.observe(snaps.at(-2)?.s ?? null, m.s, teamOf(slot)); // our own match only, and not a paused one's repeats: those would replay the last change
       for (const p of pingTracker.ingestTeamPings(m.s.teams)) if (slot >= 0 && p.team === teamOf(slot) && p.by !== slot) sound.play(sliceById(p.kind)?.urgent ? 'PingUrgent' : 'Ping', 0.7);
       if (slot >= 0 && m.s.scenario === 'tutorial') {
-        const r = evaluateTutorial(m.s, slot, tutorialProgress);
+        const r = evaluateTutorial(m.s, slot, tutorialProgress, builder.list());
         tutorialProgress = r.nextProgress;
         const sig = JSON.stringify(r);
         if (sig !== tutorialSig) tutorialUI.update(r); // 30 snapshots a second, and nearly all of them say the same
@@ -382,6 +382,10 @@ function connect() {
       }
       campAsked = true; // seated: leaving the seat later is not undone for us
       seated = confirmed = true;
+      if (slot < 0) { // a seat taken, not one come back to after a dropped line: what was unlocked at hero select is not this match's
+        runUnlocks.length = 0;
+        showRun();
+      }
       slot = m.slot;
       seen.phase = '';
       seen.wave = -1;
@@ -582,6 +586,7 @@ function showCareer() {
 
 /** The match is over: count it, keep whatever records of ours it broke, and return a line for each of those. */
 function recordRun(s) {
+  if (s.sandbox || s.scenario === 'tutorial') return []; // practice is not a match of ours, and a sandbox's kills would be a record for ever
   const h = s.heroes[slot], bests = [];
   const beat = (k, v, text) => {
     if (v <= career[k]) return;
@@ -590,7 +595,7 @@ function recordRun(s) {
   };
   beat('bestKills', h.stats.kills, `Personal best: ${h.stats.kills} AI kills`);
   beat('bestStreak', runStreak, `Personal best: a streak of ${runStreak}`);
-  if (s.endless) beat('bestEndless', s.wave, `Personal best: ${s.wave} nights of endless mode`);
+  if (s.endless) beat('bestEndless', s.wave, `Personal best: ${s.wave} ${s.wave === 1 ? 'night' : 'nights'} of endless mode`);
   career.runs++;
   if (s.winner === h.team) career.wins++;
   try { localStorage.setItem('emberhold-career', JSON.stringify(career)); } catch { /* not remembered */ }
@@ -955,10 +960,12 @@ function onState(s) {
       if (beaten) try { localStorage.setItem('emberhold-daily', JSON.stringify({ date: s.daily, best: s.wave })); } catch { /* not remembered */ }
       sub.push(`Daily Run ${s.daily}: night ${s.wave}${beaten ? (best ? `, a new best (it was ${best})` : ', your first today') : best ? `, best ${best}` : ''}`);
     }
+    if (played && !medalDone && SCENARIO_IDS.includes(s.scenario)) sub.unshift(scenarioMedal(s));
+    if (played && !medalDone && s.scenario === 'forge') sub.unshift(forgeMedal(s));
     $('resultSub').textContent = sub.join(' · ');
-    // The hero who did most, by damage dealt and health given back; then what we carried, and any record of ours this match broke.
-    const h = s.heroes[slot], mvp = s.heroes.reduce((a, b) => (b.stats.dmg + b.stats.heal > a.stats.dmg + a.stats.heal ? b : a));
-    $('mvp').replaceChildren(el('b', '', 'MVP'), ` ${TEAMS[mvp.team].name} ${HEROES[mvp.kind].name} (${who(mvp.i).toLowerCase()}): ${Math.round(mvp.stats.dmg)} damage, ${Math.round(mvp.stats.heal)} healed or repaired`);
+    // The match's MVP, the same one the Overview's awards name; then what we carried, and any record of ours this match broke.
+    const h = s.heroes[slot], report = telemetry.buildReport(), insights = buildMatchInsights(s, report, slot), mvp = s.heroes[insights.mvp?.slot];
+    $('mvp').replaceChildren(...(mvp ? [el('b', '', 'MVP'), ` ${TEAMS[mvp.team].name} ${HEROES[mvp.kind].name} (${who(mvp.i).toLowerCase()}): ${insights.mvp.label}, ${Math.round(mvp.stats.dmg)} damage, ${Math.round(mvp.stats.heal)} healed or repaired`] : []));
     $('bests').replaceChildren(...(played ? recordRun(s) : []).map((text) => el('b', '', text)));
     $('endRelics').replaceChildren(
       ...h.relics.map((id) => { const one = el('span'); one.append(relicBadge(id, h), RELICS[id]?.name ?? id); return one; }),
@@ -966,13 +973,10 @@ function onState(s) {
     );
     showRun();
     showBreakdown();
-    const report = telemetry.buildReport();
-    postUI.update(report, { team, slot, won: s.winner === team, wave: s.wave, hero: latest.heroes[slot]?.kind, insights: buildMatchInsights(s, report, slot) }); // the grade, the awards and what happened, at the head of the Overview
+    postUI.update(report, { team, slot, won: s.winner === team, wave: s.wave, hero: latest.heroes[slot]?.kind, insights }); // the grade, the awards and what happened, at the head of the Overview
     if (s.expedition) stageTimeline.update(report); // these two end on sheets of their own
     if (s.campaign) missionTimeline.update(report);
     $('endBreakdown').hidden = true; // the Overview draws the waves and the damage by source: the older chart stays only as a fallback
-    if (played && SCENARIO_IDS.includes(s.scenario) && !medalDone) scenarioMedal(s);
-    if (played && s.scenario === 'forge' && !medalDone) forgeMedal(s);
     if (played && s.winner === team && !s.campaign && !s.expedition) setTimeout(() => slot >= 0 && latest?.phase === 'over' && firstFilm('last-ember'), 2500); // once the fanfare has rung out
     $('endScores').replaceChildren(scoreTable(s));
     setBuild(null);
@@ -1517,11 +1521,11 @@ const stampPlan = (bp, cx, cy) => previewBlueprint(latest, slot, bp, cx, cy, { c
 /** Stamp the chosen blueprint at a cell: its pieces queue as build orders, one a tick (see stampNext). */
 function stamp(cx, cy) {
   if (!bpStamp || !latest || slot < 0 || paused) return;
-  const plan = stampPlan(bpStamp, cx, cy), n = bpQueue.enqueue(plan.orders);
-  if (!n) return void badge('Nothing to build there');
+  const plan = stampPlan(bpStamp, cx, cy), { covered, wanted } = stampCoverage(plan, latest.teams[teamOf(slot)].scrap - builder.cost()), n = bpQueue.enqueue(plan.orders);
+  if (!n) return void badge(wanted ? 'Not enough Scrap for any piece' : 'Nothing to build there');
   if (latest.scenario !== 'forge' && !latest.sandbox) award(trophies.recordExternal('blueprint_stamp')); // where a match gives no trophies (see observe)
   sound.play('Blueprint');
-  badge(`${bpStamp.name}: ${n} ${n === 1 ? 'piece' : 'pieces'} queued`);
+  badge(covered < wanted ? `${bpStamp.name}: Scrap for only ${covered} of ${wanted} pieces` : `${bpStamp.name}: ${n} ${n === 1 ? 'piece' : 'pieces'} queued`);
   bpStamp = null;
 }
 /** One queued blueprint piece a tick, each placed as a click would place it (and skipped if it no longer fits). */
@@ -2382,12 +2386,12 @@ function download({ filename, text, mime }) {
 function gotReplay(m) {
   const parsed = m.replay ? parseReplay(m.replay) : { ok: false };
   if (!parsed.ok) return void badge('No replay of this match yet');
-  const name = `${latest?.map ? MAPS[latest.map]?.name ?? 'Match' : 'Match'}, night ${(latest?.wave ?? 0) + 1}`;
-  const kept = replays.save(parsed.replay, { name });
+  const name = `${latest?.map ? MAPS[latest.map]?.name ?? 'Match' : 'Match'}, night ${(latest?.wave ?? 0) + Number(latest?.phase === 'day')}`;
+  const kept = replays.save(parsed.replay, { name, ...(slot >= 0 && { slot }) });
   download(replayDownload(parsed.replay, `emberhold-${new Date().toISOString().slice(0, 10)}`));
   badge(kept.ok ? 'Replay downloaded and saved in the Replay Theater' : 'Replay downloaded');
 }
-/** A challenge is over: its medal, kept in this browser and counted for the trophies. Once a match. */
+/** A challenge is over: its medal, kept in this browser and counted for the trophies. Once a match. Returns the end screen's line for it: a badge would lie under that sheet. */
 function scenarioMedal(s) {
   medalDone = true;
   const r = evaluateScenarioMedal(s.scenario, s);
@@ -2398,16 +2402,16 @@ function scenarioMedal(s) {
     award(trophies.recordExternal('scenario_medal', { medal: r.medal, golds: scenarioStore.list().filter((o) => o.bestMedal === 'gold').map((o) => o.id) }));
     sound.play('Medal');
   }
-  badge(r.summary || (won ? `${r.medal} medal` : 'No medal this time'), 5000);
+  return `${SCENARIOS[s.scenario].name}: ${r.summary}`;
 }
-/** A player's own challenge is over: the best on its code, kept here. No trophy, since anyone can write an easy one. */
+/** A player's own challenge is over: the best on its code, kept here. No trophy, since anyone can write an easy one. Returns its line, as scenarioMedal does. */
 function forgeMedal(s) {
   medalDone = true;
   const r = evaluateScenarioMedal('forge', s);
   forgeStore.record(encodeForge(s.scenarioProgress.forge), r.value);
   forgeUI.refresh();
   if (r.medal !== 'none') sound.play('Medal');
-  badge(r.summary, 5000);
+  return `${s.scenarioProgress.forge.title || 'Your challenge'}: ${r.summary}`;
 }
 
 /** The leaderboards: open the sheet and ask the server for a board. */
@@ -2438,16 +2442,24 @@ async function openReplay(id, replay = replays.get(id)) {
   try { player = replay && createReplayPlayer(replay, { createGameFn: createGame, stepFn: step }); } catch { player = null; }
   if (!player) return void badge('That replay cannot be played');
   theater = {
-    id, replay, player, camera: 'director', follow: 0, overview: replayOverview(replay),
+    id, replay, player, camera: 'director', follow: 0, overview: null,
     reel: createHighlightReel(player, replay.tickRate), search: player.findHighlights(), finding: 0, highlights: [],
   };
+  followHero(replays.list().find((r) => r.id === id)?.meta?.slot ?? 0); // our own hero, in a replay saved from our match
   $('select').hidden = true;
   player.play();
   award(trophies.recordExternal('replay_watch'));
   theaterView();
 }
+/** Follow the hero in slot i: the theater's numbers are that hero's. */
+function followHero(i) {
+  const heroes = theater.player.getState().heroes, h = heroes[i] ?? heroes[0];
+  theater.follow = heroes.indexOf(h);
+  theater.overview = replayOverview(theater.replay, { slot: theater.follow, hero: `${TEAMS[h.team].name} ${heroDef(h).name}` });
+}
 function closeTheater() {
   theater = null;
+  theaterUI.clear();
   $('theater').hidden = true;
   $('select').hidden = slot >= 0;
 }
@@ -2770,7 +2782,7 @@ const theaterUI = createReplayTheaterUI({
     onSetCamera: (mode) => theater && (theater.camera = mode),
     onFollowDelta: (d) => {
       const n = theater?.player.getState()?.heroes?.length ?? 0;
-      if (n) theater.follow = (theater.follow + d + n) % n;
+      if (n) followHero((theater.follow + d + n) % n);
     },
     onClose: () => closeTheater(),
     onImportReplay: (replay) => {

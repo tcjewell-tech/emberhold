@@ -1,7 +1,7 @@
 # The Keeper's Codex
 
 This last part of the handbook is about Keepers themselves: what it means to take a mantle, the
-ranks the Codex gives, the forty deeds it writes down, the ways a vigil can be kept and the vows
+ranks the Codex gives, the first forty deeds it writes down, the ways a vigil can be kept and the vows
 a Keeper may drive into the ground before one. It ends with a glossary for Keepers who learned
 the game's words before they learned the island's. Nobody reads the Codex for pleasure. Keepers
 read it to know what the ones before them managed, and to see how far there is still to go.
@@ -53,15 +53,22 @@ and beside your hero's name in a match.
 | **Siegebreaker** | 10 |
 | **Eclipse Walker** | 15 |
 | **Warden of Ash** | 20 |
-| **Grand Emberlord** | 40 (all of them) |
+| **Ashen Sovereign** | 30 |
+| **Flame Architect** | 48 |
+| **Chronicler** | 64 |
+| **Grand Emberlord** | 92 |
+| **Thawbearer** | 95 |
+| **Barge Captain** | 110 |
+| **Hearthstar Sovereign** | 124 (all of them) |
 
-## The forty deeds
+## The first forty deeds
 
-The Codex groups its deeds in five parts. Four of them are secrets: the Codex shows
-a Keeper only a hint of them until they are done, and this page shows no more than that hint of
-what they ask.
+These are the deeds the Codex held in Book I, in five parts. Four of them are secrets: the Codex
+shows a Keeper only a hint of them until they are done, and this page shows no more than that hint
+of what they ask.
 
-*In play:* 40 trophies in five categories. One unlocked slides in at the side of the screen, and
+*In play:* 124 trophies in seven categories, ten of them secret. The forty below are the oldest;
+the Codex in the game lists them all. One unlocked slides in at the side of the screen, and
 the end screen lists the ones that match unlocked. **Reset progress** erases every trophy, on a
 second click within four seconds.
 
@@ -99,10 +106,10 @@ second click within four seconds.
 | **Fortress Architect** | Ten pieces of the hold in Ember-brass or better, standing at once. | Have 10 structures of your team at Tier 2 or higher standing at once |
 | **Heart of the Arena** | The Wellfire drawn home, and the Blessing on the hold till dawn. | Be on the team that takes the Core (grants Core Blessing until dawn) |
 | **Under Dark Skies** | A night under one of the Shroud's moons, kept to dawn. | Survive an Eclipse night |
-| **Eclipse Master** | All four bands of the Shroud, outlasted. | Survive all four Eclipses: Blood Moon, Iron Tide, Ash Storm and Volatile |
+| **Eclipse Master** | Every band of the Shroud, outlasted. | Survive all nine Eclipses |
 | **Tactician** | The horn blown, and the vigil won. | Call your bots (Z, X or C) and win the match |
-| **Shrine Seeker** | An offering made at the stone where the Five died, or at Maren's anvil. | Be on the team that activates a Blood Altar or a Cursed Forge |
-| **Boss Trinity** | All Three Tyrants faced, each one's night kept to dawn. | Survive Boss nights against all three Bosses: the Colossus, the Hive Matriarch and the Ash Sovereign |
+| **Shrine Seeker** | An offering made at the stone where the Five died, or at Maren's anvil. | Be on the team that activates a shrine of any kind |
+| **Boss Trinity** | Three Tyrants faced, each one's night kept to dawn. | Survive Boss nights against three different Bosses |
 | **Goldrush** | The star's metal remembered: a tear that makes the whole hold rich for a while. | Activate a Goldrush power-up for your team |
 | **One Flame** | A crumb from before the Sundering, taken, and the hold made the hearth-crew again. | Activate Ember Unity for your team |
 | **Red Citadel** | Five heart-fired pieces standing at once. | Have 5 structures of your team at Tier 3 standing at once |

@@ -441,6 +441,21 @@ export function previewBlueprint(state, slot, bp, anchorCx, anchorCy, helpers = 
 const priority = ['turret', 'frost', 'mortar', 'arc_beacon', 'shield', 'spikes', 'wall', 'lamp', 'relay', 'press', 'jumppad'];
 
 /**
+ * How many pieces of a previewed stamp the team's Scrap covers, in the order the queue places them, and how many
+ * it asks for: the ones only Scrap stands in the way of are asked for too.
+ */
+export function stampCoverage(plan, scrap) {
+  const wanted = plan.items.filter((p) => p.action === 'build' || p.action === 'upgrade' || p.reason === 'scrap');
+  let left = scrap, covered = 0;
+  for (const p of wanted.sort((a, b) => priority.indexOf(a.type) - priority.indexOf(b.type))) {
+    if (p.action === 'blocked' || p.cost > left) continue;
+    left -= p.cost;
+    covered++;
+  }
+  return { covered, wanted: wanted.length };
+}
+
+/**
  * Call next once per input tick. Queue only wire fields, regardless of whether
  * callers give us preview items or orders. An overlapping stamp cannot turn
  * an already pending build into a second, accidental upgrade.

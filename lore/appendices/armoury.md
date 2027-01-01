@@ -17,7 +17,8 @@ third of the Ember kept all five of them whole. So every hold has the same five,
 times over. When one of them falls, the Ember draws the memory home and relights it eight breaths
 later, by the fire.
 
-*In play:* every team has the same five heroes, one of each role. A downed hero respawns at its
+*In play:* there are eleven heroes to pick from. These five are the ones every team starts with, one
+of each role, until a player picks another. A downed hero respawns at its
 post by its Ember 8 seconds later. Q is an ability on a cooldown; R is an ultimate, ready when
 Ultimate charge reaches 100%, which builds from damage dealt and healing done.
 
