@@ -131,8 +131,8 @@ second click within four seconds.
 | **Night Owl** | The tenth night of a Long Vigil, with the Keeper's own fire still lit. | Reach Night 10 in Endless mode with your Ember standing |
 | **Eternal Flame** | The fifteenth night of a Long Vigil, with the Keeper's own fire still lit. | Reach Night 15 in Endless mode with your Ember standing |
 | **Citadel Bastion** | The tenth night round a whole Ember, and the Citadel still standing. | Reach Night 10 in Citadel mode with your Ember standing |
-| **Stake Climber** | A vow kept: a vigil won, or ten nights held, with iron driven round the hearth. | On Ember Stake I or higher, win a normal match or reach Night 10 in Endless or Citadel |
-| **Unscathed Hearth** | Secret. The Codex keeps it hidden. | *Hint:* Win a normal match without letting your Ember lose a quarter of its flame. |
+| **Stake Climber** | A vow kept: a vigil won, or ten nights held, with iron driven round the hearth. | On Ember Stake I or higher, win a match. In Endless or Citadel, reach Night 10 |
+| **Unscathed Hearth** | Secret. The Codex keeps it hidden. | *Hint:* Win a match without letting your Ember lose a quarter of its flame. |
 | **From Dying Coals** | Secret. The Codex keeps it hidden. | *Hint:* Win a match after your Ember burned below a quarter health. |
 | **Masterwork** | Secret. The Codex keeps it hidden. | *Hint:* Empower a Relic during a match. |
 | **Emberlord** | Secret. The Codex keeps it hidden. | *Hint:* Master every trial in the Codex. |
@@ -204,7 +204,7 @@ the vows beneath it too.
 
 *In play:* Ember Stakes, chosen on the hero select screen by whoever starts the match, each adding
 to the ones below it. Stake I is open from the start. Each of the rest opens with a number of
-trophies, or by clearing the Stake below it: win a normal match on it, or reach night 10 of an
+trophies, or by clearing the Stake below it: win a match on it, or reach night 10 of an
 Endless or Citadel match on it with your Ember standing. The match's Stake shows beside the clock
 (S1 to S5).
 
