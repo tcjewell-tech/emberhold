@@ -1103,7 +1103,8 @@ function hurtStruct(s, st, dmg, owner, team = s.heroes[owner]?.team ?? -1, sourc
   if (st.temper > 0) dmg *= 0.8;
   if (s.campaign?.doctrine) dmg *= 1 + doctrineEffect(s, st.team, 'structTaken');
   if (st.tier === 3 && s.heroes.some((h) => h.team === st.team && h.alive && trio(h, s).tier3Taken)) dmg *= TRIO_RESONANCES.bastion.effect.tier3Taken;
-  if (st.type !== 'spikes' && s.teams[st.team].aegis > 0) dmg *= HEROES.forge.r.structTaken;
+  // What Spikes spend on a foe is no hit, so Aegis leaves it.
+  if (source !== 'wear' && s.teams[st.team].aegis > 0) dmg *= HEROES.forge.r.structTaken;
   s.matchStats.teams[st.team].mitigated += raw - dmg;
   credit(s, owner, Math.min(dmg, st.hp), team, source);
   st.hp -= dmg;
@@ -1989,7 +1990,7 @@ function updateHero(s, h, raw, dt) {
   if (s.pvp !== false && under && under.type === 'spikes' && under.team !== h.team) {
     const d = Math.min(STRUCTS.spikes.dps * tier(under) * structRate(s, under) * dt, under.hp / STRUCTS.spikes.wearMult);
     hurtHero(s, h, d, under.team, -1);
-    hurtStruct(s, under, d * STRUCTS.spikes.wearMult, -1);
+    hurtStruct(s, under, d * STRUCTS.spikes.wearMult, -1, -1, 'wear');
     if (!h.alive) return;
   }
 
@@ -2699,7 +2700,7 @@ function updateEnemy(s, e, dt) {
     if (under.tier === 3) e.frost = Math.max(e.frost ?? 0, 0.25);
     hurtEnemy(s, e, d, under.team, -1);
     e.shred = 1.5;
-    hurtStruct(s, under, d * spikes.wearMult, -1);
+    hurtStruct(s, under, d * spikes.wearMult, -1, -1, 'wear');
     if (e.dead) return;
   }
   if (e.stun > 0) {

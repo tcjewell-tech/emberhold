@@ -4498,7 +4498,7 @@ test('with rival harm off, Cinder\'s cone burns through a rival Wall as shots fl
   }
 });
 
-test('Stake IV raises a Sapper\'s blast and a Titan\'s side guns like every other hit', () => {
+test('Stake IV raises a Sapper\'s blast like every other hit', () => {
   const blast = (stake) => {
     const g = arena(), h = place(g.heroes[DART], MID.x, MID.y);
     g.stake = stake;
@@ -4526,4 +4526,20 @@ test('Echo Chime also pays for a Q that lands after it is cast', () => {
     assert.ok(Math.abs(plain.left - hit.left - plain.cd * 0.2) < 1e-6, `${kind}: a fifth back, once`);
     assert.ok(Math.abs(plain.left - miss.left) < 1e-6, `${kind}: nothing for a miss`);
   }
+});
+
+test('Aegis shields Spikes from a hit, but not from their own wear', () => {
+  const lost = (aegis, by) => {
+    const g = arena(), spikes = S.addStruct(g, 'spikes', 0, MID.cx, MID.cy);
+    spikes.wait = 0;
+    if (aegis) g.teams[0].aegis = 5;
+    by(g, spikes);
+    return spikes.max - spikes.hp;
+  };
+  const blast = (g) => { S.spawnEnemy(g, 'sapper', 0, MID.x + 50, MID.y).fuse = DT / 2; S.step(g); }; // beside the cell, so it does not wear them
+  const walk = (g) => { S.spawnEnemy(g, 'breaker', 0, MID.x, MID.y).stun = 5; run(g, 0.5); };
+  assert.ok(lost(false, blast) > 0);
+  approx(lost(true, blast), lost(false, blast) * S.HEROES.forge.r.structTaken);
+  assert.ok(lost(false, walk) > 0);
+  approx(lost(true, walk), lost(false, walk));
 });
