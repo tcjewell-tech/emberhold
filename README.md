@@ -111,7 +111,8 @@ then build as above. Three fingers down show the scoreboard.
 The game is built to play over the internet: each player uses about 40 KB/s, your own hero
 answers your keys at once whatever the lag, your shots, the structures you place or remove, Cog's
 Sentry and Dart's Dash happen on screen at once too, with Auto-fire on your gun keeps firing in a hidden tab, and a dropped connection reconnects by itself and gives you your hero back (an empty
-match is kept for 60 seconds). A shot at a rival hero is judged by where you saw them when you aimed,
+match is kept for 60 seconds). If your match ended while your line was down, its result still counts when you
+are back within those 60 seconds, even if the others have begun the next one. A shot at a rival hero is judged by where you saw them when you aimed,
 up to a sixth of a second back, so on a slow line you aim at what you see. It never reaches past
 cover, a rival who has dashed away is safe, and Ultimates and shots at anything else land when the
 server hears them. A room's host can turn this off (lag compensation).
@@ -151,7 +152,7 @@ ends, Play again is a vote: more than half the room starts the next match with t
 seats. A player whose team the host has removed goes back to hero select when the next match
 starts. When the host leaves, another member becomes host; a host whose line only dropped is the
 host again on coming back within 60 seconds. A dropped player's seat is kept for those 60 seconds, unless
-the host removes them. **Leave** goes back to the open match.
+the host removes them: then they are told so, and may join again. **Leave** goes back to the open match.
 
 With **Draft** on (off at first), the match does not start when the first player sits down. Everyone
 takes a seat, then the host presses **Start draft**:
@@ -162,7 +163,7 @@ takes a seat, then the host presses **Start draft**:
    Out of time, you get the hero you were pointing at if it is free, else the first free one.
 
 Bots take the other seats at the end. Someone who joins during a draft watches, and gets a bot's
-seat when the match starts. A player who drops is not waited for. A rematch drafts again.
+seat when the match starts. A player who drops or reloads is not waited for, but keeps their seat. A rematch drafts again.
 
 ## Loadouts
 
@@ -319,7 +320,7 @@ stay behind. A quarter of the Scrap you leave, up to 60, becomes **Salvage**, on
 Stage 2 starts with 200 more Scrap, and stage 3 with 400, to raise a new base with.
 
 Between stages you rest at a **Waystation**. The clock stands still until every player has pressed
-**Set out**; one whose line drops is waited for up to 60 seconds, and the host can **Kick** one who never
+**Set out**; one whose line drops, there or just before the stage ended, is waited for up to 60 seconds, and the host can **Kick** one who never
 presses it. Each player reforges their own hero. The host does the rest, for everybody:
 
 - **Relic Reforge**: swap one of your Relics for one of three on offer. Free, once for each hero at each stop.

@@ -235,6 +235,8 @@ export async function startServer({
       draft: null, // the draft before the room's next match: { d, plan, keys (member key -> slot), late, sent }
       expedition: null, weekly: false, ready: new Set(), // an Expedition room's run, whether it is the week's, and the seats ready to leave the Waystation
       waits: new Map(), // member key -> when this Waystation stops waiting for them, set as their line first drops at it
+      ends: new Map(), // member key -> { slot, end }: how the match before this one ended for them, for one whose line was down (keepEnd)
+      kicked: new Set(), // keys of the players removed while their line was down, who have not been told yet
     };
     runtimes.set(rec.code, rt);
     return rt;
@@ -349,7 +351,7 @@ export async function startServer({
       out: ended(rt) ? TEAMS.map(() => false) : game && game.phase !== 'over' && !rt.campaign ? game.teams.map((T) => !T.alive) : TEAMS.map((_, k) => shut(k, opts, game)),
       ...(rt.expedition && game && { expedition: { ...rt.expedition, ready, away } }),
       away, room: rt.code, heroChoices: Object.fromEntries(rt.heroChoices), ...(rt !== main && { info: roomView(rt, ws) }),
-      ...(ws && waiting(rt) && { seat: ws.slot }), // the seat they wait in; -1 for none
+      ...(ws && (waiting(rt) || rt.draft) && { seat: ws.slot }), // the seat they wait or draft in; -1 for none
     };
   };
   const tellRoom = (rt) => rt.clients.forEach((ws) => send(ws, lobby(rt, ws)));
@@ -453,10 +455,11 @@ export async function startServer({
     away.set(key, place);
     setTimeout(() => away.get(key) === place && release(rt, key), until - now).unref();
   }
+  const forget = (rt, key) => (rt.memberIds.delete(key), rt.ends.delete(key));
   /** Nobody waits for this dropped player any more. False if nobody did. */
   function release(rt, key) {
     if (!rt.rec.away.delete(key)) return false;
-    if (!rt.rec.members.has(key)) rt.memberIds.delete(key);
+    if (!rt.rec.members.has(key)) forget(rt, key);
     resolveReady(rt);
     tellRoom(rt);
     return true;
@@ -514,7 +517,22 @@ export async function startServer({
     beginStage(rt);
   }
 
+  /**
+   * A match that is over gives way to the next: its end is kept for each of its players, and sent to one who comes back later on a new
+   * line. For those still seated too: a dead line is found out only some seconds on. The browser knows which ends it has counted.
+   */
+  function keepEnd(rt) {
+    if (rt === main || !rt.matchRecorded) return;
+    rt.matchRecorded = false; // once, before anybody changes seats
+    const crew = [...[...rt.seats].map(([slot, seat]) => [seat.key, slot]), ...[...rt.rec.away].map(([key, place]) => [key, place.slot])].filter(([, slot]) => slot >= 0);
+    if (!crew.length) return;
+    const outcome = rt.game.campaign ? outcomeOf(rt) : undefined;
+    const end = `${JSON.stringify({ match: rt.match, drafted: rt.plan.drafted === true, weekly: rt.weekly, outcome }).slice(0, -1)},"s":${snapshot(rt.game)}}`;
+    for (const [key, slot] of crew) rt.ends.set(key, { slot, end });
+  }
+
   function begin(rt, plan) {
+    keepEnd(rt);
     if (plan.anyMap) plan = { ...plan, opts: { ...plan.opts, map: MAP_IDS[seed % MAP_IDS.length] } }; // Random, for a rematch too: seeds count up, so no map comes twice in a row
     const opts = { ...plan.opts };
     if (rt.heroChoices.size) opts.heroChoices = Object.fromEntries(rt.heroChoices);
@@ -539,6 +557,7 @@ export async function startServer({
   }
 
   function endGame(rt) {
+    keepEnd(rt);
     if (rt.draft) for (const ws of rt.clients) send(ws, { t: 'draft', view: null });
     Object.assign(rt, { game: null, match: null, paused: false, recorder: null, liveReplay: null, draft: null });
     rt.skipVotes.clear();
@@ -595,7 +614,7 @@ export async function startServer({
 
   function removeMember(rt, ws) {
     if (rt === main || !ws.key || [...rt.clients].some(o => o.key === ws.key)) return false;
-    if (!rt.rec.away.has(ws.key)) rt.memberIds.delete(ws.key);
+    if (!rt.rec.away.has(ws.key)) forget(rt, ws.key);
     return manager.leaveRoom(rt.code, ws.key);
   }
   /** A member left: the votes already in may now be enough. */
@@ -657,6 +676,8 @@ export async function startServer({
       return deny(ws, 'missing'), false;
     }
     if (!goodKey(m.key)) return deny(ws, 'key'), false;
+    // Removed while their line was down: the page asks for its old place by itself. It is told once, and after that it is the player who asks.
+    if (ws.rt === main && ws.slot < 0 && rt.kicked.delete(m.key)) return send(ws, { t: 'kicked', room: code }), false;
     const res = manager.joinRoom(code, { key: m.key, passcode: m.passcode, playerName: m.playerName });
     if (!res.ok) {
       if (res.error === 'passcode' && m.passcode) { // with none it only asked whether the room is locked
@@ -671,6 +692,11 @@ export async function startServer({
     if (place?.slot < 0) rt.rec.away.delete(m.key); // a seat is kept until they sit in it
     if (rt.draft) redraft(rt, ws);
     send(ws, { t: 'roomJoined', room: roomView(rt, ws) });
+    const last = rt.ends.get(m.key);
+    if (last && ws.missed !== last) { // once for each line: it is a whole snapshot, and a line may come and go in a room its key stays in
+      ws.missed = last;
+      post(ws, `{"t":"missed","slot":${last.slot},${last.end.slice(1)}`); // before anything of the match running now
+    }
     tellRoom(rt);
     if (rt.draft) tellDraft(rt, true);
     return true;
@@ -730,6 +756,7 @@ export async function startServer({
    * team than the last, so each seat and each hero chosen moves to the same place on that team.
    */
   function launchMission(rt, launch) {
+    keepEnd(rt);
     const first = getMission(launch.missionId).team * TEAM_SIZE, seats = [...rt.seats], picks = [...rt.heroChoices];
     rt.seats.clear();
     rt.heroChoices.clear();
@@ -888,6 +915,7 @@ export async function startServer({
       return tellRoom(rt);
     }
     const away = release(rt, target);
+    if (away && !rt.rec.members.has(target)) rt.kicked.add(target);
     if (!manager.kick(rt.code, ws.key, target) && !away) return deny(ws, 'missing');
     for (const o of [...rt.clients]) if (o.key === target) toMain(o, { t: 'kicked', room: rt.code });
   }
@@ -935,7 +963,7 @@ export async function startServer({
     if (back && !back.startsWith(boot)) return deny(ws, 'restarted');
     if (request.code !== undefined && formatRoomCode(request.code) !== ws.rt.code && !enterRoom(ws, request)) return;
     const rt = ws.rt, game = ended(rt) && !back ? null : rt.game;
-    if (rt.draft) return deny(ws, 'draft'); // a newcomer watches, and gets a seat when the match starts
+    if (rt.draft) return deny(ws, ws.slot >= 0 ? 'seated' : 'draft'); // back in the seat they draft in (redraft); a newcomer watches, and gets one when the match starts
     key = rt === main ? (typeof key === 'string' ? key.slice(0, 64) : '') : ws.key; // in a room, the key it was let in with
     const kept = back && game ? rt.rec.away.get(key)?.slot ?? -1 : -1; // the next mission may have moved it to another team
     slot = seatIn(rt, kept >= 0 ? kept : slot);
@@ -1024,7 +1052,7 @@ export async function startServer({
     const addr = addrOf(req);
     if (wss.clients.size > maxClients || linesOf(addr) >= maxPerIp) return ws.close(1013, 'full');
     Object.assign(ws, {
-      slot: -1, alive: true, msgs: 0, orders: 0, addr, replayAt: -1e9, rt: null, key: '',
+      slot: -1, alive: true, msgs: 0, orders: 0, addr, replayAt: -1e9, missed: null, rt: null, key: '',
       up: slowLine(lag / 2, jitter), down: slowLine(lag / 2, jitter), z: createDeflateRaw(), out: [],
     });
     ws.z.on('data', (chunk) => ws.out.push(chunk));
@@ -1053,8 +1081,8 @@ export async function startServer({
       if (closing || !ws.rt) return;
       const rt = ws.rt, seated = ws.slot >= 0;
       rt.clients.delete(ws);
-      // 1001: the page was closed or reloaded. Only one seated in a match leaves its key to the next page (client.js, kept).
-      const gone = seated ? code === 1001 && !rt.game : code === 1001 || [...rt.clients].some((o) => o.key === ws.key); // or the same player is here on another line
+      // 1001: the page was closed or reloaded. Only one with a seat leaves its key to the next page (client.js, kept and spare).
+      const gone = !seated && (code === 1001 || [...rt.clients].some((o) => o.key === ws.key)); // or the same player is here on another line
       if (rt !== main && !gone) hold(rt, ws);
       let changed = removeMember(rt, ws);
       if (seated) {
@@ -1147,6 +1175,11 @@ export async function startServer({
     }
     if (rt.expedition) {
       const run = rt.expedition = finishStage(rt.expedition, game);
+      // A line that dropped shortly before the stage was won is waited for as one that drops here, until the deadline it has already.
+      if (run.status === 'waystation') for (const [key, place] of rt.rec.away) if (place.slot >= 0) {
+        place.waits = true;
+        rt.waits.set(key, place.until);
+      }
       if (run.status !== 'waystation' && run.week) {
         let ranked = false;
         for (const [slot, seat] of rt.seats) {

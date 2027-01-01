@@ -487,7 +487,7 @@ test('lore fragments are drawn, heard and mapped, and the Codex reads the Chroni
   assert.ok(client.includes("lore: 'Lore'") && /\blore: \{[^}]*jolt: 0[^}]*\}/.test(client), 'a fragment taken has its sound and its sparks, with no jolt');
   assert.ok(client.includes("boom('lore', f)") && client.includes("popText(f.x, f.y - 44, 'LORE', GOLD, true, 1000)"), 'hear() throws the sparks, and calls out our own pickup');
   const gated = client.slice(client.indexOf('if (slot >= 0 && confirmed)'), client.indexOf('hear(m.s);'));
-  assert.ok(gated.includes('trophies.consumeLore()') && client.split('trophies.consumeLore()').length === 2, 'discoveries are read once, for a confirmed seat');
+  assert.ok(gated.includes('showLore()') && client.split('trophies.consumeLore()').length === 2, 'discoveries are read once, for a confirmed seat');
   const codex = client.slice(client.indexOf('function showCodex('), client.indexOf("$('achBtn').onclick"));
   for (const piece of ['codexView', 'LORE_CATEGORIES.map', 'LORE_CATEGORY_LABELS[id]', 't.loreCount', 't.loreTotal', "'loreGrid'", 'loreCard', "'loreBody'"]) assert.ok(codex.includes(piece), `showCodex has ${piece}`);
   const help = client.slice(client.indexOf('function showHelp('), client.indexOf("$('helpOpen').onclick"));

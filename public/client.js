@@ -83,11 +83,13 @@ let ws, slot = -1, lobby = null, latest = null, humans = [], seq = 0, timeline =
 // Our seat in a room ({ key, slot, match, room, menu }), for the page that comes after this one: see storeSeat. Null in the open match, where the seat is simply picked again.
 // Until the server has answered for it, it is the one the page before this left. menu: the button that starts such a match.
 let kept = takeStoredSeat(localStorage, sessionStorage, { room: new URLSearchParams(location.search).get('room') || '' }); // a link to another room is where we want to be now
+// A seat to leave behind all the same, which this page does not ask for itself: the one we wait or draft in, which has no match yet, or ours in a locked room whose passcode was not given.
+let spare = null;
 const key = kept?.key ?? crypto.getRandomValues(new Uint32Array(4)).join('-'); // proves a reconnecting player is the one who held the seat
-addEventListener('pagehide', () => storeSeat(localStorage, sessionStorage, kept && { ...kept, save: campSave, playedIn, unlocks: runUnlocks.map((a) => a.id), toasts: toasts.map((a) => a.id) }));
+addEventListener('pagehide', () => storeSeat(localStorage, sessionStorage, (kept ?? spare) && { ...(kept ?? spare), save: campSave, playedIn, tutorial: tutorialProgress, unlocks: runUnlocks.map((a) => a.id), toasts: toasts.map((a) => a.id) }));
 addEventListener('pageshow', (ev) => { // the browser kept this very page and shows it again: its seat is its own unless another tab has taken it over since
-  if (!ev.persisted || !kept || takeStoredSeat(localStorage, sessionStorage, { key })) return;
-  kept = null; // not ours to leave behind again: the two tabs would push each other out without end
+  if (!ev.persisted || !(kept ?? spare) || takeStoredSeat(localStorage, sessionStorage, { key })) return;
+  kept = spare = null; // not ours to leave behind again: the two tabs would push each other out without end
   location.reload();
 });
 const snaps = []; // recent snapshots, each with the server time (ms) it shows
@@ -113,7 +115,7 @@ let theater = null;
 // Scenarios: the medals won (kept in this browser), and the tutorial's progress.
 const scenarioStore = createScenarioStore(localStorage);
 const forgeStore = createForgeStore(localStorage);
-let tutorialProgress = {}, tutorialSig = '';
+let tutorialProgress = kept?.tutorial ?? {}, tutorialSig = '';
 // The passcode of the room we are in (roomTried until the server lets us in), kept only to get back in after a dropped line; and the heroes picked on the open match's roster, which its lobby does not know until the join.
 let roomPass = '', roomTried = '', myPicks = {};
 let matchId = null, matchRoom; // the server's name for the match we hold a seat in and the code of its room (none for the open match), to ask for that same one after a dropped line
@@ -124,7 +126,6 @@ let room = null, heroChoices = {}, rosterSlot = 0, roomAsked = false, tutorialSh
 // the mission a film is playing for; the mission packs, loaded once; and the camera a cutscene is easing.
 const campaignStore = createCampaignStore(localStorage);
 let campSave = kept?.save ?? null; // the save the mission of our room was started from ({ room, index, born }): its win goes there, whatever another tab has made active
-if (campSave) campaignStore.resume(campSave);
 let campHeard = null, campOutcome = null, campGains = null, hornAsked = '', campAsked = false, hubNext = false, filmFor = null, packs = null, sceneCam = null;
 let padScores = false; // the scores sheet is held open by a controller's button
 let menuAt = -1, menuSheet = null; // where a controller's D-pad stands among the open sheet's buttons
@@ -267,7 +268,7 @@ function connect() {
       campSave = null;
     }
     slot = -1;
-    kept = null;
+    kept = spare = null;
     seated = confirmed = false;
     trophySnap = null;
     localPinged = false;
@@ -328,9 +329,8 @@ function connect() {
         }
         telemetry.observe(trophySnap, m.s, slot);
         award(trophies.observe(trophySnap, m.s, slot, { pinged: localPinged, level: localLevel, drafted: lobby?.drafted, weekly: Boolean(lobby?.expedition?.week), match: matchId ?? undefined }));
-        const discovered = trophies.consumeLore(); // Chronicles entries this snapshot opened: a badge each, and the Codex rewritten if it is open
+        const discovered = showLore(); // Chronicles entries this snapshot opened: and the Codex rewritten if it is open
         if (discovered.length) {
-          for (const entry of discovered) badge(`Lore: ${entry.title}`, 4000);
           const hadLoreFx = (m.s.fx ?? []).some((f) => f.id > heard.id && f.kind === 'lore' && f.owner === slot); // hear() sounds a fragment we picked up
           if (!hadLoreFx) sound.play('Lore', 0.75); // an entry found by watching, not by a fragment
           if (!$('achievements').hidden) showCodex(true);
@@ -360,7 +360,8 @@ function connect() {
         [matchId, matchRoom] = [m.match, m.info?.code];
         listRun(matchId);
         kept = m.info ? { key, slot, match: matchId, room: matchRoom, menu: m.info.campaign ? 'Campaign' : m.info.expedition ? 'Expedition' : m.info.scenario ? 'Scenarios' : '' } : null;
-      }
+        spare = null;
+      } else if (m.seat !== undefined) spare = m.seat >= 0 ? { key, slot: m.seat, match: '', room: m.room, menu: '' } : null;
       humans = m.humans;
       const was = room?.code; // a new connection starts in the open match: remember the room it dropped out of
       if (m.info) room = m.info;
@@ -434,12 +435,16 @@ function connect() {
       me.known = false;
       $('select').hidden = true;
       $('hud').hidden = false;
+      placeBadges(); // one may have come just before the seat (countMissed)
       setupHud();
     } else if (m.t === 'left') {
       unseat();
     } else if (m.t === 'roomJoined') {
       const back = seated && !confirmed; // we asked for the seat we had: the answer to that comes next, and if it is no, another seat is ours to choose
+      const ticks = tutorialProgress;
       moved(m.room);
+      if (back) tutorialProgress = ticks;
+      if (back && campSave?.room === m.room.code) campaignStore.resume(campSave);
       roomPass = m.room.locked ? roomTried : ''; // an open room has none, whatever was last tried elsewhere
       myPicks = {};
       roomParam = ''; // in: a later wrong passcode is not taken for the shared link's
@@ -462,11 +467,16 @@ function connect() {
       roomUI.setStatus('');
       history.replaceState(null, '', location.pathname);
       if (hubNext) openCampaign(); // the debrief's War Table button
+    } else if (m.t === 'missed') {
+      countMissed(m);
     } else if (m.t === 'kicked') {
+      if (kept) [matchId, slot, confirmed] = [kept.match, kept.slot, true]; // also while our line was down: out of that seat for good
       moved(null);
       roomPass = '';
       history.replaceState(null, '', location.pathname);
       roomUI.setStatus('The host removed you from the room.', 'bad');
+      $('note').textContent = 'The host removed you from the room.'; // the room's panel is far down the page
+      $('note').scrollIntoView({ block: 'center' });
       hubNext = false;
     } else if (m.t === 'denied' && (MATCH_GONE[m.why] || (m.why === 'missing' && (slot >= 0 || kept) && !confirmed))) { // back from a dropped line, but our match (or its whole room) is gone
       const menu = kept?.menu;
@@ -511,7 +521,11 @@ function connect() {
     } else if (m.t === 'denied' && m.why === 'seated') {
       // We hold a seat already (a second press, say), so there is nothing to do.
     } else if (m.t === 'denied' && m.why === 'passcode' && !confirmed && (kept || roomParam)) { // a shared link to a locked room, or our own seat in one
-      if (!offerRoom(kept?.room ?? roomParam)) unseat();
+      const ours = kept;
+      if (!offerRoom(kept?.room ?? roomParam)) {
+        unseat();
+        spare = ours; // not given now: the seat is still kept for us, and the next page may ask again
+      }
     } else if (m.t === 'denied' && ROOM_DENIALS[m.why]) {
       if (confirmed) badge(ROOM_DENIALS[m.why], 6000, 'bad'); // in a match, where the room panel is out of sight
       else {
@@ -587,6 +601,12 @@ function dailyBest(date) {
     return kept?.date === date && Number.isFinite(kept.best) ? kept.best : 0;
   } catch { return 0; }
 }
+/** Keeps how far this Daily Run went, if that is further than before. Returns whether it was. */
+function keepDaily(s) {
+  if (s.wave <= dailyBest(s.daily)) return false;
+  try { localStorage.setItem('emberhold-daily', JSON.stringify({ date: s.daily, best: s.wave })); } catch { /* not remembered */ }
+  return true;
+}
 /** What opens Ember Stake k, for one who has not opened it. */
 const stakeLock = (k) => `${STAKE_THRESHOLDS[k]} trophies, or clear ${STAKES[k - 1].name.split(' · ')[0]}`;
 
@@ -644,7 +664,7 @@ function showCareer() {
 const nightsHeld = (s) => (s.timer > 0 ? s.wave : Math.max(0, s.wave - 1));
 
 /** The match is over: count it, keep whatever records of ours it broke, and return a line for each of those. */
-function recordRun(s) {
+function recordRun(s, slot) {
   if (s.sandbox || s.scenario === 'tutorial') return []; // practice is not a match of ours, and a sandbox's kills would be a record for ever
   readCareer();
   const h = s.heroes[slot], bests = [];
@@ -964,17 +984,23 @@ function say(text) {
   bannerUntil = performance.now() + 3500;
 }
 
-/**
- * A short badge under the banner for something that is otherwise only heard, so that it reaches a player with the sound
- * off or who cannot hear it. The same badge again keeps the one that is up for `ms` more, rather than adding another.
- */
-function badge(text, ms = 4000, cls = '') {
+/** Where the badges stand: under the banner, or over the page while the HUD is out of sight. */
+function placeBadges() {
   const box = $('badges'), out = $('hud').hidden;
   if (out !== (box.parentNode === document.body)) { // the HUD is out of sight at hero select, in the Theater and on its sheets: there the badges stand over the page
     box.style.cssText = out ? 'position: fixed; inset: var(--s8) 0 auto; z-index: 2; pointer-events: none;' : '';
     if (out) document.body.append(box);
     else $('banner').after(box);
   }
+  return box;
+}
+
+/**
+ * A short badge under the banner for something that is otherwise only heard, so that it reaches a player with the sound
+ * off or who cannot hear it. The same badge again keeps the one that is up for `ms` more, rather than adding another.
+ */
+function badge(text, ms = 4000, cls = '') {
+  const box = placeBadges();
   const b = [...box.children].find((o) => o.textContent === text) || box.appendChild(el('b', cls, text));
   clearTimeout(b.timer);
   b.timer = setTimeout(() => b.remove(), ms);
@@ -1035,8 +1061,7 @@ function onState(s) {
     if (s.march) [$('result').textContent, sub[0]] = marchResult(s, nights, held);
     if (s.stake > 0) sub.push(STAKES[s.stake].name);
     if (s.daily) { // the Daily Run: the furthest night this computer reached in that day's match
-      const best = dailyBest(s.daily), beaten = played && s.wave > best;
-      if (beaten) try { localStorage.setItem('emberhold-daily', JSON.stringify({ date: s.daily, best: s.wave })); } catch { /* not remembered */ }
+      const best = dailyBest(s.daily), beaten = played && keepDaily(s);
       sub.push(`Daily Run ${s.daily}: night ${s.wave}${beaten ? (best ? `, a new best (it was ${best})` : ', your first today') : best ? `, best ${best}` : ''}`);
     }
     if (played && SCENARIO_IDS.includes(s.scenario)) sub.unshift(scenarioMedal(s, counts));
@@ -1045,7 +1070,7 @@ function onState(s) {
     // The match's MVP, the same one the Overview's awards name; then what we carried, and any record of ours this match broke.
     const h = s.heroes[slot], report = telemetry.buildReport(), insights = buildMatchInsights(s, report, slot), mvp = s.heroes[insights.mvp?.slot];
     $('mvp').replaceChildren(...(mvp ? [el('b', '', 'MVP'), ` ${TEAMS[mvp.team].name} ${HEROES[mvp.kind].name} (${who(mvp.i).toLowerCase()}): ${insights.mvp.label}, ${Math.round(mvp.stats.dmg)} damage, ${Math.round(mvp.stats.heal)} healed or repaired`] : []));
-    $('bests').replaceChildren(...(counts ? recordRun(s) : []).map((text) => el('b', '', text)));
+    $('bests').replaceChildren(...(counts ? recordRun(s, slot) : []).map((text) => el('b', '', text)));
     $('endRelics').replaceChildren(
       ...h.relics.map((id) => { const one = el('span'); one.append(relicBadge(id, h), RELICS[id]?.name ?? id); return one; }),
       ...heroSynergies(h).map((id) => synergyBadge(id, false)),
@@ -2214,6 +2239,28 @@ function showRun() {
     return box;
   };
   for (const strip of [$('endUnlocks'), missionUnlocks, stageUnlocks]) strip.replaceChildren(...(runUnlocks.length ? [el('b', '', 'Unlocked this run'), ...runUnlocks.map(chip)] : []));
+}
+/** A badge for each Chronicles entry just found. Returns them. */
+function showLore() {
+  const found = trophies.consumeLore();
+  for (const entry of found) badge(`Lore: ${entry.title}`, 4000);
+  return found;
+}
+/**
+ * Our match ended and the others began the next one while our line was down: what the end screen would have counted is counted here, once,
+ * and we say so. slot: our seat in that match, which the next one may have moved. The server sends it each time we come back, so most are old news.
+ */
+function countMissed({ match, slot: at, s, drafted, weekly, outcome }) {
+  const here = `${match} ${at} ${s.expedition?.stage ?? ''}`;
+  if (playedIn !== here || !firstSight(localStorage, `${here} ${s.t}`)) return;
+  const gains = outcome && campaignStore.recordResult(outcome, campSave ?? undefined);
+  if (gains) award(trophies.recordExternal('campaign_progress', campaignStore.progress()));
+  award(trophies.observe(null, s, at, { pinged: false, drafted, weekly, match }));
+  showLore();
+  trophies.resetRun(); // the next match is another run, even one that is further on by now than this one ever was
+  recordRun(s, at);
+  if (s.daily) keepDaily(s);
+  badge(gains ? 'Your mission was won while your line was down: it is in your save' : 'Your last match ended while your line was down: its result is counted', 12000);
 }
 /** Another match, or none: nothing of the last one is compared with what comes next. */
 function newRun() {
