@@ -862,7 +862,7 @@
   #campaignHud:not([hidden]) ~ #achToast { left: var(--s8); right: auto; top: auto; bottom: 164px; }
   #campaignHud:not([hidden]) ~ #achToast:not(.show) { transform: translateX(calc(-100% - 24px)); }
   @media (max-width: 1345px) { body:not(.touch) #campaignHud:not([hidden]) ~ #achToast { bottom: 236px; } }
-  @media (max-height: 520px) { .play.low { display: block; } }
+  @media (max-height: 660px) { .play.low { display: block; } .heroBanner { min-height: 92px; } }
   @media (max-height: 520px) { #expeditionCamp:not([hidden]) ~ #achievements[hidden] ~ #achToast { top: var(--s8); bottom: auto; } }
   @media (max-height: 520px) { #campaignHud:not([hidden]) ~ #achToast { bottom: 100px; } }
   @media (max-height: 520px) and (max-width: 760px) { body:not(.scene) #campaignHud:not([hidden]) ~ #achToast { bottom: 66px; } } /* no minimap: just above the player panel, but clear of a scene's bottom bar */

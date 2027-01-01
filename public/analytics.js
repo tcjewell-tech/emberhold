@@ -250,7 +250,7 @@ function pacing(waves, totalSeconds, nights) {
   const late = waves.slice(-third).reduce((n, w) => n + w.emberDelta, 0) / third;
   const trend = late < -0.08 && late < early ? 'collapsing' : late > 0.02 && late > early ? 'recovering' : 'steady';
   const insight = {
-    collapsing: `The Ember lost ground faster in the last ${third} wave${third === 1 ? '' : 's'}: build up before the late nights.`,
+    collapsing: `The Ember lost ground faster in the last ${third === 1 ? 'wave' : `${third} waves`}: build up before the late nights.`,
     recovering: 'The Ember was mended faster than it was hurt late on: the defence held.',
     steady: 'Ember health held a steady line from wave to wave.',
   }[trend];
