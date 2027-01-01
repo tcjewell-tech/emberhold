@@ -88,7 +88,7 @@ export const HOLD_UPGRADES = freeze([
   U('oiled_chain', 'Oiled Cradle Chain', 'The cradle has 25% more health and rolls 10% faster.', 'p1_cradle', 40, 0, { cradleHp: 0.25, cradleSpeed: 0.1 }),
   U('scrap_cache', 'Banked Scrap', 'Start each mission with 40 more Scrap.', 'p2_first_night', 50, 2, { scrap: 40 }),
   U('seed_oil', 'Seed-oil Ration', 'The Ember holds 200 more health.', 'p3_sundering', 60, 4, { emberHp: 200 }),
-  U('breakwater_blocks', 'Breakwater Blocks', 'Four Walls stand before the hold when a mission starts.', 'c02_the_count', 70, 6, { walls: 4 }),
+  U('breakwater_blocks', 'Breakwater Blocks', 'Up to four Walls stand before the hold when a mission starts, wherever nothing stands yet.', 'c02_the_count', 70, 6, { walls: 4 }),
   U('second_breath', 'Second Breath', 'Heroes start with 30% Ultimate charge.', 'c03_the_mantle', 80, 8, { ult: 30 }),
   U('frost_kale', 'Frost-kale Broth', 'Heroes have 10% more health.', 'c04_blood_moon', 90, 11, { heroHp: 0.1 }),
   U('sea_horn', 'Sea-beast Horn', 'Horn calls carry 12 breaths and can be blown again sooner.', 'c05_wellfire', 90, 13, { hornTtl: 4, hornCd: -4 }),
