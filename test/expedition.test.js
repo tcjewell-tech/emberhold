@@ -610,6 +610,44 @@ test('a player who was ready when their line dropped is still ready when they ar
   await off;
 });
 
+test('a host who never sets out holds the others up for one wait only, and keeps seat and crown', async (t) => {
+  const { host, guest } = await atWaystation(t, 2, { hostWait: 1 }), off = host.run('stage', 1), at = performance.now();
+  const told = guest.next((m) => m.t === 'lobby' && m.expedition?.ready.includes(0), 'the guest to be ready');
+  await guest.order({ type: 'ready', on: true });
+  const run = (await told).expedition;
+  assert.deepEqual([run.status, run.ready, run.leaves], ['waystation', [0], 1]);
+  const lobby = await off;
+  assert.ok(performance.now() - at > 900, 'not before the wait is over');
+  assert.deepEqual([Object.keys(lobby.names), lobby.info.host, lobby.expedition.leaves], [['0', '2'], true, undefined]);
+});
+
+test('any order of the host starts that wait afresh, and it ends when somebody else is not ready', async (t) => {
+  const { host, guest } = await atWaystation(t, 2, { hostWait: 1.2 }), pause = (ms) => new Promise((r) => setTimeout(r, ms));
+  assert.equal((await host.order({ type: 'ready', on: false })).ok, true, 'nothing to wait for yet');
+  const off = host.run('stage', 1);
+  await guest.order({ type: 'ready', on: true });
+  await pause(800);
+  const asked = performance.now();
+  assert.equal((await host.order({ type: 'ready', on: false })).run.leaves, 2, 'More time');
+  await off;
+  assert.ok(performance.now() - asked > 1100, 'a whole wait from the host\'s word');
+});
+
+test('a guest who is not ready is never sent off by the clock', async (t) => {
+  const { host, guest } = await atWaystation(t, 2, { hostWait: 0.3 });
+  const ready = async (c, on) => {
+    const slot = c === host ? 2 : 0, told = c.next((m) => m.t === 'lobby' && m.expedition?.ready.includes(slot) === on, 'the word');
+    await c.order({ type: 'ready', on });
+    return { run: (await told).expedition };
+  };
+  assert.equal((await ready(host, true)).run.leaves, undefined, 'the host waits for a guest, or uses Kick');
+  await ready(host, false);
+  assert.equal((await ready(guest, true)).run.leaves, 1);
+  assert.equal((await ready(guest, false)).run.leaves, undefined);
+  await new Promise((r) => setTimeout(r, 500));
+  assert.equal((await ready(host, true)).run.status, 'waystation');
+});
+
 test('a host who drops again at the same Waystation, after that deadline, is still the host', async (t) => {
   const grace = 2.5, { host, guest, back } = await atWaystation(t, 2, { grace });
   await host.close();

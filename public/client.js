@@ -3069,6 +3069,7 @@ const expeditionCampUI = createExpeditionCamp({
     onKick: (i) => send({ t: 'kick', slot: i }),
   },
 });
+setInterval(() => expeditionCampUI.tick(), 500);
 /** The Waystation or the run's end, while the run of the room we are seated in stands between two matches. */
 function showCamp() {
   const run = lobby?.expedition, on = Boolean(run && slot >= 0 && run.status !== 'stage');

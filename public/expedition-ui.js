@@ -117,8 +117,9 @@ export function createExpeditionSheet({ container, art, callbacks }) {
 }
 
 /**
- * createExpeditionCamp({ container, unlocks, art, callbacks }) -> { update(run, { slot, host, names, invite, baseUrl, rematch }) }
- *   run      the lobby's expedition: the run's record and `ready`, the slots ready to set out
+ * createExpeditionCamp({ container, unlocks, art, callbacks }) -> { update(run, { slot, host, names, invite, baseUrl, rematch }), tick() }
+ *   run      the lobby's expedition: the run's record, `ready`, the slots ready to set out, and `leaves`, the seconds until it goes on without a host who is not
+ *   tick     counts those seconds down; call it about once a second
  *   names    who plays each of the five heroes: 'You', a player's name, or '' for a bot
  *   invite   the room's code when friends may join, else ''
  *   unlocks  the client's own strip of the trophies this run unlocked, which it keeps up to date
@@ -126,7 +127,8 @@ export function createExpeditionSheet({ container, art, callbacks }) {
  *   callbacks: onAction(action), onNewRun(), onLeave(), onKick(slot) (the host's, of a player the Waystation waits for)
  */
 export function createExpeditionCamp({ container, unlocks, art, callbacks }) {
-  let shown = '', at = '', give = null, take = null, view = null;
+  let shown = '', at = '', give = null, take = null, view = null, leaves = 0;
+  const late = el('div', 'expRow expLate'), lateText = el('p'); // kept through a redraw, and counted down without one
   const act = (action) => callbacks.onAction(action);
 
   const relicLine = (id, kit) => {
@@ -267,13 +269,26 @@ export function createExpeditionCamp({ container, unlocks, art, callbacks }) {
   function draw() {
     const held = container.contains(document.activeElement) ? document.activeElement.dataset.id : undefined;
     const [head, stops, ...rest] = view.run.status === 'waystation' ? waystation() : ending();
-    clear(container).append(head, stops, unlocks, ...rest);
+    late.hidden = !leaves;
+    clear(late).append(lateText, ...(view.host ? [btn('More time', () => act({ type: 'ready', on: false }))] : []));
+    if (view.host) late.lastChild.dataset.id = 'more';
+    tick();
+    clear(container).append(head, late, stops, unlocks, ...rest);
     if (held) [...container.querySelectorAll('button')].find((b) => b.dataset.id === held)?.focus(); // a redraw leaves the keyboard where it was
   }
 
+  function tick() {
+    if (!leaves) return;
+    const left = Math.max(0, Math.ceil((leaves - performance.now()) / 1000));
+    lateText.textContent = view.host ? `Everybody else is ready. The run goes on in ${left} s, ready or not.` : `Waiting for the host. The run goes on in ${left} s, ready or not.`;
+  }
+
   return {
-    update(run, seat) {
-      const now = JSON.stringify([run, seat]), stop = `${run.seed}:${run.stage}:${run.status}`;
+    tick,
+    update({ leaves: seconds, ...run }, seat) {
+      leaves = seconds === undefined ? 0 : performance.now() + seconds * 1000;
+      tick();
+      const now = JSON.stringify([run, seat, leaves > 0]), stop = `${run.seed}:${run.stage}:${run.status}`;
       if (now === shown) return;
       const arrived = stop !== at;
       if (arrived) give = take = null;

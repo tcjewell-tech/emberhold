@@ -170,6 +170,7 @@ function mainPlan(req) {
 /**
  * newGame is injectable so tests can start from a prepared match.
  * grace: seconds an empty match is kept, so a dropped connection is not the end of it.
+ * hostWait: seconds a Waystation waits for a host who is not ready, once everybody else is.
  * beat: ms between heartbeats; a connection silent for a whole beat is dropped.
  * lag, jitter: simulate a slow line (round-trip ms, plus up to jitter ms each way) to try the game under internet conditions.
  * anyHost: serve any Host name (a public host reached by its domain); otherwise only IP addresses and this computer's names.
@@ -182,7 +183,7 @@ function mainPlan(req) {
  */
 export async function startServer({
   port = 3000, host = '127.0.0.1', seed = Date.now() & 0x7fffffff, newGame = createGame,
-  grace = 60, beat = 5000, maxClients = 40, lag = 0, jitter = 0, anyHost = false, trustProxy = false, maxRooms = 32, leaderboardPath = null,
+  grace = 60, hostWait = 60, beat = 5000, maxClients = 40, lag = 0, jitter = 0, anyHost = false, trustProxy = false, maxRooms = 32, leaderboardPath = null,
   maxPerIp = 10, maxRoomsPerIp = 6, passWindow = 60_000,
 } = {}) {
   await loadMissionPacks(); // before any campaign match is made
@@ -234,6 +235,7 @@ export async function startServer({
       campaign: null, // the launch of a campaign room's mission
       draft: null, // the draft before the room's next match: { d, plan, keys (member key -> slot), late, sent }
       expedition: null, weekly: false, ready: new Set(), // an Expedition room's run, whether it is the week's, and the seats ready to leave the Waystation
+      late: null, // while only the host is not ready: when the run goes on without them, and its timer
       waits: new Map(), // member key -> when this Waystation stops waiting for them, set as their line first drops at it
       last: [], // slot -> the key that last sat there in this match: whose seat in a fallen team it is
       ends: new Map(), // member key -> { slot, end }: how the match before this one ended for them, for one whose line was down (keepEnd)
@@ -350,13 +352,16 @@ export async function startServer({
       citadel: game?.citadel ?? false, march: game?.march !== undefined, stake: game?.stake ?? 0, daily: game?.daily ?? '', paused: rt.paused,
       drafted: game !== null && rt.plan.drafted === true, // this match, whatever the room's rules say of the next
       out: ended(rt) ? TEAMS.map(() => false) : game && game.phase !== 'over' && !rt.campaign ? game.teams.map((T) => !T.alive) : TEAMS.map((_, k) => shut(k, opts, game)),
-      ...(rt.expedition && game && { expedition: { ...rt.expedition, ready, away } }),
+      ...(rt.expedition && game && { expedition: { ...rt.expedition, ready, away, ...(rt.late && { leaves: Math.ceil((rt.late.until - performance.now()) / 1000) }) } }),
       names: Object.fromEntries([...rt.seats].map(([slot, seat]) => [slot, seat.playerName])), // here and not in a snapshot: a replay and a kept end carry no names
       away, room: rt.code, heroChoices: Object.fromEntries(rt.heroChoices), ...(rt !== main && { info: roomView(rt, ws) }),
       ...(ws && (waiting(rt) || rt.draft) && { seat: ws.slot }), // the seat they wait or draft in; -1 for none
     };
   };
-  const tellRoom = (rt) => rt.clients.forEach((ws) => send(ws, lobby(rt, ws)));
+  function tellRoom(rt) {
+    watchHost(rt); // whatever changed, the room hears of it here
+    rt.clients.forEach((ws) => send(ws, lobby(rt, ws)));
+  }
 
   /** A room's next match follows its mutators as they stand now, so the host's changes apply from the next one. */
   function roomPlan(rt) {
@@ -525,9 +530,9 @@ export async function startServer({
     if (host?.slot >= 0 && !rt.draft) send(host, { t: 'joined', slot });
   }
   /** The same from a timer, where a fault is no one message's: the other rooms play on. */
-  function tryAgain(rt) {
+  function tryAgain(rt, next = again) {
     try {
-      again(rt);
+      next(rt);
     } catch (err) {
       console.error(`Room ${rt.code}'s next match could not be made:`, err);
     }
@@ -545,8 +550,22 @@ export async function startServer({
   /** Off to the next stage once every seated player is ready; a leaver may have been the last one waited for. */
   function resolveReady(rt) {
     if (rt.expedition?.status !== 'waystation' || !rt.seats.size || [...rt.rec.away.values()].some((place) => place.waits) || rt.ready.size < rt.seats.size) return;
+    nextStage(rt);
+  }
+  function nextStage(rt) {
     rt.expedition = setOut(rt.expedition);
     beginStage(rt);
+  }
+  /** Nobody can Kick the host. So once they are all a Waystation waits for, the run goes on after `hostWait`, and the host keeps seat and crown. */
+  function watchHost(rt) {
+    const late = [...rt.seats].filter(([slot]) => !rt.ready.has(slot));
+    const on = rt.expedition?.status === 'waystation' && rt.seats.size > 1 && late.length === 1 && late[0][1].key === rt.rec.hostKey && ![...rt.rec.away.values()].some((place) => place.waits);
+    if (!on) return stopWatch(rt);
+    rt.late ??= { until: performance.now() + hostWait * 1000, timer: setTimeout(() => tryAgain(rt, nextStage), hostWait * 1000).unref() };
+  }
+  function stopWatch(rt) {
+    clearTimeout(rt.late?.timer);
+    rt.late = null;
   }
 
   /**
@@ -638,6 +657,7 @@ export async function startServer({
 
   function dropRoom(rt) {
     clearTimeout(rt.idle);
+    stopWatch(rt);
     runtimes.delete(rt.code);
     manager.deleteRoom(rt.code);
   }
@@ -905,8 +925,10 @@ export async function startServer({
     const error = ++ws.orders > ROOM_ORDERS ? 'busy' : expeditionActionError(rt.expedition, ws.slot, action, isHost(ws));
     send(ws, { t: 'expeditionResult', action: action?.type ?? null, ok: !error, ...(error && { error }) });
     if (error) return;
+    const more = rt.late && isHost(ws);
+    if (more) stopWatch(rt); // the host is there after all: tellRoom starts the wait afresh
     if (action.type === 'ready') {
-      if (rt.ready.has(ws.slot) === action.on) return;
+      if (rt.ready.has(ws.slot) === action.on) return more ? tellRoom(rt) : undefined; // "More time"
       if (action.on) rt.ready.add(ws.slot);
       else rt.ready.delete(ws.slot);
       resolveReady(rt);

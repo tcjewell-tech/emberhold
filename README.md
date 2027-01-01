@@ -213,7 +213,7 @@ has given them. With it off, a mission keeps to the chronicle. From Three Captai
 five heroes may also take their third Aspect.
 
 **Play it alone or in co-op** (1 to 5 players; bots take the empty places). **Drop-in Co-op** makes
-a room: friends join by its link (`?room=CODE`), before or during a mission. A friend
+a room with 5 seats, or fewer if you choose so: friends join by its link (`?room=CODE`), before or during a mission. A friend
 with no campaign save gets a **Start a save** button in the mission, and again on its result. The host alone moves
 dialogue on, skips cutscenes, retries the checkpoint, starts the next mission and switches the
 Traveler's Pack (for the next mission). After a mission **War Table** opens over the result and the crew stays
@@ -326,7 +326,7 @@ Stage 2 starts with 200 more Scrap, and stage 3 with 400, to raise a new base wi
 
 Between stages you rest at a **Waystation**. The clock stands still until every player has pressed
 **Set out**; one whose line drops, there or just before the stage ended, is waited for up to 60 seconds, and the host can **Kick** one who never
-presses it. Each player reforges their own hero. The host does the rest, for everybody:
+presses it. When only the host is not ready, the run goes on after 60 seconds; the host can press **More time**. Each player reforges their own hero. The host does the rest, for everybody:
 
 - **Relic Reforge**: swap one of your Relics for one of three on offer. Free, once for each hero at each stop.
 - **Kindling**: 25 Salvage mends the Ember by 300.

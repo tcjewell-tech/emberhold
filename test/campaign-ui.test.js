@@ -607,7 +607,7 @@ test('War Table: drop-in co-op, a passcode, and the Traveler\'s Pack switch', ()
   assert.equal(byClass(root, 'campPasscode').length, 0, 'solo asks for no passcode');
   button(root, 'Drop-in Co-op').click();
   const players = byClass(root, 'campPlayers')[0];
-  assert.deepEqual(players.children.map((o) => o.value), ['2', '3', '4', '5']);
+  assert.deepEqual([players.value, players.children.map((o) => o.value)], ['5', ['2', '3', '4', '5']], 'all five seats, unless the player asks for fewer');
   players.value = '4';
   players.dispatch('change');
   const code = byClass(root, 'campPasscode')[0];
