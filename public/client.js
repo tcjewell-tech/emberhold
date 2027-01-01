@@ -3100,11 +3100,11 @@ function fit() {
     : Math.max(1, Math.min(basePx - 1, Math.round(basePx / mode.scale)));
   zoom = px / dpr;
   const w = Math.ceil(innerWidth / zoom), h = Math.ceil(innerHeight / zoom);
+  canvas.style.width = `${w * zoom}px`; // first: another window size or browser zoom can have as many art pixels
+  canvas.style.height = `${h * zoom}px`;
   if (canvas.width === w && canvas.height === h) return;
   canvas.width = shadeCanvas.width = w;
   canvas.height = shadeCanvas.height = h;
-  canvas.style.width = `${w * zoom}px`;
-  canvas.style.height = `${h * zoom}px`;
 }
 
 /** Each match wears the mood its seed picked (s.mood); the HUD panels take its colours too. */
