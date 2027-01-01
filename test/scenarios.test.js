@@ -239,6 +239,17 @@ test('relic rush deals a second draft without overwriting pending choices or sta
   assert.equal(e.max, Math.round(old * 1.5));
 });
 
+test('two open tabs each keep the other\'s medals and count every attempt', () => {
+  let json = null;
+  const storage = { getItem: () => json, setItem: (key, v) => { json = v; } };
+  const a = createScenarioStore(storage), b = createScenarioStore(storage);
+  a.record('boss_rush', { value: 5 });
+  b.record('solo_medic', { value: 1 });
+  b.record('boss_rush', { value: 1 });
+  const kept = createScenarioStore(storage);
+  assert.deepEqual([kept.get('boss_rush').bestMetric, kept.get('boss_rush').attempts, kept.get('solo_medic').attempts], [5, 2, 1]);
+});
+
 test('store tracks bests, lower scores, attempts, completions, reset and storage failures', () => {
   let json = 'garbage';
   const storage = { getItem: () => json, setItem: (key, v) => { json = v; } };
