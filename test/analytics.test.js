@@ -281,6 +281,11 @@ test('buildMatchInsights: one payload with MVP, grade, awards, hotspots, economy
   assert.ok(out.lines.some((l) => /Most downs came in Azure Perimeter \(100%\)/.test(l)));
 });
 
+test('buildMatchInsights: the first day is not counted as a wave', () => {
+  const line = (...nums) => buildMatchInsights(match(), { waves: nums.map((wave) => ({ wave, scrapEarned: 10, teamDmg: 10, emberHpPct: 1 })) }, 3).lines.find((l) => l.includes(' Scrap'));
+  assert.deepEqual([line(0, 1, 2), line(0, 1), line(0)], ['30 Scrap over 2 waves, 1 damage for each Scrap.', '20 Scrap over 1 wave, 1 damage for each Scrap.', '10 Scrap, 1 damage for each Scrap.']);
+});
+
 test('buildMatchInsights: survives an empty match and a slot with no hero', () => {
   for (const [state, summary, slot] of [[null, null, 0], [{}, {}, 3], [match({ t: 0 }), { waves: [] }, 99]]) {
     const out = buildMatchInsights(state, summary, slot);

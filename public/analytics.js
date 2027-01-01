@@ -340,7 +340,8 @@ export function buildMatchInsights(state, telemetrySummary, slot) {
   if (mvp) lines.push(mvp.slot === slot ? 'You were the match MVP.' : `MVP: ${teamName(mvp.team)} ${heroName(mvp)} (${mvp.label}).`);
   const mine = awards.filter((a) => a.slot === slot && a.awardId !== 'team_mvp');
   if (mine.length) lines.push(`Your awards: ${mine.map((a) => a.name).join(', ')}.`);
-  if (economy.waves.length) lines.push(`${economy.totalScrap} Scrap over ${economy.waves.length} wave${economy.waves.length === 1 ? '' : 's'}, ${economy.efficiency} damage for each Scrap.`);
+  const waves = economy.waves.filter((w) => w.wave > 0).length; // wave 0 is the first day, before any night
+  if (economy.waves.length) lines.push(`${economy.totalScrap} Scrap${waves ? ` over ${waves} wave${waves === 1 ? '' : 's'}` : ''}, ${economy.efficiency} damage for each Scrap.`);
   if (economy.peakThreatWave !== null) lines.push(`Wave ${economy.peakThreatWave} hit the Ember hardest.`);
   if (hotspots[0] && hotspots[0].count >= 2) lines.push(`Most downs came in ${hotspots[0].zone} (${Math.round(hotspots[0].share * 100)}%).`);
   if (economy.waves.length >= 2) lines.push(economy.pacing.insight);
