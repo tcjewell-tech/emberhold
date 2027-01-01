@@ -18,7 +18,7 @@ teams fight over one fire) is in [the lore](lore/README.md). You can play it in 
 
 Every team has five places. Bots play the five classic heroes below, one in each place. A player
 takes any of eleven heroes for their place (the five classic ones, Cinder, Prism, Bramble, Loom,
-Vesper and Kestrel), each in one of two or three **Aspects**, chosen on the hero select screen. **Play** on the chosen hero's card takes an open seat on the team with the fewest players.
+Vesper and Kestrel), each in one of two or three **Aspects**, chosen on the hero select screen. **Play** on the chosen hero's card takes an open seat on the team with the fewest players; in a match already under way, one whose bot plays that hero.
 
 | Hero | Role | Passive | Q | R |
 |---|---|---|---|---|

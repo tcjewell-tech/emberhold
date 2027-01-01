@@ -307,7 +307,9 @@ function connect() {
   const feed = createUnpacker((m) => {
     if (m.t === 'state') {
       if (slot >= 0 && !confirmed) return; // the open match's, until the room answers
+      const first = !latest && slot < 0;
       latest = m.s;
+      if (first && lobby) renderSelect(); // now it is known who plays what
       humans = m.humans;
       if (Array.isArray(m.skip)) [skipCount, skipNeed] = m.skip;
       const at = (m.n * 1000) / 60, now = performance.now(), stood = frozen;
@@ -364,6 +366,14 @@ function connect() {
       $('offline').hidden = true;
       lobby = m;
       if (m.seat >= 0) rosterSlot = m.seat; // waiting for a draft: the roster chooses for the seat we wait in
+      else if (slot < 0) { // somebody has the seat we were choosing for: our hero goes with us to the next open one
+        const players = m.humans.map((h, i) => h || m.away.includes(i)), at = rosterSlot;
+        const to = players[at] ? bestSeat(players.map((h, i) => !h && !m.out[teamOf(i)]), players, at) : -1;
+        if (to >= 0) {
+          if (myPicks[at]) myPicks = { ...myPicks, [to]: myPicks[at] };
+          rosterSlot = to;
+        }
+      }
       if (confirmed) {
         [matchId, matchRoom] = [m.match, m.info?.code];
         listRun(matchId);
@@ -593,9 +603,12 @@ function renderSelect() {
   });
   $('teams').replaceChildren(...cells);
   const players = lobby.humans.map((h, i) => h || lobby.away.includes(i));
-  rosterUI.update({ heroChoices, slot: rosterSlot, mutators: room?.mutators ?? (citadel ? { citadel: true, march: $('march').checked } : null), taken: players.map((h, i) => h && i !== lobby.seat), play: lobby.seat >= 0 ? -1 : bestSeat(open, players, rosterSlot) });
+  const play = lobby.seat >= 0 ? -1 : bestSeat(open.map((free, i) => free && playsHere(i, choiceOf(rosterSlot))), players, rosterSlot);
+  rosterUI.update({ heroChoices, slot: rosterSlot, mutators: room?.mutators ?? (citadel ? { citadel: true, march: $('march').checked } : null), taken: players.map((h, i) => h && i !== lobby.seat), play, late: play < 0 && !(lobby.seat >= 0) && open.includes(true) });
   showCareer();
 }
+/** Does seat i give that hero? A match under way keeps the heroes it began with. */
+const playsHere = (i, { kind, aspect }) => !lobby.running || lobby.over || room?.status === 'over' || (latest?.heroes[i].kind === kind && (latest.heroes[i].aspect ?? 0) === aspect);
 /** Join at seat i as that hero, in the modes the page shows. */
 const joinSeat = (i, { kind, aspect }) => takeSeat({ t: 'join', slot: i, key, endless: $('endless').checked, citadel: $('citadel').checked, march: $('march').checked, stake: Number($('stake').value) || 0, daily: $('daily').checked ? today() : '', kind, aspect, map: $('mapPick').value, playerName: playerName() });
 /** The first seat of this room's match that is open: neither taken nor kept for a player whose line dropped. -1 for none. */

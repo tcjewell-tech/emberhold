@@ -1218,7 +1218,23 @@ test('a host who went to the rules is taken along by the others\' vote, and hold
   guests[0].send({ t: 'rematchVote' });
   assert.equal((await again).slot, 2);
   assert.equal(games.length, 4);
-  await Promise.all([back, guests[0]].map((c) => c.close()));
+
+  const over = back.next((m) => isState(m) && m.s.phase === 'over', 'the end'); // the same when the vote was in before the blip
+  Object.assign(games[3], { phase: 'over', winner: 0 });
+  await over;
+  back.send({ t: 'leave' });
+  await back.next((m) => m.t === 'left');
+  guests[0].send({ t: 'rematchVote' });
+  await guests[0].next((m) => isLobby(m) && m.info.rematch.votes === 1);
+  const dropped = guests[0].next(isLobby, 'the drop');
+  await back.close();
+  await dropped;
+  assert.equal(games.length, 4, 'not at once, without the host');
+  const third = await connect(port), seat = third.next(isJoined, 'the old seat once more');
+  third.send({ t: 'joinRoom', code, key: 'h' });
+  assert.equal((await seat).slot, 2);
+  assert.equal(games.length, 5);
+  await Promise.all([third, guests[0]].map((c) => c.close()));
 });
 
 test('a player who left the end screen holds the others\' rematch up for a while only, also when a voter goes', async (t) => {
@@ -2226,6 +2242,28 @@ test('a match that began without a draft is not drafted, though the host ticks D
   const { running, drafted } = await on;
   assert.deepEqual([running, drafted], [true, false]);
   await host.close();
+});
+
+test('a player back in a room whose draft was switched off meanwhile starts no match', async (t) => {
+  const games = [], { port } = await withServer(t, { newGame: (seed, opts) => (games.push(1), createGame(seed, opts)) });
+  const host = await connect(port), guest = await connect(port);
+  host.send({ t: 'createRoom', key: 'h', mutators: { draftPick: true } });
+  const { code } = (await host.next(isRoomJoined)).room;
+  const sat = guest.first((m) => isLobby(m) && m.seat === 1, 'the seat');
+  guest.send({ t: 'join', slot: 1, code, key: 'g' });
+  await sat;
+  const gone = host.next((m) => isLobby(m) && m.away.includes(1), 'the drop');
+  await guest.close();
+  await gone;
+  host.send({ t: 'roomConfig', mutators: { draftPick: false } });
+  await host.next((m) => isLobby(m) && !m.info.mutators.draftPick, 'no draft');
+  const before = games.length, back = await connect(port);
+  back.send({ t: 'join', slot: 1, code, key: 'g', match: '' });
+  await back.next(isRoomJoined);
+  back.send({ t: 'listRooms' });
+  await back.next((m) => m.t === 'rooms');
+  assert.equal(games.length, before);
+  await Promise.all([host.close(), back.close()]);
 });
 
 test('a draft goes on past a dropped player, a late joiner gets a seat after it, and a rematch drafts again', async (t) => {

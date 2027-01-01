@@ -149,7 +149,7 @@ export function createRunTelemetry() {
     // As on the results screen, count nights reached, including the last stand.
     const wave = positive(next.wave);
     wavesSurvived = Math.max(wavesSurvived, wave);
-    held = nightsHeld(next);
+    held = eliminated && !waves.size ? null : nightsHeld(next); // it fell before we watched: on which night we cannot know
     if (!waves.has(wave)) {
       if (!waveMarkers.length) {
         opensByDay = next.phase === 'day';

@@ -215,6 +215,9 @@ test('the nights held are our own Ember\'s: the night it fell in does not count,
   let prev = null;
   for (const s of [at(0, 8, 40), at(1, 9, 0), at(2, 9, 0, false), at(3, 10, 30, false)]) { run.observe(prev, s, 0); prev = s; }
   assert.equal(run.summary().nightsHeld, 8);
+  const late = createRunTelemetry(); // a page loaded again after the fall
+  late.observe(null, at(4, 12, 30, false), 0);
+  assert.equal(late.summary().nightsHeld, null, 'on which night it fell is not known');
 });
 
 test('summary returns defensive copies and reset clears the entire run including peak samples', () => {

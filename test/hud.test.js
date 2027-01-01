@@ -648,6 +648,9 @@ test('roster: Play takes an open seat on the team with the fewest players, as th
   assert.match(play.textContent, /^Play.*Team Jade$/);
   play.click();
   assert.deepEqual(cb.onPlay.calls, [[12, 'cinder', 1]]);
+  ui.update({ play: -1, late: true });
+  assert.equal(byClass(ui.root, 'play').length, 0);
+  assert.match(ui.root.textContent, /Not in this match/, 'a hero the running match does not have is not promised');
 });
 
 test('blueprints: preview, transform, save, rename, delete, export and import', async () => {

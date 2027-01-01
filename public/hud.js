@@ -993,7 +993,7 @@ export function createRosterUI({ container = null, art = null, callbacks = {} } 
   const grid = el('div', 'heroGrid');
   root.append(seats, grid);
   container?.append(root);
-  let view = { heroChoices: [], slot: 0, mutators: null, taken: [], play: -1 };
+  let view = { heroChoices: [], slot: 0, mutators: null, taken: [], play: -1, late: false };
   const showing = {}; // the aspect each unchosen card is showing, by kind
 
   const openSeat = (teams) => {
@@ -1057,6 +1057,7 @@ export function createRosterUI({ container = null, art = null, callbacks = {} } 
     box.append(head, el('h3', '', card.name), el('p', 'role', a.roleTag && a.roleTag !== card.role ? `${card.role} · ${a.roleTag}` : card.role),
       el('p', 'stats', `${Math.ceil(card.hp)} health · speed ${short(card.speed)} · ${card.gun}`),
       line('Passive', card.passive), line(`Q ${card.q.name}`, card.q.text), line(`R ${card.r.name}`, card.r.text));
+    if (card.selected && view.play < 0 && view.late) box.append(el('p', 'note', 'Not in this match: it has already begun. Take an open seat above, or wait for the next match.'));
     const switcher = el('div', 'aspectSwitch');
     switcher.setAttribute('role', 'group');
     switcher.setAttribute('aria-label', `${card.name} Aspect`);
@@ -1654,7 +1655,7 @@ export function createPostMatchUI({ container = null, art = null, badge = null, 
     setText(authBadge, b.authoritative ? 'Server totals' : 'Estimated from snapshots');
     toggleClass(authBadge, 'good', b.authoritative);
     const r = report ?? {};
-    const pairs = [['Nights held', String(count(r.nightsHeld))], ['Team damage', formatScrap(r.totalTeamDmg)],
+    const pairs = [...(r.nightsHeld === null ? [] : [['Nights held', String(count(r.nightsHeld))]]), ['Team damage', formatScrap(r.totalTeamDmg)],
       ['Your damage', formatScrap(r.totalMyDmg)], ['Scrap earned', formatScrap(r.totalScrapEarned)],
       ['Your peak DPS', formatScrap(r.myPeakDps)]];
     stats.replaceChildren(...pairs.map(([k, v]) => {

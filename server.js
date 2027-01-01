@@ -514,6 +514,7 @@ export async function startServer({
   }
   /** The host, gone from this match's end screen to the room's rules (Main menu), with the seat they left. */
   const atRules = (rt) => [...rt.clients].find((ws) => isHost(ws) && ws.slot < 0 && ws.rules?.match === rt.match);
+  const hostAway = (rt) => [...rt.rec.away.values()].some((place) => place.host && place.slot < 0 && place.rules?.match === rt.match);
   /** What a room plays when its players ask for another match. A host at the rules comes along in the old seat. */
   function again(rt) {
     const host = atRules(rt), slot = host?.rules.slot;
@@ -655,7 +656,7 @@ export async function startServer({
   /** A member left: the votes already in may now be enough. */
   const recheckRematch = (rt) => {
     if (rt === main || !rt.clients.size || rt.game?.phase !== 'over') return;
-    if (!rematchStatus(rt.rec).ready) return waitHost(rt);
+    if (!rematchStatus(rt.rec).ready || hostAway(rt)) return waitHost(rt);
     again(rt);
     tellRoom(rt);
   };
@@ -964,7 +965,7 @@ export async function startServer({
     if (rt.game?.phase !== 'over' || rt.expedition?.status === 'waystation') return deny(ws, 'not_over'); // a run goes on from its Waystation
     const status = manager.voteRematch(rt.code, ws.key);
     if (!status) return deny(ws, 'member');
-    if (status.ready) again(rt); // same seats, same mutators, same heroes (or a new draft)
+    if (status.ready && !hostAway(rt)) again(rt); // same seats, same mutators, same heroes (or a new draft)
     else waitHost(rt);
     tellRoom(rt);
     if (rt.draft) tellDraft(rt, true);
@@ -1019,6 +1020,7 @@ export async function startServer({
       sit(rt, ws, slot, key);
       return tellRoom(rt);
     }
+    if (!game && request.match === '') return; // back to a seat that waited for a draft, which is off: nobody asked for a match
     if (!game) rt.expedition ? beginRun(rt) : begin(rt, plan); // a run everybody left is over; whoever starts the match picks its mode
     slot = seatIn(rt, slot); // of the match just made
     const ready = kept === slot && rt.rec.away.get(key).ready; // they had said so before their line dropped
