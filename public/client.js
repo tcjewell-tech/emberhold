@@ -13,7 +13,7 @@ import { createGamepad, menuStep } from './gamepad.js';
 import { createRunTelemetry } from './telemetry.js';
 import { buildMatchInsights } from './analytics.js';
 import { PING_WHEEL, BUILD_WHEEL, sliceById, sliceFromVector, createPingTracker, createKillFeed } from './pings.js';
-import { generateMap, groveStatus } from './maps.js';
+import { generateMap, groveStatus, terrainBlockingCells } from './maps.js';
 import { MARCH, emberOf, marchEnd, openAnchors, trackPoint } from './march.js';
 import { captureBlueprint, previewBlueprint, stampCoverage, createBlueprintQueue, createBlueprintStore } from './blueprints.js';
 import { parseReplay, createReplayPlayer, createHighlightReel, createReplayLibrary } from './replay.js';
@@ -22,7 +22,7 @@ import { createForgeStore, encodeForge } from './challenge-forge.js';
 import { createForgeUI } from './forge-ui.js';
 import { createRoomLobbyUI, createLeaderboardUI, createRosterUI, createBlueprintUI, createKillFeedUI, createSpectatorUI, createPostMatchUI, createProfileTransferUI, createTimelineUI, abilityText } from './hud.js';
 import { replayDownload, replayOverview, createReplayTheaterUI, createTutorialUI, createScenariosUI, createSandboxUI } from './theater.js';
-import { CAMPAIGN_FILMS, createCampaignStore, doctrineEffect, getMission, loadMissionPacks, nextMissionId } from './campaign.js';
+import { CAMPAIGN_FILMS, classicKit, createCampaignStore, doctrineEffect, getMission, loadMissionPacks, nextMissionId } from './campaign.js';
 import { campaignNote, createCampaignHudUI, createDebriefUI, createWarTableUI } from './campaign-ui.js';
 import { createCampaignArt, drawCampaignWorldOverlay } from './campaign-art.js';
 import { createCutscenePlayer, cutsceneCamera } from './campaign-cutscene.js';
@@ -63,6 +63,7 @@ const windLeft = (e) => { const f = WINDUP[e.type]?.[0], v = f && e[f]; return t
 const BOSS_POP = Math.min(...BOSS_IDS.map((id) => ENEMIES[id].r)) * 2; // a dying boss bursts at twice its radius: nothing else bursts as wide as the smallest of them
 /** A Relic's multiplier as sim.js works it out (its relicBonus): `base` with the Relic, a quarter further from 1 once a Cursed Forge has empowered it. */
 const relicMult = (h, id, base) => (hasRelic(h, id) ? 1 + (base - 1) * (isEmpowered(h, id) ? 1.25 : 1) : 1);
+const trioOf = (h) => computeTrioResonances(classicKit(latest) ? [] : h); // Book I's missions have no Trio Resonances, as the sim's own trio has it
 const WHY = {
   down: 'You are down', range: 'Too far away', occupied: 'Occupied', ember: 'Too close to an Ember',
   rival: 'Too close to a rival Ember', unit: 'Something is standing there', scrap: 'Not enough Scrap', bounds: 'Out over the water',
@@ -798,7 +799,8 @@ function hear(s) {
       else if (s.phase === 'over' && !s.campaign) sound.stinger(s.winner === team); // Victory or Defeat (a mission has its own, among its cues)
     }
     // On a mission's held day a fire may burn low by itself: with nothing near it, nobody is attacking.
-    const attacked = ember.hp < heard.hp && !(s.campaign?.clock === 'held' && !s.enemies.some((e) => Math.hypot(e.x - ember.x, e.y - ember.y) < 600));
+    // And the health of a match or a connection that is over says nothing about this one's (juice, below, notes the change).
+    const attacked = s.t >= prevT && !reconnected && ember.hp < heard.hp && !(s.campaign?.clock === 'held' && !s.enemies.some((e) => Math.hypot(e.x - ember.x, e.y - ember.y) < 600));
     if (attacked && now > heard.hitAt + 900) {
       heard.hitAt = now;
       sound.play('Ember hit', 0.8);
@@ -940,19 +942,28 @@ function say(text) {
  * off or who cannot hear it. The same badge again keeps the one that is up for `ms` more, rather than adding another.
  */
 function badge(text, ms = 4000, cls = '') {
-  const b = [...$('badges').children].find((o) => o.textContent === text) || $('badges').appendChild(el('b', cls, text));
+  const box = $('badges'), out = $('hud').hidden;
+  if (out !== (box.parentNode === document.body)) { // the HUD is out of sight at hero select, in the Theater and on its sheets: there the badges stand over the page
+    box.style.cssText = out ? 'position: fixed; inset: var(--s8) 0 auto; z-index: 2; pointer-events: none;' : '';
+    if (out) document.body.append(box);
+    else $('banner').after(box);
+  }
+  const b = [...box.children].find((o) => o.textContent === text) || box.appendChild(el('b', cls, text));
   clearTimeout(b.timer);
   b.timer = setTimeout(() => b.remove(), ms);
 }
 
-/** How a March was won or lost, for the end screen: its headline and the line under it. */
-function marchResult(s, nights) {
+/** How a March was won or lost, for the end screen: its headline and the line under it. nights: how long it lasted; held: without the night it was lost in. */
+function marchResult(s, nights, held) {
   const M = s.march, how = marchEnd(s)?.how, name = TEAMS[s.winner]?.name;
-  if (s.citadel) return how === 'home' ? ['The Ember is home', `Cradle March: hauled home after ${nights}`] : ['The Cradle is broken', `Cradle March: it held for ${nights}`];
+  if (s.citadel) return how === 'home' ? ['The Ember is home', `Cradle March: hauled home after ${nights}`] : ['The Cradle is broken', `Cradle March: it held for ${held}`];
   if (how === 'home') return [`Team ${name} wins`, `They hauled the Cradle home after ${nights}`];
   if (s.winner < 0) return ['Nobody takes the Ember home', `The Cradle stood in the middle after ${nights}: a draw`];
   return [`Team ${name} wins`, `After ${nights} the Cradle stood on their leg, ${Math.round((M.along / MARCH.leg) * 100)}% of the way home`];
 }
+
+/** The Eclipse that lies on this night, if any: a Solar Flare keeps its name until dawn, but it was over at dusk. */
+const nightEclipse = (s) => (s.phase === 'night' && s.eclipse !== 'solar_flare' ? s.eclipse : null);
 
 /** React to changes between snapshots: phase banners, fallen teams, the end screen. */
 function onState(s) {
@@ -960,10 +971,12 @@ function onState(s) {
   const team = teamOf(slot), first = !seen.phase;
   if (hudKey(s) !== hudKind) setupHud(); // a new match may give this seat another hero, or be a March
   if (s.phase !== seen.phase || s.wave !== seen.wave) {
-    if (s.expedition && s.phase !== 'over') say(`${stageLabel(s)}: ${s.phase === 'day' ? 'scavenge and build' : s.eclipse ? ECLIPSES[s.eclipse].text : 'defend your Ember'}`);
-    else if (s.phase === 'night') say(s.eclipse ? `Night ${s.wave}, ${ECLIPSES[s.eclipse].name}: ${ECLIPSES[s.eclipse].text}` : `Night ${s.wave}: defend ${s.march ? 'the Cradle' : 'your Ember'}`);
+    const eclipse = ECLIPSES[s.solar ? 'solar_flare' : nightEclipse(s)]; // a Solar Flare is told on its day, any other at its dusk
+    if (s.expedition && s.phase !== 'over') say(`${stageLabel(s)}: ${eclipse ? eclipse.text : s.phase === 'day' ? 'scavenge and build' : 'defend your Ember'}`);
+    else if (eclipse && s.phase !== 'over') say(`${s.phase === 'night' ? `Night ${s.wave}` : `Day ${s.wave + 1}`}, ${eclipse.name}: ${eclipse.text}`);
+    else if (s.phase === 'night') say(`Night ${s.wave}: defend ${s.march ? 'the Cradle' : 'your Ember'}`);
     else if (s.phase === 'day') say(s.march ? `Day ${s.wave + 1}: haul the Cradle home` : s.citadel ? `Day ${s.wave + 1}: scavenge and build` : `Day ${s.wave + 1}: scavenge, build, raid`);
-    if (s.phase === 'night' && s.eclipse) badge(`Eclipse dusk: ${ECLIPSES[s.eclipse].name}`);
+    if (s.phase === 'night' && eclipse) badge(`Eclipse dusk: ${eclipse.name}`);
   }
   const call = s.teams[team].ping; // a teammate's call shows here as our own does
   if (call && call.ttl > (seen.call ?? 0)) badge(CALLS[call.kind], call.ttl * 1000); // its clock has gone up, not down: made, or made again
@@ -984,10 +997,11 @@ function onState(s) {
   if (s.endless && left === 1 && seen.left > 1 && s.teams[team].alive) say('Yours is the last Ember. Hold out as long as you can.');
   seen.left = left;
   if (s.phase === 'over' && seen.phase !== 'over') {
-    const nights = `${s.wave} ${s.wave === 1 ? 'night' : 'nights'}`, played = Boolean(seen.phase); // only a match we saw being played counts
+    const count = (n) => `${n} ${n === 1 ? 'night' : 'nights'}`, nights = count(s.wave), held = count(s.winner === team || seen.phase === 'day' ? s.wave : Math.max(0, s.wave - 1)); // the night it fell in was not held
+    const played = Boolean(seen.phase); // only a match we saw being played counts
     $('result').textContent = s.citadel ? (s.winner === team ? 'The Citadel stands' : 'The Citadel has fallen') : s.winner < 0 ? 'No Ember survives' : `Team ${TEAMS[s.winner].name} ${s.endless ? 'held out longest' : 'wins'}`;
-    const sub = [s.citadel ? `Citadel: your Ember held for ${nights}` : s.endless ? `Endless mode: the last Ember fell after ${nights}` : s.winner === team ? 'Your Ember holds' : 'Your Ember is lost'];
-    if (s.march) [$('result').textContent, sub[0]] = marchResult(s, nights);
+    const sub = [s.citadel ? `Citadel: your Ember held for ${held}` : s.endless ? `Endless mode: the last Ember fell after ${nights}` : s.winner === team ? 'Your Ember holds' : 'Your Ember is lost'];
+    if (s.march) [$('result').textContent, sub[0]] = marchResult(s, nights, held);
     if (s.stake > 0) sub.push(STAKES[s.stake].name);
     if (s.daily) { // the Daily Run: the furthest night this computer reached in that day's match
       const best = dailyBest(s.daily), beaten = played && s.wave > best;
@@ -1037,7 +1051,7 @@ function hud() {
   // standard one says so in a short tag at the line's end (its Ember Stake, Citadel, the Daily Run), spelled out in the tooltip.
   const tags = [s.stake > 0 && `S${s.stake}`, s.citadel && !s.expedition && 'CIT', s.march && 'MARCH', s.daily && 'DAILY'].filter(Boolean).join(' ').replace(/^CIT$/, 'CITADEL'), tag = tags && ` · ${tags}`;
   $('phase').title = [s.stake > 0 && STAKES[s.stake].name, s.expedition ? 'Expedition' : s.citadel && 'Citadel', s.march && 'Cradle March', s.daily && `Daily Run ${s.daily}`].filter(Boolean).join(' · ');
-  $('phaseInfo').textContent = s.phase === 'night' ? (s.eclipse ? `${ECLIPSES[s.eclipse].name} · ${left} left` : tags ? `${left} left${tag}` : `${left} AI ${left === 1 ? 'enemy' : 'enemies'} left`)
+  $('phaseInfo').textContent = s.phase === 'night' ? (nightEclipse(s) ? `${ECLIPSES[s.eclipse].name} · ${left} left` : tags ? `${left} left${tag}` : `${left} AI ${left === 1 ? 'enemy' : 'enemies'} left`)
     : s.phase === 'day' ? (s.campaign?.clock === 'held' ? (tags ? `Day held${tag}` : 'The day holds') : tags ? `${tags.length > 6 ? 'Dusk' : 'Night in'} ${Math.ceil(s.timer)}s${tag}` : `Night falls in ${Math.ceil(s.timer)}s`) : ''; // with all three tags the line is cut to 23 letters: the top panel stays inside the HUD's 12%
 
   if (s.march) {
@@ -1063,11 +1077,11 @@ function hud() {
     const row = $('squad').children[k], o = s.heroes[i];
     row.classList.toggle('down', !o.alive);
     row.title = who(i) === 'Bot' ? 'Played by a bot' : 'Played by a player';
-    row.children[1].textContent = o.out ? 'out' : o.alive ? `R ${Math.floor(o.ult)}%` : `down ${Math.ceil(o.respawn)}s`;
+    row.children[1].textContent = o.out ? 'out' : o.alive ? `R ${Math.floor(o.ult)}%` : o.respawn > 99 ? 'down' : `down ${Math.ceil(o.respawn)}s`; // a mission's story can keep a hero down for good
     width(row, o.hp / o.max);
   });
 
-  $('meHp').textContent = h.out ? 'Out' : h.alive ? `${Math.ceil(h.hp)}/${h.max}${h.shieldMax ? ` +${Math.ceil(h.shield)}` : ''}` : `Back in ${Math.ceil(h.respawn)}s`;
+  $('meHp').textContent = h.out ? 'Out' : h.alive ? `${Math.ceil(h.hp)}/${h.max}${h.shieldMax ? ` +${Math.ceil(h.shield)}` : ''}` : h.respawn > 99 ? 'Down' : `Back in ${Math.ceil(h.respawn)}s`;
   width($('hp'), h.hp / h.max);
   // Under the health bar: the Relics we carry, the Duo Synergies they make, and what is on us for a few seconds.
   const worn = [...['rush', 'fury'].filter((k) => h[k] > 0).map((k) => `${POWERUPS[k].name} ${Math.ceil(h[k])}s`), ...(h.chill > 0 ? ['Chilled'] : []), ...(h.burn > 0 ? ['Burning'] : []), ...(h.root > 0 || h.snared > 0 ? ['Rooted'] : []), ...(h.streak >= 3 ? [`Streak ${h.streak}`] : [])];
@@ -1077,7 +1091,7 @@ function hud() {
   if (carried !== relicSig) {
     relicSig = carried;
     nameMe(blessed);
-    $('relicBar').replaceChildren(...h.relics.map((id) => relicBadge(id, h)), ...heroSynergies(h).map((id) => synergyBadge(id, true)), ...computeTrioResonances(h).active.map(trioBadge), ...worn.map((text) => el('em', '', text)), ...shared.map((text) => el('em', 'gold', text)));
+    $('relicBar').replaceChildren(...h.relics.map((id) => relicBadge(id, h)), ...heroSynergies(h).map((id) => synergyBadge(id, true)), ...trioOf(h).active.map(trioBadge), ...worn.map((text) => el('em', '', text)), ...shared.map((text) => el('em', 'gold', text)));
   }
   // Sprint, as Q is shown: one we have just asked for reads as under way at once.
   const ran = (now - sprintAt) / 1000, sprinting = h.sprint > 0 || fresh(sprintAt), sprintCd = h.sprintCd > 0 ? h.sprintCd : fresh(sprintAt) ? SPRINT.cd - ran : 0;
@@ -1085,9 +1099,10 @@ function hud() {
   $('sprint').classList.toggle('ready', h.alive && !sprinting && sprintCd <= 0);
   $('sprint').lastChild.textContent = !h.alive ? 'Down' : sprinting ? 'Active' : sprintCd > 0 ? `${sprintCd.toFixed(1)}s` : 'Ready';
   // A Q or R we have just pressed reads as used at once, for the second it takes the server to say so (or not).
-  const qCd = h.qCd > 0 ? h.qCd : fresh(qAt) ? d.q.cd * relicMult(h, 'overcharge', 0.82) * (computeTrioResonances(h).effects.qHasteMult ?? 1) - (now - qAt) / 1000 : 0, ult = fresh(rAt) && h.ult >= 100 ? 0 : h.ult;
-  $('q').classList.toggle('ready', h.alive && qCd <= 0);
-  $('q').lastChild.textContent = !h.alive ? 'Down' : qCd > 0 ? `${qCd.toFixed(1)}s` : 'Ready';
+  const qCd = h.qCd > 0 ? h.qCd : fresh(qAt) ? d.q.cd * relicMult(h, 'overcharge', 0.82) * (trioOf(h).effects.qHasteMult ?? 1) - (now - qAt) / 1000 : 0, ult = fresh(rAt) && h.ult >= 100 ? 0 : h.ult;
+  const noQ = h.kind === 'cog' && s.disabledStructs?.includes('turret'); // a Sentry is a Turret, and the sim refuses it where those are off
+  $('q').classList.toggle('ready', h.alive && qCd <= 0 && !noQ);
+  $('q').lastChild.textContent = !h.alive ? 'Down' : noQ ? 'Off' : qCd > 0 ? `${qCd.toFixed(1)}s` : 'Ready';
   $('r').classList.toggle('ready', h.alive && ult >= 100);
   $('r').lastChild.textContent = !h.alive ? 'Down' : ult >= 100 ? 'Ready' : `${Math.floor(ult)}%`;
 
@@ -1371,6 +1386,7 @@ function cast({ q, r }, mx, my) {
   const h = latest?.heroes[slot], now = performance.now();
   if (!h || !me.known || ws.readyState !== 1 || latest.phase === 'over') return;
   const d = heroDef(h), at = { x: me.x, y: me.y, team: h.team, owner: slot };
+  Object.assign(me, { team: h.team, kind: h.kind, aspect: h.aspect }); // what the sim's own lunge reads off a hero
   if (r && canCast(latest, h, 'r') && !fresh(rAt)) {
     rAt = now;
     rSeq = seq + 1; // the input about to go out
@@ -1391,39 +1407,33 @@ function cast({ q, r }, mx, my) {
   const hook = h.kind === 'kestrel' ? harpoonReach(latest, { ...h, ...at, aim: me.aim }, d.q.range) : null;
   const gap = hook ? hook.reach : foe ? Math.hypot(foe.x - me.x, foe.y - me.y) : d.q.range;
   if (hook && !hook.reach) return; // nothing to hook down our aim (foe, pillar or friendly Wall)
+  const px = me.x + Math.cos(me.aim) * gap, py = me.y + Math.sin(me.aim) * gap; // where a pod would land: never in one of the Ruin's pillars
+  if (h.kind === 'vesper' && latest.map === 'ruin' && terrainBlockingCells(mapOf(latest)).some((c) => c.cx === cellOf(px) && c.cy === cellOf(py))) return;
   qAt = now;
   qSeq = seq + 1;
   if (h.kind === 'prism') { // Decoy Blink: the decoy stays where we stood, and we hop d.q.dist the way we move (or aim), by the sim's own small steps
     spells.cast({ kind: 'blink', r: 22, ...at }, now);
-    me.team = h.team;
     blink(latest, me, mx, my, d.q.dist);
     sound.play(FX_SOUND.blink);
     return;
   }
   if (h.kind === 'loom' || h.kind === 'kestrel') { // both go out along the aim; the hook then pulls Kestrel up beside what it caught
     spells.cast({ kind, r: h.kind === 'loom' ? d.q.range : gap, ...at, aim: me.aim }, now);
-    if (h.kind === 'kestrel') {
-      me.team = h.team;
-      blink(latest, me, 0, 0, Math.max(0, hook.reach - (hook.hooked ? HERO_R + 16 : 0)));
-    }
+    if (h.kind === 'kestrel') blink(latest, me, 0, 0, Math.max(0, hook.reach - (hook.hooked ? HERO_R + 16 : 0)));
     sound.play(FX_SOUND[kind]);
     return;
   }
   if (h.kind === 'vesper') { // the pod sprouts where it lands. No owner: the sim sends no burst for it, and must not have an older pod's hidden as this one's copy
-    spells.cast({ kind, r: 22, x: me.x + Math.cos(me.aim) * gap, y: me.y + Math.sin(me.aim) * gap, team: h.team }, now);
+    spells.cast({ kind, r: 22, x: px, y: py, team: h.team }, now);
     sound.play(FX_SOUND[kind]);
     return;
   }
   if (h.kind === 'anvil') { // the sim lunges first and sends the Shockwave out from where the lunge ends
-    me.team = h.team;
     vanguardLunge(latest, me, mx, my);
-    spells.cast({ kind: 'ring', r: d.q.r, x: me.x, y: me.y, team: h.team, owner: slot }, now);
+    spells.cast({ kind: 'ring', r: d.q.r, x: me.x, y: me.y, team: h.team, owner: slot, aim: aspectExtra(h).barrierCone && me.aim, cone: aspectExtra(h).barrierCone }, now);
   } else spells.cast({ kind, r: d.q.r ?? 22, ...at }, now);
   sound.play(FX_SOUND[kind]);
-  if (h.kind === 'dart') {
-    me.team = h.team;
-    dash(latest, me, mx, my);
-  }
+  if (h.kind === 'dart') dash(latest, me, mx, my);
 }
 
 const MOVING_Q = new Set(['anvil', 'dart', 'prism', 'kestrel']); // the Qs that move their hero, which a root holds (sim.js canCast)
@@ -1475,7 +1485,7 @@ function place(type, cx, cy) {
   // tryBuild's own sum: the health it had before any tier, or a fortified build's if that is more (so the bonus is kept through an upgrade and cannot be earned twice), times the new tier's.
   const prevMult = up?.tier === 2 ? TIER2 : 1, nextTier = up ? (up.tier ?? 1) + 1 : 1, nextMult = nextTier === 3 ? TIER3 : nextTier === 2 ? TIER2 : 1;
   const hp = Math.max(up ? up.max / prevMult : base, base * relicMult(h, 'fortifier', 1.2)) * nextMult;
-  const full = nextTier === 3 ? hp * (computeTrioResonances(h).effects.tier3HpMult ?? 1) : hp; // a Bastion Resonance's third tier
+  const full = nextTier === 3 ? hp * (trioOf(h).effects.tier3HpMult ?? 1) : hp; // a Bastion Resonance's third tier
   const cost = up ? upgradeCost(h.kind, type, nextTier, h) : buildCost(h.kind, type, h);
   sendInput({ build: { type, cx, cy } });
   builder.place({ type, team: h.team, cx, cy, seq, x: cx * CELL + CELL / 2, y: cy * CELL + CELL / 2, hp: full, max: full, aim: up ? up.aim : 0, ttl: 0, wait: up ? 0 : (STRUCTS[type].buildTime ?? 0) * (h.kind === 'cog' ? 0.7 : 1), cost, ...(up && { tier: nextTier }) }, performance.now());
@@ -1590,21 +1600,31 @@ function callBots(ping, at = toWorld(mouse.x, mouse.y)) {
   sound.play(sliceById(ping)?.urgent ? 'PingUrgent' : 'Ping');
   sendInput({ ping, ...(pingPos && { pingPos }) });
 }
+/** A burst or an area in the shape its rule hits. The sim sends a Surge without its width and a Gatekeeper's Shockwave with no bearing at all, so its owner's Aspect and aim supply them. */
+function shaped(f, s) {
+  if (f.cone !== undefined || (f.kind !== 'breakwater' && f.kind !== 'ring')) return f;
+  const h = s.heroes[f.owner], cone = h && (f.kind === 'ring' ? aspectExtra(h).barrierCone : heroDef(h).q.arc);
+  return cone ? { ...f, cone, aim: f.aim ?? h.aim } : f;
+}
 /** The build wheel at (x, y) on the art canvas: each piece as it stands in the world, the one pointed at named with its price. */
 function drawBuildWheel(x, y, now) {
-  const team = teamOf(slot), h = latest?.heroes[slot], active = wheel.slice?.index ?? -1;
+  const team = teamOf(slot), h = latest?.heroes[slot], active = wheel.slice?.index ?? -1, off = (type) => latest?.disabledStructs?.includes(type);
   art.buildWheel(x, y, wheel.r, (i, cx, cy) => {
     const type = BUILD_WHEEL[i].id;
     art[type]({ type, team, hp: 1, max: 1, cx: 0, cy: 0, x: 0, y: 0, cd: 0, aim: -Math.PI / 2, ttl: 0, wait: 0, tier: undefined }, Math.round(cx) - TILE / 2, Math.round(cy) - TILE / 2, now);
+    if (!off(type)) return;
+    ctx.globalAlpha = 0.75; // off in this match: in the dark, as the build bar greys it
+    art.S.R(cx - TILE / 2 - 2, cy - TILE / 2 - 4, TILE + 4, TILE + 6, '#14101c');
+    ctx.globalAlpha = 1;
   }, active, now);
-  if (active >= 0 && h) art.popText(x, y + wheel.r + 6, `${STRUCTS[wheel.slice.id].name} ${buildCost(h.kind, wheel.slice.id, h)}`, GOLD);
+  if (active >= 0 && h) art.popText(x, y + wheel.r + 6, `${STRUCTS[wheel.slice.id].name} ${off(wheel.slice.id) ? 'off' : buildCost(h.kind, wheel.slice.id, h)}`, off(wheel.slice.id) ? ALARM : GOLD);
 }
 /**
  * Open a wheel round a world point. The ping wheel: held Alt or the middle button, a controller's R3, a thumb held still.
  * The build wheel: held ` (left of 1), R3 in build mode, a thumb held on our own hero.
  */
 function openWheel(via, at, build = false) {
-  if (slot < 0 || paused || wheel || !latest) return;
+  if (slot < 0 || paused || wheel || !latest || latest.campaign?.cutscene) return; // a cutscene has the screen, and drops every order
   wheel = { via, x: at.x, y: at.y, build, r: build ? BUILD_WHEEL_R : WHEEL_R, slice: null };
   if (build) mouse.left = mouse.right = false; // choosing a piece neither fires nor paints
 }
@@ -1617,7 +1637,8 @@ function closeWheel(cancel = false) {
   const w = wheel;
   wheel = null;
   if (!w?.slice || cancel) return;
-  if (w.build) pickBuild(w.slice.id);
+  if (w.build && latest.disabledStructs?.includes(w.slice.id)) badge(WHY.type);
+  else if (w.build) pickBuild(w.slice.id);
   else callBots(w.slice.id, w);
 }
 /** The pointer's offset from the wheel's centre, in wheel radii. */
@@ -1634,8 +1655,22 @@ const modalOpen = () => !$('achievements').hidden || !$('settings').hidden || !$
 /** The sheet a controller's D-pad walks through: the one on top. */
 const openSheet = () => [...SHEETS, 'help', 'achievements', 'settings', 'expeditionCamp', 'draftSheet', 'campaignDebrief', 'end', 'pauseOverlay', ...(slot < 0 ? ['theater', 'select'] : [])].map($).find((n) => !n.hidden) ?? null; // the draft after the sheets that open over it, hero select under everything
 // A sheet that opens takes the focus, so Tab starts inside it and not in the page behind. The sheet itself takes it, not a button: a key still held from play must not press one.
+// Closed, it gives the focus back to the button it was opened from, or if that sat on a sheet that has gone too, to the one that opened that. Not in play, where Enter and Space are the game's.
+const openedFrom = new Map();
 const sheetOpened = new MutationObserver((list) => {
-  for (const { target } of list) if (!target.hidden && !target.contains(document.activeElement)) target.firstElementChild.focus({ preventScroll: true });
+  for (const { target } of list) {
+    if (!target.hidden) {
+      if (target.contains(document.activeElement)) continue;
+      openedFrom.set(target, document.activeElement);
+      target.firstElementChild.focus({ preventScroll: true });
+    } else if (openedFrom.has(target)) {
+      let from = openedFrom.get(target);
+      openedFrom.delete(target);
+      while (from && !from.checkVisibility()) from = openedFrom.get(from.closest('section.overlay'));
+      const on = document.activeElement;
+      if (from && (on === document.body || !on.checkVisibility()) && (slot < 0 || openSheet())) from.focus({ preventScroll: true });
+    }
+  }
 });
 for (const sheet of document.querySelectorAll('section.overlay:not(#select)')) {
   sheet.firstElementChild.tabIndex = -1;
@@ -2064,7 +2099,7 @@ function showHelp(open) {
     ),
     el('h3', '', 'Gamepad'),
     line('Left stick', 'moves, the right stick aims, the right trigger fires and X scavenges. The bumpers are Q and R, Start pauses, Back or Y is the Relic tray. While the Relic tray is open, D-pad left and right pick a card, A takes it, X rerolls and B hides it. D-pad up starts building, left and right change the piece, A builds or upgrades the cell ahead of your hero, D-pad down removes it, B stops.'),
-    line('L3 or the left trigger', 'sprints. Hold R3 and point the right stick for the ping wheel; let go to call. In build mode the same R3 hold opens the build wheel. The Guide button holds the scores open, and LT with D-pad up opens the blueprints (or stamps the one chosen). LT with D-pad down opens Settings. On hero select and in a menu sheet the D-pad moves between the buttons (left and right move a slider), A presses one and B closes the sheet.'),
+    line('L3 or the left trigger', 'sprints. Hold R3 and point the right stick for the ping wheel; let go to call. In build mode the same R3 hold opens the build wheel. The Guide button holds the scores open, and LT with D-pad up opens the blueprints (or stamps the one chosen). LT with D-pad down opens Settings. On hero select and in a menu sheet the D-pad moves between the buttons (left and right move a slider or change a list), A presses one and B closes the sheet.'),
   );
 }
 $('helpOpen').onclick = () => showHelp(true);
@@ -2564,7 +2599,7 @@ function theaterKey(e) {
   theaterView();
 }
 
-/** A controller in an open sheet: the D-pad walks its buttons and fields (left and right move a slider), A presses, B closes it. */
+/** A controller in an open sheet: the D-pad walks its buttons and fields (left and right move a slider or change a list), A presses, B closes it. */
 function padMenu(gp) {
   if (gp.back || gp.cancel) return void back();
   const sheet = openSheet(), items = sheet ? [...sheet.querySelectorAll('button, input, select')].filter((n) => !n.disabled && n.offsetParent !== null) : [];
@@ -2572,6 +2607,14 @@ function padMenu(gp) {
   const on = document.activeElement, at = items.indexOf(on);
   if (gp.navX && at >= 0 && on.type === 'range') {
     on[gp.navX > 0 ? 'stepUp' : 'stepDown']();
+    for (const type of ['input', 'change']) on.dispatchEvent(new Event(type, { bubbles: true }));
+    return;
+  }
+  if (gp.navX && at >= 0 && on.tagName === 'SELECT') {
+    let k = on.selectedIndex + gp.navX;
+    while (on.options[k]?.disabled) k += gp.navX;
+    if (!on.options[k]) return;
+    on.selectedIndex = k;
     for (const type of ['input', 'change']) on.dispatchEvent(new Event(type, { bubbles: true }));
     return;
   }
@@ -3113,7 +3156,7 @@ function draw(s, now) {
     art.grove(gr, X(gr.x), Y(gr.y), now, g.owner !== null ? TEAMS[g.owner].color : g.contested ? ALARM : undefined);
   }
   for (const hz of s.hazards ?? []) if (inView(hz, 140)) art.hazard(hz, X(hz.x), Y(hz.y), now); // a Caldera vent about to blow, or blowing: flat
-  for (const z of s.zones ?? []) if (inView(z, 240)) art.zone(z, X(z.x), Y(z.y), now); // fire walls, mines, domes, shells and strikes: flat too
+  for (const z of s.zones ?? []) if (inView(z, 240)) art.zone(shaped(z, s), X(z.x), Y(z.y), now); // fire walls, mines, domes, shells and strikes: flat too
 
   // Everything that stands on the ground, drawn back to front so nearer things overlap farther ones.
   const standing = [];
@@ -3227,8 +3270,8 @@ function draw(s, now) {
     const x = p ? X(p.x) + Math.cos(m.aim) * len : X(m.x), y = p ? Y(p.y) - 4 + Math.sin(m.aim) * len : Y(m.y);
     if (x > -20 && y > -20 && x < W + 20 && y < H + 20) art.muzzle(x, y, m.aim, undefined, now);
   }
-  for (const f of s.fx) if (!spells.hides(f.id) && inView(f, Math.max(200, f.r * PX))) art.fx(f, X(f.x), Y(f.y), f.r * PX);
-  for (const f of spells.list()) if (inView(f, Math.max(200, f.r * PX))) art.fx(f, X(f.x), Y(f.y), f.r * PX);
+  for (const f of s.fx) if (!spells.hides(f.id) && inView(f, Math.max(200, f.r * PX))) art.fx(shaped(f, s), X(f.x), Y(f.y), f.r * PX);
+  for (const f of spells.list()) if (inView(f, Math.max(200, f.r * PX))) art.fx(shaped(f, s), X(f.x), Y(f.y), f.r * PX);
   for (const p of sparks) if (inView(p)) art.spark(p, X(p.x), Y(p.y));
   if (buildType && slot >= 0) drawGhost(X, Y, now);
   if (bpStamp && slot >= 0) { // a blueprint being stamped: each cell it would fill, green to build, gold to upgrade, red where it cannot go
@@ -3323,6 +3366,7 @@ function frame(now) {
   follow(pace, shown);
   sceneCam = scene ? cutsceneCamera(scene, sceneCam ?? cam, dt * 1000) : null;
   if (sceneCam) [cam.x, cam.y] = [sceneCam.x, sceneCam.y];
+  if (scene && wheel) closeWheel(true); // held as the scene began
   if (slot >= 0 && !paused && !scene) { // our own gun fires here, on screen at once, and orders each volley from the server, whose copies are hidden when they arrive
     const h = latest.heroes[slot], can = firing && h.alive && me.known && !(h.stun > 0) && latest.phase !== 'over';
     const from = can ? { x: me.x, y: me.y, aim: me.aim, team: h.team } : null, def = heroDef(h);
@@ -3345,7 +3389,7 @@ function frame(now) {
         return false;
       }
       if ((sh.bounced || 0) < (sh.bounces || 0) + (ricochet ? 1 : 0)) {
-        const range = sh.bounces > (sh.bounced || 0) ? def.gun.bounceRange : RELICS.ricochet.stats.bounceRange;
+        const range = sh.bounces > (sh.bounced || 0) ? def.gun.bounceRange : RELICS.ricochet.stats.bounceRange * (isEmpowered(h, 'ricochet') ? 1.25 : 1);
         mark(sh, id);
         const next = nextFoe(latest, unit, h.team, range, sh.hits);
         if (!next) return true;

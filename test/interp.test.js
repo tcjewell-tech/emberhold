@@ -49,3 +49,8 @@ test('repeated blends of the same snapshot pair and empty entity lists work clea
   assert.equal(interpolate(a, b, 0.5).enemies, b.enemies, 'nothing to blend against in prev');
   assert.equal(interpolate(a, b, 0.5).shots, b.shots, 'nothing left in next');
 });
+
+test('an enemy that has only now got a bearing (a Husk taking its first step) is drawn with it, not with NaN', () => {
+  const a = snap({ enemies: [{ id: 5, x: 0, y: 0 }] }), b = snap({ enemies: [{ id: 5, x: 10, y: 0, aim: 2 }] });
+  assert.deepEqual(interpolate(a, b, 0.5).enemies, [{ id: 5, x: 5, y: 0, aim: 2 }]);
+});

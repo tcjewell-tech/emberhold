@@ -815,6 +815,7 @@ test('post-match: the insights, the trend chart and a blueprint card\'s thumbnai
   assert.ok(view.awards.some((a) => a.mine), 'this player\'s awards are marked');
   assert.ok(view.awards.find((a) => a.name === 'Siegebreaker').text.startsWith(`${TEAMS[0].name} ${HEROES.anvil.name} · 3 rival takedowns`));
   assert.equal(hud.formatMatchInsights(null), null);
+  for (const [score, text] of [[1, '1 point · Kills 2'], [2, '2 points · Kills 2']]) assert.equal(hud.formatMatchInsights({ playerGrade: { grade: 'C', score, roleMetric: { label: 'Kills', value: 2 } } }).gradeNote, text);
   assert.deepEqual(hud.formatMatchInsights({ awards: [{ kind: 'constructor', team: 9 }], lines: [5, 'ok'] }), { grade: '', gradeNote: '', awards: [{ name: '', text: 'Team Hero · ', mine: false }], lines: ['ok'] });
 
   const charts = [];

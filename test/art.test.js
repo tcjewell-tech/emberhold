@@ -639,6 +639,12 @@ test('the expansion: every hero, aspect and status, every structure at every tie
   for (const ttl of [0.18, 0.09, 0]) art.fx({ kind: 'flame', team: 0, ttl, r: 235, id: 3, aim: 0, cone: 0.42 }, 200, 200, 117);
   ctx.fillRect = fill;
   assert.ok(lit.length && lit.every(([x, y]) => x >= 190 && x <= 325 && Math.abs(y - 200) <= Math.max(0, x - 200) * Math.tan(0.21) + 14), 'the flame keeps to its cone');
+  // A Gatekeeper's Shockwave likewise: the slice it hits, and nothing behind it.
+  lit.length = 0;
+  ctx.fillRect = (...a) => lit.push(a);
+  for (const ttl of [0.45, 0.2, 0]) art.fx({ kind: 'ring', team: 0, ttl, r: 155, id: 3, aim: 0, cone: 1.9 }, 200, 200, 77);
+  ctx.fillRect = fill;
+  assert.ok(lit.length && lit.every(([x, y]) => x >= 200 && Math.hypot(x - 200, y - 200) <= 80 && Math.abs(Math.atan2(y + 1 - 200, x + 1 - 200)) <= 0.95 + 0.25), 'the Shockwave keeps to its cone');
   // A lore fragment from every source, bobbing and blinking out in its last five seconds, and the burst when one is taken.
   for (const src of ['map', 'wreck', 'drop', 'convoy', 'boss', 'shrine', 'core', 'fog', 'unknown']) for (const time of [0, 140, 777, 98765]) {
     drew(`a lore fragment from ${src} at ${time} ms`, () => art.lore({ id: 5, src, ttl: 30 }, 80, 80, time));

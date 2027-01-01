@@ -1474,7 +1474,7 @@ export function formatMatchInsights(insights, slot = -1) {
   const g = isRecord(insights.playerGrade) ? insights.playerGrade : null;
   return {
     grade: g ? plain(g.grade, 2) : '',
-    gradeNote: g ? `${count(g.score)} points · ${plain(g.roleMetric?.label, 60)} ${finite(g.roleMetric?.value)}` : '',
+    gradeNote: g ? `${count(g.score)} ${count(g.score) === 1 ? 'point' : 'points'} · ${plain(g.roleMetric?.label, 60)} ${finite(g.roleMetric?.value)}` : '',
     awards: (Array.isArray(insights.awards) ? insights.awards : []).filter(isRecord).map((a) => ({
       name: plain(a.name, 40),
       text: `${TEAMS[a.team]?.name ?? 'Team'} ${own(HEROES, a.kind)?.name ?? 'Hero'} · ${plain(a.label, 80)}`,

@@ -559,15 +559,16 @@ test('the Thaw\'s maps, bosses, effects and Trio Resonances reach the screen', a
   }
   const wind = client.match(/const WINDUP = \{([^\n]+)\};/)[1];
   assert.ok(BOSS_IDS.includes('chorus') && wind.includes('chorus: [null,') && wind.includes("hollow_star: ['beam', 0"), 'the Chorus has no countdown on the wire; the Hollow Star charges a beam');
-  assert.ok(client.includes('computeTrioResonances(h).active.map(trioBadge)') && client.includes('trioCrestIcon(id)') && page.includes('canvas.trioCrest'), 'the crest is on the Relic bar');
+  assert.ok(client.includes('trioOf(h).active.map(trioBadge)') && client.includes('trioCrestIcon(id)') && page.includes('canvas.trioCrest'), 'the crest is on the Relic bar');
   const sounds = client.match(/const FX_SOUND = \{([^}]+)\}/)[1];
   const kinds = [...read('public/sim.js').matchAll(/addFx\(s, '(\w+)'/g)].map((m) => m[1]);
   for (const kind of kinds) assert.ok(new RegExp(`\\b${kind}: '`).test(sounds) || ['fall', 'brood'].includes(kind), `the ${kind} effect makes no sound`);
 });
 
 test('a Bastion Resonance\'s third tier and a Tide Resonance\'s Q are predicted as the sim has them', async () => {
+  const { classicKit } = await import('../public/campaign.js');
   const sim = await import('../public/sim.js');
-  const line = client.match(/const full = ([^;]+);/)[1], full = new Function('nextTier', 'hp', 'h', 'computeTrioResonances', `return ${line};`);
+  const line = client.match(/const full = ([^;]+);/)[1], full = new Function('nextTier', 'hp', 'h', 'trioOf', `return ${line};`);
   const relics = Object.keys(sim.RELICS).filter((id) => sim.computeTrioResonances([id]).counts.bastion && id !== 'fortifier').slice(0, 3);
   const s = sim.createGame(7), h = s.heroes[0], near = [-3, -2, -1, 0, 1, 2, 3];
   Object.assign(h, { relics, empowered: [] });
@@ -580,5 +581,63 @@ test('a Bastion Resonance\'s third tier and a Tide Resonance\'s Q are predicted 
     st.wait = 0;
     assert.equal(full(tier, sim.STRUCTS.turret.hp * mult, h, sim.computeTrioResonances), st.max, `tier ${tier}`);
   }
-  assert.ok(client.includes("relicMult(h, 'overcharge', 0.82) * (computeTrioResonances(h).effects.qHasteMult ?? 1)"));
+  assert.ok(client.includes("relicMult(h, 'overcharge', 0.82) * (trioOf(h).effects.qHasteMult ?? 1)"));
+  // A mission of Book I has no Resonances, for the sim or for what we predict of it.
+  const trioOf = (latest) => new Function('computeTrioResonances', 'classicKit', 'latest', `return ${client.match(/const trioOf = (.+?);/)[1]};`)(sim.computeTrioResonances, classicKit, latest)(h);
+  assert.deepEqual(trioOf(s).active, ['bastion']);
+  assert.deepEqual(trioOf({ campaign: { canonLock: true, missionId: 'c01_landfall' } }).active, []);
+});
+
+test('a Shockwave and a Surge are drawn in the shape the sim hits: an Aspect\'s own lunge, cone and width', async () => {
+  const sim = await import('../public/sim.js'), { createPredictor } = await import('../public/net.js');
+  const src = client.match(/function shaped\(f, s\) \{\r?\n[\s\S]+?\r?\n\}/)[0], shaped = new Function('aspectExtra', 'heroDef', `${src}\nreturn shaped;`)(sim.aspectExtra, sim.heroDef);
+  const readies = client.match(/Object\.assign\(me, \{ team: h\.team[^\n]+?\}\);/)[0];
+  for (const [kind, aspect] of [['anvil', 0], ['anvil', 1], ['anvil', 2], ['loom', 0], ['loom', 1]]) {
+    const s = sim.createGame(7), h = s.heroes[0];
+    Object.assign(h, { kind, aspect, x: 1500, y: 1500, aim: 0, qCd: 0 });
+    const me = createPredictor(), from = h.x;
+    me.place(h); // the very first frame: follow has not walked it yet
+    if (kind === 'anvil') { new Function('me', 'h', readies)(me, h); sim.vanguardLunge(s, me, 0, 0); }
+    const foes = [0, 0.5, 0.7, 0.9, 1.1, 3].map((a) => [a, sim.spawnEnemy(s, 'breaker', 1, from + (me.x - from) + Math.cos(a) * 120, 1500 + Math.sin(a) * 120) ?? s.enemies.at(-1)]);
+    for (const [a, e] of foes) Object.assign(e, { x: me.x + Math.cos(a) * 120, y: 1500 + Math.sin(a) * 120, stun: 5, hp: 260 });
+    sim.step(s, s.heroes.map((o) => ({ mx: 0, my: 0, aim: 0, q: o === h })), 1 / 60);
+    assert.ok(Math.abs(me.x - h.x) < 0.01, `${kind} ${aspect}: predicted at ${me.x}, the sim says ${h.x}`);
+    const shot = JSON.parse(sim.snapshot(s)), f = shaped(shot.fx.find((o) => o.owner === 0), shot);
+    for (const [a, e] of foes) assert.equal(e.hp < 260, f.cone === undefined || a <= f.cone / 2, `${kind} ${aspect}: at ${a} rad, drawn ${f.cone} wide`);
+  }
+});
+
+test('a Solar Flare is told on its day, and is over at dusk', () => {
+  const nightEclipse = new Function(`return ${client.match(/const nightEclipse = (.+?);\r?\n/)[1]};`)();
+  assert.equal(nightEclipse({ phase: 'night', eclipse: 'solar_flare' }), null);
+  assert.equal(nightEclipse({ phase: 'night', eclipse: 'iron_tide' }), 'iron_tide');
+  assert.equal(nightEclipse({ phase: 'day', eclipse: null }), null);
+});
+
+test('the night an Ember fell in does not count as held', () => {
+  const held = new Function('s', 'seen', 'team', 'count', `return ${client.match(/held = (count\(.+?\)\)); \/\//)[1]};`), nights = (wave, winner, phase) => held({ wave, winner }, { phase }, 0, (n) => n);
+  assert.equal(nights(5, -1, 'night'), 4);
+  assert.equal(nights(1, -1, 'night'), 0);
+  assert.equal(nights(5, -1, 'day'), 5, 'lost to a raid by day: every night so far was held');
+  assert.equal(nights(5, 0, 'night'), 5, 'an Expedition stage is won at dawn, in the tick that ends its last night');
+});
+
+test('a predicted Ricochet looks for its next target as far as the sim does, empowered too', async () => {
+  const S = await import('../public/sim.js');
+  const range = new Function('sh', 'def', 'h', 'RELICS', 'isEmpowered', `return ${client.match(/const range = (sh\.bounces > .+?);\r?\n/)[1]};`);
+  const bounces = (empowered, gap) => { // does a real shot go on from its first target to one this far behind it?
+    const g = S.createGame(7), [h, first, second] = [g.heroes[1], g.heroes[6], g.heroes[11]];
+    Object.assign(h, { x: 1500, y: 1500, relics: ['ricochet'], empowered: empowered ? ['ricochet'] : [] });
+    g.heroes.forEach((o, i) => o !== h && Object.assign(o, { x: 300, y: 300 + i * 30 }));
+    Object.assign(first, { x: 1560, y: 1500, hp: 5000, max: 5000 });
+    Object.assign(second, { x: 1560 + gap, y: 1500, hp: 5000, max: 5000 });
+    S.step(g, g.heroes.map((o) => ({ mx: 0, my: 0, aim: 0, fire: o === h })), 1 / 60);
+    for (let n = 0; n < 60 && g.shots[0]?.ricochet; n++) S.step(g, [], 1 / 60);
+    return Boolean(g.shots[0] && !g.shots[0].ricochet);
+  };
+  for (const empowered of [false, true]) {
+    const r = range({ bounces: 0 }, {}, { empowered: empowered ? ['ricochet'] : [], relics: ['ricochet'] }, S.RELICS, S.isEmpowered);
+    assert.equal(bounces(empowered, r - 30), true, `empowered ${empowered}: a foe inside ${r}`);
+    assert.equal(bounces(empowered, r + 30), false, `empowered ${empowered}: a foe past ${r}`);
+  }
 });
