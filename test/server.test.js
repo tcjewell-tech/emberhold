@@ -1926,15 +1926,18 @@ test('a draft goes on past a dropped player, a late joiner gets a seat after it,
   await late.close();
 });
 
-test('Random picks a map for the open match, and a join that names none keeps the first', async (t) => {
-  const maps = [];
-  for (const map of ['', '', undefined]) {
-    const { port } = await withServer(t, { newGame: (seed, opts) => (maps.push(opts.map), createGame(seed, opts)), seed: 8 + maps.length });
+test('Random picks a map for every open match, and a join that names none keeps the first', async (t) => {
+  for (const map of ['', undefined]) {
+    const games = [];
+    const { port } = await withServer(t, { seed: 8, newGame: (seed, opts) => (games.push(createGame(seed, opts)), games.at(-1)) });
     const c = await connect(port);
     c.send({ t: 'join', slot: 0, map });
     await c.next(isState, 'the match');
+    for (const T of games[0].teams) T.ember.hp = 0;
+    await c.next((m) => isState(m) && m.s.phase === 'over', 'its end');
+    c.send({ t: 'restart' });
+    await c.next((m) => isState(m) && m.s.phase === 'day', 'the next match');
     await c.close();
+    assert.equal(games[0].map === games[1].map, map === undefined, games.map((g) => g.map).join());
   }
-  assert.ok(maps[0] && maps[1] && maps[0] !== maps[1], String(maps));
-  assert.equal(maps[2], undefined);
 });

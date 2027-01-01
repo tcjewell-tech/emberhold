@@ -148,7 +148,7 @@ function slowLine(ms, jitter) {
 }
 
 /** The match a MAIN join asks for. Whoever starts the match picks its mode; a mutator sets what a flag leaves out. */
-function mainPlan(req, seed) {
+function mainPlan(req) {
   const raw = record(req.mutators) ? req.mutators : null, mut = raw && sanitizeMutators(raw);
   const citadel = req.citadel === true || !!mut?.citadel;
   const march = req.march === true || !!mut?.march; // never endless, never the day's run
@@ -163,9 +163,8 @@ function mainPlan(req, seed) {
   if (march) opts.march = true; // not in mode: begin() lays mode over the state, where s.march is the Cradle itself
   if (mode.daily) delete diff.map; // the day's match is the same for everyone
   else if (MAP_IDS.includes(req.map)) opts.map = req.map;
-  else if (req.map === '' && !march) opts.map = MAP_IDS[seed % MAP_IDS.length]; // Random: the server's seeds count up, so no map comes twice in a row
   if (Object.keys(diff).length) opts.mutators = diff; // only what differs, so the Stake still sets the day's length
-  return { opts, mode, seed: mut?.seed ?? null };
+  return { opts, mode, seed: mut?.seed ?? null, anyMap: req.map === '' && !march && !mode.daily };
 }
 
 /**
@@ -484,6 +483,7 @@ export async function startServer({
   }
 
   function begin(rt, plan) {
+    if (plan.anyMap) plan = { ...plan, opts: { ...plan.opts, map: MAP_IDS[seed % MAP_IDS.length] } }; // Random, for a rematch too: seeds count up, so no map comes twice in a row
     const opts = { ...plan.opts };
     if (rt.heroChoices.size) opts.heroChoices = Object.fromEntries(rt.heroChoices);
     const gameSeed = seedOf(plan);
@@ -907,7 +907,7 @@ export async function startServer({
     const old = rt.seats.get(slot), ours = Boolean(key) && old?.key === key;
     if (back && back !== rt.match && !ours) return deny(ws, 'ended'); // a seat still held for them goes on into the next match
     if (old && !ours) return deny(ws, 'taken');
-    const plan = game ? rt.plan : rt === main ? mainPlan(request, seed) : replan(rt);
+    const plan = game ? rt.plan : rt === main ? mainPlan(request) : replan(rt);
     if (shut(teamOf(slot), plan.opts, game)) return deny(ws, 'out');
     if (game && game.phase !== 'over' && !game.teams[teamOf(slot)].alive) return deny(ws, 'out');
     for (const [at, seat] of key ? [...rt.seats] : []) { // one seat for each key: another connection that holds one with it gives it up
