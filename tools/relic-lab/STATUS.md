@@ -1,6 +1,6 @@
 # Relic Lab: status
 
-Last change: 2026-12-31. Branch `feat/relic-lab-blood`. Not pushed.
+Last change: 2027-01-01. Branch `feat/relic-lab-blood`. Not pushed.
 
 ## Works
 
@@ -9,22 +9,33 @@ Last change: 2026-12-31. Branch `feat/relic-lab-blood`. Not pushed.
 - No Node process is left after a finished run, a stopped run, a crash, or a forced end of the app.
 - The same seed and count give the same matches: seeds 1 to 6 came out identical from 6 workers and from 10.
 
-## First real run
+## Real runs
 
-3,000 bot-only matches from seed 1, game files `c3fd86a1`, 54 minutes (55 matches a minute). Effects are wins in 100 matches.
+Two runs of 3,000 bot-only matches each, game files `c3fd86a1`. Run 1 used seeds 1 to 3000. Run 2 used seeds 3001 to 6000. Effects are wins in 100 matches.
 
-| Too strong | Effect | Range |
-|---|---|---|
-| Overcharge | +3.8 | +1.8 to +5.7 |
-| Pierce | +2.4 | +0.4 to +4.3 |
-| Fortifier | +2.2 | +0.3 to +4.2 |
-| Cryo Core | +2.2 | +0.2 to +4.2 |
-| Time Warp (Duo) | +9.9 | +5.4 to +14.5 |
-| Gatling (Duo) | +5.9 | +1.3 to +10.5 |
+Run 2 was there to test the six that run 1 called too strong. The rule was set before its results were read: at least +1 in run 2 alone, with a range (widened for six checks) clear of zero.
 
-No Relic or Duo is clearly too weak. Ember Heart is the lowest at -1.9 (-3.9 to 0.0). 17 Relics look fine. 11 Relics and 12 Duos need more data.
+| Too strong in run 1 | Run 1 | Run 2 | Run 2 range, six checks | Answer |
+|---|---|---|---|---|
+| Time Warp (Duo) | +9.9 | +11.3 | +7.3 to +15.4 | confirmed |
+| Overcharge | +3.8 | +2.6 | +1.0 to +4.2 | confirmed |
+| Fortifier | +2.2 | +2.0 | +0.4 to +3.6 | confirmed |
+| Pierce | +2.4 | +1.6 | -0.1 to +3.2 | still unsure |
+| Cryo Core | +2.2 | +1.2 | -0.4 to +2.8 | still unsure |
+| Gatling (Duo) | +5.9 | +2.2 | -1.8 to +6.2 | still unsure |
 
-Overcharge and Time Warp are clear. The other four are close to the line, so a second run should confirm them before anyone changes a number.
+All 6,000 matches together, with every range widened again because this is a second look at the first 3,000:
+
+- Too strong: the six above, Chrono Shard (+1.8), Architect (Duo, +5.5), Iron Fortress (Duo, +3.7).
+- Too weak: Ember Heart (-1.9), Scrap Magnet (-1.6).
+- On the line: Ricochet (+1.4) and Thorns (-1.4). The app labels them, but the wider range touches zero.
+- Every other Relic looks fine. The other ten Duos need more data.
+
+The app does not know about the second look, so its labels for the 6,000 match file are slightly too sure.
+
+By hero (hints only): Fortifier helps Cog (+10.4) and nobody else clearly. Overcharge helps Anvil (+8.4), Forge (+6.6) and Cog (+5.0).
+
+Run 2 was played in two parts, because the first part hit a time limit after 2,803 matches. Five matches were played in both parts and came out identical.
 
 ## Known game bugs that touch these results
 
@@ -36,18 +47,17 @@ These belong to another task. They are not fixed here.
 
 ## Half done
 
-- Nobody has clicked through the real window yet. Clicks and typing are tested against the same code without a window.
+Nothing. The owner has opened the real window and clicked in it.
 
 ## Next step
 
-Run 3,000 more matches from first seed 3001 and compare. In this folder:
+Decide on Time Warp, Overcharge and Fortifier. After a number changes, run the same seeds again and compare. In this folder:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\run.ps1 --matches 3000 --seed 3001 --go
+powershell -ExecutionPolicy Bypass -File .\run.ps1 --matches 3000 --seed 1 --go
 ```
 
 ## Waiting on the owner
 
-- Try the app.
 - Say whether to push the branch.
-- Decide what to do about Overcharge and Time Warp.
+- Decide what to do about Time Warp, Overcharge and Fortifier.
