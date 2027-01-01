@@ -353,7 +353,7 @@ export function createUnpacker(onMessage) {
 }
 
 const SEAT_KEY = 'emberhold-seat';
-const SEAT_TIME = 120_000; // ms a seat left behind is asked for again: the server keeps an empty match a minute
+const SEAT_TIME = 3600_000; // ms a seat left behind is asked for again. The server keeps it a minute, and after that its answer is what tells the player
 /**
  * Our seat in a room ({ key, slot, match, room, menu } and what else the next page needs) for this browser's next page: a reload, Back
  * and Forward, or the tab closed and the game opened again. storage: localStorage, which no other player can read; each seat has an
@@ -362,15 +362,14 @@ const SEAT_TIME = 120_000; // ms a seat left behind is asked for again: the serv
  * second tab cannot push the first one out of its seat.
  */
 export function storeSeat(storage, tab, seat, now = Date.now()) {
-  if (!seat) return;
   try {
-    storage.setItem(`${SEAT_KEY}:${seat.key}`, JSON.stringify({ ...seat, at: now }));
-    tab.setItem(SEAT_KEY, seat.key);
+    if (seat) storage.setItem(`${SEAT_KEY}:${seat.key}`, JSON.stringify({ ...seat, at: now }));
+    tab.setItem(SEAT_KEY, seat?.key ?? ''); // none is noted too: a reload of this tab is not a tab opened again
   } catch { /* not remembered */ }
 }
 /**
- * A seat a page left behind, or null: this tab's own, else the last one left. It is there only once. room: the code in our address, if any:
- * only a seat in that room will do, and the others stay for a page that wants them. key: only the seat with this key.
+ * A seat a page left behind, or null: this tab's own, or in a tab new to the game the last one left. It is there only once. room: the code in
+ * our address, if any: only a seat in that room will do, this tab's or not, and the others stay for a page that wants them. key: only the seat with this key.
  */
 export function takeStoredSeat(storage, tab, { room = '', key = '' } = {}, now = Date.now()) {
   try {
@@ -379,10 +378,10 @@ export function takeStoredSeat(storage, tab, { room = '', key = '' } = {}, now =
     for (const name of Array.from({ length: storage.length }, (_, i) => storage.key(i)).filter((k) => k.startsWith(`${SEAT_KEY}:`))) {
       let seat = null;
       try { seat = JSON.parse(storage.getItem(name)); } catch { /* broken: out with it */ }
-      if (Number.isInteger(seat?.slot) && Math.abs(now - seat.at) < SEAT_TIME && ['key', 'match', 'room'].every((k) => typeof seat[k] === 'string' && seat[k])) seats.push(seat);
+      if (Number.isInteger(seat?.slot) && Math.abs(now - seat.at) < SEAT_TIME && typeof seat.match === 'string' && ['key', 'room'].every((k) => typeof seat[k] === 'string' && seat[k])) seats.push(seat);
       else storage.removeItem(name);
     }
-    const [seat = null] = seats.filter((s) => (key ? s.key === key : !room || s.room === room)).sort((a, b) => (b.key === own) - (a.key === own) || b.at - a.at);
+    const [seat = null] = seats.filter((s) => (key ? s.key === key : room ? s.room === room : own === null || s.key === own)).sort((a, b) => (b.key === own) - (a.key === own) || b.at - a.at);
     if (seat) storage.removeItem(`${SEAT_KEY}:${seat.key}`);
     return seat;
   } catch { return null; }

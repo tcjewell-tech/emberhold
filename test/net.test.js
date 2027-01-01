@@ -537,7 +537,11 @@ test('a seat left behind by a page is taken over once, soon after, and only whol
   assert.deepEqual(take(2000), { ...seat, at: 1000 });
   assert.equal(take(2000), null, 'a second tab does not find it');
   storeSeat(storage, tab, seat, 1000);
-  assert.equal(take(1_000_000), null, 'too late');
+  assert.equal(take(200_000).key, seat.key, 'minutes later the server is still asked, which says what became of the match');
+  storeSeat(storage, tab, { ...seat, match: '' }, 1000);
+  assert.equal(take(2000).key, seat.key, 'a seat in a draft has no match yet');
+  storeSeat(storage, tab, seat, 1000);
+  assert.equal(take(4_000_000), null, 'too late');
   for (const bad of [{ ...seat, key: '' }, { ...seat, slot: '2' }, { ...seat, room: 7 }]) {
     storeSeat(storage, tab, bad, 1000);
     assert.equal(take(1000), null);
@@ -546,7 +550,7 @@ test('a seat left behind by a page is taken over once, soon after, and only whol
   storeSeat(storage, tab, seat, 1000);
   assert.equal(take(1000).key, seat.key, 'a broken one is no hindrance');
   storeSeat(storage, tab, null, 1000);
-  assert.equal(storage.length + tab.length, 0, 'nothing to keep');
+  assert.equal(storage.length, 0, 'nothing to keep');
   assert.equal(takeStoredSeat({ getItem() { throw new Error('blocked'); } }, tab), null);
 });
 
@@ -564,6 +568,14 @@ test('seats left by several tabs: each finds its own, and a link to a room takes
   both();
   assert.equal(takeStoredSeat(storage, later, { key: 'gone' }, 2000), null, 'a page shown again asks for its own alone');
   assert.equal(takeStoredSeat(storage, later, { key: 'k1' }, 2000).key, 'k1');
+});
+
+test('a reloaded tab does not take the seat of a tab that was closed', () => {
+  const storage = box(), [closed, open, opened] = [box(), box(), box()];
+  storeSeat(storage, closed, { key: 'k', slot: 1, match: 'm', room: 'R', menu: 'Campaign' }, 1000);
+  storeSeat(storage, open, null, 1001); // in the open match, or at hero select
+  assert.equal(takeStoredSeat(storage, open, {}, 1002), null);
+  assert.equal(takeStoredSeat(storage, opened, {}, 1003).key, 'k', 'the game opened again does');
 });
 
 test('an end of a match is counted once in a browser, and only the last ones are remembered', () => {
