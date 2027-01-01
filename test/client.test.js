@@ -229,7 +229,7 @@ test('the Core Blessing is fired with, shown and announced; a Scrap drop falls i
   const s = createGame(7), h = s.heroes[0];
   s.teams[h.team].coreBuff = 1;
   assert.equal(heroFireMult(h, s), CORE_BUFF.rate, 'which is the sim\'s, given the match');
-  assert.ok(client.includes('T.coreBuff > 0') && client.includes("el('b', 'buff',") && page.includes('#relicBar .buff {'), 'a gold badge in the player panel while our team is blessed');
+  assert.ok(client.includes('T.coreBuff > 0') && client.includes("el('b', 'buff',") && page.includes('  .buff {'), 'a gold badge in the player panel while our team is blessed');
   assert.ok(client.includes('coreBuff: s.teams[h.team].coreBuff > 0') && client.includes('sprint: mine && fresh(sprintAt)'), 'the hero is drawn blessed, and sprinting from the press');
   assert.match(client, /f\.kind === 'capture'\) say\([^\n]*coreBuff > 0 \? ': Core Blessing until dawn'/, 'the capture is announced with its Blessing');
   assert.ok(client.includes('art.wreck(X(w.x), Y(w.y) - fall, Boolean(w.drop), now)') && client.includes('dropBorn.set(w.id,'), 'a new drop falls in');
@@ -266,7 +266,7 @@ test('a missed draft waits, and past the Relic cap a draft offers Mastery cards 
   }
   assert.ok(client.includes('MASTERY_CHOICES[id]') && page.includes('id="draftTitle"'), 'the cards and the tray title');
   assert.ok(client.includes("'Mastery Draft' : 'Dawn Relic Draft'") && client.includes('h?.pendingDrafts > 0'), 'the title names the kind and the queue');
-  assert.ok(client.includes("`${kind} draft (B)${queued ? ` (+${queued})` : ''}`"), 'the pill names them too');
+  assert.ok(client.includes("`${kind} draft${queued ? ` (+${queued})` : ''}`"), 'the pill names them too');
   assert.ok(client.includes('$(\'rerollBtn\').hidden = Boolean(d.mastery)'), 'a Mastery draft has no reroll');
   assert.ok(client.includes('`${kind}:${d.choices}:${queued}`'), 'the next of two alike drafts still opens deaf to clicks');
   assert.ok(page.includes('Day 1 has none: the first comes after Night 1'), 'hero select says when the first draft comes');
@@ -346,7 +346,7 @@ test('a dropped line goes back to its room, typing is not playing, and the small
   assert.ok(client.includes('else myPicks = { ...myPicks, [i]: { kind, aspect } }') && client.includes('.filter(([i]) => !m.humans[i])'), 'a hero picked for the open match outlives its lobby messages');
   assert.ok(client.includes('if (!bpStamp) return false;'), 'a long press with nothing armed is left to touch.js as a build press');
   assert.ok(client.includes("const won = r.medal && r.medal !== 'none';"), 'no medal, no Medal sound');
-  assert.ok(client.includes('if (gp.navX || gp.navY || r.confirm) items[r.index]?.focus();'), 'an idle controller leaves the focus alone');
+  assert.ok(client.includes('!(gp.navX || gp.navY || gp.confirm)) return;'), 'an idle controller leaves the focus alone');
   assert.ok(client.includes('if (sig !== tutorialSig) tutorialUI.update(r);'), 'the tutorial panel is rewritten only when it changes');
   assert.ok(!client.includes('copyText'), 'hud.js does the copying and says how it went: the client does not copy a second time');
 });
@@ -359,7 +359,7 @@ test('the music and sound follow the map, the danger and each boss, and world so
 });
 
 test('blueprints, the Replay Theater and scenarios are wired and counted for the trophies', () => {
-  assert.ok(client.includes("e.code === 'KeyK'") && page.includes('Blueprints (K)'), 'K opens the blueprint library');
+  assert.ok(client.includes("e.code === 'KeyK'") && page.includes('Blueprints<span class="keyhint"> (K)</span>'), 'K opens the blueprint library');
   assert.ok(client.includes("trophies.recordExternal('blueprint_stamp')") && client.includes('bpQueue.enqueue(plan.orders)'), 'a stamp queues its pieces and counts');
   assert.ok(client.includes('createReplayPlayer(replay, { createGameFn: createGame, stepFn: step })'), 'a replay is played through the sim itself');
   assert.ok(client.includes("trophies.recordExternal('replay_watch')"), 'watching one counts');
@@ -371,7 +371,7 @@ test('blueprints, the Replay Theater and scenarios are wired and counted for the
 });
 
 test('a controller and a thumb reach the new pieces: Sprint, the ping wheel, scores, blueprints and sheets', () => {
-  for (const wired of ['if (gp.sprint) sprint()', 'if (gp.blueprint)', 'pad?.pingWheel', 'aimWheel(pad.pingVec.dx, pad.pingVec.dy)', 'pad?.scoreboard', 'menuNav.apply(gp)']) assert.ok(client.includes(wired), `the controller: ${wired}`);
+  for (const wired of ['if (gp.sprint) sprint()', 'if (gp.blueprint)', 'pad?.pingWheel', 'aimWheel(pad.pingVec.dx, pad.pingVec.dy)', 'pad?.scoreboard', 'menuStep(items']) assert.ok(client.includes(wired), `the controller: ${wired}`);
   for (const gesture of ['onPingStart:', 'onPingMove:', 'onPingEnd:', 'onBlueprintStamp:', 'onScoreboard:']) assert.ok(client.includes(gesture), `the touch layer: ${gesture}`);
 });
 
@@ -441,7 +441,7 @@ test('on a touch screen the mission strip leaves the build bar clear: goals unde
   assert.ok(page.includes('body.touch #campaignHud { top: 232px; transform: none; }'), 'under the build bar, which is at the top right on touch');
   assert.ok(page.includes('body.touch .campComms { position: fixed; left: var(--s8); top: 184px; width: 216px; }'), 'who is speaking has the free left side, clear of the bar a story scene draws over the top');
   assert.ok(page.includes('body.touch #killFeed { left: var(--s8); right: auto; top: 64px; }'), 'six lines of the feed end above it, and in every other match too it is off the build bar');
-  assert.ok(page.includes('#campaignHud:not([hidden]) ~ #killFeed .killFeed, body.touch .killFeed { justify-items: start; text-align: left; }'), 'its lines start at the left edge');
+  assert.ok(page.includes('#campaignHud:not([hidden]) ~ #killFeed .killFeed, #sandboxDrawer:not([hidden]) ~ #killFeed .killFeed, body.touch .killFeed { justify-items: start; text-align: left; }'), 'its lines start at the left edge');
   const short = page.slice(page.indexOf('@media (max-height: 520px) {'));
   assert.ok(short.slice(0, 1200).includes('.campHud .campObj.optional { display: none; }'), 'a phone on its side has no room for the bonus goals');
 });

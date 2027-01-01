@@ -9,7 +9,7 @@ import { createSound, panFromWorld } from './sound.js';
 import { createTouch } from './touch.js';
 import { botInput, nextPiece } from './bots.js';
 import { ACHIEVEMENTS, ACHIEVEMENT_CATEGORIES, CATEGORY_LABELS, LORE_CATEGORIES, LORE_CATEGORY_LABELS, STAKE_THRESHOLDS, unlockedStakes, selectedTitle, createAchievementStore } from './achievements.js';
-import { createGamepad, createMenuNavigator } from './gamepad.js';
+import { createGamepad, menuStep } from './gamepad.js';
 import { createRunTelemetry } from './telemetry.js';
 import { buildMatchInsights } from './analytics.js';
 import { PING_WHEEL, BUILD_WHEEL, sliceById, sliceFromVector, createPingTracker, createKillFeed } from './pings.js';
@@ -20,7 +20,7 @@ import { parseReplay, createReplayPlayer, createHighlightReel, createReplayLibra
 import { SCENARIO_IDS, SCENARIOS, evaluateTutorial, evaluateScenarioMedal, createScenarioStore } from './scenarios.js';
 import { createForgeStore, encodeForge } from './challenge-forge.js';
 import { createForgeUI } from './forge-ui.js';
-import { createRoomLobbyUI, createLeaderboardUI, createRosterUI, createBlueprintUI, createKillFeedUI, createSpectatorUI, createPostMatchUI, createProfileTransferUI, createTimelineUI } from './hud.js';
+import { createRoomLobbyUI, createLeaderboardUI, createRosterUI, createBlueprintUI, createKillFeedUI, createSpectatorUI, createPostMatchUI, createProfileTransferUI, createTimelineUI, abilityText } from './hud.js';
 import { replayDownload, replayOverview, createReplayTheaterUI, createTutorialUI, createScenariosUI, createSandboxUI } from './theater.js';
 import { CAMPAIGN_FILMS, createCampaignStore, doctrineEffect, getMission, loadMissionPacks, nextMissionId } from './campaign.js';
 import { campaignNote, createCampaignHudUI, createDebriefUI, createWarTableUI } from './campaign-ui.js';
@@ -115,7 +115,7 @@ let room = null, heroChoices = {}, rosterSlot = 0, roomAsked = false, tutorialSh
 const campaignStore = createCampaignStore(localStorage);
 let campHeard = null, campOutcome = null, campGains = null, hornAsked = '', campAsked = false, hubNext = false, filmFor = null, packs = null, sceneCam = null;
 let padScores = false; // the scores sheet is held open by a controller's button
-const menuNav = createMenuNavigator({ count: 0, cols: 1 }); // a controller's D-pad through the open sheet's buttons
+let menuAt = -1, menuSheet = null; // where a controller's D-pad stands among the open sheet's buttons
 let qAt = -1e9, rAt = -1e9, qSeq = 0, rSeq = 0; // when we last showed our own Q and R ahead of the server (ms), and the inputs that carried them
 let sprintAt = -1e9, sprintSeq = 0; // and our own Sprint, the same way
 const fresh = (at) => performance.now() - at < 1000; // still waiting for the server's word on it (a second at most, if the line has died)
@@ -283,6 +283,7 @@ function connect() {
         snaps.push({ at, s: m.s });
         if (snaps.length > 30) snaps.shift();
       }
+      if (slot < 0 && $('mapPick').disabled) $('mapPick').value = m.s.map;
       setPaused(slot >= 0 && frozen); // only a match we are in: the hero select screen is not paused by someone else's
       if (slot >= 0 && m.s.heroes[slot].alive) me.heard(m.acks[slot], m.s.heroes[slot]);
       if (slot >= 0) gun.heard(m.s.shots, slot, m.s.nextId - 1, now); // not while watching: Turret and AI shots have owner -1
@@ -508,11 +509,12 @@ function renderSelect() {
   const cells = [el('span')]; // the corner over the team names
   for (let k = 0; k < TEAM_SIZE; k++) cells.push(el('div', 'hero', `Seat ${k + 1}`)); // which hero a seat plays is its own choice (the roster above)
   TEAMS.forEach((T, team) => {
+    const gone = room?.campaign || team >= (room?.mutators?.teams ?? TEAMS.length) ? 'Closed' : 'Fallen'; // a team the match never had has not fallen
     const head = el('h3', 'row', `Team ${teamName(team)}`);
     head.style.setProperty('--team', T.color);
     cells.push(head);
     for (let k = 0; k < TEAM_SIZE; k++) {
-      const i = team * TEAM_SIZE + k, { kind, aspect } = choiceOf(i), state = citadel && team ? 'Closed' : lobby.out[team] ? 'Fallen' : lobby.seat === i ? 'Yours' : lobby.humans[i] ? 'Taken' : 'Open';
+      const i = team * TEAM_SIZE + k, { kind, aspect } = choiceOf(i), state = citadel && team ? 'Closed' : lobby.out[team] ? gone : lobby.seat === i ? 'Yours' : lobby.humans[i] ? 'Taken' : 'Open';
       const join = el('button', 'panel join');
       join.style.setProperty('--team', T.color);
       join.disabled = state !== 'Open';
@@ -548,6 +550,8 @@ function dailyBest(date) {
 /** What opens Ember Stake k, for one who has not opened it. */
 const stakeLock = (k) => `${STAKE_THRESHOLDS[k]} trophies, or clear ${STAKES[k - 1].name.split(' · ')[0]}`;
 
+let mapWanted = ''; // the map picked for the next match, while the box shows the one being played
+$('mapPick').onchange = () => { mapWanted = $('mapPick').value; };
 /**
  * The mode bar over the teams: Endless, Citadel, the Daily Run and the Ember Stake. While a match is running they show
  * what it was started with and cannot be changed; before one, whoever joins first starts it with what they show.
@@ -559,7 +563,8 @@ function renderModes() {
   $('stake').replaceChildren(...STAKES.map((S, k) => Object.assign(new Option(k > open ? `${S.name} (locked: ${stakeLock(k)})` : S.name, k), { disabled: k > open && k !== stake })));
   $('stake').value = stake;
   $('stake').title = STAKES[stake].text;
-  for (const id of ['endless', 'citadel', 'march', 'daily', 'stake']) $(id).disabled = run;
+  for (const id of ['endless', 'citadel', 'march', 'daily', 'stake', 'mapPick']) $(id).disabled = run;
+  $('mapPick').value = run ? latest?.map ?? '' : mapWanted; // the lobby does not name the map: the match's own snapshots do
   $('dailyInfo').textContent = `${date}${best ? ` · best night ${best}` : ''}`;
   $('modeText').textContent = [
     run && 'A match is in progress: join it as it was started.',
@@ -639,7 +644,7 @@ const synergyBadge = (id, short) => Object.assign(el('b', 'syn', short ? SYNERGI
 const milestoneBadge = (m) => (m.kind === 'trio' ? trioBadge(m.id).firstChild : m.kind === 'relic' ? relicBadge(m.id) : m.kind === 'empowered' ? relicBadge(m.id, { empowered: [m.id] }) : null);
 
 function setupHud() {
-  const team = teamOf(slot), d = defAt(slot);
+  const team = teamOf(slot), d = defAt(slot), plain = HEROES[latest?.heroes[slot]?.kind ?? choiceOf(slot).kind];
   hudKind = latest?.heroes[slot] ? hudKey(latest) : '';
   $('embers').replaceChildren(
     ...(latest?.march ? [0, 1] : TEAMS).map((T, k) => { // a March has one Ember: its Cradle's health, then how far along whose leg it is (filled in by hud)
@@ -667,8 +672,8 @@ function setupHud() {
   $('meHp').title = 'Health, and after the plus your shield';
   $('q').children[1].textContent = d.q.name;
   $('r').children[1].textContent = d.r.name;
-  $('q').title = d.q.text;
-  $('r').title = d.r.text;
+  $('q').title = abilityText(plain.q, d.q);
+  $('r').title = abilityText(plain.r, d.r);
   relicSig = null; // the bar is redrawn for this hero
 }
 
@@ -1042,10 +1047,8 @@ function hud() {
   const blessed = T.coreBuff > 0, carried = `${h.relics}|${h.empowered}|${worn}|${shared}|${blessed}`;
   if (carried !== relicSig) {
     relicSig = carried;
-    const more = (mult) => Math.round((mult - 1) * 100);
-    // One word on the badge: the bar is 208px wide, and the full name would wrap it onto a second line beside five Relics. The tooltip has the name and the numbers.
-    const blessing = Object.assign(el('b', 'buff', 'Blessed'), { title: `Core Blessing, until dawn: ${more(CORE_BUFF.dmg)}% more gun damage, ${more(CORE_BUFF.rate)}% faster fire, ${more(CORE_BUFF.speed)}% faster on foot` });
-    $('relicBar').replaceChildren(...(blessed ? [blessing] : []), ...h.relics.map((id) => relicBadge(id, h)), ...heroSynergies(h).map((id) => synergyBadge(id, true)), ...computeTrioResonances(h).active.map(trioBadge), ...worn.map((text) => el('em', '', text)), ...shared.map((text) => el('em', 'gold', text)));
+    nameMe(blessed);
+    $('relicBar').replaceChildren(...h.relics.map((id) => relicBadge(id, h)), ...heroSynergies(h).map((id) => synergyBadge(id, true)), ...computeTrioResonances(h).active.map(trioBadge), ...worn.map((text) => el('em', '', text)), ...shared.map((text) => el('em', 'gold', text)));
   }
   // Sprint, as Q is shown: one we have just asked for reads as under way at once.
   const ran = (now - sprintAt) / 1000, sprinting = h.sprint > 0 || fresh(sprintAt), sprintCd = h.sprintCd > 0 ? h.sprintCd : fresh(sprintAt) ? SPRINT.cd - ran : 0;
@@ -1063,8 +1066,10 @@ function hud() {
   $('scrap').lastChild.textContent = scrap;
   for (const b of buildBtns) {
     const cost = buildCost(h.kind, b.dataset.type, h); // with the hero, so a Fortifier's discount shows as the sim will charge it
-    b.lastChild.textContent = cost;
-    b.classList.toggle('poor', scrap < cost);
+    b.disabled = Boolean(s.disabledStructs?.includes(b.dataset.type)); // off in this match: a challenge's ban, a vow
+    b.title = b.disabled ? WHY.type : '';
+    b.lastChild.textContent = b.disabled ? 'Off' : cost;
+    b.classList.toggle('poor', !b.disabled && scrap < cost);
     b.classList.toggle('on', buildType === b.dataset.type);
   }
 
@@ -1120,7 +1125,7 @@ function drafting() {
     draftFocus = 0;
   }
   $('draftToggle').hidden = !(d && draftHidden);
-  if (d) $('draftToggle').textContent = `${kind} draft (B)${queued ? ` (+${queued})` : ''}`;
+  if (d) $('draftToggle').firstChild.textContent = `${kind} draft${queued ? ` (+${queued})` : ''}`;
   $('draft').hidden = !open;
   if (open) showDraftFocus();
   if (sig === draftSig) return;
@@ -1598,7 +1603,15 @@ function pickBuild(type) {
 const SHEETS = ['lbSheet', 'bpSheet', 'scenarioSheet', 'campaignHub', 'expeditionSheet']; // the sheets the new menus open in, over everything but the corner
 const modalOpen = () => !$('achievements').hidden || !$('settings').hidden || !$('help').hidden || !$('expeditionCamp').hidden || SHEETS.some((id) => !$(id).hidden) || !$('draftSheet').hidden;
 /** The sheet a controller's D-pad walks through: the one on top. */
-const openSheet = () => [...SHEETS, 'help', 'achievements', 'settings', 'expeditionCamp', 'draftSheet'].map($).find((n) => !n.hidden) ?? null; // the draft last: the others open over it
+const openSheet = () => [...SHEETS, 'help', 'achievements', 'settings', 'expeditionCamp', 'draftSheet', 'campaignDebrief', 'end', 'pauseOverlay', ...(slot < 0 ? ['theater', 'select'] : [])].map($).find((n) => !n.hidden) ?? null; // the draft after the sheets that open over it, hero select under everything
+// A sheet that opens takes the focus, so Tab starts inside it and not in the page behind. The sheet itself takes it, not a button: a key still held from play must not press one.
+const sheetOpened = new MutationObserver((list) => {
+  for (const { target } of list) if (!target.hidden && !target.contains(document.activeElement)) target.firstElementChild.focus({ preventScroll: true });
+});
+for (const sheet of document.querySelectorAll('section.overlay:not(#select)')) {
+  sheet.firstElementChild.tabIndex = -1;
+  sheetOpened.observe(sheet, { attributes: true, attributeFilter: ['hidden'] });
+}
 /** Escape, and a controller's B: close whatever sheet is open, which leaves build mode alone; with none open, stop stamping, or building. */
 function back() {
   if (wheel) return void closeWheel(true);
@@ -1633,12 +1646,20 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyU' && !e.repeat && $('settings').hidden && $('help').hidden) return void showCodex($('achievements').hidden);
   if (theater) return void theaterKey(e); // a replay playing has the keys: space, the arrows, WASD for the free camera
   if (e.code === 'KeyK' && !e.repeat && (slot >= 0 || !$('bpSheet').hidden) && !(modal && $('bpSheet').hidden)) return void toggleBlueprints();
+  if (e.code === 'KeyO' && !e.repeat && (!$('settings').hidden || (!modal && $('gear').checkVisibility()))) return void $('gear').click();
   if (slot < 0) return;
   if (e.key === '?' && !e.repeat && $('settings').hidden && $('achievements').hidden) return void showHelp($('help').hidden);
   if (modal) return; // keep Tab and gameplay keys out of an open Codex, Settings or Help sheet
   if (e.code === 'KeyP' && !e.repeat) return void togglePause();
   if (e.code === 'KeyN' && !e.repeat) return void skipDay();
+  // Enter goes to the Relic cards, where Tab walks them and Enter takes one. Held down it must not take the first.
+  if (e.key === 'Enter' && !$('draft').hidden && !openSheet() && (e.repeat || !$('draft').contains(document.activeElement))) {
+    e.preventDefault();
+    if (!e.repeat) $('draftCards').firstElementChild?.focus();
+    return;
+  }
   if (e.code === 'Tab') {
+    if (openSheet() || $('draft').contains(document.activeElement)) return; // the end, pause and debrief screens have buttons to walk, and no use for the scores; so have the Relic cards
     e.preventDefault();
     if ($('scores').hidden && latest) $('scores').firstElementChild.replaceChildren(scoreTable(latest));
     $('scores').hidden = !latest;
@@ -1725,10 +1746,14 @@ canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 function padPress(gp, padReroll = false) {
   if ($('film').open) return void ((gp.confirm || gp.back || gp.pause) && $('film').close()); // A, B or Start skips a film
   const draftOpen = slot >= 0 && !modalOpen() && !$('draft').hidden;
-  if (modalOpen()) return void padMenu(gp); // the D-pad walks the open sheet's buttons, A presses, B closes
+  if (openSheet()) { // the D-pad walks the open sheet's buttons, A presses, B closes
+    if (gp.pause && !modalOpen()) togglePause(); // Start lifts the pause it made
+    return void padMenu(gp);
+  }
   if (gp.cancel) return void (draftOpen ? toggleDraft() : back()); // B
   if (slot < 0) return; // as for the keys: nothing happens before a hero is chosen
   if (gp.pause) togglePause(); // Start
+  if (gp.settings) return void $('gear').click(); // LT with D-pad down
   if (gp.draft) toggleDraft(); // Back or Y
   if (gp.q || gp.r) spectate(gp.r ? 1 : -1) || sendInput({ q: gp.q, r: gp.r }); // the bumpers
   if (draftOpen) {
@@ -1977,7 +2002,7 @@ function showHelp(open) {
     line('Stand a hero in its ring', `with no rival there for ${SHRINE_DEF.channelTime} seconds to make the offering. It is gone at dusk.`),
     ...Object.values(SHRINES).map((S) => line(`${S.name}.`, `${S.text}.`)),
     el('h3', '', 'Spikes'),
-    line(`${STRUCTS.spikes.cost} Scrap.`, `AI enemies on them lose ${STRUCTS.spikes.dps} health a second plus ${Math.round(STRUCTS.spikes.pctDps * 100)}% of their most health (bosses at most 0.5%), and are Shredded: everything hurts them ${Math.round(STRUCTS.spikes.shred * 100)}% more for a moment after. Spikes wear down by only ${STRUCTS.spikes.wearMult} of the harm they do, and are re-armed (mended) at dawn and by a Forge's Reforge.`),
+    line(`${STRUCTS.spikes.cost} Scrap.`, `AI enemies on them lose ${STRUCTS.spikes.dps} health a second plus ${Math.round(STRUCTS.spikes.pctDps * 100)}% of their full health (bosses at most 0.5%), and are Shredded: everything hurts them ${Math.round(STRUCTS.spikes.shred * 100)}% more for a moment after. Spikes wear down by only ${STRUCTS.spikes.wearMult} of the harm they do, and are re-armed (mended) at dawn and by a Forge's Reforge.`),
     el('h3', '', 'Frost Pylon'),
     line(`${STRUCTS.frost.cost} Scrap.`, `AI enemies within ${STRUCTS.frost.radius} units of it are ${Math.round(STRUCTS.frost.slow * 100)}% slower and lose ${STRUCTS.frost.dps} health a second. Upgraded, it makes them Brittle too: slower still, and hurt 15% more by everything. At Tier 3 they are Deep Brittle: 65% slower, and hurt 25% more.`),
     el('h3', '', 'Ember Stakes: harder matches, each on top of the one before'),
@@ -1987,9 +2012,9 @@ function showHelp(open) {
     line('A gem lies', `for ${PICKUP_TTL} s before it fades. Rush and Fury last ${POWERUPS.rush.time} s, and another of the same adds to what is left, up to 45 s. Goldrush and Ember Unity are for the whole team of whoever takes them: their timers show in gold under your health.`),
     line('Ember Unity in numbers:', `every hero of the team takes ${Math.round((1 - UNITY_BUFF.taken) * 100)}% less damage, carries ${UNITY_BUFF.shield} more shield, moves ${more(UNITY_BUFF.speed)}% and fires ${more(UNITY_BUFF.rate)}% faster, mends ${UNITY_BUFF.regen} health a second and shakes off chill; its structures work ${more(UNITY_BUFF.structRate)}% faster and mend ${UNITY_BUFF.structRepair} a second.`),
     el('h3', '', 'Upgrades (Tier 2, Tier 3) and recycling'),
-    line('Build the same structure again on your own finished one', `to raise it a tier, twice at most. It is mended, and wears gold corners at Tier 2 and red ones at Tier 3. What grows is its health and what it does: a Turret's damage, Spikes' damage, a Shield Generator's shield (lingers ${STRUCTS.shield.linger} s after leaving), a Frost Pylon's damage.`),
+    line('Build the same structure again on your own finished one', `to raise it a tier, twice at most. It is mended, and wears gold corners at Tier 2 and red ones at Tier 3. What grows is its health and what it does: a Turret's damage, Spikes' damage, a Shield Generator's shield (lingers ${STRUCTS.shield.linger} s after leaving), a Frost Pylon's, a Flame Mortar's and an Arc Beacon's damage, a Scrap Relay's Scrap.`),
     line('Tier 2', `costs its price again, for ${TIER2} times both. A Frost Pylon's cold then makes AI enemies Brittle.`),
-    line('Tier 3', `costs ${third} times its price, for ${TIER3} times what it was at first, and a power of its own: a Wall hurts an AI enemy that strikes it for ${STRUCTS.wall.thorns}; a Turret reaches 40 further; Spikes slow the AI enemies on them as a Frost Pylon does; a Shield Generator's shield lingers 2 s longer; a Frost Pylon's cold makes AI enemies Deep Brittle.`),
+    line('Tier 3', `costs ${third} times its price, for ${TIER3} times what it was at first, and a power of its own: a Wall hurts an AI enemy that strikes it for ${STRUCTS.wall.thorns}; a Turret reaches 40 further; Spikes slow the AI enemies on them as a Frost Pylon does; a Shield Generator's shield lingers 2 s longer; a Frost Pylon's cold makes AI enemies Deep Brittle; a Flame Mortar's shells leave embers that burn for ${STRUCTS.mortar.burn.dps} a second for ${STRUCTS.mortar.burn.time} s; an Arc Beacon stuns for ${STRUCTS.arc_beacon.stunTime} s with every ${STRUCTS.arc_beacon.stunEvery}th volley (not bosses); a Hearth Lamp heals your heroes within ${STRUCTS.lamp.warmthRadius} by ${STRUCTS.lamp.tier3WarmthHps} a second; a Scrap Press mends your worst hurt structure within ${STRUCTS.press.radius} by ${STRUCTS.press.sparkHeal} every ${STRUCTS.press.sparkEvery} s.`),
     line('Right-click recycles', 'a structure for 100% of its Scrap within 3 s, then 75% tapering to 60% over 60 s (scaled by health).'),
     el('h3', '', 'Lore Fragments & Chronicles'),
     line('A glowing scroll or rune tablet', `is a Lore Fragment: walk over it to read it. One lies somewhere on the map from ${LORE_FRAGMENT_DEF.spawnDelay} s into each day, and others are left by wrecks and Scrap drops, Convoys, bosses, Shrines, Core captures and the Phantom Fog. Each lies for ${LORE_FRAGMENT_DEF.ttl} s, at most ${LORE_FRAGMENT_DEF.maxActive} at once, and shows as a violet dot on the map.`),
@@ -1999,18 +2024,18 @@ function showHelp(open) {
     el('h3', '', 'Keys'),
     cols(
       line('Shift', `sprint: ${more(SPRINT.mult)}% faster for ${SPRINT.dur} s, once every ${SPRINT.cd} s. The Shift button beside your health bar does the same.`), line('1 to 9, 0 and -', 'pick a structure to build; the same again on your own upgrades it.'),
-      line('B', 'the Dawn Relic Draft tray, shown or hidden.'), line('T', 'auto-fire on or off.'),
+      line('B', 'the Dawn Relic Draft tray, shown or hidden. Enter goes to its cards, Tab to the next one, and Enter takes it.'), line('T', 'auto-fire on or off.'),
       line('Z, X, C, V, G, H', `call your bots, for a few seconds: ${PINGS.map((id) => CALLS[id].replace(/^Bots called /, '')).join('; ')}. Build, heal and boss are made where the cursor points.`), line('M', 'sound effects on or off.'),
       line('Alt (held)', 'the ping wheel round the cursor: point at a call and let go (or drag with the middle mouse button).'),
       line('` (held, left of 1)', 'the build wheel round the cursor: point at a structure and let go, or click it. Right-click or Esc drops it.'), line('K', 'the blueprint library: capture, turn, mirror and stamp a layout.'),
       line('Tab', 'the scores.'),
-      line('F', 'auto-scavenge when near a wreck (F also works).'), line('N', 'skip the rest of the day and start nightfall.'),
-      line('?', 'this sheet.'), line('Settings', 'Field of view: Low, Medium or High.'),
+      line('F', 'scavenge the wreck beside you. Standing near one does it too.'), line('N', 'skip the rest of the day and start nightfall.'),
+      line('?', 'this sheet.'), line('O', 'Settings. Field of view: Low, Medium or High.'),
       line('U', 'your trophies.'), line('P', 'pause, while you are the one player in the match.'),
     ),
     el('h3', '', 'Gamepad'),
     line('Left stick', 'moves, the right stick aims, the right trigger fires and X scavenges. The bumpers are Q and R, Start pauses, Back or Y is the Relic tray. While the Relic tray is open, D-pad left and right pick a card, A takes it, X rerolls and B hides it. D-pad up starts building, left and right change the piece, A builds or upgrades the cell ahead of your hero, D-pad down removes it, B stops.'),
-    line('L3 or the left trigger', 'sprints. Hold R3 and point the right stick for the ping wheel; let go to call. In build mode the same R3 hold opens the build wheel. The Guide button holds the scores open, and LT with D-pad up opens the blueprints (or stamps the one chosen). In a menu sheet the D-pad moves between its buttons, A presses one and B closes the sheet.'),
+    line('L3 or the left trigger', 'sprints. Hold R3 and point the right stick for the ping wheel; let go to call. In build mode the same R3 hold opens the build wheel. The Guide button holds the scores open, and LT with D-pad up opens the blueprints (or stamps the one chosen). LT with D-pad down opens Settings. On hero select and in a menu sheet the D-pad moves between the buttons (left and right move a slider), A presses one and B closes the sheet.'),
   );
 }
 $('helpOpen').onclick = () => showHelp(true);
@@ -2044,11 +2069,14 @@ function trophyIcon(id) {
   c.getContext('2d').drawImage(achievementIcon(id), 0, 0);
   return c;
 }
-/** Our hero's name in its panel, with the title the player wears: cut short there where it does not fit, and whole in the tooltip. */
-function nameMe() {
-  const d = defAt(slot), title = selectedTitle(trophies).name;
-  $('meName').replaceChildren(el('span', '', d.name), ' ', el('em', '', title));
-  $('meName').title = `${d.name} the ${title} · ${d.role}`;
+/**
+ * Our hero's name in its panel, with the title the player wears: cut short there where it does not fit, and whole in the tooltip.
+ * The Core Blessing's badge takes the title's place while it lasts: with the Relics it would wrap them onto a second line.
+ */
+function nameMe(blessed = latest?.teams[teamOf(slot)].coreBuff > 0) {
+  const d = defAt(slot), title = selectedTitle(trophies).name, more = (mult) => Math.round((mult - 1) * 100);
+  $('meName').replaceChildren(el('span', blessed ? 'blessed' : '', d.name), ' ', blessed ? el('b', 'buff', 'Blessed') : el('em', '', title));
+  $('meName').title = `${d.name} the ${title} · ${d.role}${blessed ? `. Core Blessing, until dawn: ${more(CORE_BUFF.dmg)}% more gun damage, ${more(CORE_BUFF.rate)}% faster fire, ${more(CORE_BUFF.speed)}% faster on foot` : ''}`;
 }
 
 /** Everything outside the Codex that shows the count, the title or what the trophies have opened. */
@@ -2507,15 +2535,23 @@ function theaterKey(e) {
   theaterView();
 }
 
-/** A controller in an open sheet: the D-pad walks its buttons and fields, A presses, B closes it. */
+/** A controller in an open sheet: the D-pad walks its buttons and fields (left and right move a slider), A presses, B closes it. */
 function padMenu(gp) {
   if (gp.back || gp.cancel) return void back();
-  const sheet = openSheet(), items = sheet ? [...sheet.querySelectorAll('button:not([disabled]), input, select')].filter((n) => n.offsetParent !== null) : [];
-  if (!items.length) return;
-  menuNav.resize(items.length, 1);
-  const r = menuNav.apply(gp);
-  if (gp.navX || gp.navY || r.confirm) items[r.index]?.focus(); // only when the pad moves or presses: an idle one must not pull focus out of a field being typed in
-  if (r.confirm) items[r.index]?.click();
+  const sheet = openSheet(), items = sheet ? [...sheet.querySelectorAll('button, input, select')].filter((n) => !n.disabled && n.offsetParent !== null) : [];
+  if (!items.length || !(gp.navX || gp.navY || gp.confirm)) return; // an idle pad must not pull focus out of a field being typed in
+  const on = document.activeElement, at = items.indexOf(on);
+  if (gp.navX && at >= 0 && on.type === 'range') {
+    on[gp.navX > 0 ? 'stepUp' : 'stepDown']();
+    for (const type of ['input', 'change']) on.dispatchEvent(new Event(type, { bubbles: true }));
+    return;
+  }
+  if (at >= 0) menuAt = at;
+  else if (sheet !== menuSheet || on !== document.body) menuAt = -1; // a sheet just opened: start at its first button. Otherwise the button last pressed was redrawn: go on from its place
+  menuSheet = sheet;
+  if (gp.navX || gp.navY) menuAt = menuStep(items.map((n) => n.getBoundingClientRect()), menuAt, gp.navX, gp.navY);
+  if (gp.confirm && at >= 0) return void on.click();
+  items[clamp(menuAt, 0, items.length - 1)].focus({ focusVisible: true }); // A with nothing in focus only shows where it is: the press may have been meant for the match
 }
 
 const roomUI = createRoomLobbyUI({
@@ -2645,7 +2681,9 @@ const profile = {
   importProfile(text) {
     const res = trophies.importProfile(text);
     if (res.campaign && campaignStore.importCampaignBlock(res.campaign)) {
-      award(trophies.recordExternal('campaign_progress', campaignStore.progress()));
+      const more = trophies.recordExternal('campaign_progress', campaignStore.progress());
+      award(more);
+      res.unlocked = [...(res.unlocked ?? []), ...more]; // the merged save can open trophies of its own: the count says all that are new
       warTableUI.update({ refresh: true });
     }
     if (res.loadouts) {

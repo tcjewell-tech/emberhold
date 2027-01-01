@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createGamepad, createMenuNavigator } from '../public/gamepad.js';
+import { createGamepad, menuStep } from '../public/gamepad.js';
 
 const disconnected = {
   connected: false, active: false, mx: 0, my: 0, aim: null, fire: false, use: false,
   q: false, r: false, pause: false, draft: false, place: false, cancel: false,
   buildToggle: false, remove: false, buildDelta: 0,
-  sprint: false, pingWheel: false, pingVec: null, scoreboard: false, blueprint: false,
+  sprint: false, pingWheel: false, pingVec: null, scoreboard: false, blueprint: false, settings: false,
   navX: 0, navY: 0, confirm: false, back: false,
 };
 const idle = { ...disconnected, connected: true };
@@ -174,6 +174,23 @@ test('LT sprints on a fresh pull, past the same threshold as the trigger', () =>
   assert.equal(poll(4).sprint, true, 'a digital LT works too');
 });
 
+test('LT + D-pad down opens Settings in either order, and neither sprints again nor removes', () => {
+  const lFirst = controller();
+  lFirst.gp.buttons[6] = { value: 1 };
+  lFirst.poll(0);
+  lFirst.gp.buttons[13] = pressed;
+  const chord = lFirst.poll(1);
+  assert.deepEqual([chord.settings, chord.remove, chord.sprint, chord.navY], [true, false, false, 1]);
+  assert.equal(lFirst.poll(2).settings, false, 'once per chord');
+  const downFirst = controller();
+  downFirst.gp.buttons[13] = pressed;
+  const alone = downFirst.poll(0);
+  assert.deepEqual([alone.remove, alone.settings], [true, false]);
+  downFirst.gp.buttons[6] = { value: 1 };
+  const late = downFirst.poll(1);
+  assert.deepEqual([late.settings, late.sprint, late.remove], [true, false, false]);
+});
+
 test('LT + D-pad up opens blueprints in either order, and is neither Sprint nor Build mode', () => {
   const lFirst = controller();
   lFirst.gp.buttons[6] = { value: 1 };
@@ -241,25 +258,21 @@ test('menu navigation steps once per press and opposite directions cancel', () =
   assert.equal(poll(4).navX, 1);
 });
 
-test('the menu navigator walks a grid, stops at its edges and lands on a short last row', () => {
-  const m = createMenuNavigator({ count: 7, cols: 3 }); // 0 1 2 / 3 4 5 / 6
-  assert.equal(m.index, 0);
-  assert.equal(m.move(-1, 0), 0, 'left edge');
-  assert.equal(m.move(0, -1), 0, 'top edge');
-  m.move(1, 0);
-  assert.equal(m.move(1, 0), 2);
-  assert.equal(m.move(1, 0), 2, 'right edge: no wrap onto the next row');
-  assert.equal(m.move(0, 1), 5);
-  assert.equal(m.move(0, 1), 6, 'down onto the short last row');
-  assert.equal(m.move(0, 1), 6, 'bottom edge');
-  assert.equal(m.move(0, -1), 3);
-  assert.equal(m.set(99), 6, 'clamped');
-  assert.equal(m.resize(4, 2), 3);
-  assert.deepEqual(m.apply({ navX: -1, navY: -1, confirm: true }), { index: 0, confirm: true, back: false });
-  assert.deepEqual(m.apply(null), { index: 0, confirm: false, back: false });
-  assert.equal(m.resize(0), 0, 'an empty grid has nothing to focus');
-  assert.equal(m.move(1, 1), 0);
-  assert.equal(createMenuNavigator().index, 0);
+test('a menu steps left and right through its items in order, and up and down to the nearest in the next row', () => {
+  const box = (left, top, width = 40, height = 20) => ({ left, top, width, height });
+  const rects = [box(0, 0), box(50, 0), box(100, 0), box(0, 30), box(90, 30, 60), box(0, 60, 150)]; // 0 1 2 / 3 4 / 5
+  const walk = (from, ...steps) => steps.reduce((at, [dx, dy]) => menuStep(rects, at, dx, dy), from);
+  assert.equal(walk(-1, [0, 1]), 0, 'the first press lands on the first item');
+  assert.equal(walk(9, [1, 0]), 0, 'as does one from an item that is gone');
+  assert.equal(walk(0, [-1, 0]), 0);
+  assert.equal(walk(2, [1, 0]), 3, 'the end of a row goes on to the next, so nothing is out of reach');
+  assert.equal(walk(5, [1, 0]), 5);
+  assert.equal(walk(2, [0, 1]), 4);
+  assert.equal(walk(0, [0, 1], [0, 1]), 5);
+  assert.equal(walk(4, [0, -1]), 2);
+  assert.equal(walk(1, [0, -1]), 1, 'the top row stays put');
+  assert.equal(walk(5, [0, 1]), 5);
+  assert.equal(menuStep([], 0, 0, 1), 0);
 });
 
 test('a disconnect also forgets a held LT', () => {

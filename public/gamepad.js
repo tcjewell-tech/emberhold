@@ -24,14 +24,14 @@ const NEUTRAL = {
   connected: false, active: false, mx: 0, my: 0, aim: null, fire: false, use: false,
   q: false, r: false, pause: false, draft: false, place: false, cancel: false,
   buildToggle: false, remove: false, buildDelta: 0,
-  sprint: false, pingWheel: false, pingVec: null, scoreboard: false, blueprint: false,
+  sprint: false, pingWheel: false, pingVec: null, scoreboard: false, blueprint: false, settings: false,
   navX: 0, navY: 0, confirm: false, back: false,
 };
 
 /**
  * Poll the first connected standard controller once per frame.
  * options.scoreboardButton (default 16, Guide) is held for the scoreboard; options.blueprintButton
- * (default 17) opens blueprints, as does LT + D-pad up. The menu fields (navX, navY, confirm, back)
+ * (default 17) opens blueprints, as does LT + D-pad up; LT + D-pad down opens Settings. The menu fields (navX, navY, confirm, back)
  * are rising edges read from the same buttons as the game's, for the caller to use while a sheet is open.
  */
 export function createGamepad(nav = globalThis.navigator, options = {}) {
@@ -71,17 +71,18 @@ export function createGamepad(nav = globalThis.navigator, options = {}) {
     const back = rising(8), yButton = rising(3);
     const draft = back || yButton;
     const place = rising(0), cancel = rising(1);
-    const up = rising(12), remove = rising(13);
+    const up = rising(12), down = rising(13);
     const left = rising(14), right = rising(15);
     const buildDelta = held[14] && held[15] ? 0 : Number(right) - Number(left);
 
-    // LT is Sprint, and the modifier for LT + D-pad up (blueprints), so pressing up while it is held is not Build mode.
+    // LT is Sprint, and the modifier for LT + D-pad up (blueprints) and down (Settings), so those are not Build mode and Remove while it is held.
     const lt = pulled(gp.buttons?.[6]), ltEdge = lt && !ltHeld;
     ltHeld = lt;
     const l3 = rising(10), blueButton = rising(blueprintButton);
-    const sprint = l3 || (ltEdge && !held[12]);
+    const sprint = l3 || (ltEdge && !held[12] && !held[13]);
     const blueprint = blueButton || (lt && up) || (ltEdge && held[12]);
-    const buildToggle = up && !lt;
+    const buildToggle = up && !lt, remove = down && !lt;
+    const settings = (lt && down) || (ltEdge && held[13]);
 
     const pingWheel = gp.buttons?.[11]?.pressed === true;
     const pingVec = pingWheel ? (stick ? { dx: rx, dy: ry } : { dx: 0, dy: 0 }) : null;
@@ -89,16 +90,16 @@ export function createGamepad(nav = globalThis.navigator, options = {}) {
     const scoreboard = gp.buttons?.[scoreboardButton]?.pressed === true;
 
     const navX = buildDelta;
-    const navY = held[12] && held[13] ? 0 : Number(remove) - Number(up);
+    const navY = held[12] && held[13] ? 0 : Number(down) - Number(up);
 
     if (speed > 0 || aim !== null || fire || use || q || r || pause || draft ||
-        place || cancel || up || remove || left || right || lt || l3 || blueButton || pingWheel || scoreboard) {
+        place || cancel || up || down || left || right || lt || l3 || blueButton || pingWheel || scoreboard) {
       lastActiveAt = now;
     }
     return {
       connected: true, active: now - lastActiveAt < ACTIVE_MS, mx, my, aim, fire, use,
       q, r, pause, draft, place, cancel, buildToggle, remove, buildDelta,
-      sprint, pingWheel, pingVec, scoreboard, blueprint,
+      sprint, pingWheel, pingVec, scoreboard, blueprint, settings,
       navX, navY, confirm: place, back: cancel,
     };
   }
@@ -107,40 +108,20 @@ export function createGamepad(nav = globalThis.navigator, options = {}) {
 }
 
 /**
- * Focus for a grid of count items, cols to a row (Codex cards, Settings, Help, Blueprints, hero select).
- * move(dx, dy) steps within the grid and stops at its edges; apply(reading) takes a poll() result.
+ * Where a D-pad press takes the focus. rects: each item's box on the screen, in page order; from: the item it is on
+ * (-1 for none yet, which goes to the first). Left and right take the item before or after, so every item can be reached;
+ * up and down take the nearest item in the nearest row that way, and stay put at the edge.
  */
-export function createMenuNavigator({ count = 0, cols = 1 } = {}) {
-  let index = 0;
-  count = Math.max(0, count | 0);
-  cols = Math.max(1, cols | 0);
-  const clamp = () => (index = Math.max(0, Math.min(index, count - 1)));
-  const nav = {
-    get index() { return index; },
-    move(dx, dy) {
-      if (count <= 0) return (index = 0);
-      const col = index % cols;
-      if (dx) index += Math.max(-col, Math.min(cols - 1 - col, Math.sign(dx))); // no wrapping onto the next row
-      if (dy) {
-        const to = index + Math.sign(dy) * cols;
-        if (to >= 0 && to < count) index = to;
-        else if (dy > 0 && Math.floor(index / cols) < Math.floor((count - 1) / cols)) index = count - 1; // onto a short last row
-      }
-      return clamp();
-    },
-    set(i) {
-      index = Number.isInteger(i) ? i : 0;
-      return count > 0 ? clamp() : (index = 0);
-    },
-    resize(n, c = cols) {
-      count = Math.max(0, n | 0);
-      cols = Math.max(1, c | 0);
-      return count > 0 ? clamp() : (index = 0);
-    },
-    apply(reading) {
-      if (reading?.navX || reading?.navY) nav.move(reading.navX, reading.navY);
-      return { index, confirm: reading?.confirm === true, back: reading?.back === true };
-    },
-  };
-  return nav;
+export function menuStep(rects, from, dx, dy) {
+  if (from < 0 || from >= rects.length) return 0;
+  if (dx) return Math.max(0, Math.min(from + Math.sign(dx), rects.length - 1));
+  const mid = (r) => [r.left + r.width / 2, r.top + r.height / 2], [x, y] = mid(rects[from]), dir = Math.sign(dy);
+  let best = from, least = Infinity;
+  rects.forEach((r, i) => {
+    const [cx, cy] = mid(r), down = (cy - y) * dir;
+    if (down <= rects[from].height / 2) return; // the same row, or the other way
+    const far = down * 4 + Math.abs(cx - x); // a row counts for more than a column
+    if (far < least) [best, least] = [i, far];
+  });
+  return best;
 }
