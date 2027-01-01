@@ -598,11 +598,11 @@
   .kf-pvp .text, .kf[class*="team-"] .text { color: var(--team); }
   .kf-boss .text, .kf-ember .text { color: var(--bad); } .kf-core .text, .kf-streak .text, .kf-convoy .text { color: var(--gold); }
   .kf-shrine .text, .kf-eclipse .text { color: var(--arcane); } .kf-ping .text { color: var(--accent); } .kf-kill .text { color: var(--dim); }
-  #spectatorBar { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 16px); padding: var(--s4) var(--s8); }
-  .spectator, .specStrip { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4) var(--s8); }
+  #spectatorBar { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); width: max-content; max-width: max(100% - 352px, min(660px, 100% - 16px)); padding: var(--s4) var(--s8); } /* clear of the minimap on the left, where the window has the room */
+  .spectator, .specStrip { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: var(--s4) var(--s8); }
   .specHead { display: flex; gap: var(--s4); align-items: baseline; }
   .specLabel { color: var(--dim); } .specTarget { color: var(--gold); }
-  .specTeam { display: grid; grid-template-columns: auto auto; gap: 0 var(--s4); align-items: center; width: 136px; border-left: var(--out) solid var(--team); padding-left: var(--s4); }
+  .specTeam { display: grid; grid-template-columns: auto auto; gap: 0 var(--s8); align-items: center; width: 200px; white-space: nowrap; border-left: var(--out) solid var(--team); padding-left: var(--s4); } /* a number and its word stay on one line, or they read as another fact's */
   .specTeam .bar { grid-column: 1 / -1; height: 4px; margin: 0; }
   .specName { color: var(--team); }
   .specEmber, .specScrap, .specHeroes, .specUlt { color: var(--dim); font-variant-numeric: tabular-nums; }
