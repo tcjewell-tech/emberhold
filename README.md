@@ -714,7 +714,8 @@ are kept on that computer.
 **Scenarios** on the hero select screen starts a match of your own, alone:
 
 - **Tutorial**: five steps (get moving, scrap to shelter, a Relic at dawn, hold the Core, first
-  light) in a Citadel, with a panel that says what to do next.
+  light) in a Citadel, with a panel that says what to do next. Until you have finished a match,
+  **New here? Play the tutorial** beside **Campaign** and **Expedition** starts it too.
 - **Challenges**, each with a bronze, silver and gold medal kept on that computer and ranked on its
   leaderboard: Boss Rush, Zero Turrets, Last Medic, Glass Cannon, Core Blitz, Iron Siege, Volatile
   Gauntlet, Relic Rush and six more:

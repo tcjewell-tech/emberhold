@@ -665,6 +665,7 @@ for (const [id, ...others] of [['endless', 'citadel', 'march'], ['citadel', 'end
 /** What this computer remembers of the matches played on it, in a line on hero select once there is one to remember. */
 function showCareer() {
   $('career').hidden = !career.runs;
+  $('tutorialBtn').hidden = career.runs > 0 || campaignStore.progress().missions.length > 0; // only for someone who has played nothing here yet
   const parts = [`${career.runs} ${career.runs === 1 ? 'match' : 'matches'}`, `${career.wins} won`, `most AI kills ${career.bestKills}`, `longest streak ${career.bestStreak}`];
   if (career.bestEndless) parts.push(`longest endless match ${career.bestEndless} ${career.bestEndless === 1 ? 'night' : 'nights'}`);
   $('career').replaceChildren(el('b', '', 'Career'), ` ${parts.join(' · ')}`);
@@ -3045,6 +3046,7 @@ function openExpedition() {
   $('expeditionSheet').hidden = false;
 }
 $('expeditionBtn').onclick = openExpedition;
+$('tutorialBtn').onclick = () => startScenario('tutorial');
 const theaterUI = createReplayTheaterUI({
   container: $('theaterBox'),
   callbacks: {
