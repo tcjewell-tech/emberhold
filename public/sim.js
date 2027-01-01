@@ -1554,6 +1554,14 @@ function zone(s, kind, h, x, y, ttl, extra) {
   return z;
 }
 
+const qCooldown = (s, h) => heroDef(h).q.cd * relicBonus(h, 'overcharge', 0.82) * (trio(h, s).qHasteMult ?? 1);
+/** Echo Chime: an area a Q laid, its `hits` still empty, has reached its first target. */
+function echo(s, h, z) {
+  if (!z.hits) return;
+  h.qCd = Math.max(0, h.qCd - qCooldown(s, h) * stat(h, 'echo_chime', 'echoRefund'));
+  z.hits = undefined;
+}
+
 const BLOSSOM_R = 80;
 /** What a Breakwater Surge washes off the ground. */
 const WASHED = ['flameWall', 'mine', 'embers', 'obelisk', 'blossom', 'canopy', 'maelstrom'];
@@ -1665,6 +1673,7 @@ function updateZones(s, dt) {
         if (!inLane(z, o, q.depth / 2, q.width, q.depth / 2)) return;
         hitUnit(s, o, q.dps * slice, z.team, z.owner, 'ability');
         ignite(o, h);
+        echo(s, h, z);
       });
     } else if (z.kind === 'nova') {
       const r = def.r, previous = z.radius, ult = h?.ult;
@@ -1690,6 +1699,7 @@ function updateZones(s, dt) {
       const q = def.q;
       if (!nearestHostile(s, z.team, z.x, z.y, q.triggerR)) continue;
       z.ttl = 0;
+      echo(s, h, z);
       addFx(s, 'snare', z.x, z.y, q.r, z.team);
       foesIn(s, z.team, z, q.r, o => {
         o.root = Math.max(o.root ?? 0, q.root);
@@ -1737,10 +1747,14 @@ function updateZones(s, dt) {
       } else if ((z.cd -= slice) <= 0) {
         z.cd = 1 / q.rate;
         hitUnit(s, foe, q.dmg, z.team, z.owner, 'ability');
+        echo(s, h, z);
       }
     } else if (z.kind === 'blossom') { // a Rootling's mist, or a Botanist's bloom
       const hps = h.kind === 'vesper' ? def.q.mist.heal / def.q.mist.time : aspectExtra(h).blossom.hps;
-      for (const o of s.heroes) if (o.alive && o.team === z.team && o.hp < o.max && dist2(o.x, o.y, z.x, z.y) <= z.r ** 2) heal(s, h, o, hps * slice, true);
+      for (const o of s.heroes) if (o.alive && o.team === z.team && o.hp < o.max && dist2(o.x, o.y, z.x, z.y) <= z.r ** 2) {
+        heal(s, h, o, hps * slice, true);
+        echo(s, h, z);
+      }
     } else if (z.kind === 'canopy') {
       const r = def.r, inside = [];
       for (const o of s.heroes) if (o.alive && o.team === z.team && o.hp < o.max && dist2(o.x, o.y, z.x, z.y) <= z.r ** 2) heal(s, h, o, r.hps * slice, false);
@@ -2006,11 +2020,12 @@ function updateHero(s, h, raw, dt) {
     }
     if (centre) centre.arc = true; // one arc per volley, even with the scattergun
   }
-  const before = h.stats.dmg + h.stats.heal;
+  const before = h.stats.dmg + h.stats.heal, firstId = s.nextId;
   if (inp.q && canCast(s, h, 'q') && ability(s, h, mx, my)) {
-    h.qCd = def.q.cd * relicBonus(h, 'overcharge', 0.82) * (trio(h, s).qHasteMult ?? 1);
-    // shortcut: Echo Chime hears only a Q that hits or heals as it is cast, not one that lands later (a flame wall, a mine); follow the zone's first hit if those should count
+    h.qCd = qCooldown(s, h);
+    const laid = s.zones?.at(-1);
     if (h.stats.dmg + h.stats.heal > before) h.qCd *= 1 - stat(h, 'echo_chime', 'echoRefund');
+    else if (hasRelic(h, 'echo_chime') && laid?.id >= firstId) laid.hits = []; // a flame wall, a mine or a Rootling: see echo()
     if (hasRelic(h, 'aegis_weave')) {
       const extra = weaveShield(h, s);
       if (!h.weave) h.shieldMax += extra;

@@ -4509,3 +4509,21 @@ test('Stake IV raises a Sapper\'s blast and a Titan\'s side guns like every othe
   assert.ok(blast(0) > 0);
   approx(blast(4), blast(0) * 1.1);
 });
+
+test('Echo Chime also pays for a Q that lands after it is cast', () => {
+  const cast = (kind, chime, at) => {
+    const { g, h, enemy } = customHero(kind);
+    if (chime) h.relics = ['echo_chime'];
+    S.step(g, { 1: { q: true, aim: 0 } });
+    const fresh = h.qCd, z = g.zones.at(-1);
+    if (at) enemy(z.x - h.x + 10, z.y - h.y);
+    run(g, 2);
+    return { fresh, left: h.qCd, cd: S.heroDef(h).q.cd };
+  };
+  for (const kind of ['cinder', 'bramble', 'vesper']) {
+    const plain = cast(kind, false, true), hit = cast(kind, true, true), miss = cast(kind, true, false);
+    assert.equal(hit.fresh, plain.fresh, `${kind}: nothing back before it lands`);
+    assert.ok(Math.abs(plain.left - hit.left - plain.cd * 0.2) < 1e-6, `${kind}: a fifth back, once`);
+    assert.ok(Math.abs(plain.left - miss.left) < 1e-6, `${kind}: nothing for a miss`);
+  }
+});
