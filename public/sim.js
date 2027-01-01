@@ -3670,7 +3670,7 @@ export function step(s, inputs, dt = 1 / 60) {
     const T = s.teams[h.team];
     if (p.kind === 'goldrush') {
       T.goldrush = Math.min(45, T.goldrush + POWERUPS.goldrush.time);
-      addFx(s, 'goldrush', p.x, p.y, 44, h.team);
+      addFx(s, 'goldrush', p.x, p.y, 44, h.team, h.i);
       continue;
     }
     if (p.kind === 'unity') {
@@ -3681,7 +3681,7 @@ export function step(s, inputs, dt = 1 / 60) {
         o.shield = Math.min(o.shieldMax, o.shield + UNITY_BUFF.shield);
         o.chill = 0;
       }
-      addFx(s, 'unity', p.x, p.y, 64, h.team);
+      addFx(s, 'unity', p.x, p.y, 64, h.team, h.i);
       continue;
     }
     if (p.kind === 'mend') h.hp = Math.min(h.max, h.hp + h.max * POWERUPS.mend.heal);
@@ -3689,7 +3689,7 @@ export function step(s, inputs, dt = 1 / 60) {
       h.ult = Math.min(100, h.ult + POWERUPS.surge.ult);
       h.qCd *= POWERUPS.surge.qCut;
     } else h[p.kind] = Math.min(45, h[p.kind] + POWERUPS[p.kind].time);
-    addFx(s, 'power', p.x, p.y, 34, h.team);
+    addFx(s, 'power', p.x, p.y, 34, h.team, h.i);
   }
   compact(s.pickups, hasTtl);
   if (s.lore?.length) {

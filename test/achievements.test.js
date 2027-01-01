@@ -11,7 +11,6 @@ import { ACHIEVEMENTS, ACHIEVEMENT_CATEGORIES, CATEGORY_LABELS, TITLES, STAKE_TH
 import * as lore from '../public/lore.js';
 import { LORE_IDS, LORE_GROUPS, LORE_ENTRIES } from '../public/lore.js';
 
-const PICKUP_R = 26; // sim.js does not export its own
 const BOSSES = ['colossus', 'matriarch', 'sovereign'];
 const ICONS = ['sword', 'wall', 'star', 'fort', 'coin', 'gem', 'relic', 'target', 'skull', 'shield', 'heart', 'fire', 'core', 'moon', 'flag', 'shrine', 'boss', 'crown', 'trophy', 'map', 'convoy', 'blueprint', 'replay', 'medal', 'prism', 'flame', 'bramble', 'scroll', 'book'];
 const ORIGINAL_40 = ['first_blood', 'builders_apprentice', 'master_tinkerer', 'tier3_master', 'scrapper', 'spark_of_power', 'relic_collector', 'crate_chaser',
@@ -31,7 +30,7 @@ function memory(kept) {
   const box = { writes: 0, getItem: (k) => m.get(k) ?? null, setItem: (k, v) => { box.writes++; m.set(k, String(v)); }, removeItem: (k) => m.delete(k), has: (k) => m.has(k) };
   return box;
 }
-const fx = (g, kind, at, team, r = 30) => g.fx.push({ id: g.nextId++, kind, x: at.x, y: at.y, r, team, ttl: 0.45 });
+const fx = (g, kind, at, team, r = 30, owner) => g.fx.push({ id: g.nextId++, kind, x: at.x, y: at.y, r, team, ttl: 0.45, owner });
 const boss = (g, type) => g.enemies.push({ id: g.nextId++, type, x: 0, y: 0, hp: 1, max: 1 });
 const unlockedAt = (ids, at = 1) => Object.fromEntries(ids.map((id) => [id, at]));
 
@@ -158,17 +157,15 @@ test('Junkyard Scavenger: 50 Scrap from wrecks, counted across matches', () => {
   assert.equal(p.progress('scrapper'), 50, 'never shown past its target');
 });
 
-test('Gem Hunter: three power-ups taken where we stand', () => {
+test('Gem Hunter: three power-ups our own hero takes', () => {
   const p = play();
-  assert.deepEqual(p.step((s, h) => fx(s, 'power', { x: h.x + 400, y: h.y }, p.team)), [], 'a teammate far off took that one');
-  assert.deepEqual(p.step((s, h) => fx(s, 'power', h, 1)), [], 'a rival took that one');
-  assert.deepEqual(p.step((s, h) => { h.alive = false; fx(s, 'power', h, p.team); }), [], 'nobody takes one while down');
-  p.step((s, h) => (h.alive = true));
-  assert.deepEqual(p.step((s, h) => fx(s, 'power', h, p.team)), []);
-  assert.deepEqual(p.step((s, h) => fx(s, 'power', { x: h.x + PICKUP_R, y: h.y }, p.team)), []);
+  assert.deepEqual(p.step((s, h) => fx(s, 'power', h, p.team, 34, 1)), [], 'a teammate beside us took that one');
+  assert.deepEqual(p.step((s, h) => fx(s, 'power', h, 1, 34, 5)), [], 'a rival took that one');
+  assert.deepEqual(p.step((s, h) => fx(s, 'power', h, p.team, 34, 0)), []);
+  assert.deepEqual(p.step((s, h) => fx(s, 'power', h, p.team, 34, 0)), []);
   assert.deepEqual(p.step(), [], 'a burst still on screen is not counted again');
   assert.equal(p.progress('spark_of_power'), 2);
-  assert.deepEqual(p.step((s, h) => fx(s, 'power', h, p.team)), ['spark_of_power']);
+  assert.deepEqual(p.step((s, h) => fx(s, 'power', h, p.team, 34, 0)), ['spark_of_power']);
 });
 
 // ---------------------------------------------------------------- combat
@@ -902,12 +899,12 @@ test('Goldrush and One Flame: our team sets them off, by burst or by the team ti
   assert.deepEqual(q.observe(g, Object.assign(structuredClone(g), { t: 1 }), 0), [], 'already on when we joined');
 });
 
-test('Gem Hunter counts Goldrush and Unity gems taken where we stand', () => {
+test('Gem Hunter counts the Goldrush and Unity gems we take', () => {
   const p = play();
-  p.step((s, h) => fx(s, 'goldrush', h, p.team));
-  p.step((s, h) => fx(s, 'unity', h, p.team));
+  p.step((s, h) => fx(s, 'goldrush', h, p.team, 44, 0));
+  p.step((s, h) => fx(s, 'unity', h, p.team, 64, 0));
   assert.equal(p.progress('spark_of_power'), 2);
-  assert.ok(p.step((s, h) => fx(s, 'power', h, p.team)).includes('spark_of_power'));
+  assert.ok(p.step((s, h) => fx(s, 'power', h, p.team, 34, 0)).includes('spark_of_power'));
 });
 
 test('Red Citadel: five of our team\'s structures at Tier 3 at once', () => {
@@ -2049,22 +2046,19 @@ test('Hollow Eclipse: the win is the last dawn, for its Star, its Eclipse and it
 });
 
 test('Gem Hunter: a gem a teammate beside us takes in the real match is theirs', () => {
-  const take = (slot) => {
+  const take = (slot, kind) => {
     const g = createGame(1), store = createAchievementStore(memory()), [me, mate] = g.heroes;
     Object.assign(me, { x: 1200, y: 1200 });
     Object.assign(mate, { x: 1250, y: 1200 });
     const h = g.heroes[slot];
-    g.pickups = [{ id: g.nextId++, kind: 'rush', x: h.x + (slot ? 5 : -5), y: h.y, ttl: 9 }];
+    g.pickups = [{ id: g.nextId++, kind, x: h.x + (slot ? 5 : -5), y: h.y, ttl: 9 }];
     const prev = structuredClone(g);
     sim.step(g, []);
-    assert.ok(g.fx.some((f) => f.kind === 'power'), 'it was taken');
+    assert.equal(g.pickups.length, 0, 'it was taken');
     store.observe(prev, g, 0);
     return store.state.stats.powerups;
   };
-  assert.deepEqual([take(0), take(1)], [1, 0]);
-  const p = play();
-  p.step((s, h) => { fx(s, 'power', h, p.team); s.fx.at(-1).owner = 1; });
-  assert.equal(p.progress('spark_of_power'), 0, 'a burst that names its owner is believed');
+  for (const kind of ['rush', 'goldrush', 'unity']) assert.deepEqual([take(0, kind), take(1, kind)], [1, 0], kind);
 });
 
 test('a Citadel that is also endless, as No-Wall Bastion is, gives Citadel Bastion and no Endless trophy', () => {

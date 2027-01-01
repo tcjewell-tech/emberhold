@@ -10,8 +10,7 @@ import { LORE_ENTRIES, LORE_IDS, LORE_CATEGORIES, LORE_CATEGORY_LABELS, LORE_GRO
 
 export { LORE_CATEGORIES, LORE_CATEGORY_LABELS }; // so the client takes the Codex's shelves from here, beside the trophies'
 
-const PICKUP_R = 26; // sim.js keeps its own to itself
-const SCRAP_CARD = 45; // and what the Mastery card Salvage Cache pays
+const SCRAP_CARD = 45; // what the Mastery card Salvage Cache pays: sim.js keeps it to itself
 const NEW_STRUCTS = ['mortar', 'relay', 'jumppad', 'arc_beacon', 'lamp', 'press'];
 const MEDALS = ['bronze', 'silver', 'gold'];
 const SPECIALIST_IDS = ['leech', 'sapper', 'hexer', 'burrower', 'warden_husk', 'obelisk_bearer', 'tetherer']; // the AI enemies with a Bestiary entry of their own
@@ -702,10 +701,7 @@ export function createAchievementStore(storage) {
         else discover(fieldNote());
         if (next.eclipse === 'phantom_fog') fogLore = true;
       }
-      // A power-up goes to the nearest hero. Where its burst names no owner, it is ours when it went off where we stand and no teammate is nearer.
-      const reach = (h, f) => Math.hypot(f.x - h.x, f.y - h.y);
-      const took = (f) => (f.owner !== undefined ? f.owner === slot : me.alive && reach(me, f) < PICKUP_R + 40 && !next.heroes.some((h) => h.team === me.team && h.alive && reach(h, f) < reach(me, f)));
-      add(stats, 'powerups', fresh.filter((f) => ['power', 'goldrush', 'unity'].includes(f.kind) && f.team === me.team && took(f)).length);
+      add(stats, 'powerups', fresh.filter((f) => ['power', 'goldrush', 'unity'].includes(f.kind) && f.owner === slot).length);
       if (meta.pinged !== undefined) {
         if (meta.pinged) run.pinged = true;
       } else if (T.ping) run.pinged = true; // bots never call, so a call on our team is a player's
