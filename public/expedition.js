@@ -43,7 +43,7 @@ export const SCORE = Object.freeze({ night: 200, tyrant: 500, ember: 0.5 }); // 
  */
 const LEVELS = [3, 4.5, 6, 6.5, 6.9, 7.2, 7.2, 7.3, 7.6];
 export const expeditionLevel = (s) => LEVELS[Math.max(1, Math.min(LEVELS.length, s.wave)) - 1];
-const SUPPLIES = 200; // Scrap a stage starts with for each stage behind the party, to raise a base in time
+const SUPPLIES = 250; // Scrap a stage starts with for each stage behind the party, to raise a base in time
 
 const isRecord = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const known = (list, table) => (Array.isArray(list) ? Object.keys(table).filter((id) => list.includes(id)) : []);
