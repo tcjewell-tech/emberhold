@@ -921,6 +921,13 @@ test('Red Citadel: five of our team\'s structures at Tier 3 at once', () => {
   assert.deepEqual(p.step((s) => (addStruct(s, 'turret', p.team, 44, 30).tier = 3)), ['fortress_titan']);
 });
 
+test('Fortress Architect and Red Citadel are a late player\'s too: the team has the works standing when they sit down', () => {
+  const late = createAchievementStore(memory()), g = Object.assign(createGame(1), { phase: 'night', wave: 6 });
+  for (let k = 0; k < 10; k++) addStruct(g, 'wall', 0, 40 + k, 30).tier = k < 5 ? 3 : 2;
+  const got = [...late.observe(null, g, 0), ...late.observe(g, Object.assign(structuredClone(g), { t: 1 }), 0)].map((a) => a.id);
+  assert.ok(got.includes('fortress_architect') && got.includes('fortress_titan'), got.join());
+});
+
 test('Citadel Bastion: Night 10 of a Citadel with our Ember standing', () => {
   const c = play({ citadel: true });
   c.night(9);
