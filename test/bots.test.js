@@ -268,6 +268,18 @@ function quiet() {
 /** How directly an input walks from a hero towards a point: 1 straight at it, -1 straight away, 0 standing still. */
 const heading = (input, h, p) => (input.mx * (p.x - h.x) + input.my * (p.y - h.y)) / (gap(h, p) || 1);
 
+test('a raider steps back towards home from a rival Mortar\'s shell, not on into the base', () => {
+  const g = quiet(), em = g.teams[0].ember, rival = g.teams[1].ember, dart = place(g.heroes[AMBER + DART], MID.x, MID.y);
+  dart.aim = Math.atan2(rival.y - dart.y, rival.x - dart.x);
+  const shell = { kind: 'mortar', team: 1, x: dart.x, y: dart.y, ttl: 0.8 };
+  g.zones = [shell];
+  const input = botInput(g, dart.i);
+  assert.ok(heading(input, dart, em) > 0.99 && input.sprint);
+  place(dart, em.x + 30, em.y);
+  Object.assign(shell, { x: em.x, y: em.y });
+  assert.ok(heading(botInput(g, dart.i), dart, em) < -0.99, 'one on our own Ember is run from');
+});
+
 test('a bot finishes off the weakest hostile in range rather than the nearest', () => {
   const g = quiet();
   const dart = place(g.heroes[AMBER + DART], MID.x, MID.y);

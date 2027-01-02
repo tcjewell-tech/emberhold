@@ -300,7 +300,11 @@ function escapeHazard(s, h, skill) {
   for (const z of s.zones ?? []) {
     if ((z.kind === 'solar' || z.kind === 'shroud_meteor') && gap(h, z) < z.r + margin) return away(h, z);
     if (z.kind === 'salvo' && z.team !== h.team && s.pvp !== false && gap(h, z) < z.r + margin) return away(h, z);
-    if (z.kind === 'mortar' && z.team !== h.team && s.pvp !== false && gap(h, z) < STRUCTS.mortar.splashR) return away(h, z);
+    if (z.kind === 'mortar' && z.team !== h.team && s.pvp !== false && gap(h, z) < STRUCTS.mortar.splashR + margin) {
+      // A shell is aimed at the hero itself, so "away from its centre" sent a raider on towards the base it raids. Home is the way out of the Mortar's reach.
+      const em = emberOf(s, h.team);
+      return gap(em, z) < STRUCTS.mortar.splashR + margin ? away(h, z) : em;
+    }
     if (z.kind === 'orbital' && z.team !== h.team && s.pvp !== false) {
       // A rival Prism's marked lane: step sideways out of it before the beam lands, as anyone watching the mark would.
       const r = heroDef(s.heroes[z.owner]).r, c = Math.cos(z.aim), t = Math.sin(z.aim);

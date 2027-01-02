@@ -11,6 +11,7 @@ paths:
 - The blueprint ends with every piece again marked `up: true` (guns first), then Relay, Mortar, Jump Pad. Pieces go up nearest mid-map first (a slot-order tie once biased teams).
 - Judge a bot change with `node test/balance.test.js 60 1001` before and after. For one rule, give the new `botInput` to one team only, play each seed three times with the seat rotating, and compare its wins with a third.
 - **Escape first.** `escapeHazard` overrides every other move.
+- A Mortar's shell is dodged towards home, not away from its centre: that walked raiders into the base, Jade's most, whose raid route Amber's Mortar covers furthest.
 - Bots back out of Volatile bursts they cannot afford (`BOMB_HP`).
 - **Core.** In the tutorial bots leave it to the player unless pinged to it: a step there is taking it. Elsewhere Dart and Anvil go instead of raiding; Patch follows once a teammate is there. Anvil walks in and holds (`hold`); Dart and Patch fight from range as usual. A Patch tips into the ring (`tip`) only when its presence changes who leads and it is healthy enough; two thresholds stop it stepping in and out. Anvil gives the ring up when outnumbered and alone, broken-shielded or under half health (`lost`, `roam`).
 - `transit` and `hold` send a bot straight past the firing band; `transit` also passes power-ups by.

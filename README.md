@@ -322,7 +322,7 @@ with everything it carries. Stage 2 goes on where stage 1 stopped, so its first 
 
 Your hero, its Relics (empowered ones too) and the Ember's wounds go with you. Structures and Scrap
 stay behind. A quarter of the Scrap you leave, up to 60, becomes **Salvage**, on top of 60 for the stage.
-Stage 2 starts with 200 more Scrap, and stage 3 with 400, to raise a new base with.
+Stage 2 starts with 250 more Scrap, and stage 3 with 500, to raise a new base with.
 
 Between stages you rest at a **Waystation**. The clock stands still until every player has pressed
 **Set out**; one whose line drops, there or just before the stage ended, is waited for up to 60 seconds, and the host can **Kick** one who never
