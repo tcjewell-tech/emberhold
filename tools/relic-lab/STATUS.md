@@ -1,6 +1,6 @@
 # Relic Lab: status
 
-Last change: 2027-01-01. Branch `feat/relic-lab-blood`. Not pushed.
+Last change: 2027-01-01. Branch `feat/relic-lab-blood`. Pushed, no pull request yet.
 
 ## Works
 
@@ -10,6 +10,8 @@ Last change: 2027-01-01. Branch `feat/relic-lab-blood`. Not pushed.
 - The same seed and count give the same matches: seeds 1 to 6 came out identical from 6 workers and from 10.
 
 ## Real runs
+
+**These results are from older game rules (`af7081b`, 2026-12-31).** `main` has changed Relic rules since then (`93c05cb`, 2027-01-01, game files `139d35b1`). The lab runs on that version, but 3 of the first 6 matches now go differently. Run it again there before changing any Relic.
 
 Two runs of 3,000 bot-only matches each, game files `c3fd86a1`. Run 1 used seeds 1 to 3000. Run 2 used seeds 3001 to 6000. Effects are wins in 100 matches.
 
@@ -37,13 +39,15 @@ By hero (hints only): Fortifier helps Cog (+10.4) and nobody else clearly. Overc
 
 Run 2 was played in two parts, because the first part hit a time limit after 2,803 matches. Five matches were played in both parts and came out identical.
 
-## Known game bugs that touch these results
+## Game bugs that touch these results
 
-These belong to another task. They are not fixed here.
+These were in the game when both runs were played. `main` has changed the code for all three since (read in the code, not measured here).
 
-- Echo Chime often does nothing for Cinder, Bramble and Vesper.
-- Pyre Brand adds nothing to Cinder's Flame Wall.
-- The Apex Hunter and Shatter Storm Duos skip kills on rival heroes.
+- Echo Chime often did nothing for Cinder, Bramble and Vesper.
+- Pyre Brand added nothing to Cinder's Flame Wall.
+- The Apex Hunter and Shatter Storm Duos skipped kills on rival heroes.
+
+`main` also lets the Architect Duo speed up Flame Mortars, so its result here is out of date.
 
 ## Half done
 
@@ -51,7 +55,7 @@ Nothing. The owner has opened the real window and clicked in it.
 
 ## Next step
 
-Decide on Time Warp, Overcharge and Fortifier. After a number changes, run the same seeds again and compare. In this folder:
+Bring this branch up to date with `main`, then run the same seeds again and compare. In this folder:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\run.ps1 --matches 3000 --seed 1 --go
@@ -59,5 +63,5 @@ powershell -ExecutionPolicy Bypass -File .\run.ps1 --matches 3000 --seed 1 --go
 
 ## Waiting on the owner
 
-- Say whether to push the branch.
-- Decide what to do about Time Warp, Overcharge and Fortifier.
+- Say whether to open the pull request.
+- Say whether to run the matches again on today's rules. Then decide about Time Warp, Overcharge and Fortifier.
