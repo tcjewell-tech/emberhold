@@ -810,13 +810,14 @@
     #hud, #corner, .overlay .sheet, #killFeed, #spectatorBar, #tutorialPanel, #sandboxDrawer, #theater, #campaignHud { zoom: 0.6; } .overlay { place-items: start center; }
     .campHud .campObj.optional { display: none; } /* no room for the bonus goals: the briefing and the debrief have them */
     #select .sheet, #end .sheet, #achievements .sheet, #draftSheet .sheet, #lbSheet .sheet, #bpSheet .sheet, #scenarioSheet .sheet, #campaignHub .sheet, #campaignDebrief .sheet, #expeditionSheet .sheet, #expeditionCamp .sheet { max-height: none; } #campaignHub .sheet { overflow: visible; } #achievements { grid-template-rows: max-content auto; align-content: start; } /* the overlay scrolls here, from the top */
-    #select { border-top-width: 28px; } /* the corner is zoomed out too */
+    #select { border-top-width: 32px; } /* the corner is zoomed out too */
     /* a trophy's toast is cut down to its name, well clear of the hero in the middle of the screen */
     #achToast { top: 104px; width: 208px; grid-template-columns: 32px minmax(0, 1fr); gap: 0 var(--s8); padding: var(--s4) var(--s8); }
     #achToast canvas { width: 32px; height: 32px; } #achToast small { display: none; } #achToast b { font-size: var(--s); }
     body.touch #achToast { top: 140px; } /* the same place: the build bar is zoomed and the toast is not */
     .heroBanner { min-height: 92px; }
     body.touch .overlay .sheet button { min-height: 40px; } /* 24px once zoomed out, the least a finger can hit */
+    body.touch #corner .panel, body.touch #skipDay { min-height: 40px; } /* the same in a match */
     /* zoomed out, these are still a thumb's 40px */
     body.touch #achievements button { padding: var(--s24) var(--s16); }
     body.touch #tutorialPanel button { padding: var(--s24) var(--s8); }
